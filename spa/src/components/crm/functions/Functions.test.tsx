@@ -258,3 +258,36 @@ it("keeps the editor form independent from the intake form", async () => {
   expect(cards()[1]).toContain("85 guests");
   expect(advance).not.toHaveBeenCalled();
 });
+
+it("rechecks approval on denied deletion without claiming success or losing edits", async () => {
+  const recheck = vi.fn();
+  const refresh = vi.fn();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status: 403, ok: false }));
+  render(<SavedFunctions event={event} client={client} recheck={recheck} onChanged={refresh} />);
+  edit();
+  change("Guests", "130");
+  click("Delete");
+  await act(async () => {
+    confirm();
+  });
+  expect(recheck).toHaveBeenCalledOnce();
+  expect(refresh).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toContain("access");
+  expect(screen.queryByText("Undo")).toBeNull();
+  click("Cancel");
+  expect((screen.getByLabelText("Guests") as HTMLInputElement).value).toBe("130");
+  expect(cards()).toHaveLength(3);
+});
+
+it("warns after a committed save if refreshing the record fails", async () => {
+  const refresh = vi.fn().mockRejectedValue(new Error("offline"));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ revision: 7 }) }));
+  render(<SavedFunctions event={event} client={client} recheck={vi.fn()} onChanged={refresh} />);
+  edit();
+  change("Guests", "120");
+  await act(async () => {
+    click("Save changes");
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("alert").textContent).toContain("Saved. Reload");
+});

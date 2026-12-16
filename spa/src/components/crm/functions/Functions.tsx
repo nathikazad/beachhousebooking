@@ -165,19 +165,22 @@ function Functions({
         setUndo({ item, index, revision: next, until: Date.now() + 5000 });
       }
     } catch (cause) {
-      const stale = cause instanceof Error && cause.message === "stale";
-      setError(
-        stale
-          ? "This event changed. Go back and reopen the function to check the latest details."
-          : "Couldn’t confirm the change. Check your connection and reload the event.",
-      );
-      if (stale) {
+      if (cause instanceof Error && cause.message === "denied") {
+        setError("You no longer have access. Check your staff sign-in.");
+      } else if (cause instanceof Error && cause.message === "stale") {
+        setError(
+          change.action === "restore"
+            ? "This event changed. Couldn’t undo the removal. Check the latest details."
+            : "This event changed. Go back and reopen the function to check the latest details.",
+        );
         setUndo(undefined);
         try {
           await refresh?.();
         } catch {
           setError("This event changed. Reload the event to check the latest details.");
         }
+      } else {
+        setError("Couldn’t confirm the change. Check your connection and reload the event.");
       }
     } finally {
       busy.current = false;
