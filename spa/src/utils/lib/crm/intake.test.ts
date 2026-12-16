@@ -1,0 +1,71 @@
+import { repLabels } from "./labels";
+import { expect, it } from "vitest";
+import { budgetPaise, defaultFollowUp, newIntake, toCreateEvent } from "./intake";
+
+const now = new Date("2026-12-31T18:31:00Z");
+const rep = crypto.randomUUID();
+function call() {
+  const draft = newIntake(now, rep);
+  Object.assign(draft.contacts[0], { full_name: " Demo ", phone: "09876543210" });
+  draft.functions[0].name = "Wedding";
+  return draft;
+}
+
+it("keeps unknowns separate from zero and converts INR without rounding", () => {
+  const draft = call();
+  expect(toCreateEvent(draft)).toMatchObject({
+    received_on: "2027-01-01",
+    budget_paise: null,
+    owner_staff_id: rep,
+    contacts: [{ phone: "+919876543210", full_name: "Demo" }],
+    functions: [{ guest_count: null, event_date: null, start_time: null }],
+  });
+  draft.budget = draft.functions[0].guest_count = "0";
+  expect(toCreateEvent(draft)).toMatchObject({ budget_paise: 0, functions: [{ guest_count: 0 }] });
+  expect(budgetPaise("1.15")).toBe(115);
+  expect(budgetPaise("90071992547409.91")).toBe(Number.MAX_SAFE_INTEGER);
+  for (const bad of ["90071992547409.92", "-1", "1.123", "1e3", "0x12"])
+    expect(() => budgetPaise(bad)).toThrow();
+  for (const bad of ["-2", "1.2", "2147483648", "1e3"]) {
+    draft.functions[0].guest_count = bad;
+    expect(() => toCreateEvent(draft)).toThrow();
+  }
+});
+
+it("binds by key even when reordered and never sends edits for a linked person", () => {
+  const draft = call();
+  const other = crypto.randomUUID();
+  const id = crypto.randomUUID();
+  draft.contacts.unshift({
+    ...draft.contacts[0],
+    key: "relative",
+    is_primary: false,
+    existing_person_id: id,
+  });
+  draft.follow_ups.push({ ...defaultFollowUp(now, other, "relative"), due_time: "00:05" });
+  const event = toCreateEvent(draft);
+  expect(event.contacts[0]).toEqual({
+    key: "relative",
+    existing_person_id: id,
+    is_primary: false,
+    relationship: null,
+  });
+  expect(event.follow_ups[0]).toMatchObject({
+    recipient_key: draft.contacts[1].key,
+    assignee_staff_id: rep,
+    due_at: "2027-01-02T10:00:00+05:30",
+  });
+  expect(event.follow_ups[1]).toMatchObject({ recipient_key: "relative", assignee_staff_id: other });
+  expect(new Date(event.follow_ups[1].due_at).toISOString()).toBe("2027-01-01T18:35:00.000Z");
+  expect(toCreateEvent(draft)).toEqual(event);
+  expect(call().request_id).not.toBe(event.request_id);
+});
+
+it("distinguishes reps with equivalent display labels", () => {
+  const names = repLabels([
+    { id: "00000000-0000-4000-8000-000011112222", display_name: "Thejas" },
+    { id: "00000000-0000-4000-8000-000033334444", display_name: "Tejas" },
+  ]);
+  expect(names("00000000-0000-4000-8000-000011112222")).toBe("Tejas · 11112222");
+  expect(names("00000000-0000-4000-8000-000033334444")).toBe("Tejas · 33334444");
+});
