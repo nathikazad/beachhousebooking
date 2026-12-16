@@ -115,6 +115,19 @@ export const replacementSchema = object({
   .required();
 export type Replacement = InferType<typeof replacementSchema>;
 
+// UTF-16 code units, matching textarea maxLength. SQL also caps characters.
+export const PROGRESS_LIMIT = 2000;
+const visibleText = new RegExp("[^\\s\\p{C}\\p{M}\\u2800]", "u");
+export const hasProgressText = (value: string) => visibleText.test(value);
+const progress = text.max(PROGRESS_LIMIT).matches(/^[^\u0000]*$/);
+const progressSchema = object({
+  event_id: id,
+  request_id: id,
+  body: progress.required().test("visible", "Write an update", hasProgressText),
+})
+  .noUnknown()
+  .required();
+
 const paise = number().integer().min(0).max(Number.MAX_SAFE_INTEGER).nullable();
 const pricing = {
   budget_paise: paise,
@@ -132,6 +145,11 @@ const pricingEdit = object({
 })
   .noUnknown()
   .required();
+
+export type ProgressCommand = InferType<typeof progressSchema>;
+export function parseProgress(input: unknown): ProgressCommand {
+  return validate(progressSchema, input);
+}
 
 export function parsePricingEdit(input: unknown) {
   return validate(pricingEdit, input);
@@ -216,6 +234,7 @@ const createSchema = object({
   form_number: optional,
   bride_name: optional,
   ...pricing,
+  progress_note: progress.nullable().transform((value) => (value && hasProgressText(value) ? value : null)),
   contacts: array().of(contact).min(1).required(),
   functions: array().of(functionSchema).min(1).required(),
   follow_ups: array()

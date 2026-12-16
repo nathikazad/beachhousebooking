@@ -212,6 +212,7 @@ export async function photoIntegration(
     ...intake,
     budget_paise: 12000000,
     estimate_paise: 13000005,
+    progress_note: "Private first scan",
     photos: { draft_id: await single(), front: 1 },
   };
   await assert.rejects(
@@ -219,6 +220,16 @@ export async function photoIntegration(
     unavailable,
   );
   assert.deepEqual((await checkInquiry(token, contacts)).people, []);
+  const privateNotes = async () =>
+    (
+      await db.query(
+        `select h.details->>'body' as body from crm_event_history h
+         join crm_events e on e.id=h.event_id
+         where e.request_id=$1 and h.kind='progress_note' order by h.occurred_at, h.id`,
+        [initial.request_id],
+      )
+    ).rows.map((row) => row.body);
+  assert.deepEqual(await privateNotes(), []);
   const created = await saveInquiry(token, initial);
   assert.deepEqual(await saveInquiry(token, initial), { ...created, replayed: true });
   await assert.rejects(saveInquiry(token, { ...initial, photos: undefined }), { code: "CR002" });
@@ -249,6 +260,7 @@ export async function photoIntegration(
     photos: { draft_id: next, front: 1 },
     budget_paise: 5000,
     estimate_paise: 6000,
+    progress_note: "Private second scan",
     next_promise: "Share menu",
     match: {
       snapshot: review.snapshot,
@@ -260,6 +272,7 @@ export async function photoIntegration(
   await assert.rejects(saveInquiry(token, append), unavailable);
   assert.deepEqual(await checkInquiry(token, contacts), review);
   assert.deepEqual(await state(), original);
+  assert.deepEqual(await privateNotes(), [initial.progress_note]);
   const corrected = { ...append, photos: { draft_id: next, front: 2 } };
   const resultsForUpdate = await Promise.all([saveInquiry(token, corrected), saveInquiry(token, corrected)]);
   assert.notEqual(resultsForUpdate[0].replayed, resultsForUpdate[1].replayed);
@@ -272,6 +285,8 @@ export async function photoIntegration(
   });
   await assert.rejects(saveInquiry(token, append), { code: "CR002" });
   await assert.rejects(saveInquiry(token, { ...corrected, estimate_paise: 0 }), { code: "CR002" });
+  await assert.rejects(saveInquiry(token, { ...corrected, progress_note: "Different" }), { code: "CR002" });
+  assert.deepEqual(await privateNotes(), [initial.progress_note, append.progress_note]);
   const originals = await asStaff(colleague, (tx) => listOriginals(tx, target.id));
   assert.deepEqual(
     originals.map((row) => row.draft_id),
@@ -284,6 +299,9 @@ export async function photoIntegration(
   ).rows;
   assert.equal(changes.filter((row) => row.kind === "photos_attached").length, 2);
   assert.equal(changes.filter((row) => row.kind === "inquiry_added").length, 1);
+  const visibleChanges = changes.filter((row) => row.kind !== "progress_note");
+  assert(!JSON.stringify(visibleChanges).includes(initial.progress_note));
+  assert(!JSON.stringify(visibleChanges).includes(append.progress_note));
   for (const { draft_id } of originals) assert(!JSON.stringify(changes).includes(draft_id));
   console.log(
     "Originals, HTTP, rollback, replay, matched updates, expiry, competing claims, discard and access passed",

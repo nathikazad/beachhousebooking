@@ -1,8 +1,9 @@
+import { getEventWithHistory as getEvent } from "./crm-record";
 import { functionDraft } from "../src/utils/lib/crm/functions";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { saveInquiry } from "../src/utils/lib/crm/matching.server";
-import { findPeopleByPhone, getEvent } from "../src/utils/lib/crm/reads";
+import { findPeopleByPhone } from "../src/utils/lib/crm/reads";
 import { defaultFollowUp, newIntake, toInquiryCommand } from "../src/utils/lib/crm/intake";
 
 // Used only by the disposable local integration suite. Return the ID so later

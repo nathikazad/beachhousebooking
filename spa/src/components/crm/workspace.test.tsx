@@ -31,6 +31,7 @@ const { router, session } = vi.hoisted(() => ({
   },
 }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
+vi.mock("./photos/requests", () => ({ requestPhotos: async () => Response.json([]) }));
 vi.mock("./session", () => ({ useCrmSession: () => session }));
 vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn() }));
 vi.mock("../../utils/lib/crm/timeline", async (original) => ({
@@ -72,7 +73,6 @@ const record = {
   received_on: "2026-12-17",
   channel: "call",
   owner: { display_name: "Thejas" },
-  history: [],
   functions: [
     {
       id: "f",

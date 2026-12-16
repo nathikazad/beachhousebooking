@@ -6,7 +6,8 @@ import { asStaff, createEvent, editNotes, editPricing } from "../src/utils/lib/c
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
 import { changeFunction } from "../src/utils/lib/crm/functions.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
-import { getEvent } from "../src/utils/lib/crm/reads";
+import { presentActivity } from "../src/utils/lib/crm/activity";
+import { getEventWithHistory as getEvent } from "./crm-record";
 import { checkInquiry, saveInquiry, saveMatchedInquiry } from "../src/utils/lib/crm/matching.server";
 import type { CrmRows } from "../src/utils/lib/crm/database.types";
 
@@ -121,6 +122,13 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
   assert.deepEqual(after.history[1].details, {
     revision: 2,
     fields: ["budget_paise", "estimate_paise", "next_promise"],
+  });
+  const [activity] = presentActivity(after, [after.history[1]], new Map([[b.staff.id, b.staff.display_name]]));
+  assert.deepEqual(activity.content, {
+    type: "change",
+    title: "Pricing updated",
+    description: b.staff.display_name + " · Customer budget · Estimate · Next step",
+    visit: false,
   });
   const clear = [eventId, 2, null, null, null];
   assert.deepEqual(

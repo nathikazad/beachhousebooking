@@ -160,6 +160,35 @@ it("does not send a photo with a different account’s credentials", async () =>
   expect(mockFetch).not.toHaveBeenCalled();
 });
 
+it("discovers a matched form after a revision without fetching progress or redownloading existing pages", async () => {
+  const first = { draft_id: "one", sides: ["front"] };
+  const second = { draft_id: "two", sides: ["back"] };
+  mockFetch
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(Response.json([first]))
+    .mockResolvedValueOnce(new Response("first"))
+    .mockResolvedValueOnce(Response.json([second, first]))
+    .mockResolvedValueOnce(new Response("second"));
+  const viewer = (revision: number) => (
+    <OriginalPhotos revision={revision} session={session} eventId="saved" />
+  );
+  const { rerender } = render(viewer(1));
+  await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  expect(screen.queryByText("Original photos")).toBeNull();
+  rerender(viewer(2));
+  await screen.findByText("Front");
+  rerender(viewer(3));
+  await screen.findByText("Back");
+  expect(screen.getByText("Front")).toBeTruthy();
+  expect(mockFetch.mock.calls.map(([url]) => url)).toEqual([
+    "/api/crm/photos?event=saved",
+    "/api/crm/photos?event=saved",
+    "/api/crm/photos?draft=one&side=front&thumb=1",
+    "/api/crm/photos?event=saved",
+    "/api/crm/photos?draft=two&side=back&thumb=1",
+  ]);
+});
+
 it("clears the photo viewer on event changes, even if the previous fetch finishes later", async () => {
   let resolve!: (r: Response) => void;
   mockFetch
@@ -173,15 +202,17 @@ it("clears the photo viewer on event changes, even if the previous fetch finishe
         }),
     )
     .mockResolvedValueOnce(Response.json([]));
-  const { rerender } = render(<OriginalPhotos session={session} eventId="one" />);
+  const { rerender } = render(<OriginalPhotos revision={1} session={session} eventId="one" />);
   await screen.findByText("View both");
   click("View both");
   await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(4));
   await act(async () => {
-    rerender(<OriginalPhotos session={{ ...session, staff: { ...session.staff } }} eventId="one" />);
+    rerender(
+      <OriginalPhotos revision={1} session={{ ...session, staff: { ...session.staff } }} eventId="one" />,
+    );
   });
   expect(mockFetch).toHaveBeenCalledTimes(4);
-  rerender(<OriginalPhotos session={session} eventId="two" />);
+  rerender(<OriginalPhotos revision={1} session={session} eventId="two" />);
   await act(async () => resolve(new Response("photo")));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText("View both")).toBeNull();

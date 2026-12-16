@@ -5,7 +5,7 @@ import { label, Photo } from "./Photo";
 import { requestPhotos, type PhotoSession } from "./requests";
 import s from "./photos.module.css";
 
-type Props = { eventId: string; session: PhotoSession };
+type Props = { eventId: string; revision: number; session: PhotoSession };
 
 function RemotePhoto({
   session,
@@ -94,11 +94,13 @@ function FormPhotos({ form, session, index }: { form: SavedForm; session: PhotoS
   );
 }
 
-export function OriginalPhotos({ eventId, session }: Props) {
-  return <EventForms key={session.staff.auth_user_id + eventId} eventId={eventId} session={session} />;
+export function OriginalPhotos(props: Props) {
+  return <EventForms key={props.session.staff.auth_user_id + props.eventId} {...props} />;
 }
 
-function EventForms({ eventId, session }: Props) {
+// A matched inquiry advances the event revision. Refresh only the list of
+// forms and keep unchanged previews and the open viewer mounted.
+function EventForms({ eventId, revision, session }: Props) {
   const {
     client,
     staff: { auth_user_id },
@@ -121,7 +123,7 @@ function EventForms({ eventId, session }: Props) {
     return () => {
       active = false;
     };
-  }, [client, auth_user_id, recheck, eventId, attempt]);
+  }, [client, auth_user_id, recheck, eventId, revision, attempt]);
   if (failed)
     return (
       <div role="alert">

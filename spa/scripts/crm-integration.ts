@@ -1,4 +1,6 @@
 import { photoIntegration } from "./crm-photos-integration";
+import { getEventWithHistory as getEvent } from "./crm-record";
+import { checkProgress } from "./crm-progress";
 import { pricingIntegration } from "./crm-pricing";
 import { testFunctions } from "./crm-functions";
 import { testFollowUps, verifyIntakeFollowUps } from "./crm-follow-ups";
@@ -17,7 +19,6 @@ import {
   getCurrentStaff,
   listActiveStaff,
   findPeopleByPhone,
-  getEvent,
 } from "../src/utils/lib/crm/reads";
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
 import { asStaff, createEvent, editNotes } from "../src/utils/lib/crm/events.server";
@@ -412,6 +413,7 @@ export async function integration(db: Client) {
   assert(final);
   assert.equal(final.follow_ups.filter((f) => !f.completed_at).length, 1);
   await contactRaces(a.staff.auth_user_id, a.client, final, record.contacts[0].person_id);
+  await checkProgress(db, input, a, b, outsider, browser(), race);
   await pricingIntegration(a, b, outsider, race);
   // Keep the section and single-function races independent of one another's revisions.
   const separate = await createEvent(b.token, { ...reuse(record.contacts[0].person_id), notes: eventNotes });

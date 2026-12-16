@@ -36,7 +36,9 @@ backups. Keep those backups private.
   page set, records the actor and adds one history entry without photo IDs.
   Identical replays already have their originals. Each later inquiry keeps
   its own set.
-- Render `OriginalPhotos` for records with a `photos_attached` history entry.
+- Pass the event ID and revision to `OriginalPhotos`. It reads only the
+  private form list and renders nothing when the event has no attachments.
+  Opening Event details never requires downloading progress notes.
   Approved staff can view attached pages. All requests use the CRM bearer
   token and bypass caches. The browser has no direct access to either table.
 - Explicit discard deletes the unsaved form and cascades to its pages.
