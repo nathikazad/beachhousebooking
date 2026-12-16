@@ -1,0 +1,4 @@
+interface:
+  display_name: "Break UI"
+  short_description: "Stress-test layouts with difficult booking data"
+  default_prompt: "Use $break-ui to check the payment screen with large balances and long guest names."

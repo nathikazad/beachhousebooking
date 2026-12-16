@@ -1,0 +1,4 @@
+interface:
+  display_name: "Verify in Browser"
+  short_description: "Check a signed-in flow in the local booking app"
+  default_prompt: "Use $verify-in-browser to check the booking filters on phone and desktop widths."

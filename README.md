@@ -38,6 +38,17 @@ Run from the repository root. Outside T3, start with **Setup** followed by **Dev
 Stop Dev before reinstalling. Setup and Dev preserve edits and won't recreate
 deleted samples. Run **Check** and **Build** before merging.
 
+## Project skills
+
+In a new T3 thread, name a skill in your request or use its `$name`.
+
+- [Developer workflow](.agents/skills/developer-workflow/SKILL.md) covers setup and isolation. [Verify in browser](.agents/skills/verify-in-browser/SKILL.md) checks a signed-in journey.
+- [Mobile native](.agents/skills/mobile-native/SKILL.md) handles touch and phone layouts. [Break UI](.agents/skills/break-ui/SKILL.md) tests difficult data and narrow screens.
+- [Animate](.agents/skills/animate/SKILL.md) adds subtle feedback. [Review animations](.agents/skills/review-animations/SKILL.md) checks interruptions and reduced motion.
+
+Example request — “Use `$mobile-native` and `$animate` to refine the booking
+filters. Then use `$verify-in-browser` to check them on phone and desktop.”
+
 ## Finish a thread
 
 **Settle** stops the app and keeps your data. **Archive** or delete the last

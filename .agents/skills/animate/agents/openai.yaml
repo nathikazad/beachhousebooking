@@ -1,0 +1,4 @@
+interface:
+  display_name: "Animate"
+  short_description: "Add subtle, accessible feedback to an interaction"
+  default_prompt: "Use $animate to refine the booking filter panel without slowing down frequent actions."

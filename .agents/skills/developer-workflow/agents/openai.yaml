@@ -1,0 +1,4 @@
+interface:
+  display_name: "Developer Workflow"
+  short_description: "Set up and troubleshoot isolated T3 worktrees"
+  default_prompt: "Use $developer-workflow to check this worktree and start its local booking app."

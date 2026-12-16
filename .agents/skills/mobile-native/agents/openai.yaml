@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mobile Web UI"
+  short_description: "Design for touch, narrow screens and phone keyboards"
+  default_prompt: "Use $mobile-native to make the booking form easier to use one-handed."

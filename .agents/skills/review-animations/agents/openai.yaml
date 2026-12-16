@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review Animations"
+  short_description: "Audit motion, interruptions and reduced-motion support"
+  default_prompt: "Use $review-animations to review this branch for distracting or blocking motion."
