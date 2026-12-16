@@ -309,3 +309,47 @@ it("never submits as a newly signed-in user", async () => {
   expect(post).not.toHaveBeenCalled();
   expect(recheck).toHaveBeenCalledOnce();
 });
+
+it("keeps manual edits, retries just the missing page and freezes the selection for save replay", async () => {
+  vi.stubGlobal("URL", { createObjectURL: () => "blob:test", revokeObjectURL: vi.fn() });
+  const { click, post, onSaved } = start();
+  const form = crypto.randomUUID();
+  const choose = (label: string) =>
+    fireEvent.change(screen.getByLabelText("Choose photo"), {
+      target: { files: [new File([label], label + ".png", { type: "image/png" })] },
+    });
+  post
+    .mockResolvedValueOnce(Response.json({ draft_id: form }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockRejectedValueOnce(Error("timeout"))
+    .mockResolvedValueOnce(Response.json({ event_id: id, replayed: true }));
+  change("Full name", "Demo Caller");
+  change("Mobile number", "98765 43210");
+  await click("Scan a paper form");
+  choose("front");
+  await screen.findByText("Front uploaded");
+  await click("Add back page");
+  choose("back");
+  await screen.findByText("Retry upload");
+  await click("Enter details instead");
+  expect(field("Full name").value).toBe("Demo Caller");
+  await click("Next");
+  change("Function", "Wedding");
+  await click("Next");
+  await click("Review");
+  await click("Review photos");
+  await click("Retry upload");
+  await screen.findByText("Continue to details");
+  await click("Continue to details");
+  await click("Continue");
+  await click("Save event");
+  expect((button("Review photos").closest("fieldset") as HTMLFieldSetElement).disabled).toBe(true);
+  await click("Retry save");
+  expect(onSaved).toHaveBeenCalledWith(id);
+  const submits = post.mock.calls.filter(([path]) => path === "/api/crm/events");
+  expect(submits).toHaveLength(2);
+  expect(submits[0][1].body).toEqual(submits[1][1].body);
+  expect(JSON.parse(submits[0][1].body).photos).toEqual({ draft_id: form, front: 1, back: 2 });
+});

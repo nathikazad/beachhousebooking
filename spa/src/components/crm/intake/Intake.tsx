@@ -18,9 +18,12 @@ import {
   MobileLayout,
   StepProgress,
   FormHint,
+  TextAction,
   TextField,
   TextAreaField,
 } from "../ui";
+import { IntakeCamera, PhotoStatus } from "../photos/IntakeCamera";
+import { usePhotos } from "../photos/usePhotos";
 import { ContactEditor } from "./ContactEditor";
 import { FunctionEditor } from "./FunctionEditor";
 import { FollowUpForm, type Staff } from "./FollowUpForm";
@@ -52,6 +55,7 @@ type Submission =
   | { kind: "saved"; id: string };
 
 type Props = {
+  scan?: boolean;
   listVersion?: number;
   router?: Pick<NextRouter, "beforePopState" | "asPath">;
   staff: Staff;
@@ -69,8 +73,20 @@ function budgetError(value: string) {
   }
 }
 
-export function Intake({ staff, client, recheck, router, listVersion, onSaved, onCancel, onOpen }: Props) {
+export function Intake({
+  scan = false,
+  staff,
+  client,
+  recheck,
+  router,
+  listVersion,
+  onSaved,
+  onCancel,
+  onOpen,
+}: Props) {
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
+  const photos = usePhotos({ staff, client, recheck });
+  const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
   const [step, setStep] = useState<Step>("contact");
   const [beforeEdit, setBeforeEdit] = useState<IntakeDraft>();
   const [team, setTeam] = useState<Staff[]>([staff]);
@@ -125,7 +141,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
     if (layout.current) layout.current.scrollTop = 0;
-  }, [step]);
+  }, [step, camera]);
 
   const index = steps.indexOf(step);
   let action = beforeEdit ? "Done" : nextLabels[step];
@@ -134,7 +150,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   if (pending) action = step === "follow" ? "Saving…" : "Checking…";
   const primary = draft.contacts.find((c) => c.is_primary)!;
   const fn = draft.functions[0];
-  const locked = pending || submission.kind !== "editing";
+  const locked = pending || photos.discarding || submission.kind !== "editing";
   const assigned = [draft.owner_staff_id, ...draft.follow_ups.map((f) => f.assignee_staff_id)].every((id) =>
     team.some((rep) => rep.id === id),
   );
@@ -147,6 +163,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
       !!saved ||
       !!retry ||
       (saveReady &&
+        (!photos.present.length || !!photos.selection) &&
         assigned &&
         draft.follow_ups.length > 0 &&
         draft.follow_ups.every((f) => f.due_date && f.due_time)),
@@ -163,6 +180,11 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   }
   function back() {
     if (locked) return;
+    if (camera) {
+      if (camera === "initial" && !photos.present.length) onCancel();
+      else setCamera(null);
+      return;
+    }
     if (beforeEdit) {
       setDraft(beforeEdit);
       setBeforeEdit(undefined);
@@ -224,7 +246,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         setBeforeEdit(undefined);
         return;
       }
-      const command = retry ?? toCreateEvent(draft);
+      const command = retry ?? { ...toCreateEvent(draft), photos: photos.selection };
       // The response can be lost after commit. Never re-check our own newly
       // created phone or change the command while the outcome is uncertain.
       setSubmission({ kind: "uncertain", command });
@@ -245,6 +267,11 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         case "too_large":
           setSubmission({ kind: "editing" });
           setError("This event is too large. Shorten the notes and try again.");
+          break;
+        case "photos_unavailable":
+          setSubmission({ kind: "editing" });
+          photos.restart();
+          setError("The photo draft expired. Check the uploads before saving again.");
           break;
         case "invalid":
           setSubmission({ kind: "editing" });
@@ -268,6 +295,10 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
       busy.current = false;
       setPending(false);
     }
+  }
+
+  if (camera) {
+    return <IntakeCamera draft={photos} onManual={() => setCamera(null)} onExit={back} />;
   }
 
   return (
@@ -314,6 +345,10 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         }}
       >
         <fieldset disabled={locked} className={s.stack}>
+          <PhotoStatus draft={photos} onReview={() => setCamera("review")} />
+          {step === "contact" && !photos.present.length && (
+            <TextAction onClick={() => setCamera("review")}>Scan a paper form</TextAction>
+          )}
           {step === "contact" && <ContactEditor value={draft} onChange={setDraft} />}
           {step === "function" && (
             <FunctionEditor
@@ -362,12 +397,27 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         </fieldset>
       </form>
       {conflict && <EventReview value={draft} />}
-      <BottomSheet open={discard} title="Discard this event?" onDismiss={() => setDiscard(false)}>
+      <BottomSheet
+        open={discard}
+        title="Discard this event?"
+        pending={photos.discarding}
+        onDismiss={() => setDiscard(false)}
+      >
+        {photos.present.length > 0 && <p>Your uploaded photos will also be discarded.</p>}
+        {photos.discardError && (
+          <p role="alert">Couldn’t confirm deletion. Check your connection and retry.</p>
+        )}
         <p>Your entries haven’t been saved.</p>
-        <Button tone="secondary" onClick={() => setDiscard(false)}>
+        <Button tone="secondary" disabled={photos.discarding} onClick={() => setDiscard(false)}>
           Keep editing
         </Button>
-        <Button tone="danger" onClick={onCancel}>
+        <Button
+          tone="danger"
+          pending={photos.discarding}
+          onClick={async () => {
+            if (!photos.present.length || ((await photos.discard()) && active.current)) onCancel();
+          }}
+        >
           Discard event
         </Button>
       </BottomSheet>

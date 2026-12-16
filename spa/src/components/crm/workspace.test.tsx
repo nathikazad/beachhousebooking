@@ -112,7 +112,7 @@ it("recognizes a committed retry without another revision", async () => {
   await screen.findByText("Notes saved");
   expect(fetch).toHaveBeenCalledOnce();
 });
-it("checks approval on empty, refreshes on return and shows undated events and opens manual entry alongside the paper guide", async () => {
+it("checks approval on empty, refreshes on return and shows undated events and opens both intake paths", async () => {
   stubDialog();
   session.recheck.mockResolvedValue(true);
   vi.mocked(listEvents)
@@ -128,7 +128,7 @@ it("checks approval on empty, refreshes on return and shows undated events and o
   await screen.findByText("Date pending");
   await userEvent.click(screen.getByLabelText("Add event"));
   await userEvent.click(screen.getByText("Scan a paper form"));
-  await screen.findByText(/Keep both sides/);
+  expect(router.push).toHaveBeenCalledWith("/crm/new?scan=1");
   await userEvent.click(screen.getByText("Enter details"));
   expect(router.push).toHaveBeenCalledWith("/crm/new");
 });

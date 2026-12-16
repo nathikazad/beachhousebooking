@@ -6,7 +6,7 @@ import type { Staff } from "./FollowUpForm";
 type Outcome =
   | { kind: "saved"; result: SaveResult }
   | { kind: "changed"; id: string }
-  | { kind: "denied" | "invalid" | "too_large" | "uncertain" };
+  | { kind: "denied" | "invalid" | "photos_unavailable" | "too_large" | "uncertain" };
 
 export async function submitEvent(
   client: SupabaseClient,
@@ -31,7 +31,9 @@ export async function submitEvent(
     if (response.status === 413) return { kind: "too_large" };
     const body = await response.json();
     if (response.ok && typeof body?.event_id === "string") return { kind: "saved", result: body };
-    if (response.status === 400 && body?.kind === "invalid") return { kind: "invalid" };
+    if (response.status === 400 && body?.kind === "invalid") {
+      return { kind: body.path === "photos" ? "photos_unavailable" : "invalid" };
+    }
     if (response.status === 409 && body?.kind === "changed_retry") {
       const id = await findSubmission(client, event.request_id);
       if (id) return { kind: "changed", id };

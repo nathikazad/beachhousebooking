@@ -83,6 +83,17 @@ export function usePhotos(session: PhotoSession) {
     }
   }
 
+  // Only restart after a definitive rejection. An uncertain save must replay
+  // its original selection, even if the response was lost after attachment.
+  function restart() {
+    draft.current = undefined;
+    setDraftId(undefined);
+    for (const side of sides) {
+      const page = pages[side];
+      if (page) void upload(side, { ...page, version: ++sequence.current, state: "uploading" });
+    }
+  }
+
   async function discard(keep?: Side) {
     if (deleting.current) return false;
     deleting.current = true;
@@ -116,7 +127,7 @@ export function usePhotos(session: PhotoSession) {
     draftId && ready.length && ready.length === present.length
       ? { draft_id: draftId, front: pages.front?.version, back: pages.back?.version }
       : undefined;
-  return { pages, choose, retry, discard, discarding, discardError, selection, present, ready };
+  return { pages, choose, retry, restart, discard, discarding, discardError, selection, present, ready };
 }
 
 export type PhotoDraft = ReturnType<typeof usePhotos>;
