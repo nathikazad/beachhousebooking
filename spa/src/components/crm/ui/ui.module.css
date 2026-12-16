@@ -192,6 +192,16 @@
 .sheet .icon {
   margin-right: -12px;
 }
+.sheet > div:has(> header[data-action]) {
+  max-height: inherit;
+}
+.sheet header[data-action] .icon {
+  order: -1;
+  margin-inline: -12px -8px;
+}
+.sheet header[data-action] .action {
+  align-self: center;
+}
 .progress {
   display: flex;
   align-items: center;
