@@ -23,6 +23,7 @@ type Props = {
   titleRef?: React.Ref<HTMLHeadingElement>;
   onBack: () => void;
   children: ReactNode;
+  onReturnToDetails?: () => void;
   progress?: (active: boolean) => ReactNode;
 };
 
@@ -33,6 +34,7 @@ export function EventDetailsScreen({
   onBack,
   children,
   progress,
+  onReturnToDetails,
   titleRef,
 }: Props) {
   const [tab, setTab] = useState<"details" | "progress">("details");
@@ -67,7 +69,10 @@ export function EventDetailsScreen({
         <Tabs
           label="Event"
           value={tab}
-          onChange={setTab}
+          onChange={(key) => {
+            if (tab === "progress" && key === "details") onReturnToDetails?.();
+            setTab(key);
+          }}
           items={[
             { key: "details", label: "Event details", panel: details },
             { key: "progress", label: "Progress updates", panel: progress(tab === "progress") },

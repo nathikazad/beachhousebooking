@@ -108,4 +108,15 @@ export interface CrmRows {
     display_name: string;
     active: boolean;
   };
+  crm_visits: {
+    id: string;
+    event_id: string;
+    number: number;
+    visited_at: string;
+    note: string | null;
+    recorded_by: string;
+    recorded_at: string;
+    request_id: string;
+    kind: string;
+  };
 }
