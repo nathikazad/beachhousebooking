@@ -1,5 +1,7 @@
 // Configuration options for Next.js
 const nextConfig = {
+  // Let webpack exclude the entire opt-in demo from ordinary builds.
+  env: { CRM_CHAT_DEMO_ENABLED: process.env.NEXT_PUBLIC_CRM_CHAT_DEMO ? "1" : "0" },
   // Keep a worktree's running dev server independent of its production build.
   distDir: process.env.T3_WORKTREE_DEV === "1" ? ".next-dev" : ".next",
   reactStrictMode: false, // Enable React strict mode for improved error handling

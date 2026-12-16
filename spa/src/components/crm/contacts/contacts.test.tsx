@@ -139,7 +139,14 @@ it("keeps calls separate from history and closes only one dialog per Escape", as
       event={record}
       save={save}
       onChanged={vi.fn()}
-      historyAction={(c) => <button onClick={() => history(c.id)}>History {c.id}</button>}
+      history={() => ({
+        heading: null,
+        row: (id) => ({
+          shared: false,
+          caption: null,
+          button: <button onClick={() => history(id)}>History {id}</button>,
+        }),
+      })}
     />,
   );
   expect(screen.getByRole("link", { name: "Call Nisha" }).getAttribute("href")).toBe("tel:+919888811482");

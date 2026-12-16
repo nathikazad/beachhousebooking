@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
 import { assertCurrentStaff } from "./reads";
 import { effectiveEstimate } from "./pricing";
+import { visitIndicator } from "./visits";
 import { orderFunctions } from "./functions";
 
 export type EventIndicators = {
@@ -24,6 +25,9 @@ type Summary = Pick<CrmRows["crm_events"], "id" | "stage" | "owner_staff_id"> & 
   contacts: { person: { full_name: string } }[];
   functions: FunctionSummary[];
 };
+type TimelineRecord = Summary & Pick<CrmRows["crm_events"], "estimate_paise"> & {
+  crm_visits?: { count: number }[] | null;
+};
 export type TimelineEvent = Summary & EventIndicators;
 
 // Page by immutable identity. Dates and primary contacts can change while scrolling.
@@ -38,7 +42,8 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
         `
       id, stage, estimate_paise, owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
       contacts:crm_event_contacts(person:crm_people(full_name)),
-      functions:crm_functions(position,name,event_date,start_time)
+      functions:crm_functions(position,name,event_date,start_time),
+      crm_visits(count)
     `,
       )
       .eq("contacts.is_primary", true)
@@ -48,17 +53,17 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
       .limit(250);
     if (rows.length) query = query.gt("id", rows[rows.length - 1].id);
     if (signal) query = query.abortSignal(signal);
-    const { data, error } =
-      await query.returns<(Summary & Pick<CrmRows["crm_events"], "estimate_paise">)[]>();
+    const { data, error } = await query.returns<TimelineRecord[]>();
     if (error) throw error;
     if (!data.length) break;
-    for (const { estimate_paise, ...event } of data) {
+    for (const { estimate_paise, crm_visits, ...event } of data) {
       if (!event.owner || !event.contacts[0]?.person || !event.functions.length)
         throw new Error("Incomplete event");
       rows.push({
         ...event,
         ...unknownIndicators,
         estimatePaise: effectiveEstimate({ estimate_paise }),
+        visit: visitIndicator(crm_visits?.[0]?.count),
       });
     }
   }
