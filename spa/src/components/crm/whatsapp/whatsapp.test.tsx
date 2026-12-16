@@ -7,6 +7,7 @@ import { weddings } from "../../../../scripts/crm-chat-examples";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { ContactSection } from "../contacts/SavedContacts";
 import { dismissContactScreen } from "../contacts/controls";
+import { demoHistory } from "./History";
 import { stubDialog } from "../ui/stubDialog";
 
 beforeEach(stubDialog);
@@ -30,7 +31,7 @@ function wedding(index = 0) {
     })),
     follow_ups: [],
   } as unknown as EventRecord;
-  return { event, examples, onChanged: vi.fn(), save: vi.fn() };
+  return { event, examples, history: demoHistory(examples), onChanged: vi.fn(), save: vi.fn() };
 }
 
 const button = (name: string) =>
@@ -93,7 +94,7 @@ it("keeps separate shared-number transcripts and removes an open thread on ident
   await userEvent.click(button("Leela"));
   expect(dialog().getByText(/tasting/)).toBeTruthy();
   expect(dialog().getByText(/Sync failed/)).toBeTruthy();
-  rerender(<ContactSection {...props} examples={[]} />);
+  rerender(<ContactSection {...props} history={undefined} />);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(/tasting/)).toBeNull();
   expect(screen.queryByRole("button", { name: /WhatsApp/ })).toBeNull();

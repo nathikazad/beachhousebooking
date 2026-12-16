@@ -1,7 +1,6 @@
 import { contactLabels } from "../../../utils/lib/crm/labels";
 import React, { ReactNode, useId, useRef } from "react";
-import { HistoryButton, HistoryCaption } from "../whatsapp/History";
-import type { HistorySummary } from "../../../utils/lib/crm/whatsapp";
+import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { FiPhone } from "react-icons/fi";
 import { mobile, type ContactDraft } from "../../../utils/lib/crm/contactDraft";
 import { Header, MobileLayout, PersonRow, TextField } from "../ui";
@@ -69,6 +68,16 @@ export function ContactFields({
   );
 }
 
+export type ContactHistory = (event: EventRecord) => {
+  heading: ReactNode;
+  row: (
+    id: string,
+    name: string,
+    detail: string,
+    disabled: boolean,
+  ) => { shared: boolean; caption: ReactNode; button: ReactNode } | undefined;
+};
+
 export function ContactList({
   contacts,
   action,
@@ -77,7 +86,7 @@ export function ContactList({
 }: {
   contacts: ContactDraft[];
   action?: (person: ContactDraft, label: string) => ReactNode;
-  history?: ReadonlyMap<string, HistorySummary>;
+  history?: ReturnType<ContactHistory>["row"];
   call?: boolean;
 }) {
   const label = contactLabels(contacts, "row");
@@ -86,13 +95,13 @@ export function ContactList({
       {contacts.map((person) => {
         const { key, full_name, phone, is_primary, relationship, responsibilities } = person;
         const number = mobile(phone);
-        const summary = history?.get(key);
         const detail = [
           relationship,
           number ? (number.startsWith("+91") ? "+91 " : "") + "••••• ••" + number.slice(-3) : "Check mobile",
         ]
           .filter(Boolean)
           .join(" · ");
+        const summary = history?.(key, label(key), detail, !call);
         return (
           <div key={key} className={s.row} data-history={!!summary}>
             <PersonRow
@@ -119,7 +128,7 @@ export function ContactList({
                 summary ? (
                   <>
                     {responsibilities}
-                    <HistoryCaption summary={summary} />
+                    {summary.caption}
                   </>
                 ) : (
                   responsibilities
@@ -136,15 +145,7 @@ export function ContactList({
                 </span>
               }
             />
-            {summary && (
-              <HistoryButton
-                key={person.existing_person_id}
-                name={label(key)}
-                detail={detail}
-                summary={summary}
-                disabled={!call}
-              />
-            )}
+            {summary?.button}
           </div>
         );
       })}

@@ -1,7 +1,14 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { FiChevronRight, FiLock } from "react-icons/fi";
 import { FaWhatsapp } from "react-icons/fa";
-import { messageDay, messageTime, type HistorySummary } from "../../../utils/lib/crm/whatsapp";
+import type { ContactHistory } from "../contacts/controls";
+import {
+  messageDay,
+  messageTime,
+  type HistorySummary,
+  historyFor,
+  localExamples,
+} from "../../../utils/lib/crm/whatsapp";
 import { IconButton, TextAction } from "../ui";
 import { Modal, ModalVisibility } from "../ui/feedback";
 import contacts from "../contacts/contacts.module.css";
@@ -9,7 +16,25 @@ import s from "./history.module.css";
 
 type Props = { name: string; detail: string; summary: HistorySummary };
 
-export function HistoryCaption({ summary }: { summary: HistorySummary }) {
+export function demoHistory(examples = localExamples()): ContactHistory {
+  return (event) => {
+    const history = historyFor(event, examples);
+    return {
+      heading: history.size > 0 && <small>WhatsApp demo · Synthetic messages</small>,
+      row(id, name, detail, disabled) {
+        const summary = history.get(id);
+        if (!summary) return;
+        return {
+          shared: summary.shared,
+          caption: <HistoryCaption summary={summary} />,
+          button: <HistoryButton name={name} detail={detail} summary={summary} disabled={disabled} />,
+        };
+      },
+    };
+  };
+}
+
+function HistoryCaption({ summary }: { summary: HistorySummary }) {
   return (
     <>
       {summary.status && (
@@ -22,7 +47,7 @@ export function HistoryCaption({ summary }: { summary: HistorySummary }) {
   );
 }
 
-export function HistoryButton({ disabled, ...props }: Props & { disabled: boolean }) {
+function HistoryButton({ disabled, ...props }: Props & { disabled: boolean }) {
   const [open, setOpen] = useState(false);
   const { status, warning } = props.summary;
   return (

@@ -1,4 +1,4 @@
-import { historyFor, localExamples, type Example } from "../../../utils/lib/crm/whatsapp";
+import type { ContactHistory } from "./controls";
 import { actionLabel } from "../../../utils/lib/crm/labels";
 import React, { ReactNode, useEffect, useState } from "react";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
@@ -30,7 +30,14 @@ const when = new Intl.DateTimeFormat("en-IN", {
 
 export function SavedContacts(props: Props) {
   const session = useCrmSession();
-  const [examples] = useState(localExamples);
+  // Webpack drops the entire demo when the local runner hasn't enabled it.
+  // Load synchronously so the contacts don't shift after the user starts reading.
+  const [history] = useState(() => {
+    if (process.env.CRM_CHAT_DEMO_ENABLED === "1") {
+      const demo: typeof import("../whatsapp/History") = require("../whatsapp/History");
+      return demo.demoHistory();
+    }
+  });
   async function save(change: ContactChange): Promise<ContactResult> {
     const { data } = await session.client.auth.getSession();
     if (!data.session || data.session.user.id !== session.staff.auth_user_id) {
@@ -58,9 +65,7 @@ export function SavedContacts(props: Props) {
       clearTimeout(timer);
     }
   }
-  return (
-    <ContactSection key={session.staff.id + props.event.id} {...props} examples={examples} save={save} />
-  );
+  return <ContactSection key={session.staff.id + props.event.id} {...props} history={history} save={save} />;
 }
 
 export function ContactSection({
@@ -71,9 +76,9 @@ export function ContactSection({
   onDraftChange,
   onEdit,
   historyAction,
-  examples = [],
+  history,
   save,
-}: Props & { examples?: readonly Example[]; save: (change: ContactChange) => Promise<ContactResult> }) {
+}: Props & { history?: ContactHistory; save: (change: ContactChange) => Promise<ContactResult> }) {
   const [editing, setEditing] = useState<{
     record: EventRecord;
     person?: ContactDraft | "add";
@@ -91,7 +96,7 @@ export function ContactSection({
       is_primary: c.is_primary,
     }),
   );
-  const history = historyFor(record, examples);
+  const preview = history?.(record);
   const person = editing?.person;
   useEffect(() => {
     if (!person) return;
@@ -127,9 +132,9 @@ export function ContactSection({
         </TextAction>
       }
     >
-      {history.size > 0 && <small>WhatsApp demo · Synthetic messages</small>}
+      {preview?.heading}
       <ContactList
-        history={history}
+        history={preview?.row}
         contacts={contacts}
         call={!stale && !editing?.conflict}
         action={historyAction && ((p) => historyAction(record.contacts.find((c) => c.id === p.key)!))}
