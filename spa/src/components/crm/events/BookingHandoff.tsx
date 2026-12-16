@@ -136,13 +136,7 @@ function Summary({ text }: { text: string }) {
     <>
       <h3>Booking summary</h3>
       {status === "failed" ? (
-        <TextAreaField
-          label="Summary for manual copy"
-          readOnly
-          rows={8}
-          value={text}
-          ref={selectSummary}
-        />
+        <TextAreaField label="Summary for manual copy" readOnly rows={8} value={text} ref={selectSummary} />
       ) : (
         <div className={s.summary}>{text}</div>
       )}

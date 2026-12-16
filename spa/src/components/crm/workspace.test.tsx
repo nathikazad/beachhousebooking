@@ -9,6 +9,7 @@ import { Workspace } from "./Workspace";
 import { getEvent, listActiveStaff, type EventRecord } from "../../utils/lib/crm/reads";
 import { listTimeline } from "../../utils/lib/crm/timeline";
 import { rememberPosition } from "./events/returnPosition";
+import { requestPhotos } from "./photos/requests";
 import { ModalVisibility } from "./ui/feedback";
 import { stubDialog } from "./ui/stubDialog";
 const { router, session } = vi.hoisted(() => ({
@@ -32,7 +33,7 @@ const { router, session } = vi.hoisted(() => ({
   },
 }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
-vi.mock("./photos/requests", () => ({ requestPhotos: async () => Response.json([]) }));
+vi.mock("./photos/requests", () => ({ requestPhotos: vi.fn(async () => Response.json([])) }));
 vi.mock("./session", () => ({ useCrmSession: () => session }));
 vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn() }));
 vi.mock("../../utils/lib/crm/timeline", async (original) => ({
@@ -599,4 +600,28 @@ it("waits for a fresh event after access retry even when the list version is unc
   await act(async () => pending.resolve({ ...record, revision: 2, stage: "lost" }));
   await screen.findByText(/no longer open/);
   expect(getEvent).toHaveBeenCalledTimes(3);
+});
+
+it("keeps both originals separate from a handoff and never copies a draft reference", async () => {
+  stubDialog();
+  vi.stubGlobal("URL", { createObjectURL: () => "blob:private-photo", revokeObjectURL: vi.fn() });
+  vi.mocked(requestPhotos).mockImplementation(async (_, params) =>
+    params.event
+      ? Response.json([{ draft_id: "private-scan", sides: ["front", "back"] }])
+      : new Response("private photo"),
+  );
+  vi.mocked(getEvent).mockResolvedValue(record);
+  render(<EventPage />);
+  await userEvent.click(await screen.findByText("View both"));
+  await screen.findByRole("img", { name: "Front of form" });
+  await userEvent.click(screen.getByRole("button", { name: "View back page" }));
+  await screen.findByRole("img", { name: "Back of form" });
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  const before = vi.mocked(requestPhotos).mock.calls.length;
+  await userEvent.click(screen.getByText("Prepare a hold in Booking"));
+  await screen.findByRole("link", { name: /Open Booking/ });
+  expect(screen.getByText(/Customer: Sample/).textContent).not.toMatch(/private|scan|blob:|photo/i);
+  expect(requestPhotos).toHaveBeenCalledTimes(before);
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.getByText("View both")).toBeTruthy();
 });

@@ -27,7 +27,13 @@ export function handoffSelection(
   const details = [...selected]
     .sort((a, b) => a.id.localeCompare(b.id))
     .map(({ id, name, event_date, start_time, end_time, guest_count, choices }) => [
-      id, name, event_date, start_time, end_time, guest_count, choices?.venues ?? [],
+      id,
+      name,
+      event_date,
+      start_time,
+      end_time,
+      guest_count,
+      choices?.venues ?? [],
     ]);
   const key = JSON.stringify([customer?.id, customer?.full_name, customer?.phone_e164, details]);
   return { customer, selected, key };
