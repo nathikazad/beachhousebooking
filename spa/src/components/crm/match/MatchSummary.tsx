@@ -1,4 +1,4 @@
-import { formatRupees, parseRupees } from "../../../utils/lib/crm/pricing";
+import { formatRupees, pricingAnswers, type PricingDraft } from "../../../utils/lib/crm/pricing";
 import React from "react";
 import {
   canUpdate,
@@ -100,18 +100,21 @@ export function IncomingFunctions({
   );
 }
 
-export function UpdateEffects({ budget }: { budget: string }) {
-  const incoming = parseRupees(budget, "budget_paise");
+export function UpdateEffects({ pricing }: { pricing: PricingDraft }) {
+  const { budget_paise, estimate_paise, next_promise } = pricingAnswers(pricing);
   return (
     <div className={s.effects}>
       <p>
         Updating adds functions, new contacts and follow-ups. The owner, primary contact, existing roles and
         original notes stay the same. Incoming roles and notes go into history.
       </p>
-      <strong>
-        Budget{incoming !== null && " (" + formatRupees(incoming) + ")"}, estimate and next step only fill
-        empty fields. Saved amounts, including ₹0, stay the same.
-      </strong>
+      {(budget_paise !== null || estimate_paise !== null || next_promise) && (
+        <strong>
+          Budget{budget_paise !== null && " (" + formatRupees(budget_paise) + ")"}, estimate
+          {estimate_paise !== null && " (" + formatRupees(estimate_paise) + ")"} and next step only fill empty
+          fields. Saved amounts, including ₹0, stay the same.
+        </strong>
+      )}
     </div>
   );
 }

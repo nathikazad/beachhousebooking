@@ -472,7 +472,9 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
     expect(screen.getByText("Wedding · Date unknown")).toBeTruthy();
     expect(screen.getByText(/owner, primary contact, existing roles and original notes stay/)).toBeTruthy();
     expect(screen.getByText(/Incoming roles and notes go into history/)).toBeTruthy();
-    expect(screen.getByText(/Budget \(₹0\), estimate and next step only fill empty fields/)).toBeTruthy();
+    expect(
+      screen.getByText(/Budget \(₹0\), estimate \(₹100\.05\) and next step only fill empty fields/),
+    ).toBeTruthy();
   }
   expectUpdate();
   fireEvent.click(button("Update existing event"));

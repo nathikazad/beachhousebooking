@@ -286,7 +286,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         matches={review}
         contacts={draft.contacts}
         functions={draft.functions}
-        budget={draft.budget}
+        pricing={draft}
         onBack={back}
         onCorrect={(key) => {
           edit("contact");
