@@ -10,6 +10,8 @@ daemon first. T3 Code's CLI must be available via `T3CODE_CLI_PATH` or
 1. Create a **Worktree** thread. Keep **Start from origin** on for independent
    features. T3 fetches the latest `origin/main`. For dependent work, commit
    the prerequisites and choose the local parent branch with that switch off.
+   If the remote branch lacks the worktree scripts, use a local `main`
+   containing the setup commits with **Start from origin** off.
 2. Wait for **Setup**. The first run downloads Docker images. Each checkout
    gets a separate npm install, database volume, signing key and network.
 3. Run **Dev** and open the printed login link. Use **9000000001** and
@@ -25,12 +27,14 @@ Run these equivalents from the repo root in a terminal.
 | --- | --- | --- |
 | Setup | `node scripts/worktree.mjs setup` | Install from the lockfile, apply migrations, start and seed the local database. |
 | Dev | `node scripts/worktree.mjs dev` | Ensure the database is ready and start Next in the foreground. |
-| Check | `node scripts/worktree.mjs check` | Run Vitest, TypeScript and Next lint. |
+| Check | `node scripts/worktree.mjs check` | Run lifecycle tests, Vitest, TypeScript and Next lint. |
 | Build | `node scripts/worktree.mjs build` | Check the production build locally. Next downloads Google Fonts. |
 | Stop | `node scripts/worktree.mjs stop` | Stop this checkout's app. Also runs on settle. |
 | Archive DB | `node scripts/worktree.mjs archive` | Stop the app, back up the database and remove its running services and data volume. |
 
-Stop Dev before reinstalling dependencies. Dev uses a stable port derived
+Stop Dev before reinstalling dependencies. Setup, Dev startup, Stop and Archive DB
+lock only the current checkout. If a command reports that setup or cleanup
+is in progress, retry after it finishes. Dev uses a stable port derived
 from the checkout path. If busy, use `WORKTREE_PORT=18234 node scripts/worktree.mjs dev`
 with a free port. For a disconnected UI without sign-in, append `--offline`.
 Keep `spa/node_modules`, `spa/.next-dev`, `spa/.next` and `.worktree/` private
@@ -57,7 +61,8 @@ hook, so the setup script starts a background process that checks the T3 CLI
 every 30 seconds. It waits for an explicit archive and for other active
 threads using the same checkout to finish. It writes a PostgreSQL custom
 dump, reads it back with `pg_restore`, then removes the worktree's containers,
-network and volume. A failed backup leaves the volume intact. Other
+network and volume. The watcher checks ownership again before removing data.
+A failed backup leaves the volume intact and the watcher retries. Other
 worktrees stay online.
 
 Dumps live outside the checkout, in the Git common directory under

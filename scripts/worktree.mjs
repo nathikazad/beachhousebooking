@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { existsSync, lstatSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { resolve } from "node:path";
-import { database } from "./worktree-db.mjs";
+import { database, withLifecycleLock } from "./worktree-db.mjs";
 import { monitor, watchArchive } from "./worktree-archive.mjs";
 
 process.chdir(resolve(import.meta.dirname, ".."));
@@ -44,12 +44,22 @@ function run(command, ...args) {
   if (result.status !== 0) process.exitCode = result.status ?? 1;
 }
 
-async function dev() {
+async function launchDev() {
   if (existsSync(socket)) throw Error("A server already owns this checkout. Run Stop first.");
   if (!existsSync("spa/node_modules/next/dist/bin/next")) throw Error("Run Setup first.");
   const env = appEnvironment();
-  if (option !== "--offline") Object.assign(env, startDatabase());
-  else console.log("Database and sign-in disabled.");
+  const reservation = createServer(client => client.destroy());
+  try {
+    reservation.listen(port, host);
+    await once(reservation, "listening");
+    if (option !== "--offline") Object.assign(env, startDatabase());
+    else console.log("Database and sign-in disabled.");
+  } catch (error) {
+    if (error.code === "EADDRINUSE") throw Error(`Port ${port} is busy. Set WORKTREE_PORT to a free port.`);
+    throw error;
+  } finally {
+    reservation.close();
+  }
 
   // A relative Unix socket is exclusive to this checkout, even on long paths.
   // Only the parent that started Next can stop it. Never kill a PID by port.
@@ -71,14 +81,17 @@ async function dev() {
       child.once("exit", () => client.end());
     });
     console.log(`Starting ${origin}/login (set WORKTREE_PORT if busy)`);
-    const [code] = await once(child, "exit");
-    process.exitCode = code ?? 1;
-  } finally {
+    return { exited: once(child, "exit").finally(() => control.close()) };
+  } catch (error) {
     control.close();
+    throw error;
   }
 }
 
 async function stop() {
+  if (lstatSync(".worktree", { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw Error("Refusing to stop a server through a shared .worktree directory.");
+  }
   if (!existsSync(socket)) return console.log("No worktree server running.");
   const client = connect(socket);
   try {
@@ -97,32 +110,39 @@ function startDatabase() {
 }
 
 async function main() {
-  const archive = async () => {
+  const archive = canRemove => withLifecycleLock(db.dir, async () => {
+    if (canRemove && !canRemove()) return false;
     await stop();
-    db.archive();
-  };
-  if (action === "watch-archive") return monitor(db, archive);
+    return db.archive(canRemove);
+  });
+  if (action === "watch-archive") return monitor(db, archive, option, process.argv[4]);
   for (const path of [".worktree", "spa/node_modules", "spa/.next", "spa/.next-dev"]) {
     if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
       throw Error(`Refusing shared output or dependencies at ${path}.`);
     }
   }
-  if (action === "stop") return stop();
+  if (action === "stop") return withLifecycleLock(db.dir, stop);
   if (action === "archive") return archive();
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid WORKTREE_PORT");
   mkdirSync(".worktree", { recursive: true, mode: 0o700 });
   switch (action) {
     case "setup":
-      if (existsSync(socket)) throw Error("Stop this worktree's server before reinstalling.");
-      run("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund");
-      if (!process.exitCode) {
-        startDatabase();
-        console.log("Local database ready. Run Dev to start the app.");
-      }
+      return withLifecycleLock(db.dir, () => {
+        if (existsSync(socket)) throw Error("Stop this worktree's server before reinstalling.");
+        run("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund");
+        if (!process.exitCode) {
+          startDatabase();
+          console.log("Local database ready. Run Dev to start the app.");
+        }
+      });
+    case "dev": {
+      const { exited } = await withLifecycleLock(db.dir, launchDev);
+      const [code] = await exited;
+      process.exitCode = code ?? 1;
       break;
-    case "dev":
-      return dev();
+    }
     case "check":
+      run(process.execPath, "--test", "../scripts/worktree.test.mjs");
       run("npm", "test");
       run(process.execPath, "node_modules/typescript/bin/tsc", "--noEmit");
       run("npm", "run", "lint");

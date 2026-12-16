@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
 import { mutateBookingState } from "../src/utils/lib/booking";
 import { defaultForm, Property } from "../src/utils/lib/bookingType";
+import type { QueryExecutor } from "../src/utils/lib/helper";
 
 // Intentionally public fixtures for the loopback-only stack.
 const phone = "+919000000001";
@@ -14,12 +16,26 @@ const samples = [
   ["Demo Dev", Property.MeadowLane, "Preconfirmed", 12, 15000],
 ] as const;
 
+// Compose can report a healthy gateway while Auth is still migrating.
+async function waitForService(endpoint: string) {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const response = await fetch(endpoint, {
+      signal: AbortSignal.timeout(1500), redirect: "error",
+    }).catch(() => null);
+    await response?.body?.cancel();
+    if (response?.ok) return;
+    await sleep(500);
+  }
+  throw Error(`Local service unavailable at ${endpoint}`);
+}
+
 async function seed() {
   const { api, url, service, anon, id } = JSON.parse(readFileSync(0, "utf8"));
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(api) ||
       !/^postgresql:\/\/postgres:[a-f0-9]{64}@127\.0\.0\.1:\d+\/postgres$/.test(url)) {
     throw Error("The worktree seed requires local Docker endpoints.");
   }
+  await Promise.all(["auth/v1/health", "rest/v1/"].map(route => waitForService(`${api}/${route}`)));
   const db = new Client({ connectionString: url });
   await db.connect();
   try {
@@ -42,6 +58,16 @@ async function seed() {
       }
       const { data, error } = await client.auth.signInWithPassword({ phone, password });
       if (error) throw error;
+      // createBooking owns a transaction. Use a savepoint for each booking
+      // so only the outer COMMIT can publish the samples and their marker.
+      const commands = new Map([
+        ["BEGIN", "SAVEPOINT sample"],
+        ["COMMIT", "RELEASE SAVEPOINT sample"],
+        ["ROLLBACK", "ROLLBACK TO SAVEPOINT sample"],
+      ]);
+      const executor: QueryExecutor = {
+        query: (sql, params) => db.query(commands.get(sql) ?? sql, params),
+      };
       const date = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString();
       for (const [index, [name, property, status, days, total]] of Array.from(samples.entries())) {
         const paid = status === "Confirmed" ? total / 2 : 0;
@@ -51,12 +77,12 @@ async function seed() {
           startDateTime: date(days), endDateTime: date(days + 1),
           costs: [{ name: "Stay", property, amount: total }], totalCost: total,
           paid, payments: paid ? [{ amount: paid, paymentMethod: "Cash", dateTime: date(0) }] : [],
-        }, { id: data.user.id, displayName }, { executor: db });
+        }, { id: data.user.id, displayName }, { executor });
       }
       await client.auth.signOut({ scope: "local" });
-      console.log("Created the local test login and four sample bookings.");
     }
     await db.query("COMMIT");
+    if (marker.rowCount) console.log("Created the local test login and four sample bookings.");
   } finally {
     await db.end(); // Closing also rolls back an incomplete seed.
   }

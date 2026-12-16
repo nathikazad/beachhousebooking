@@ -5,6 +5,25 @@ import {
   readdirSync, renameSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+// Use a local file lock that the OS releases even after a crash. The SQLite
+// file holds no data. Only this worktree's lifecycle operations contend.
+export async function withLifecycleLock(dir, operation) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const lock = new DatabaseSync(join(dir, "lifecycle.sqlite"));
+  try {
+    try {
+      lock.exec("BEGIN IMMEDIATE");
+    } catch (error) {
+      if (error.errcode === 5) throw Error("Worktree setup or cleanup in progress. Retry shortly.");
+      throw error;
+    }
+    return await operation();
+  } finally {
+    lock.close();
+  }
+}
 
 // Keep private runtime state outside the checkout. T3 can remove the folder
 // before an archive finishes. Never use credentials from a checked-out .env.
@@ -88,7 +107,7 @@ export function database(id, origin) {
       JWT_SECRET: env.LOCAL_JWT_SECRET, DATABASE_URL: url, DATABASE_POOLER_URL: url };
   }
 
-  function archive() {
+  function archive(canRemove) {
     if (!existsSync(state)) return;
     connect();
     const volume = project + "_data";
@@ -118,8 +137,11 @@ export function database(id, origin) {
       throw error;
     }
     console.log("Saved", path);
+    // The user can reopen the thread while pg_dump is running.
+    if (canRemove && !canRemove()) return false;
     compose(["down", "--volumes"]);
     unlinkSync(state);
+    return true;
   }
   return { start, archive, dir, state };
 }

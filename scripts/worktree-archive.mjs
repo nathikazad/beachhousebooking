@@ -17,9 +17,14 @@ function thread(...args) {
 const show = id => thread("show", id, "--messages", "0").thread;
 
 export function watchArchive(db) {
-  if (!process.env.T3CODE_WORKTREE_PATH || !process.env.T3CODE_PROJECT_ROOT) return;
-  const owner = thread("list", "--project", process.env.T3CODE_PROJECT_ROOT)
-    .find(t => show(t.threadId)?.worktreePath === checkout);
+  // Agent commands can have only a thread ID. Project actions also supply paths.
+  const { T3CODE_THREAD_ID, T3CODE_WORKTREE_PATH, T3CODE_PROJECT_ROOT } = process.env;
+  let owner = T3CODE_THREAD_ID && show(T3CODE_THREAD_ID);
+  if (!owner || owner.archived || owner.worktreePath !== checkout) {
+    if (!T3CODE_WORKTREE_PATH || !T3CODE_PROJECT_ROOT) return;
+    owner = thread("list", "--project", T3CODE_PROJECT_ROOT)
+      .find(t => show(t.threadId)?.worktreePath === checkout);
+  }
   if (!owner) throw Error("Cannot identify this T3 worktree for automatic database cleanup.");
   const generation = randomUUID();
   const log = openSync(join(db.dir, "archive.log"), "a", 0o600);
@@ -32,27 +37,31 @@ export function watchArchive(db) {
   closeSync(log);
 }
 
-export async function monitor(db, cleanup) {
-  const [, , , id, generation] = process.argv;
+export async function monitor(db, cleanup, id, generation, pause = sleep) {
   process.chdir(db.dir);
-  const current = () => existsSync(db.state) && readFileSync("watch", "utf8") === generation;
+  const current = () => existsSync(db.state) && readFileSync(join(db.dir, "watch"), "utf8") === generation;
+  function canRemove() {
+    if (!current()) return false;
+    const owner = show(id);
+    if (!owner.archived || (owner.worktreePath && owner.worktreePath !== checkout)) return false;
+    // Another thread may have adopted the same checkout.
+    const active = thread("list", "--project", owner.projectId);
+    return !active.some(t => show(t.threadId)?.worktreePath === checkout);
+  }
   console.log("Watching", checkout, "for archive");
-  while (current()) {
+  for (;;) {
     try {
-      const owner = show(id);
-      if (owner.archived && (!owner.worktreePath || owner.worktreePath === checkout)) {
-        // Another thread may have adopted the same checkout.
-        const active = thread("list", "--project", owner.projectId);
-        if (!active.some(t => show(t.threadId)?.worktreePath === checkout) && current()) {
-          if (existsSync(checkout)) process.chdir(checkout);
-          await cleanup();
-          return;
-        }
+      if (!current()) return;
+      if (show(id).archived) {
+        if (existsSync(checkout)) process.chdir(checkout);
+        if (await cleanup(canRemove)) return;
       }
     } catch (error) {
       // A T3 or Docker outage must never be interpreted as an archive.
       console.error(new Date().toISOString(), error.message.split("\n")[0]);
+    } finally {
+      process.chdir(db.dir);
     }
-    await sleep(30000);
+    await pause(30000);
   }
 }

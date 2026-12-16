@@ -5,7 +5,7 @@
     {
       "name": "Setup",
       "icon": "configure",
-      "command": "if [ -f scripts/worktree.mjs ]; then node scripts/worktree.mjs setup; else echo 'Worktree tools missing on this branch. Use the latest main.'; fi",
+      "command": "if [ -f scripts/worktree-archive.mjs ] && [ -f scripts/worktree.mjs ]; then node scripts/worktree.mjs setup; else echo 'This branch lacks database setup. Choose a base that includes the worktree scripts.'; false; fi",
       "runOnWorktreeCreate": true,
       "async": false
     },
