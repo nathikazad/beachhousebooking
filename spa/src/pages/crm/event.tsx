@@ -1,3 +1,4 @@
+import { QuoteOutcomeSheet, LostDecision, LossToast } from "../../components/crm/outcomes";
 import { MarkQuoteSent, dismissSentQuote } from "../../components/crm/quote-sent";
 import { SiteVisits, dismissVisitDialog, useVisitHistory } from "../../components/crm/visits";
 import { ModalVisibility } from "../../components/crm/ui/feedback";
@@ -90,7 +91,8 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const [handoff, setHandoff] = useState<"open" | "suspended">();
   const [contactDraft, setContactDraft] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
-  const [section, setSection] = useState<EditableSection>();
+  const [section, setSection] = useState<EditableSection | "loss">();
+  const [lost, setLost] = useState(false);
   const [refresh, setRefresh] = useState<"ready" | "loading" | "failed">("ready");
   const [confirmed, setConfirmed] = useState(false);
   const pricingDirty = useRef(false);
@@ -245,7 +247,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       }
       if (section) {
         if (!dismissQuoteDialog() && !editing.current) {
-          if (section === "pricing") reloadSection();
+          if (section === "pricing" || section === "loss") reloadSection();
           else setSection(undefined);
         }
         history.forward();
@@ -333,6 +335,14 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   return (
     <EventDetailsScreen
       titleRef={heading}
+      outcomeDisabled={draft !== null || refresh !== "ready"}
+      onOutcome={isOpenStage(record.stage) ? (e) => {
+        trigger.current = e.currentTarget;
+        setLost(false);
+        setConfirmed(false);
+        setSaved(false);
+        setSection("loss");
+      } : undefined}
       event={record}
       owner={eventStaff(record)(record.owner_staff_id)}
       indicators={{
@@ -359,6 +369,21 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           <p>{confirmed && "Changes saved. "}Couldn’t refresh. Showing the previous record.</p>
           <Button onClick={reloadSection}>Try again</Button>
         </div>
+      )}
+      <LossToast saved={lost} />
+      {record.stage === "lost" && record.loss && <LostDecision loss={record.loss} />}
+      {section === "loss" && (
+        <QuoteOutcomeSheet
+          event={record}
+          onDismiss={() => setSection(undefined)}
+          onPending={(value) => {
+            editing.current = value;
+          }}
+          onChanged={(committed) => {
+            setLost(committed);
+            refreshAfterEdit(committed);
+          }}
+        />
       )}
       <SavedEventSummary
         event={record}
@@ -471,7 +496,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           }}
         />
       )}
-      {section && section !== "pricing" && (
+      {section && section !== "pricing" && section !== "loss" && (
         <SectionEditor
           key={section}
           section={section}

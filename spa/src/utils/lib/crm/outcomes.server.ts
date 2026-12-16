@@ -5,7 +5,7 @@ function stale(): never {
   throw Object.assign(new Error("Reload the event"), { code: "CR003" });
 }
 
-export function markEventLost(token: string, input: unknown) {
+export async function markEventLost(token: string, input: unknown) {
   const command = parseLoss(input);
   const { event_id, revision, request_id, quote_id, decision, reason, note } = command;
   return asStaff(token, async (db) => {

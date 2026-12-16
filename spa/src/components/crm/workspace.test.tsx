@@ -1103,3 +1103,88 @@ it("returns from a Booking handoff to the filtered search and its selected event
   screen.getByText("1 matching event");
   screen.getByRole("button", { name: "Filters, 1 selected" });
 });
+
+it("keeps a negotiation open, retries the exact loss once and refreshes without another write", async () => {
+  stubDialog();
+  const user = userEvent.setup();
+  const sent = { ...record, stage: "quote_sent", estimate_paise: 818100,
+    sentPrice: { id: crypto.randomUUID(), amount_paise: 0, gst: "extra" as const } };
+  vi.mocked(getEvent).mockResolvedValueOnce(sent).mockRejectedValueOnce(Error("offline")).mockResolvedValue({
+    ...sent, stage: "lost", revision: 2, follow_ups: [],
+    loss: { kind: "quote_declined", reason: "Other", note: "Plans changed",
+      occurred_at: "2026-12-17T11:15Z", actor: { display_name: "Rep" }, amount_paise: 0, gst: "extra" },
+  });
+  const fetch = vi.fn().mockRejectedValueOnce(Error("timeout")).mockResolvedValueOnce(Response.json({ id: "saved" }));
+  vi.stubGlobal("fetch", fetch);
+  render(<EventPage />);
+  const stage = await screen.findByRole("button", { name: "Quote sent" });
+  await user.click(stage);
+  expect(screen.getByText("Sample · ₹0 · Plus GST")).toBeTruthy();
+  await user.click(screen.getByText("Cancel"));
+  expect(document.activeElement).toBe(stage);
+  await user.click(stage);
+  await user.click(screen.getByText("No response"));
+  expect(screen.queryByRole("radio")).toBeNull();
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+
+  await user.click(stage);
+  await user.click(screen.getByText("Quote declined"));
+  const submit = screen.getByRole("button", { name: "Mark as lost" }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  expect(screen.getAllByRole("radio")).toHaveLength(5);
+  await user.click(screen.getByRole("radio", { name: "Other" }));
+  const note = screen.getByLabelText("Reason · Required");
+  await user.type(note, "   ");
+  expect(submit.disabled).toBe(true);
+  await user.type(note, "Plans changed");
+  await user.dblClick(submit);
+  const retry = await screen.findByText("Retry save");
+  expect(fetch).toHaveBeenCalledOnce();
+  expect((note as HTMLTextAreaElement).disabled).toBe(true);
+  await user.click(retry);
+  await screen.findByText(/Changes saved.*Couldn’t refresh/);
+  await user.click(screen.getByText("Try again"));
+  const card = within(await screen.findByRole("region", { name: "Loss details" }));
+  expect(card.getByText("Plans changed")).toBeTruthy();
+  expect(card.getByText("Offered · ₹0 · Plus GST")).toBeTruthy();
+  expect(card.getByText(/Rep · 17 Dec 2026 · 4:45 pm/)).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch.mock.calls[0][1].body).toBe(fetch.mock.calls[1][1].body);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+    event_id: sent.id, revision: 1, request_id: expect.any(String), quote_id: sent.sentPrice.id,
+    decision: "declined", reason: "Other", note: "Plans changed",
+  });
+});
+
+it("uses inquiry wording, discards the draft on Back and blocks duplicate taps on No response", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValue({ ...record, estimate_paise: 500000 });
+  let finish!: (result: Response) => void;
+  const fetch = vi.fn().mockImplementation(() => new Promise<Response>((resolve) => { finish = resolve; }));
+  vi.stubGlobal("fetch", fetch);
+  render(<EventPage />);
+  const stage = await screen.findByRole("button", { name: "New" });
+  fireEvent.click(stage);
+  expect(screen.queryByText("Quote declined")).toBeNull();
+  fireEvent.click(screen.getByText("Inquiry declined"));
+  fireEvent.click(screen.getByRole("radio", { name: "Date unavailable" }));
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  act(() => { router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm" }); });
+  expect(forward).toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  await waitFor(() => expect(stage.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(stage);
+  fireEvent.click(screen.getByText("No response"));
+  const submit = screen.getByText("Mark as lost");
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  expect(JSON.parse(vi.mocked(fetch).mock.calls[0][1].body)).toMatchObject({
+    quote_id: null, decision: "no_response", reason: null, note: null,
+  });
+  await act(async () => finish(Response.json({ kind: "stale" }, { status: 409 })));
+  await screen.findByText("Reload event");
+  expect(screen.queryByText("Mark as lost")).toBeNull();
+});
