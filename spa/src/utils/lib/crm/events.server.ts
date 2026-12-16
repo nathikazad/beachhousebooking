@@ -1,13 +1,11 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { QueryExecutor, withTransaction } from "../helper";
-import { parseCompletion, parseEvent, parseNotes, parsePricingEdit, SaveResult } from "./contracts";
+import { parseEvent, parseNotes, parsePricingEdit, SaveResult } from "./contracts";
 import { applyInquiryPricing } from "./pricing.server";
 
 type Failure =
   | { kind: "invalid"; path?: string }
-  | {
-      kind: "denied" | "changed_retry" | "stale" | "needs_follow_up" | "retry" | "unexpected";
-    };
+  | { kind: "denied" | "changed_retry" | "stale" | "needs_follow_up" | "retry" | "unexpected" };
 
 export const crmErrorStatus: Record<Failure["kind"], number> = {
   invalid: 400,
@@ -121,24 +119,5 @@ export async function editNotes(
       edit.notes,
     ]);
     return result.rows[0].revision;
-  });
-}
-
-export async function completeFollowUp(
-  token: string,
-  eventId: string,
-  workId: string,
-  next?: unknown,
-): Promise<{ next_id: string | null; revision: number }> {
-  const command = parseCompletion(eventId, workId, next);
-  return asStaff(token, async (db) => {
-    const result = await db.query("select crm_private.complete_follow_up($1,$2,$3) as next_id", [
-      command.eventId,
-      command.workId,
-      command.next,
-    ]);
-    // Read before releasing the event lock so this revision belongs to our change.
-    const event = await db.query("select revision from public.crm_events where id=$1", [command.eventId]);
-    return { next_id: result.rows[0].next_id, revision: event.rows[0].revision };
   });
 }

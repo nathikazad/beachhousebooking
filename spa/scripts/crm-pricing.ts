@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseEvent, type CreateEvent } from "../src/utils/lib/crm/contracts";
 import { asStaff, createEvent, editNotes, editPricing } from "../src/utils/lib/crm/events.server";
+import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { getEvent } from "../src/utils/lib/crm/reads";
 import { checkInquiry, saveInquiry, saveMatchedInquiry } from "../src/utils/lib/crm/matching.server";
@@ -222,5 +223,29 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
   const cleared = await readMatched();
   assert.deepEqual(await saveInquiry(b.token, update), { ...added, replayed: true });
   assert.deepEqual(await readMatched(), cleared);
+  // A follow-up receipt belongs to its own write. A retry must not advance
+  // pricing or restore the old event revision after a later edit.
+  assert(cleared);
+  const reminder = {
+    request_id: randomUUID(),
+    revision: cleared.revision,
+    operation: "add",
+    event_id: cleared.id,
+    item: {
+      assignee_staff_id: a.staff.id,
+      recipient_contact_id: cleared.contacts[0].id,
+      action: "call",
+      due_at: "2027-01-05T12:00+05:30",
+      note: "Call about catering",
+    },
+  };
+  assert.deepEqual(await changeFollowUp(a.token, reminder), { revision: 5 });
+  const price = { ...edit, eventId: cleared.id, revision: 5 };
+  assert.equal(await editPricing(b.token, price), 6);
+  const priced = await readMatched();
+  assert(priced && priced.follow_ups.length === cleared.follow_ups.length + 1);
+  assert.deepEqual(await changeFollowUp(a.token, reminder), { revision: 5 });
+  await assert.rejects(editPricing(b.token, price), { code: "CR003" });
+  assert.deepEqual(await readMatched(), priced);
   console.log("Pricing create, matched append, replay, access, rollback, edit contention and clear passed");
 }

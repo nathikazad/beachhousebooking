@@ -1,4 +1,5 @@
 import { pricingIntegration } from "./crm-pricing";
+import { testFollowUps, verifyIntakeFollowUps } from "./crm-follow-ups";
 import { saveInquiry } from "../src/utils/lib/crm/matching.server";
 import { verifyMatches } from "./crm-matching";
 import { createSampleCall } from "./crm-call";
@@ -16,9 +17,10 @@ import {
   findPeopleByPhone,
   getEvent,
 } from "../src/utils/lib/crm/reads";
-import { asStaff, createEvent, editNotes, completeFollowUp } from "../src/utils/lib/crm/events.server";
+import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
+import { asStaff, createEvent, editNotes } from "../src/utils/lib/crm/events.server";
 import { CreateEvent, parseEvent } from "../src/utils/lib/crm/contracts";
-import { listReminders } from "../src/utils/lib/crm/workspace";
+import { listReminders } from "../src/utils/lib/crm/today";
 import { localPassword, staffFixtures } from "./crm-fixtures";
 
 const browser = () =>
@@ -26,7 +28,7 @@ const browser = () =>
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-async function login(phone: string) {
+export async function login(phone: string) {
   const client = browser();
   const { data, error } = await client.auth.signInWithPassword({ phone, password: localPassword });
   if (error) throw error;
@@ -35,13 +37,14 @@ async function login(phone: string) {
 
 // Hold the first transaction open until Postgres confirms the second is blocked.
 // This distinguishes a real race from two calls that happened to run in order.
-async function race(
+export async function race(
   subject: string,
   sql: string,
   first: unknown[],
   second: unknown[],
   secondSql = sql,
   whileBlocked?: (holder: Client) => Promise<void>,
+  secondSubject = subject,
 ) {
   const [a, b] = [0, 1].map(() => new Client({ connectionString: process.env.DATABASE_URL }));
   try {
@@ -49,7 +52,9 @@ async function race(
       await db.connect();
       await db.query("begin");
       await db.query("set local statement_timeout='8s'");
-      await db.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: subject })]);
+      await db.query("select set_config('request.jwt.claims',$1,true)", [
+        JSON.stringify({ sub: db === b ? secondSubject : subject }),
+      ]);
     }
     const pid = (await b.query("select pg_backend_pid() as pid")).rows[0].pid;
     const one = await a.query(sql, first);
@@ -228,12 +233,12 @@ export async function integration(db: Client) {
     assert.equal(events[0].owner.display_name, a.staff.display_name);
     assert.equal(events[0].functions[0].event_date, "2027-02-12");
   }
-  assert.deepEqual(await listReminders(a.client, a.staff.id, "2026-12-17"), []);
-  const today = await listReminders(a.client, a.staff.id, "2026-12-18");
+  assert.deepEqual(await listReminders(a.client, a.staff.id, new Date("2026-12-17T00:00:00+05:30")), []);
+  const today = await listReminders(a.client, a.staff.id, new Date("2026-12-18T00:00:00+05:30"));
   assert.equal(today[0].recipient.person.full_name, "Demo Bride");
   assert.equal(today[0].event.functions.length, 2);
   assert.deepEqual((await outsider.client.from("crm_events").select("id")).data, []);
-  assert.deepEqual(await listReminders(outsider.client, a.staff.id, "2026-12-19"), []);
+  assert.deepEqual(await listReminders(outsider.client, a.staff.id, new Date("2026-12-19T00:00:00+05:30")), []);
   await assert.rejects(listTimeline(browser(), a.staff.id), { code: "42501" });
   await assert.rejects(editNotes("", id, 1, "Denied"), { code: "42501" });
   await assert.rejects(editNotes(outsider.token, id, 1, "Denied"), { code: "42501" });
@@ -292,8 +297,17 @@ export async function integration(db: Client) {
   await assert.rejects(editNotes(a.token, id, 1, "Stale"), { code: "CR003" });
   assert.equal(await editNotes(a.token, id, 2, "Checked"), 3);
   await assert.rejects(editNotes(b.token, id, 3, undefined as unknown as string), { code: "invalid_input" });
-  const completed = await completeFollowUp(b.token, id, record.follow_ups[0].id, null);
-  assert.deepEqual(completed, { next_id: null, revision: 4 });
+  const complete = (work_id: string, revision: number) =>
+    changeFollowUp(b.token, {
+      event_id: id,
+      work_id,
+      revision,
+      operation: "complete",
+      item: null,
+      request_id: randomUUID(),
+    });
+  const completed = await complete(record.follow_ups[0].id, 3);
+  assert.deepEqual(completed, { revision: 4 });
   const updated = await getEvent(a.client, id);
   assert(updated);
   assert.equal(updated.notes, "Checked");
@@ -315,7 +329,7 @@ export async function integration(db: Client) {
   assert.equal(updated.updated_by, b.staff.id);
   assert.equal(updated.follow_ups[0].completed_by, b.staff.id);
   assert.deepEqual(updated.follow_ups[1], record.follow_ups[1]);
-  await assert.rejects(completeFollowUp(b.token, id, record.follow_ups[1].id), { code: "CR001" });
+  await assert.rejects(complete(record.follow_ups[1].id, 5), { code: "CR001" });
   console.log("Auth, REST access, retry, cross-owner edits and reload passed");
 
   const reuse = (person: string) => ({
@@ -394,6 +408,7 @@ export async function integration(db: Client) {
   assert.equal(final.follow_ups.filter((f) => !f.completed_at).length, 1);
   await contactRaces(a.staff.auth_user_id, a.client, final, record.contacts[0].person_id);
   await pricingIntegration(a, b, outsider, race);
+  await testFollowUps(db, race, a, b, outsider, input);
   await verifyMatches(a, b, outsider, a.staff.auth_user_id, input);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
@@ -510,7 +525,8 @@ export async function integration(db: Client) {
   assert.equal(afterCompletion?.notes, eventNotes);
   assert.equal(afterCompletion?.bride_name, inquiry.bride_name);
   console.log("Scoped section edits, stale writers, shared identity and timeline refresh passed");
-  await createSampleCall(b.client, a.token, a.staff.id, b.staff.id);
+  const sampleId = await createSampleCall(b.client, a.token, a.staff.id, b.staff.id);
+  await verifyIntakeFollowUps(a, b, sampleId);
   assert.deepEqual(await bookings(), before);
   console.log("Overlapping saves, last two completions and unchanged Booking rows passed");
 }

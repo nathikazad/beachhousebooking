@@ -1,6 +1,7 @@
 import { PricingSummary } from "../../components/crm/pricing/PricingFields";
 import { SavedPricing } from "../../components/crm/pricing/SavedPricing";
 import { effectiveEstimate } from "../../utils/lib/crm/pricing";
+import { NextSteps } from "../../components/crm/follow-ups";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
 import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
 import { saveSection } from "../../components/crm/events/save";
@@ -220,6 +221,11 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       setPending(false);
     }
   }
+  function refreshAfterEdit(committed: boolean) {
+    setConfirmed(committed);
+    setSaved(false);
+    reloadSection();
+  }
   const edit = (key: EditableSection) => (
     <TextAction
       aria-label={key === "pricing" ? "Edit budget and quote" : "Edit " + key}
@@ -261,11 +267,14 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
             showNotes={false}
           />
         }
-        actions={{
-          contact: edit("contact"),
-          inquiry: edit("inquiry"),
-          function: edit("function"),
-        }}
+        nextSteps={
+          <NextSteps
+            event={record}
+            disabled={draft !== null || refresh !== "ready"}
+            onChanged={refreshAfterEdit}
+          />
+        }
+        actions={{ contact: edit("contact"), inquiry: edit("inquiry"), function: edit("function") }}
       />
       {section === "pricing" && (
         <SavedPricing
@@ -274,10 +283,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           subject={staff.auth_user_id}
           recheck={recheck}
           onDismiss={() => setSection(undefined)}
-          onChanged={(committed) => {
-            setConfirmed(committed);
-            reloadSection();
-          }}
+          onChanged={refreshAfterEdit}
           onPending={(value) => {
             editing.current = value;
           }}
