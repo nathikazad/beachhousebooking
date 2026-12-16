@@ -112,16 +112,15 @@ export const replacementSchema = object({
   .required();
 export type Replacement = InferType<typeof replacementSchema>;
 
-const functionSchema = object({
+const functionFields = {
   name: label,
   event_date: date,
   start_time: time,
   end_time: time,
   guest_count: number().integer().min(0).max(2147483647).nullable(),
   notes: optional,
-})
-  .noUnknown()
-  .required();
+};
+const functionSchema = object(functionFields).noUnknown().required();
 
 export type FunctionInput = InferType<typeof functionSchema>;
 
@@ -162,7 +161,14 @@ export function parseFunctionChange(input: unknown): FunctionChange {
   if (action !== "add" && action !== "edit" && action !== "delete" && action !== "restore") {
     throw new CrmInputError("action");
   }
-  return validate(changes[action], input);
+  const command = validate(changes[action], input);
+  // An omitted field in a replacement must not silently erase a saved answer.
+  if (command.action === "edit") {
+    for (const key of Object.keys(functionFields)) {
+      if (!Object.hasOwn(command.value, key)) throw new CrmInputError("value." + key);
+    }
+  }
+  return command;
 }
 
 const createSchema = object({

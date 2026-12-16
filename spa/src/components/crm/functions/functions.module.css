@@ -1,0 +1,126 @@
+.list,
+.list ol,
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.list h2 {
+  font-size: var(--crm-heading);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.list ol {
+  list-style: none;
+  padding: 0;
+}
+.card {
+  border: 1px solid var(--crm-border);
+  border-radius: 14px;
+  padding: 8px 16px 15px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  font-size: 14px;
+}
+.title,
+.details,
+.card p,
+.title button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.title h3 {
+  flex: 1;
+  font-weight: 610;
+  font-size: 17px;
+  letter-spacing: -0.025em;
+}
+.title span {
+  background: var(--crm-tint);
+  color: var(--crm-active);
+  font-weight: 600;
+  border-radius: 7px;
+  min-width: 24px;
+  text-align: center;
+  padding: 2px;
+}
+.title button {
+  gap: 5px;
+  flex: none;
+}
+.card p {
+  align-items: flex-start;
+}
+.card svg {
+  width: 16px;
+  height: 16px;
+  color: var(--crm-muted);
+}
+.card button svg {
+  width: 14px;
+  height: 14px;
+  color: inherit;
+}
+.details {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.note {
+  color: var(--crm-muted);
+  white-space: pre-wrap;
+  padding-left: 26px;
+}
+.editor {
+  margin: auto;
+  width: 100%;
+  max-width: 560px;
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  background: var(--crm-paper);
+  color: inherit;
+}
+.editor::backdrop {
+  background: var(--crm-paper);
+}
+.fields {
+  gap: var(--crm-gap);
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.pair,
+.times,
+.confirm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--crm-gap);
+}
+.pair {
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+}
+.fields input {
+  width: 100%;
+}
+.confirm {
+  margin-top: var(--crm-md);
+}
+.error {
+  color: var(--crm-danger);
+  font-size: 14px;
+}
+.context {
+  color: var(--crm-muted);
+}
+@media (min-width: 490px) {
+  .times {
+    grid-template-columns: 1.2fr 1fr 1fr;
+  }
+}
+@media (max-width: 489px) {
+  .times > :first-child {
+    grid-column: 1 / -1;
+  }
+}
