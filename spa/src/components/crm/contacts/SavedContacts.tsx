@@ -1,3 +1,4 @@
+import { actionLabel } from "../../../utils/lib/crm/labels";
 import React, { ReactNode, useState } from "react";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import type { ContactChange, ContactResult } from "../../../utils/lib/crm/contacts";
@@ -10,8 +11,8 @@ import { ContactEditor } from "./ContactEditor";
 type Props = {
   event: EventRecord;
   disabled?: boolean;
-  onEdit?: (trigger: HTMLButtonElement)=>void;
-  onChanged: (saved?:boolean) => void | Promise<void>;
+  onEdit?: (trigger: HTMLButtonElement) => void;
+  onChanged: (saved?: boolean) => void | Promise<void>;
   historyAction?: (contact: EventRecord["contacts"][number]) => ReactNode;
 };
 
@@ -54,7 +55,9 @@ export function SavedContacts(props: Props) {
 export function ContactSection({
   event,
   onChanged,
-  disabled, onEdit, historyAction,
+  disabled,
+  onEdit,
+  historyAction,
   save,
 }: Props & { save: (change: ContactChange) => Promise<ContactResult> }) {
   const [editing, setEditing] = useState<{ record: EventRecord; person?: ContactDraft | "add" }>();
@@ -77,19 +80,26 @@ export function ContactSection({
           .filter((f) => !f.completed_at && f.recipient_contact_id === person.key)
           .map((f, i) => ({
             key: f.id,
-            label: `${i + 1}. ${f.action.replace("_", " ")} · ${when.format(new Date(f.due_at))} IST${f.note ? " · " + f.note : ""}`,
+            label: `${i + 1}. ${actionLabel(f.action)} · ${when.format(new Date(f.due_at))} IST${f.note ? " · " + f.note : ""}`,
           }))
       : [];
-  function reload(saved=false) {
+  function reload(saved = false) {
     setEditing(undefined);
     // The record owns the refresh error and retries the read only.
-    void Promise.resolve(onChanged(saved)).catch(()=>{});
+    void Promise.resolve(onChanged(saved)).catch(() => {});
   }
   return (
     <ReviewSection
       title={"Contacts · " + contacts.length}
       action={
-        <TextAction aria-label="Edit contacts" disabled={disabled} onClick={e => {onEdit?.(e.currentTarget);setEditing({ record: event });}}>
+        <TextAction
+          aria-label="Edit contacts"
+          disabled={disabled}
+          onClick={(e) => {
+            onEdit?.(e.currentTarget);
+            setEditing({ record: event });
+          }}
+        >
           Edit
         </TextAction>
       }

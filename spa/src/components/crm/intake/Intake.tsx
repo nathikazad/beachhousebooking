@@ -1,10 +1,10 @@
+import { dismissContactScreen } from "../contacts/controls";
 import React, { useEffect, useRef, useState } from "react";
 import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CrmInputError } from "../../../utils/lib/crm/contracts";
 import {
   budgetPaise,
-  mobile,
   newIntake,
   toInquiryCommand,
   type InquiryCommand,
@@ -22,6 +22,7 @@ import {
   TextField,
   TextAreaField,
 } from "../ui";
+import { validContact } from "../../../utils/lib/crm/contactDraft";
 import { ContactEditor } from "./ContactEditor";
 import { FunctionEditor } from "./FunctionEditor";
 import { FollowUpForm, type Staff } from "./FollowUpForm";
@@ -139,8 +140,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   if (retry) action = "Retry save";
   if (saved) action = "Open Events";
   if (pending) action = step === "follow" ? "Saving…" : "Checking…";
-  const editing =
-    draft.contacts.find((c) => c.key === correction) ?? draft.contacts.find((c) => c.is_primary)!;
+  const editing = draft.contacts.find((c) => c.key === correction);
   const fn = draft.functions[0];
   const locked = pending || submission.kind !== "editing";
   const assigned = [
@@ -148,7 +148,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
     ...draft.follow_ups.map((f) => f.assignee_staff_id),
   ].every((id) => team.some((rep) => rep.id === id));
   const valid = {
-    contact: !!(editing.full_name.trim() && mobile(editing.phone) && draft.received_on),
+    contact: !!(draft.contacts.every(validContact) && draft.received_on),
     function: !!fn.name.trim() && validGuests(fn.guest_count),
     budget: !budgetError(draft.budget),
     review: true,
@@ -195,7 +195,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       history.forward();
-      back();
+      if (!dismissContactScreen()) back();
       return false;
     });
     return () => {
@@ -310,7 +310,13 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
       ref={layout}
       header={
         <Header
-          title={correction ? "Check phone number" : titles[step]}
+          title={
+            correction
+              ? "Check phone number"
+              : step === "contact" && draft.contacts.length > 1
+                ? "Event contacts"
+                : titles[step]
+          }
           titleRef={title}
           onBack={locked ? undefined : back}
         />
@@ -402,7 +408,13 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
               <FollowUpForm
                 confirmed={confirmed}
                 value={draft}
-                onChange={setDraft}
+                onChange={(next) => {
+                  setDraft(next);
+                  if (next.contacts.length !== draft.contacts.length) {
+                    go("review");
+                    setError("Contact added. Continue to check all numbers again.");
+                  }
+                }}
                 staff={staff}
                 team={team}
               />

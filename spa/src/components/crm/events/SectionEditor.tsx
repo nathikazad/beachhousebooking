@@ -1,3 +1,5 @@
+import { ContactFields } from "../contacts/controls";
+import type { ContactDraft } from "../../../utils/lib/crm/contactDraft";
 import { FunctionEditor } from "../intake/FunctionEditor";
 import type { FunctionDraft } from "../../../utils/lib/crm/intake";
 import { channelLabels } from "../../../utils/lib/crm/labels";
@@ -23,6 +25,14 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
   const [event] = useState(initial);
   const first = event.functions[0];
   const contact = event.contacts[0];
+  const [person, setPerson] = useState<ContactDraft>(() => ({
+    key: contact.id,
+    full_name: contact.person.full_name,
+    phone: contact.person.phone_e164,
+    relationship: contact.relationship ?? "",
+    responsibilities: contact.responsibilities ?? "",
+    is_primary: contact.is_primary,
+  }));
   const [fn, setFn] = useState<FunctionDraft>(() => ({
     key: first.id,
     name: first.name,
@@ -99,31 +109,7 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
           {section === "contact" && (
             <>
               <FormHint>Changes apply to this event only.</FormHint>
-              <TextField
-                label="Full name"
-                name="full_name"
-                defaultValue={contact.person.full_name}
-                autoComplete="off"
-                required
-              />
-              <TextField
-                label="Mobile number"
-                type="tel"
-                name="phone"
-                defaultValue={contact.person.phone_e164}
-                autoComplete="off"
-                required
-              />
-              <TextField
-                label="Relationship or role"
-                name="relationship"
-                defaultValue={contact.relationship ?? ""}
-              />
-              <TextField
-                label="What are they handling?"
-                name="responsibilities"
-                defaultValue={contact.responsibilities ?? ""}
-              />
+              <ContactFields value={person} onChange={setPerson} />
             </>
           )}
           {section === "inquiry" && (

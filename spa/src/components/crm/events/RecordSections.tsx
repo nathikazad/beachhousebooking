@@ -57,30 +57,32 @@ type Props = {
 export function RecordSections({ value, actions, contacts, functions, services, pricing, nextSteps }: Props) {
   return (
     <>
-      {contacts ?? (<ReviewSection title={"Contacts · " + value.contacts.length} action={actions?.contact}>
-        {value.contacts.map((c) => (
-          <PersonRow
-            key={c.key}
-            name={c.name}
-            initials={c.name
-              .trim()
-              .split(/\s+/)
-              .slice(0, 2)
-              .map((x) => Array.from(x)[0])
-              .join("")
-              .toUpperCase()}
-            detail={
-              <span>
-                {[c.is_primary && "Primary", c.relationship].filter(Boolean).join(" · ")}
-                {(c.is_primary || c.relationship) && " · "}
-                <span>{c.phone}</span>
-              </span>
-            }
-            caption={c.responsibilities}
-          />
-        ))}
-        {value.bride_name && <ReviewRow label="Bride" value={value.bride_name} />}
-      </ReviewSection>)}
+      {contacts ?? (
+        <ReviewSection title={"Contacts · " + value.contacts.length} action={actions?.contact}>
+          {value.contacts.map((c) => (
+            <PersonRow
+              key={c.key}
+              name={c.name}
+              initials={c.name
+                .trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((x) => Array.from(x)[0])
+                .join("")
+                .toUpperCase()}
+              detail={
+                <span>
+                  {[c.is_primary && "Primary", c.relationship].filter(Boolean).join(" · ")}
+                  {(c.is_primary || c.relationship) && " · "}
+                  <span>{c.phone}</span>
+                </span>
+              }
+              caption={c.responsibilities}
+            />
+          ))}
+          {value.bride_name && <ReviewRow label="Bride" value={value.bride_name} />}
+        </ReviewSection>
+      )}
       {functions ?? (
         <ReviewSection
           title={value.functions.length === 1 ? "1 function" : value.functions.length + " functions"}

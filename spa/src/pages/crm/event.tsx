@@ -1,3 +1,4 @@
+import { dismissContactScreen } from "../../components/crm/contacts/controls";
 import { SavedContacts } from "../../components/crm/contacts";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
 import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
@@ -119,14 +120,17 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
     [dirty, pending],
   );
   useEffect(() => {
-    if (!dirty && !pending && !section) return;
     function warn(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = true;
     }
-    window.addEventListener("beforeunload", warn);
+    if (dirty || pending || section) window.addEventListener("beforeunload", warn);
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
+      if (dismissContactScreen()) {
+        history.forward();
+        return false;
+      }
       if (section) {
         if (!editing.current) setSection(undefined);
         history.forward();
@@ -216,9 +220,21 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       )}
       <SavedEventSummary
         event={record}
-        contacts={<SavedContacts event={record} disabled={draft!==null||refresh!=="ready"}
-          onEdit={button=>{ trigger.current=button;setConfirmed(false);setSaved(false); }}
-          onChanged={async (saved)=>{ setConfirmed(!!saved);await onChanged(); }}/> }
+        contacts={
+          <SavedContacts
+            event={record}
+            disabled={draft !== null || refresh !== "ready"}
+            onEdit={(button) => {
+              trigger.current = button;
+              setConfirmed(false);
+              setSaved(false);
+            }}
+            onChanged={async (saved) => {
+              setConfirmed(!!saved);
+              await onChanged();
+            }}
+          />
+        }
         actions={{ inquiry: edit("inquiry"), function: edit("function") }}
       />
       {section && (

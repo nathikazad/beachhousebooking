@@ -159,7 +159,7 @@ it("sends only outstanding transfers and keeps the draft across an uncertain res
   await click("Edit contacts");
   await click("Edit Nisha");
   await click("Remove from event");
-  const options = screen.getAllByRole("combobox", { name: /call/ });
+  const options = screen.getAllByRole("combobox", { name: /Call/ });
   expect(options).toHaveLength(2);
   await userEvent.selectOptions(options[0], "one");
   await click(/Move follow-ups/);

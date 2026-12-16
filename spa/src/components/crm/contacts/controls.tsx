@@ -7,11 +7,13 @@ import s from "./contacts.module.css";
 export function ContactFields({
   value,
   onChange,
+  phoneRef,
   showErrors = false,
   form,
 }: {
   value: ContactDraft;
   onChange: (person: ContactDraft) => void;
+  phoneRef?: React.Ref<HTMLInputElement>;
   showErrors?: boolean;
   form?: string;
 }) {
@@ -19,6 +21,7 @@ export function ContactFields({
   function field(name: "full_name" | "phone" | "relationship" | "responsibilities") {
     return {
       form,
+      name,
       autoComplete: "off",
       value: value[name] ?? "",
       onChange: (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...value, [name]: e.target.value }),
@@ -34,6 +37,7 @@ export function ContactFields({
         error={showErrors && !value.full_name.trim() ? "Enter a name." : undefined}
       />
       <TextField
+        ref={phoneRef}
         label="Mobile number"
         required
         type="tel"
@@ -149,6 +153,7 @@ export function ContactScreen({
   }, []);
   return (
     <dialog
+      data-contact-screen=""
       className={s.screen}
       ref={ref}
       aria-label={title}
@@ -163,4 +168,16 @@ export function ContactScreen({
       </MobileLayout>
     </dialog>
   );
+}
+
+// Route owners already intercept browser Back. Let the innermost contact
+// dialog handle it exactly like Escape, including its pending-write guard.
+export function dismissContactScreen() {
+  const open = document.querySelectorAll(
+    "dialog[data-contact-screen][open], dialog[data-contact-screen] dialog[open]",
+  );
+  const dialog = open[open.length - 1];
+  if (!dialog) return false;
+  dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+  return true;
 }

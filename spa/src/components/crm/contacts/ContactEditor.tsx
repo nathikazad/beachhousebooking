@@ -32,6 +32,7 @@ export function ContactEditor({ contacts, initial, reminders, onBack, onSave, on
   const [stale, setStale] = useState(false);
   const busy = useRef(false);
   const form = useId();
+  const fields = useRef<HTMLFieldSetElement>(null);
   const primary = contacts.find((c) => c.is_primary)!;
   const adding = !initial;
   const canRemove = initial && !initial.is_primary;
@@ -41,6 +42,11 @@ export function ContactEditor({ contacts, initial, reminders, onBack, onSave, on
     if (busy.current || stale) return;
     if (edit.kind === "save" && !validContact(edit.person)) {
       setAttempted(true);
+      fields.current
+        ?.querySelector<HTMLInputElement>(
+          edit.person.full_name.trim() ? 'input[name="phone"]' : 'input[name="full_name"]',
+        )
+        ?.focus();
       return;
     }
     setError("");
@@ -86,6 +92,7 @@ export function ContactEditor({ contacts, initial, reminders, onBack, onSave, on
       }
     >
       <fieldset
+        ref={fields}
         className={s.stack}
         disabled={pending || stale}
         onKeyDown={(e) => {

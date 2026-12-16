@@ -72,10 +72,12 @@ export function RecipientPicker({
   value,
   onBack,
   onDone,
+  display,
 }: {
   contacts: ContactDraft[];
   value: string;
   onBack: () => void;
+  display?: (person: ContactDraft) => ContactDraft;
   onDone: (people: ContactDraft[], key: string) => void;
 }) {
   const [people, setPeople] = useState(contacts);
@@ -93,7 +95,7 @@ export function RecipientPicker({
     >
       <FormHint>Choose a person for this follow-up. This won’t change the primary contact.</FormHint>
       <ContactList
-        contacts={people}
+        contacts={display ? people.map(display) : people}
         action={(c) => (
           <TextAction
             aria-pressed={selected === c.key}

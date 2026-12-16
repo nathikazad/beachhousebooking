@@ -1,25 +1,9 @@
 import moment from "moment-timezone";
 import type { MatchDecision } from "./matching";
-import { normalizePhone, CrmInputError, parseEvent, type CreateEvent } from "./contracts";
+import { CrmInputError, parseEvent, type CreateEvent } from "./contracts";
 
-export function mobile(value: string) {
-  try {
-    return normalizePhone(value);
-  } catch {
-    return null;
-  }
-}
-
-export type ContactDraft = {
-  key: string;
-  full_name: string;
-  phone: string;
-  is_primary: boolean;
-  relationship: string;
-  /** Legacy BH-31 conversion only. For fresh intake keep phone and name,
-   * and send explicit identities separately in MatchDecision. */
-  existing_person_id?: string;
-};
+import type { ContactDraft } from "./contactDraft";
+export { mobile, type ContactDraft } from "./contactDraft";
 
 export type FunctionDraft = {
   key: string;
@@ -116,8 +100,8 @@ export function toCreateEvent(draft: IntakeDraft): CreateEvent {
     notes: draft.notes,
     budget_paise: budgetPaise(draft.budget),
     contacts: draft.contacts.map(
-      ({ key, is_primary, relationship, full_name, phone, existing_person_id }) => {
-        const role = { key, is_primary, relationship };
+      ({ key, is_primary, relationship, responsibilities, full_name, phone, existing_person_id }) => {
+        const role = { key, is_primary, relationship, responsibilities };
         return existing_person_id ? { ...role, existing_person_id } : { ...role, full_name, phone };
       },
     ),

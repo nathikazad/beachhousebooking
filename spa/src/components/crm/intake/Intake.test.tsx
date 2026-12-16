@@ -95,15 +95,13 @@ it("checks matches, handles failure and cancellation, and saves only as a new pe
   change("Function", "Reception");
   await click("Next");
   await click("Review");
-  lookup
-    .mockRejectedValueOnce(Error("private"))
-    .mockImplementation(() =>
-      Response.json({
-        snapshot: "b".repeat(64),
-        people: [{ id, phone: "+447911123456", name: "Other" }],
-        events: [],
-      }),
-    );
+  lookup.mockRejectedValueOnce(Error("private")).mockImplementation(() =>
+    Response.json({
+      snapshot: "b".repeat(64),
+      people: [{ id, phone: "+447911123456", name: "Other" }],
+      events: [],
+    }),
+  );
   await click("Continue");
   expect(screen.getByRole("alert").textContent).toContain("Couldn’t check");
   await click("Continue");
@@ -503,4 +501,63 @@ it("uses the saved name but keeps the incoming budget when creating a separate e
     budget_paise: 123450,
     match: { event: { kind: "create" }, people: [{ kind: "existing", personId: sharedNumber[0].id }] },
   });
+});
+
+it("keeps keyed roles, a shared phone and independent recipients through review and matching", async () => {
+  const { click, post, lookup } = start();
+  await toReview(click);
+  await click("Edit contact");
+  await click("+ Add contact");
+  change("Full name", "Discarded", 1);
+  change("Mobile number", "9888811111", 1);
+  await click("Save");
+  await click("Back");
+  expect(screen.queryByText("Discarded")).toBeNull();
+  await click("Edit contact");
+  await click("+ Add contact");
+  change("Full name", "Planner", 1);
+  change("Mobile number", "123", 1);
+  await click("Save");
+  expect(screen.getByText(/Indian mobile/)).toBeTruthy();
+  change("Mobile number", "09876543210", 1);
+  change("Relationship or role", "Family", 1);
+  change("What are they handling?", "Flowers", 1);
+  await click("Save");
+  await click("Edit Planner");
+  await click("Make primary");
+  await click("Save");
+  await click("Done");
+  expect(screen.getByText("Flowers")).toBeTruthy();
+  await click("Continue");
+  expect(field("Who should we contact?").textContent).toBe("Demo Caller");
+  await click("Who should we contact?");
+  await click("+ Add contact");
+  change("Full name", "Brother");
+  change("Mobile number", "9888811615");
+  await click("Save");
+  await click("Done");
+  expect(screen.getByText(/check all numbers again/)).toBeTruthy();
+  await click("Continue");
+  expect(lookup).toHaveBeenCalledTimes(2);
+  expect(field("Who should we contact?").textContent).toBe("Brother");
+  await click("Who should we contact?");
+  await click("Choose Demo Caller");
+  await click("Done");
+  post.mockResolvedValue(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  const command = JSON.parse(post.mock.calls[0][1].body);
+  expect(command.contacts).toHaveLength(3);
+  expect(command.contacts[0]).toMatchObject({
+    is_primary: true,
+    full_name: "Planner",
+    phone: "+919876543210",
+    relationship: "Family",
+    responsibilities: "Flowers",
+  });
+  expect(command.contacts[1]).toMatchObject({
+    is_primary: false,
+    full_name: "Demo Caller",
+    phone: "+919876543210",
+  });
+  expect(command.follow_ups[0].recipient_key).toBe(command.contacts[1].key);
 });

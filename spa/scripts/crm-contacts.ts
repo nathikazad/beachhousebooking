@@ -17,6 +17,7 @@ type Race = (
 export async function contactChecks(
   client: SupabaseClient,
   token: string,
+  secondRep: string,
   outsider: string,
   actor: string,
   subject: string,
@@ -205,6 +206,21 @@ export async function contactChecks(
   assert.deepEqual(added, { revision: 9 });
   const addedPerson = (await load()).contacts.find((c) => c.person.phone_e164 === fresh.phone)!;
   assert.deepEqual(review, { matches: [{ id: addedPerson.person_id, name: fresh.full_name }] });
+  assert.deepEqual(await load(other), shared);
+  assert(review && typeof review === "object" && "matches" in review);
+  const selected = { ...competing, choice: { reviewed: review.matches, person_id: addedPerson.person_id } };
+  const correction = {
+    ...edit,
+    revision: 9,
+    contact_id: addedPerson.id,
+    phone: fresh.phone,
+    full_name: "Revised name",
+  };
+  await changeContact(secondRep, correction);
+  const changed = await changeContact(token, selected);
+  assert.deepEqual(changed, { matches: [{ id: addedPerson.person_id, name: correction.full_name }] });
+  await changeContact(secondRep, { ...correction, revision: 10, phone: "+919660012349" });
+  await assert.rejects(changeContact(token, selected), { code: "CR003" });
   assert.deepEqual(await load(other), shared);
   console.log("Contact matches, concurrent promotion/unlink, reminder transfers and shared history passed");
 }

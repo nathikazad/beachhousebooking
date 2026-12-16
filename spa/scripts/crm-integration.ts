@@ -394,7 +394,7 @@ export async function integration(db: Client) {
   assert.equal(final.follow_ups.filter((f) => !f.completed_at).length, 1);
   await contactRaces(a.staff.auth_user_id, a.client, final, record.contacts[0].person_id);
   await verifyMatches(a, b, outsider, a.staff.auth_user_id, input);
-  await contactChecks(a.client, a.token, outsider.token, a.staff.id, a.staff.auth_user_id, race);
+  await contactChecks(a.client, a.token, b.token, outsider.token, a.staff.id, a.staff.auth_user_id, race);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
     await db.query(
