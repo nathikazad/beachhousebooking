@@ -255,12 +255,12 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
     await asStaff(token, (tx) => putPage(tx, draft_id, "front", 1, page));
     return { draft_id, front: 1 };
   }
-  const dinner: FunctionChoices = { ...functionChoices(), venues: ["Glass House"], kitchen: "yes" };
-  const outside: FunctionChoices = { ...functionChoices(), venues: ["Annex"], valet: "unsure" };
+  const dinner: FunctionChoices = { ...functionChoices(), venues: ["Glass House"], kitchen: "yes", stay_requested: "yes" };
+  const outside: FunctionChoices = { ...functionChoices(), venues: ["Annex"], valet: "unsure", stay_requested: "yes" };
   const incoming = {
     photos: await photo(a.token),
     ...input,
-    functions: [{ name: "Dinner", choices: dinner }],
+    functions: [{ name: "Dinner", choices: dinner, stays: [{ property: "Glass House", guest_count: 15 }] }],
     request_id: crypto.randomUUID(),
     contacts: [{ key: "q", full_name: "Offer Sample", phone: "9850001112", is_primary: true }],
     quotes: putOption(undefined, plainOption(405, "Dinner")),
@@ -274,7 +274,7 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   const update = {
     ...incoming,
     photos: await photo(b.token),
-    functions: [{ name: "Reception", choices: outside }],
+    functions: [{ name: "Reception", choices: outside, stays: [{ property: "Blue House", guest_count: 8 }] }],
     request_id: crypto.randomUUID(),
     quotes: putOption(undefined, { ...plainOption(500, "Outdoor"), revision_note: "Confidential" }),
     match: {
@@ -287,11 +287,14 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
     code: "invalid_input",
   });
   assert.equal((await getEvent(a.client, existing.id))?.packages.length, 1);
+  assert.deepEqual((await getEvent(a.client, existing.id))?.functions, existing.functions);
   await saveInquiry(b.token, update);
   assert((await saveInquiry(b.token, update)).replayed);
   const combined = await getEvent(a.client, existing.id);
   assert(combined && combined.packages.length === 2 && combined.estimate_paise === 405);
   assert.deepEqual(combined.functions.map((row) => functionChoices(row.choices)), [dinner, outside]);
+  assert.deepEqual(combined.functions.map(row => row.stays.map(s => [s.property, s.guest_count])),
+    [[["Glass House", 15]], [["Blue House", 8]]]);
   assert.equal(combined.current_quote_version_id, existing.current_quote_version_id);
   const additions = combined.history.filter((row) => row.kind === "quote_edited");
   assert.equal(additions.length, 1);
