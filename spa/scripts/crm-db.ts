@@ -14,6 +14,7 @@ async function generate(db: Client) {
   const types: Record<string, string> = {
     uuid: "string",
     text: "string",
+    _text: "string[]",
     bool: "boolean",
     date: "string",
     time: "string",

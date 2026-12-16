@@ -2,8 +2,10 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(17);
 
-select ok(count(*) >= 8 and bool_and(relrowsecurity),'All CRM tables have RLS') from pg_class
- where relnamespace='public'::regnamespace and relname ~ '^crm_' and relkind='r';
+select ok(bool_and(relrowsecurity) and array_agg(relname::text) @> array[
+    'crm_staff','crm_events','crm_event_contacts','crm_people','crm_functions','crm_follow_ups','crm_event_history','crm_visits'
+  ],'Core tables exist and every CRM table has RLS') from pg_class
+ where relnamespace='public'::regnamespace and relname ~ '^crm_' and relkind in ('r','p');
 select ok(bool_and(not has_table_privilege('anon',oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
   and not has_table_privilege('authenticated',oid,'INSERT,UPDATE,DELETE,TRUNCATE')
   and has_table_privilege('authenticated',oid,'SELECT')), 'Only authenticated reads granted')
