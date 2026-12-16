@@ -1,8 +1,9 @@
+import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { changeContact } from "../src/utils/lib/crm/contacts.server";
-import { createEvent, completeFollowUp } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "../src/utils/lib/crm/events.server";
 import { getEvent } from "../src/utils/lib/crm/reads";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 
@@ -139,7 +140,14 @@ export async function contactChecks(
   assert.deepEqual(after.follow_ups, initial.follow_ups);
   assert.equal(after.contacts.find((c) => c.id === p.id)?.responsibilities, "Music");
   const [done, first, second, unrelated] = after.follow_ups;
-  await completeFollowUp(token, event_id, done.id);
+  await changeFollowUp(token, {
+    event_id,
+    revision: after.revision,
+    operation: "complete",
+    request_id: randomUUID(),
+    work_id: done.id,
+    item: null,
+  });
   const before = await load();
   const moves = [
     { work_id: first.id, recipient_id: b.id },
@@ -222,5 +230,36 @@ export async function contactChecks(
   await changeContact(secondRep, { ...correction, revision: 10, phone: "+919660012349" });
   await assert.rejects(changeContact(token, selected), { code: "CR003" });
   assert.deepEqual(await load(other), shared);
+  // A rep editing an outstanding reminder must not resurrect the former
+  // recipient or overwrite a transfer made since they opened the editor.
+  const staleTask = {
+    event_id,
+    revision: 5,
+    operation: "edit",
+    request_id: randomUUID(),
+    work_id: first.id,
+    item: {
+      recipient_contact_id: p.id,
+      assignee_staff_id: actor,
+      action: "call",
+      due_at: first.due_at,
+      note: first.note,
+    },
+  };
+  await assert.rejects(changeFollowUp(secondRep, staleTask), { code: "CR003" });
+  await assert.rejects(changeFollowUp(secondRep, { ...staleTask, revision: 11 }), { code: "23503" });
+  const reassigned = {
+    ...staleTask,
+    revision: 11,
+    item: { ...staleTask.item, recipient_contact_id: third.id },
+  };
+  await changeFollowUp(secondRep, reassigned);
+  const checked = await load();
+  assert.equal(checked.contacts[0].id, b.id);
+  assert.equal(checked.follow_ups.find((f) => f.id === first.id)?.recipient_contact_id, third.id);
+  assert.deepEqual(
+    checked.follow_ups.find((f) => f.id === unrelated.id),
+    unrelated,
+  );
   console.log("Contact matches, concurrent promotion/unlink, reminder transfers and shared history passed");
 }

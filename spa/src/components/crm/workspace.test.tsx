@@ -150,7 +150,7 @@ it("reads the saved owner and assigned reminder with its recipient and India dat
   render(<EventPage />);
   await screen.findByText("Tejas");
   expect(screen.getByText(/Sample · Demo One/).textContent).toContain("18 Dec 2026 · 12:05 am IST");
-  expect(screen.getByRole("link",{name:"Call Sample"}).getAttribute("href")).toBe("tel:+919876543210");
+  expect(screen.getByRole("link", { name: "Call Sample" }).getAttribute("href")).toBe("tel:+919876543210");
   for (const label of ["From 6:00 pm", "0", "₹0"]) expect(screen.getByText(label)).toBeTruthy();
 });
 
@@ -185,7 +185,7 @@ it("refreshes only the read after a committed edit and a failed reload", async (
   vi.stubGlobal("fetch", post);
   render(<EventPage />);
   await userEvent.click(await screen.findByRole("button", { name: "Edit contacts" }));
-  await userEvent.click(screen.getByRole("button",{name:"Edit Sample"}));
+  await userEvent.click(screen.getByRole("button", { name: "Edit Sample" }));
   const name = screen.getByLabelText("Full name");
   await userEvent.clear(name);
   await userEvent.type(name, "Revised");
