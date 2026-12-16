@@ -113,7 +113,7 @@ it("freezes and retries the same reviewed loss and IST reminder after a lost res
   });
 });
 it.each([403, 409])("refreshes instead of writing again after %s", async (status) => {
-  request.mockResolvedValueOnce(new Response(null, { status }));
+  request.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status }));
   await open();
   date();
   fireEvent.click(button());
@@ -134,15 +134,15 @@ it("keeps the reviewed revision across a refresh and blocks a second submission"
   const view = render(<ReopenSheet {...props} />);
   await screen.findByLabelText("Event owner");
   date();
-  view.rerender(
-    <ReopenSheet {...props} event={{ ...event, revision: 10 }} loss={{ ...loss, id: crypto.randomUUID() }} />,
-  );
   const form = button().closest("form")!;
   fireEvent.submit(form);
   fireEvent.submit(form);
   await waitFor(() => expect(request).toHaveBeenCalledOnce());
+  view.rerender(
+    <ReopenSheet {...props} event={{ ...event, revision: 10 }} loss={{ ...loss, id: crypto.randomUUID() }} />,
+  );
   expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({ loss_id: loss.id, revision: 9 });
-  resolve(new Response(null, { status: 409 }));
+  resolve(Response.json({ kind: "stale" }, { status: 409 }));
   await screen.findByRole("alert");
   expect(onChanged).not.toHaveBeenCalled();
 });
@@ -153,4 +153,28 @@ it("retries a staff lookup without sending a command", async () => {
   fireEvent.click(button("Try again"));
   await screen.findByLabelText("Event owner");
   expect(request).not.toHaveBeenCalled();
+});
+
+it("never starts a late POST after the event changes during staff verification", async () => {
+  const original = session.client.auth.getSession;
+  const answer = await original();
+  let finish!: (value: typeof answer) => void;
+  const check = vi.spyOn(session.client.auth, "getSession").mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        finish = done;
+      }),
+  );
+  const props = { event, loss, onDismiss, onChanged, onPending };
+  const view = render(<ReopenSheet {...props} />);
+  await screen.findByLabelText("Event owner");
+  date();
+  fireEvent.click(button());
+  expect(check).toHaveBeenCalledOnce();
+  view.rerender(<ReopenSheet {...props} event={{ ...event, revision: 10, stage: "quote_sent" }} />);
+  finish(answer);
+  await screen.findByText(/This event changed/);
+  expect(request).not.toHaveBeenCalled();
+  expect(onPending).toHaveBeenLastCalledWith(false);
+  check.mockRestore();
 });

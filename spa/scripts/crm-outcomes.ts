@@ -128,6 +128,9 @@ export async function testOutcomes(
     request_id: decline.request_id,
   });
   assert.deepEqual(saved.loss, {
+    id: row.id,
+    previous_stage: "quote_sent",
+    owner_staff_id: owner.staff.id,
     kind: row.kind,
     reason: "Other",
     note: "Plans changed",

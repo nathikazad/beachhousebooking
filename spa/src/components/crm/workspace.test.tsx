@@ -1114,7 +1114,8 @@ it("keeps a negotiation open, retries the exact loss once and refreshes without 
     sentPrice: { id: crypto.randomUUID(), amount_paise: 0, gst: "extra" as const } };
   vi.mocked(getEvent).mockResolvedValueOnce(sent).mockRejectedValueOnce(Error("offline")).mockResolvedValue({
     ...sent, stage: "lost", revision: 2, follow_ups: [],
-    loss: { kind: "quote_declined", reason: "Other", note: "Plans changed",
+    loss: { id: crypto.randomUUID(), previous_stage: "quote_sent", owner_staff_id: record.owner_staff_id,
+      kind: "quote_declined", reason: "Other", note: "Plans changed",
       occurred_at: "2026-12-17T11:15Z", actor: { display_name: "Rep" }, amount_paise: 0, gst: "extra" },
   });
   const fetch = vi.fn().mockRejectedValueOnce(Error("timeout")).mockResolvedValueOnce(Response.json({ id: "saved" }));

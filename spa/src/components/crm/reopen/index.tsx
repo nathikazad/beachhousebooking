@@ -1,7 +1,9 @@
-import React, { useCallback, useRef, useState } from "react";
+import type { Loss } from "../../../utils/lib/crm/outcomes";
+import { submitDecision, type Attempt } from "../outcomes/submit";
+import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ReopenCommand } from "../../../utils/lib/crm/contracts";
 import { formatRupees } from "../../../utils/lib/crm/pricing";
-import { gstLabel, type Gst } from "../../../utils/lib/crm/quotes";
+import { gstLabel } from "../../../utils/lib/crm/quotes";
 import { listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
 import { ReopenFields } from "../follow-ups/FollowUpFields";
 import { initialDraft, reminder, type Session, type Staff } from "../follow-ups/model";
@@ -12,37 +14,11 @@ import s from "../follow-ups/work.module.css";
 
 type Props = {
   event: EventRecord;
-  loss: {
-    id: string;
-    previous_stage: "quote_sent" | "new_inquiry";
-    owner_staff_id: string;
-    amount_paise: number | null;
-    gst: Gst | null;
-  };
+  loss: Pick<Loss, "id" | "previous_stage" | "owner_staff_id" | "amount_paise" | "gst">;
   onDismiss: () => void;
   onChanged: (committed: boolean) => void;
   onPending: (pending: boolean) => void;
 };
-
-async function submit({ client, staff }: Session, command: ReopenCommand) {
-  try {
-    const { data, error } = await client.auth.getSession();
-    if (error || !data.session || data.session.user.id !== staff.auth_user_id) return "denied";
-    const response = await fetch("/api/crm/reopen", {
-      method: "POST",
-      headers: { Authorization: "Bearer " + data.session.access_token, "Content-Type": "application/json" },
-      body: JSON.stringify(command),
-      signal: AbortSignal.timeout(15000),
-    });
-    if (response.status === 401 || response.status === 403) return "denied";
-    if (response.status === 409) return "stale";
-    if (response.status === 400) return "invalid";
-    if (response.ok && typeof (await response.json())?.id === "string") return "saved";
-  } catch {
-    // The decision may already be committed. Retry only the frozen request.
-  }
-  return "uncertain";
-}
 
 export function ReopenSheet(props: Props) {
   const session = useCrmSession();
@@ -52,9 +28,14 @@ export function ReopenSheet(props: Props) {
   const [pending, setPending] = useState(false);
   // A background read must not silently retarget a draft to a different decision or revision.
   const [{ event, loss }] = useState(() => ({ event: props.event, loss: props.loss }));
+  const changed =
+    props.event.id !== event.id ||
+    props.event.revision !== event.revision ||
+    props.event.stage !== "lost" ||
+    props.loss.id !== loss.id;
   return (
     <BottomSheet title="Reopen inquiry?" open pending={pending} onDismiss={props.onDismiss}>
-      <p>
+      <p data-outcome>
         {event.contacts[0].person.full_name}
         {loss.amount_paise !== null &&
           " · " + formatRupees(loss.amount_paise) + (loss.gst ? " · " + gstLabel(loss.gst) : "")}
@@ -75,6 +56,7 @@ export function ReopenSheet(props: Props) {
           {...props}
           event={event}
           loss={loss}
+          changed={changed}
           team={result.data}
           session={session}
           pending={pending}
@@ -94,10 +76,11 @@ function Form({
   team,
   session,
   pending,
+  changed,
   onDismiss,
   onPending,
   onChanged,
-}: Props & { team: Staff[]; session: Session; pending: boolean }) {
+}: Props & { team: Staff[]; session: Session; pending: boolean; changed: boolean }) {
   const [owner, setOwner] = useState(() =>
     team.some((m) => m.id === loss.owner_staff_id) ? loss.owner_staff_id : "",
   );
@@ -105,14 +88,26 @@ function Form({
     ...initialDraft(event, owner || session.staff.id, undefined, new Date()),
     date: "",
   }));
-  const [problem, setProblem] = useState<"denied" | "stale" | "invalid" | "uncertain">();
+  const [problem, setProblem] = useState<"unavailable" | "denied" | "stale" | "invalid" | "uncertain">();
   const [retry, setRetry] = useState<ReopenCommand>();
-  const busy = useRef(false);
-  const reload = problem === "stale" || problem === "denied";
+  const active = useRef<Attempt>();
+  useLayoutEffect(
+    () => () => {
+      active.current?.controller.abort();
+      active.current = undefined;
+    },
+    [],
+  );
+  useLayoutEffect(() => {
+    if (changed && !retry && !active.current?.posted) active.current?.controller.abort();
+  }, [changed, retry]);
+  const stale = problem === "stale" || (changed && !retry && !pending);
+  const reload = stale || problem === "denied";
   const ready = owner && draft.date && draft.time && draft.recipient_contact_id && draft.assignee_staff_id;
   async function save() {
-    if (busy.current || !ready || reload) return;
-    busy.current = true;
+    if (active.current || !ready || reload) return;
+    const attempt = { controller: new AbortController(), posted: false };
+    active.current = attempt;
     onPending(true);
     setProblem(undefined);
     const command = retry ?? {
@@ -123,8 +118,9 @@ function Form({
       request_id: crypto.randomUUID(),
       item: reminder(draft),
     };
-    const result = await submit(session, command);
-    busy.current = false;
+    const result = await submitDecision(session, command, attempt);
+    if (active.current !== attempt) return;
+    active.current = undefined;
     onPending(false);
     if (result === "saved") return onChanged(true);
     setProblem(result);
@@ -152,7 +148,8 @@ function Form({
       />
       <div className={s.footer}>
         {problem === "invalid" && <p role="alert">Check the active owner, contact, rep and reminder time.</p>}
-        {problem === "stale" && <p role="alert">This event changed. Check the latest decision.</p>}
+        {problem === "unavailable" && !stale && <p role="alert">Couldn’t check your sign-in. Try again.</p>}
+        {stale && <p role="alert">This event changed. Check the latest decision.</p>}
         {problem === "denied" && <p role="alert">Check your staff access and refresh the event.</p>}
         {problem === "uncertain" && (
           <p role="alert">

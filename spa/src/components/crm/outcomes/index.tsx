@@ -1,3 +1,4 @@
+import {submitDecision,type Attempt} from "./submit";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import moment from "moment-timezone";
 import { FiChevronRight } from "react-icons/fi";
@@ -40,57 +41,15 @@ export function LostDecision({ loss, action }: { loss: Loss; action?: React.Reac
   );
 }
 
-export function LossToast({ saved }: { saved: boolean }) {
-  const [show, setShow] = useState(false);
+export function OutcomeToast({ message }: { message: string | null }) {
+  const [shown, setShown] = useState<string|null>(null);
   useEffect(() => {
-    setShow(saved);
-    if (!saved) return;
-    const timer = setTimeout(() => setShow(false), 3000);
+    setShown(message);
+    if (!message) return;
+    const timer = setTimeout(() => setShown(null), 3000);
     return () => clearTimeout(timer);
-  }, [saved]);
-  return <Toast message={show ? "Marked as lost" : null} />;
-}
-
-type Session = ReturnType<typeof useCrmSession>;
-type Attempt = { controller: AbortController; posted: boolean };
-type Result = "saved" | keyof typeof errors;
-
-async function submit({ client, staff }: Session, command: LossCommand, attempt: Attempt): Promise<Result> {
-  const { controller } = attempt;
-  const { signal } = controller;
-  async function request(): Promise<Result> {
-    const {
-      data: { session },
-      error,
-    } = await client.auth.getSession();
-    // Session lookup cannot be cancelled. A late answer must never start a write.
-    signal.throwIfAborted();
-    if (error || !session || session.user.id !== staff.auth_user_id) return "denied";
-    attempt.posted = true;
-    const response = await fetch("/api/crm/outcomes", {
-      method: "POST",
-      headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
-      body: JSON.stringify(command),
-      signal,
-    });
-    if (response.status === 401 || response.status === 403) return "denied";
-    const body = await response.json();
-    if (response.ok && typeof body?.id === "string") return "saved";
-    if (response.status === 409) return "stale";
-    if (response.status === 400 && body?.kind === "invalid") return "invalid";
-    return "uncertain";
-  }
-  const timer = setTimeout(() => controller.abort(), 30000);
-  try {
-    const aborted = new Promise<never>((_, reject) => {
-      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-    });
-    return await Promise.race([request(), aborted]);
-  } catch {
-    return attempt.posted ? "uncertain" : "unavailable";
-  } finally {
-    clearTimeout(timer);
-  }
+  }, [message]);
+  return <Toast message={shown} />;
 }
 
 const errors = {
@@ -189,7 +148,7 @@ export function QuoteOutcomeSheet({ event: latest, onDismiss, onPending, onChang
     onPending(true);
     setPending(true);
     setError(undefined);
-    const result = await submit(session, command, attempt);
+    const result = await submitDecision(session, command, attempt);
     if (active.current !== attempt) return;
     active.current = undefined;
     onPending(false);

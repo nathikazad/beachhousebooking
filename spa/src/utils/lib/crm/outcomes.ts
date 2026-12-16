@@ -21,6 +21,9 @@ export const LOSS_NOTE_LIMIT = 2000;
 export type SentPrice = { id: string; amount_paise: number; gst: Gst | null };
 export type LossSummary = { kind: keyof typeof LOSS_TITLES; reason: Reason | null };
 export type Loss = LossSummary & {
+  id: string;
+  previous_stage: "new_inquiry" | "quote_sent";
+  owner_staff_id: string;
   note: string | null;
   amount_paise: number | null;
   gst: Gst | null;
