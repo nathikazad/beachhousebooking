@@ -48,7 +48,7 @@ their own activity.
 |---|---|
 | crm_staff | Unique Auth UUID, display name and explicit active approval. Admin-provisioned. Spelling variants such as Tejas/Thejas cannot grant access. |
 | crm_people | Full name and indexed non-unique E.164 phone. Multiple people may share a number. |
-| crm_events | Owner staff ID, date received, channel, referral, optional form number, bride name, notes, budget in paise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
+| crm_events | Owner staff ID, date received, channel, referral, optional form number, bride name, notes, customer budget and working estimate in paise, next promise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
 | crm_event_contacts | Unique event/person pair with relationship, responsibilities and primary flag. Exactly one primary per saved event. |
 | crm_functions | At least one per event. Stable ID, display position, name, optional date, local times, guests and notes. Derive date range from known dates. Group by earliest date or show date pending if none. |
 | crm_follow_ups | One assignee, same-event contact, action, due instant and optional note per row. Completion records actor and time together. Outstanding means completed_at is null. |
@@ -137,6 +137,28 @@ and display all timestamptz values in Asia/Kolkata regardless of device zone.
 For example 18 Dec 00:05 IST falls on 17 Dec UTC. Store exact INR amounts in
 integer paise within JavaScript's safe range. ₹1.05 is 105 paise. Null means
 unknown, different from ₹0, zero guests or No.
+
+### Event pricing
+
+`pricing.ts` converts INR text to integer paise. An empty answer is null.
+Review, details and timeline read the working estimate through
+`effectiveEstimate`. Select only `estimate_paise` for list pricing. Never
+fall back to the customer’s budget. If a later quote option becomes the
+current offer, its selection must update that projection in the same
+transaction. Keep sent terms on the immutable version. Editing an estimate
+does not change the stage, book a date, take payment or schedule the promise.
+
+On create, pass the full normalized input to `crm_private.create_event`
+for retry identity. Call `applyInquiryPricing(db, event, saved)` after the
+parent write inside the same `asStaff` transaction. The same hook works
+after appending an explicitly matched inquiry, before recording its receipt.
+It fills unanswered fields only and skips replays. Exclude the private
+budget from any append history payload while keeping it in the fingerprint.
+Use `editPricing` for deliberate replacements. POST all four fields with
+`eventId` and `revision` to `/api/crm/events/pricing`. Explicit null clears
+an answer. A changed edit increments the revision once and records the actor
+and changed keys. A stale editor must compare against the saved values
+before replacing them.
 
 ### Authority and concurrency
 
