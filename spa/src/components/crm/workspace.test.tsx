@@ -9,6 +9,7 @@ import { EventsView } from "./events/EventsView";
 import { Workspace } from "./Workspace";
 import { getEvent, listActiveStaff, type EventRecord } from "../../utils/lib/crm/reads";
 import { listSearchContacts } from "../../utils/lib/crm/searchContacts";
+import { readVisits } from "../../utils/lib/crm/visits";
 import { listTimeline } from "../../utils/lib/crm/timeline";
 import { rememberPosition } from "./events/returnPosition";
 import { stubDialog } from "./ui/stubDialog";
@@ -39,7 +40,7 @@ vi.mock("./session", () => ({ useCrmSession: () => session }));
 vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn(), assertCurrentStaff: async () => {} }));
 vi.mock("../../utils/lib/crm/visits", async (original) => ({
   ...(await original<typeof import("../../utils/lib/crm/visits")>()),
-  readVisits: async () => [],
+  readVisits: vi.fn(async () => []),
 }));
 vi.mock("../../utils/lib/crm/timeline", async (original) => ({
   ...(await original<typeof import("../../utils/lib/crm/timeline")>()),
@@ -422,7 +423,7 @@ it("moves completed days into Past across midnight in India without another list
 
 it("restores a searched row once, without refocusing it when search clears", async () => {
   stubDialog();
-  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const event = { ...record, estimatePaise: null, visit: { completed: 2, scheduled: false }, ownerPhotoUrl: null };
   vi.mocked(listTimeline).mockResolvedValue([event, { ...event, id: "another" }]);
   vi.mocked(listSearchContacts).mockResolvedValue([
     {
@@ -437,6 +438,7 @@ it("restores a searched row once, without refocusing it when search clears", asy
   await userEvent.type(await screen.findByRole("searchbox"), "FAmi");
   const row = await screen.findByRole("link", { name: /Family Contact/ });
   expect(screen.getAllByRole("link")).toHaveLength(1);
+  expect(within(row).getByText("2 visits")).toBeTruthy();
   expect(row.getAttribute("href")).toBe("/crm/event?id=" + record.id + "&from=events");
   row.addEventListener("click", (event) => event.preventDefault());
   await userEvent.click(row);
@@ -744,4 +746,38 @@ it("retries only a failed read and preserves Undo across saved details refreshes
   await waitFor(() => expect(screen.getAllByText("₹0")).toHaveLength(3));
   expect(JSON.parse(post.mock.calls[2][1].body)).toMatchObject({ revision: 3, estimate_paise: 0 });
   expect(screen.getByLabelText("Edit Haldi, function 1")).toBeTruthy();
+});
+
+it("refreshes the overview and visit history from the same read while leaving the reminder intact", async () => {
+  stubDialog();
+  const user = userEvent.setup();
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValueOnce({ ...record, revision: 2 });
+  const visit = {
+    id: crypto.randomUUID(),
+    number: 1,
+    recorder: { display_name: "Rep" },
+    visited_at: "2025-12-12T10:30:00Z",
+    recorded_at: "2026-01-01T20:00:00Z",
+    note: "Discussed seating",
+  };
+  vi.mocked(readVisits).mockResolvedValueOnce([]).mockResolvedValueOnce([visit]);
+  const request = vi.fn().mockResolvedValue(Response.json({visit_id: visit.id}));
+  vi.stubGlobal("fetch", request);
+  render(<EventPage />);
+  await screen.findByText("No visits");
+  await user.click(screen.getByText("Log a visit"));
+  const form = within(screen.getByRole("dialog"));
+  fireEvent.change(form.getByLabelText("Visit date"), {target:{value:"2025-12-12"}});
+  fireEvent.change(form.getByLabelText("Visit time"), {target:{value:"16:00"}});
+  await user.type(form.getByRole("textbox"), visit.note);
+  await user.click(form.getByRole("button", { name: "Log a visit" }));
+  await screen.findByText("1 visit");
+  expect(screen.getByText("Site visits · 1 completed")).toBeTruthy();
+  expect(screen.getByText(visit.note)).toBeTruthy();
+  expect(screen.getByText("Demo One", {exact:false})).toBeTruthy();
+  expect(readVisits).toHaveBeenCalledTimes(2);
+  expect(getEvent).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({
+    visited_at:"2025-12-12T16:00:00+05:30", note:visit.note, event_id: record.id,
+  });
 });
