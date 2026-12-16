@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { FixtureSession } from "./crm-integration";
 import { getEventWithHistory as getEvent } from "./crm-record";
-import { createEvent } from "../src/utils/lib/crm/events.server";
+import { asStaff, createEvent } from "../src/utils/lib/crm/events.server";
 import { bookingLinks } from "../src/utils/lib/crm/bookingLinks.server";
 import { functionChoices } from "../src/utils/lib/crm/functionChoices";
 import { changeFunction } from "../src/utils/lib/crm/functions.server";
@@ -46,7 +46,8 @@ export async function verifyBookingLinks(
     {
       name: "Reception",
       event_date: "2027-02-12",
-      choices: { ...functionChoices(), venues: ["Blue House" as const] },
+      choices: { ...functionChoices(), venues: ["Blue House" as const], stay_requested: "yes" as const },
+      stays: [{ property: "Glass House", guest_count: 14, notes: "Private family arrangement" }],
     },
     { name: "Wedding", event_date: "2027-02-14" },
   ];
@@ -109,6 +110,34 @@ export async function verifyBookingLinks(
     const partial = await read();
     assert.equal(partial.stage, "new_inquiry");
     assert.deepEqual(partial.follow_ups, first.follow_ups);
+    assert.deepEqual(partial.functions, first.functions);
+    assert.equal(partial.functions[0].stays[0].notes, "Private family arrangement");
+    assert(!JSON.stringify(await list(2)).includes("Private family arrangement"));
+    for (const operation of ["change_function", "change_function_with_choices"]) {
+      await assert.rejects(
+        asStaff(a.token, (db) =>
+          db.query("select crm_private." + operation + "($1,2,'delete',$2,null)", [id, r]),
+        ),
+        { code: "23514" },
+      );
+    }
+    await assert.rejects(
+      changeFunction(a.token, {
+        eventId: id,
+        revision: 2,
+        action: "edit",
+        functionId: r,
+        value: {
+          ...functions[0],
+          start_time: null,
+          end_time: null,
+          guest_count: null,
+          notes: null,
+          choices: { ...functions[0].choices, venues: ["Glass House"] },
+        },
+      }),
+      { code: "23514" },
+    );
     assert.deepEqual((await list(2)).covered, [r]);
     await assert.rejects(
       changeFunction(a.token, { eventId: id, revision: 2, action: "delete", functionId: r }),
@@ -144,6 +173,7 @@ export async function verifyBookingLinks(
     assert.equal(race.filter((r) => r.status === "fulfilled").length, 1);
     const converted = await read();
     assert.equal(converted.stage, "converted");
+    assert.deepEqual(converted.functions, first.functions);
     assert(converted.follow_ups.every((f) => f.completed_at && f.closed_by_event));
     const decisions = converted.history.filter((h) => h.kind === "stage_changed");
     assert.equal(decisions.length, 1);

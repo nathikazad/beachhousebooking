@@ -33,3 +33,7 @@
 .stack [role="alert"] {
   color: #914b34;
 }
+.heading button {
+  flex: none;
+  white-space: nowrap;
+}

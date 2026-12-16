@@ -7,7 +7,7 @@ import s from "./bookings.module.css";
 
 type Props = {
   event: EventRecord;
-  team: readonly Staff[];
+  team: Staff[];
   owner: string;
   onOwner: (id: string) => void;
   draft: Draft;
