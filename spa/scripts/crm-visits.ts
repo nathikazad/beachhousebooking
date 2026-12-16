@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { Client } from "pg";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { CreateEvent } from "../src/utils/lib/crm/contracts";
+import { createEvent } from "../src/utils/lib/crm/events.server";
+import { getCurrentStaff, getEvent } from "../src/utils/lib/crm/reads";
+import { logVisit } from "../src/utils/lib/crm/visits.server";
+import { loadVisitIndicators, readVisits } from "../src/utils/lib/crm/visits";
+
+type Account = { token: string; client: SupabaseClient };
+type Race = (subject: string, sql: string, first: unknown[], second: unknown[]) => Promise<unknown[]>;
+
+export async function verifyVisits(
+  db: Client,
+  owner: Account,
+  rep: Account,
+  outsider: Account,
+  anonymous: SupabaseClient,
+  input: CreateEvent,
+  race: Race,
+) {
+  const staff = await getCurrentStaff(rep.client);
+  assert(staff);
+  const { event_id } = await createEvent(owner.token, {
+    ...input,
+    request_id: randomUUID(),
+    contacts: [{ key: "v", is_primary: true, full_name: "Visit fixture", phone: "9876543291" }],
+    follow_ups: [{ ...input.follow_ups[0], recipient_key: "v", action: "visit" }],
+  });
+  const initial = await getEvent(owner.client, event_id);
+  assert(initial);
+  const summary = async () => (await loadVisitIndicators(owner.client, [event_id])).get(event_id);
+  assert.deepEqual(await summary(), { completed: 0, scheduled: false });
+  const command = {
+    event_id,
+    request_id: randomUUID(),
+    visited_at: "2025-01-02T00:05:00+05:30",
+    note: " Walkthrough ",
+  };
+  await assert.rejects(logVisit(outsider.token, command), { code: "42501" });
+  await assert.rejects(logVisit(rep.token, { ...command, visited_at: "2999-01-01T00:00Z" }), {
+    code: "invalid_input",
+  });
+  const first = await logVisit(rep.token, command);
+  assert.equal(first.number, 1);
+  assert.deepEqual(await logVisit(rep.token, command), { ...first, replayed: true });
+  await assert.rejects(logVisit(rep.token, { ...command, note: "Edited" }), { code: "CR002" });
+  const second = await logVisit(owner.token, {
+    ...command,
+    request_id: randomUUID(),
+    visited_at: "2025-01-01T17:30Z",
+    note: " ",
+  });
+  const visits = await readVisits(owner.client, event_id);
+  assert.deepEqual(
+    visits.map((v) => [v.id, v.number, v.note]),
+    [
+      [first.visit_id, 1, "Walkthrough"],
+      [second.visit_id, 2, null],
+    ],
+  );
+  assert.equal(visits[0].recorder.display_name, staff.display_name);
+  assert.deepEqual(await summary(), { completed: 2, scheduled: false });
+  const event = await getEvent(rep.client, event_id);
+  assert(event);
+  assert.equal(event.revision, initial.revision + 2);
+  assert.deepEqual(event.follow_ups, initial.follow_ups);
+  const history = event.history.filter((h) => h.kind === "visit_logged");
+  assert.equal(history.length, 2);
+  assert.equal(history[0].actor_staff_id, staff.id);
+  assert.equal(history[0].occurred_at, visits[0].recorded_at);
+  assert.deepEqual(history[0].details, {
+    visit_id: first.visit_id,
+    number: 1,
+    visited_at: visits[0].visited_at,
+    note: "Walkthrough",
+  });
+  assert.deepEqual(await readVisits(outsider.client, event_id), []);
+  assert.equal((await loadVisitIndicators(outsider.client, [event_id])).size, 0);
+  await assert.rejects(readVisits(anonymous, event_id), { code: "42501" });
+  for (const client of [owner.client, outsider.client, anonymous]) {
+    const write = await client.from("crm_visits").delete().eq("event_id", event_id);
+    assert.equal(write.error?.code, "42501");
+  }
+
+  const sql = "select crm_private.record_visit($1,$2,$3,$4) as result";
+  const args = () => [event_id, randomUUID(), command.visited_at, null];
+  const same = args();
+  const [created, replayed] = await race(staff.auth_user_id, sql, same, same);
+  assert.deepEqual(replayed, { ...(created as object), replayed: true });
+  const distinct = await race(staff.auth_user_id, sql, args(), args());
+  assert.deepEqual(
+    distinct.map((row) => (row as { number: number }).number),
+    [4, 5],
+  );
+  // Force a failure after the visit and revision writes inside a disposable transaction.
+  await db.query("begin");
+  try {
+    await db.query("select set_config('request.jwt.claims',$1,true)", [
+      JSON.stringify({ sub: staff.auth_user_id }),
+    ]);
+    await db.query("savepoint future");
+    await assert.rejects(db.query(sql, [event_id, randomUUID(), "2999-01-01T00:00Z", null]), {
+      code: "23514",
+    });
+    await db.query("rollback to future");
+    await db.query(
+      "alter table crm_event_history add constraint fail_visit check (kind <> 'visit_logged') not valid",
+    );
+    await db.query("savepoint failed_write");
+    await assert.rejects(db.query(sql, args()), { code: "23514", constraint: "fail_visit" });
+    await db.query("rollback to failed_write");
+    assert.equal(
+      (await db.query("select count(*)::int n from crm_visits where event_id=$1", [event_id])).rows[0].n,
+      5,
+    );
+  } finally {
+    await db.query("rollback");
+  }
+  const final = await getEvent(owner.client, event_id);
+  assert.equal(final?.revision, initial.revision + 5);
+  assert.equal(final?.history.filter((h) => h.kind === "visit_logged").length, 5);
+  assert.deepEqual(await summary(), { completed: 5, scheduled: false });
+  console.log("Visit history, access, cross-owner logging, retries, concurrent returns and rollback passed");
+}
