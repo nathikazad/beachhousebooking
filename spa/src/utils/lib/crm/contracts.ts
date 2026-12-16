@@ -145,6 +145,56 @@ const functionFields = {
   guest_count: number().integer().min(0).max(2147483647).nullable(),
   notes: optional,
 };
+const functionSchema = object(functionFields).noUnknown().required();
+
+export type FunctionInput = InferType<typeof functionSchema>;
+
+export function parseFunction(input: unknown): FunctionInput {
+  return validate(functionSchema, input);
+}
+
+const editTarget = {
+  eventId: id,
+  revision: number().integer().positive().max(2147483647).required(),
+};
+
+const functionChanges = {
+  add: object({ ...editTarget, action: mixed<"add">().oneOf(["add"]).required(), value: functionSchema })
+    .noUnknown()
+    .required(),
+  edit: object({
+    ...editTarget,
+    action: mixed<"edit">().oneOf(["edit"]).required(),
+    functionId: id,
+    value: functionSchema,
+  })
+    .noUnknown()
+    .required(),
+  delete: object({ ...editTarget, action: mixed<"delete">().oneOf(["delete"]).required(), functionId: id })
+    .noUnknown()
+    .required(),
+  restore: object({ ...editTarget, action: mixed<"restore">().oneOf(["restore"]).required(), functionId: id })
+    .noUnknown()
+    .required(),
+};
+
+export type FunctionChange = InferType<(typeof functionChanges)[keyof typeof functionChanges]>;
+
+export function parseFunctionChange(input: unknown): FunctionChange {
+  if (!input || typeof input !== "object" || !("action" in input)) throw new CrmInputError("action");
+  const { action } = input;
+  if (action !== "add" && action !== "edit" && action !== "delete" && action !== "restore") {
+    throw new CrmInputError("action");
+  }
+  const command = validate(functionChanges[action], input);
+  // An omitted field in a replacement must not silently erase a saved answer.
+  if (command.action === "edit") {
+    for (const key of Object.keys(functionFields)) {
+      if (!Object.hasOwn(command.value, key)) throw new CrmInputError("value." + key);
+    }
+  }
+  return command;
+}
 
 const receivedOn = string().required().test("date", "Invalid date", isDate);
 const channel = mixed<(typeof CHANNELS)[number]>().oneOf(CHANNELS).required();
@@ -159,7 +209,7 @@ const createSchema = object({
   bride_name: optional,
   ...pricing,
   contacts: array().of(contact).min(1).required(),
-  functions: array().of(object(functionFields).noUnknown().required()).min(1).required(),
+  functions: array().of(functionSchema).min(1).required(),
   follow_ups: array()
     .of(
       object({ ...reminder, recipient_key: key })
@@ -203,7 +253,6 @@ export function parseEvent(input: unknown): CreateEvent {
   return { ...event, contacts };
 }
 
-const editTarget = { eventId: id, revision: number().integer().positive().max(2147483647).required() };
 const notesSchema = object({
   ...editTarget,
   notes: label.nullable(),

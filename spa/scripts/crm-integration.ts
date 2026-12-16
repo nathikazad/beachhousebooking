@@ -1,4 +1,5 @@
 import { pricingIntegration } from "./crm-pricing";
+import { testFunctions } from "./crm-functions";
 import { testFollowUps, verifyIntakeFollowUps } from "./crm-follow-ups";
 import { saveInquiry } from "../src/utils/lib/crm/matching.server";
 import { verifyMatches } from "./crm-matching";
@@ -79,6 +80,9 @@ export async function race(
     await Promise.all([a.end(), b.end()]);
   }
 }
+
+export type FixtureSession = Awaited<ReturnType<typeof login>>;
+export type Race = typeof race;
 
 const sectionSql = "select crm_private.edit_event_section($1,$2,$3) as result";
 
@@ -408,14 +412,31 @@ export async function integration(db: Client) {
   assert.equal(final.follow_ups.filter((f) => !f.completed_at).length, 1);
   await contactRaces(a.staff.auth_user_id, a.client, final, record.contacts[0].person_id);
   await pricingIntegration(a, b, outsider, race);
+  // Keep the section and single-function races independent of one another's revisions.
+  const separate = await createEvent(b.token, { ...reuse(record.contacts[0].person_id), notes: eventNotes });
+  const functionEvent = await getEvent(a.client, separate.event_id);
+  assert(functionEvent);
+  await testFunctions(a, b, outsider, functionEvent, record, race);
+
   await testFollowUps(db, race, a, b, outsider, input);
   await verifyMatches(a, b, outsider, a.staff.auth_user_id, input);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
     await db.query(
-      "insert into crm_staff(auth_user_id,display_name,active) select id,'Temporary',true from auth.users where id not in (select auth_user_id from crm_staff) returning id",
+      "insert into crm_staff(auth_user_id,display_name,active) select id,'Temporary',true from auth.users where id not in (select auth_user_id from crm_staff) returning id, auth_user_id",
     )
   ).rows[0];
+  // Deactivate the actor after the lookup, before the shared row lock.
+  const [, membershipError] = await race(
+    staff.auth_user_id,
+    "update crm_staff set active=false where id=$1 returning active as result",
+    [staff.id],
+    [],
+    "select crm_private.require_active(public.crm_current_staff_id()) as result",
+  );
+  assert.equal(membershipError, "CR004");
+  await db.query("update crm_staff set active=true where id=$1", [staff.id]);
+  console.log("Concurrent actor revocation rejected at the membership lock");
   const assign = parseEvent({
     ...input,
     request_id: randomUUID(),

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
 import { effectiveEstimate } from "./pricing";
+import { orderFunctions } from "./functions";
 import { getCurrentStaff } from "./reads";
 
 export type EventIndicators = {
@@ -15,7 +16,9 @@ export const unknownIndicators: EventIndicators = {
   ownerPhotoUrl: null,
 };
 
-type FunctionSummary = Pick<CrmRows["crm_functions"], "name" | "event_date" | "position">;
+type FunctionSummary = Pick<CrmRows["crm_functions"], "name" | "event_date" | "position"> & {
+  start_time?: string | null;
+};
 type Summary = Pick<CrmRows["crm_events"], "id" | "stage" | "owner_staff_id"> & {
   owner: { display_name: string };
   contacts: { person: { full_name: string } }[];
@@ -34,7 +37,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string): Pro
         `
       id, stage, estimate_paise, owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
       contacts:crm_event_contacts(person:crm_people(full_name)),
-      functions:crm_functions(position,name,event_date)
+      functions:crm_functions(position,name,event_date,start_time)
     `,
       )
       .eq("contacts.is_primary", true)
@@ -64,8 +67,8 @@ export async function listTimeline(client: SupabaseClient, staffId: string): Pro
 }
 
 export function describeFunctions(items: FunctionSummary[]) {
-  const ordered = [...items].sort((a, b) => a.position - b.position);
-  const dates = items.flatMap((item) => (item.event_date ? [item.event_date] : [])).sort();
+  const ordered = orderFunctions([...items].sort((a, b) => a.position - b.position));
+  const dates = ordered.flatMap((item) => (item.event_date ? [item.event_date] : []));
   return {
     first: dates[0] ?? null,
     last: dates[dates.length - 1] ?? null,

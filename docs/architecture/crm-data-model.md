@@ -194,3 +194,35 @@ rechecks outstanding work after the competing transaction commits. Every
 future change affecting this invariant must lock the same parent first.
 Deferred constraint triggers check final membership, primary, function and
 work counts. No external effects occur during save.
+
+### Individual functions
+
+Intake keeps the whole keyed function in its draft until the event is saved.
+Use the stable key for editing. Use the ordered view for numbering only.
+Known dates sort first, with start time and insertion order breaking ties.
+A saved row's position is its insertion order and may have gaps.
+
+For a saved event, POST one change to `/api/crm/functions` with the staff
+bearer token, eventId, revision and action. Add takes a value. Edit takes a
+functionId and all six fields in value, including explicit nulls for cleared
+answers. Delete and restore take only the functionId alongside the event
+target and action. Use the returned revision for Undo. A stale revision
+requires reloading the event, including after an ambiguous network failure.
+Never retry an add with a newer revision without checking the saved list.
+
+The private operation serializes on the event and changes one function,
+the event audit fields and history together. The last saved function cannot
+be removed. Draft Undo reinstates the same object. Saved Undo offers five
+seconds after confirmation and restores the original UUID and position from
+a private snapshot. Only the deleting actor at that revision can restore it.
+The server allows a minute for delivery and refresh. Expired snapshots are
+ineligible and cleared on subsequent removals. History keeps the function
+ID, name and revision. When adding dependent choices, include their removal
+and restoration in this same transaction. A Booking reference is not a
+dependent choice and must never be removed by this command.
+
+The snapshot stores the composite row type of `crm_functions`. Keep
+per-function choices in child tables keyed by the function UUID. If changing
+the parent column types, migrate the private snapshot representation first.
+The early last-function check gives direct callers an immediate error. The
+deferred event constraint remains the final safeguard for all writers.

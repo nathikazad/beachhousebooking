@@ -7,7 +7,6 @@ import {
   newIntake,
   toInquiryCommand,
   type InquiryCommand,
-  validGuests,
   type IntakeDraft,
 } from "../../../utils/lib/crm/intake";
 import { listActiveStaff } from "../../../utils/lib/crm/reads";
@@ -15,7 +14,7 @@ import { Button, BottomSheet, Header, MobileLayout, StepProgress, FormHint } fro
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
 import { ContactEditor } from "./ContactEditor";
-import { FunctionEditor } from "./FunctionEditor";
+import { DraftFunctions, dismissFunctionDialog } from "../functions";
 import { FollowUpForm, type Staff } from "./FollowUpForm";
 import { EventReview, type Section } from "./Review";
 import { MatchReview } from "../match/MatchReview";
@@ -27,7 +26,7 @@ const steps = ["contact", "function", "budget", "review", "follow"] as const;
 type Step = (typeof steps)[number];
 const titles = {
   contact: "Primary contact",
-  function: "Add function",
+  function: "Functions",
   budget: "Budget and quote",
   review: "Review the event",
   follow: "Plan follow-up",
@@ -127,13 +126,17 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   }, [step, review, correction]);
 
   const index = steps.indexOf(step);
+  const progress = step !== "follow" && <StepProgress current={index + 1} total={steps.indexOf("follow")} />;
   let action = beforeEdit ? "Done" : nextLabels[step];
   if (retry) action = "Retry save";
   if (saved) action = "Open Events";
   if (pending) action = step === "follow" ? "Saving…" : "Checking…";
+  const hasFunctions = draft.functions.length > 0;
+  function updateFunctions(functions: IntakeDraft["functions"]) {
+    setDraft((current) => ({ ...current, functions }));
+  }
   const editing =
     draft.contacts.find((c) => c.key === correction) ?? draft.contacts.find((c) => c.is_primary)!;
-  const fn = draft.functions[0];
   const locked = pending || submission.kind !== "editing";
   const pricing = pricingErrors(draft);
   const assigned = [
@@ -142,13 +145,14 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   ].every((id) => team.some((rep) => rep.id === id));
   const valid = {
     contact: !!(editing.full_name.trim() && mobile(editing.phone) && draft.received_on),
-    function: !!fn.name.trim() && validGuests(fn.guest_count),
+    function: hasFunctions,
     budget: !pricing.budget && !pricing.estimate,
-    review: true,
+    review: hasFunctions,
     follow:
       !!saved ||
       !!retry ||
-      (saveReady &&
+      (hasFunctions &&
+        saveReady &&
         assigned &&
         draft.follow_ups.length > 0 &&
         draft.follow_ups.every((f) => f.due_date && f.due_time)),
@@ -189,7 +193,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       history.forward();
-      back();
+      if (!dismissFunctionDialog()) back();
       return false;
     });
     return () => {
@@ -340,7 +344,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         </div>
       }
     >
-      {step !== "follow" && <StepProgress current={index + 1} total={4} />}
+      {progress}
       <form
         id="intake"
         onSubmit={(e) => {
@@ -353,9 +357,12 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
             <ContactEditor contact={editing} phoneRef={phone} value={draft} onChange={setDraft} />
           )}
           {step === "function" && (
-            <FunctionEditor
-              value={fn}
-              onChange={(next) => setDraft({ ...draft, functions: [next, ...draft.functions.slice(1)] })}
+            <DraftFunctions
+              editorHost={layout}
+              origin="intake"
+              progress={progress}
+              value={draft.functions}
+              onChange={updateFunctions}
             />
           )}
           {step === "budget" && (
@@ -364,7 +371,15 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
               <FormHint>You’ll set the reminder after reviewing the event.</FormHint>
             </>
           )}
-          {step === "review" && <EventReview value={draft} onEdit={edit} budgetAction={budgetAction} />}
+          {step === "review" && (
+            <EventReview
+              editorHost={layout}
+              value={draft}
+              onEdit={edit}
+              budgetAction={budgetAction}
+              onFunctionsChange={updateFunctions}
+            />
+          )}
           {step === "follow" && (
             <>
               {teamError && (

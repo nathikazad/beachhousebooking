@@ -141,7 +141,7 @@ export function Toast({
   action,
 }: {
   message: string | null;
-  action?: { label: string; onClick: () => void };
+  action?: { label: string; onClick: () => void; ref?: React.Ref<HTMLButtonElement> };
 }) {
   return (
     <div className={s.toast} role="status" aria-atomic="true">
@@ -150,7 +150,7 @@ export function Toast({
           <FiCheckCircle aria-hidden />
           <span>{message}</span>
           {action && (
-            <button type="button" onClick={action.onClick}>
+            <button ref={action.ref} type="button" onClick={action.onClick}>
               {action.label}
             </button>
           )}

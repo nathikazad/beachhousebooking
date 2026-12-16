@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseEvent, type CreateEvent } from "../src/utils/lib/crm/contracts";
 import { asStaff, createEvent, editNotes, editPricing } from "../src/utils/lib/crm/events.server";
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
+import { changeFunction } from "../src/utils/lib/crm/functions.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { getEvent } from "../src/utils/lib/crm/reads";
 import { checkInquiry, saveInquiry, saveMatchedInquiry } from "../src/utils/lib/crm/matching.server";
@@ -152,6 +153,45 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
   assert.equal(latest?.estimate_paise, edit.estimate_paise);
   assert.equal(latest?.stage, first.stage);
   await assert.rejects(saveInquiry(b.token, { ...append, match: decision }), { code: "CR003" });
+
+  // Delete and undo each invalidate an open pricing edit, even when the function list ends up unchanged.
+  assert(latest && latest.revision === 5);
+  const target = { eventId, functionId: latest.functions[1].id };
+  const revisedPrice = { ...edit, revision: latest.revision, estimate_paise: 150000000 };
+  const deletedRevision = await changeFunction(a.token, {
+    ...target,
+    action: "delete",
+    revision: latest.revision,
+  });
+  assert.equal(deletedRevision, 6);
+  await assert.rejects(editPricing(b.token, revisedPrice), { code: "CR003" });
+  const deleted = await read();
+  assert(deleted && deleted.revision === deletedRevision);
+  assert.deepEqual(deleted.functions, [latest.functions[0]]);
+  const restoredRevision = await changeFunction(a.token, {
+    ...target,
+    action: "restore",
+    revision: deletedRevision,
+  });
+  assert.equal(restoredRevision, 7);
+  await assert.rejects(editPricing(b.token, { ...revisedPrice, revision: deletedRevision }), {
+    code: "CR003",
+  });
+  const restored = await read();
+  assert(restored && restored.revision === restoredRevision);
+  assert.deepEqual(restored.functions, latest.functions);
+  for (const event of [deleted, restored]) {
+    assert.equal(event.budget_paise, latest.budget_paise);
+    assert.equal(event.estimate_paise, latest.estimate_paise);
+    assert.equal(event.next_promise, latest.next_promise);
+    assert.equal(event.notes, latest.notes);
+    assert.deepEqual(event.follow_ups, latest.follow_ups);
+  }
+  assert.equal(await editPricing(b.token, { ...revisedPrice, revision: restoredRevision }), 8);
+  const repriced = await read();
+  assert(repriced && repriced.revision === 8);
+  assert.equal(repriced.estimate_paise, revisedPrice.estimate_paise);
+  assert.deepEqual(repriced.functions, latest.functions);
 
   // Exercise both branches of the staff intake API on a separate number.
   const incoming = {

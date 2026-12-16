@@ -152,35 +152,6 @@
   margin-top: 6px;
   color: var(--crm-muted);
 }
-.functionCard {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: var(--crm-md);
-  padding: 16px;
-  margin-bottom: 10px;
-  border: 1px solid var(--crm-border);
-  border-radius: 13px;
-}
-.functionCard > div > dl:first-child dt {
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  margin-bottom: 8px;
-}
-.functionCard > div > dl:not(:first-child) {
-  padding-block: 4px;
-}
-.number {
-  background: var(--crm-tint);
-  color: var(--crm-active);
-  font-weight: 600;
-  font-size: 13px;
-  min-width: 23px;
-  line-height: 23px;
-  border-radius: 7px;
-  text-align: center;
-}
 .overview {
   display: grid;
   gap: 12px;
