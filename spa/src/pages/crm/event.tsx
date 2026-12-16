@@ -5,6 +5,7 @@ import { dismissContactScreen } from "../../components/crm/contacts/controls";
 import { SavedContacts } from "../../components/crm/contacts";
 import { OriginalPhotos } from "../../components/crm/photos/OriginalPhotos";
 import { ProgressUpdates, type ProgressLeaveState } from "../../components/crm/progress";
+import { dismissQuoteDialog, findOpenQuoteDialog } from "../../components/crm/quotes/QuoteOptionForm";
 import { PricingSummary } from "../../components/crm/pricing/PricingFields";
 import { SavedPricing } from "../../components/crm/pricing/SavedPricing";
 import { effectiveEstimate } from "../../utils/lib/crm/pricing";
@@ -206,7 +207,14 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   }, [dirty, pending, progress]);
   useEffect(() => {
     function warn(event: BeforeUnloadEvent) {
-      if (section === "pricing" && !pricingDirty.current && !editing.current && progress === "clean") return;
+      if (
+        section === "pricing" &&
+        !findOpenQuoteDialog() &&
+        !pricingDirty.current &&
+        !editing.current &&
+        progress === "clean"
+      )
+        return;
       event.preventDefault();
       event.returnValue = true;
     }
@@ -224,7 +232,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         return false;
       }
       if (section) {
-        if (!editing.current) {
+        if (!dismissQuoteDialog() && !editing.current) {
           if (section === "pricing") reloadSection();
           else setSection(undefined);
         }
