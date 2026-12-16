@@ -339,6 +339,21 @@
 .row strong {
   color: var(--crm-check);
 }
+/* Wrap at the native picker's intrinsic width, including its localized
+   segments and icon. Nested rows keep Start and End together beside Date. */
+.dateTimeRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--crm-gap);
+  min-width: 0;
+}
+.dateTimeRow > div {
+  flex: 1 1 max-content;
+  min-width: 0;
+}
+.dateTimeRow .hint {
+  contain: inline-size;
+}
 .field {
   display: flex;
   flex-direction: column;
@@ -394,6 +409,9 @@
 .guidance {
   color: var(--crm-muted);
 }
+.segment {
+  min-width: 0;
+}
 .segment legend {
   font-size: var(--crm-field);
   font-weight: 580;
@@ -413,6 +431,10 @@
   display: grid;
   align-items: center;
   min-height: var(--crm-target);
+}
+.segment:not([data-inline="true"]) label {
+  min-width: max-content;
+  padding-inline: 2px;
 }
 .segment input {
   position: absolute;
@@ -435,8 +457,10 @@
   box-shadow: 0 1px 3px #16162226;
 }
 /* Compact, side-by-side service answers retain native fieldset and radio behavior. */
+.serviceRow {
+  container-type: inline-size;
+}
 .segment[data-inline="true"] {
-  min-width: 0;
   --answer-width: 172px;
   --answer-columns: 48px 48px 68px;
 }
@@ -481,6 +505,21 @@
   }
   .segment[data-inline="true"] legend {
     font-size: 14px;
+  }
+}
+/* Let the question take its own line when the compact answers no longer fit. */
+@container (width < 18em) {
+  .segment[data-inline="true"] legend {
+    float: none;
+    max-width: 100%;
+  }
+  .segment[data-inline="true"] > div {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .segment[data-inline="true"] label {
+    flex-basis: max-content;
+    min-width: var(--crm-target);
   }
 }
 .tile input {

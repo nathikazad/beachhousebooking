@@ -78,6 +78,10 @@ function useField<P extends FieldProps & React.AriaAttributes>({
   };
 }
 
+export function DateTimeRow({ children }: { children: ReactNode }) {
+  return <div className={s.dateTimeRow}>{children}</div>;
+}
+
 export const TextField = forwardRef<
   HTMLInputElement,
   FieldProps & Omit<ComponentPropsWithoutRef<"input">, "children">
@@ -137,7 +141,7 @@ export function SegmentedControl<T extends string>({
 }) {
   const id = useId();
   const selected = useRef<HTMLInputElement>(null);
-  return (
+  const control = (
     <fieldset
       disabled={disabled}
       className={s.segment}
@@ -174,6 +178,7 @@ export function SegmentedControl<T extends string>({
       </div>
     </fieldset>
   );
+  return inline ? <div className={s.serviceRow}>{control}</div> : control;
 }
 
 export function CheckboxTile({
