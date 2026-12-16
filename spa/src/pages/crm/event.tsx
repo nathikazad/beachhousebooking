@@ -1,6 +1,7 @@
 import { ModalVisibility } from "../../components/crm/ui/feedback";
 import { BookingHandoff } from "../../components/crm/events/BookingHandoff";
 import { isOpenStage } from "../../utils/lib/crm/contracts";
+import { OriginalPhotos } from "../../components/crm/photos/OriginalPhotos";
 import { ProgressUpdates, type ProgressLeaveState } from "../../components/crm/progress";
 import { PricingSummary } from "../../components/crm/pricing/PricingFields";
 import { SavedPricing } from "../../components/crm/pricing/SavedPricing";
@@ -69,7 +70,8 @@ type EditableSection = Section | "pricing";
 
 function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: () => boolean) => void }) {
   const router = useRouter();
-  const { client, staff, recheck, listVersion } = useCrmSession();
+  const session = useCrmSession();
+  const { client, staff, recheck, listVersion } = session;
   const [record, setRecord] = useState(initial);
   const [draft, setDraft] = useState<{ text: string; baseline: string | null } | null>(null);
   const conflictMessage =
@@ -372,6 +374,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           onDismiss={() => setHandoff(undefined)}
         />
       )}
+      <OriginalPhotos eventId={record.id} revision={record.revision} session={session} />
       {section === "pricing" && (
         <SavedPricing
           event={record}
