@@ -1,24 +1,26 @@
-import React, { ReactNode, useState } from "react";
-import { FiCheck, FiClock, FiFilter, FiMapPin, FiSlash } from "react-icons/fi";
+import React, { ReactNode, useRef, useState } from "react";
+import { FiCheck, FiClock, FiFilter, FiMapPin, FiSlash, FiUser } from "react-icons/fi";
 import {
   type EventFilters,
   type FilterEvent,
   filterEvents,
+  filterStages,
   noFilters,
   selectionCount,
 } from "../../../utils/lib/crm/eventFilters";
-import { repLabels } from "../../../utils/lib/crm/labels";
+import { repLabels, stageLabel } from "../../../utils/lib/crm/labels";
 import type { TimelineEvent } from "../../../utils/lib/crm/timeline";
 import { Portrait } from "./EventIndicators";
 import { BottomSheet, Button, TextAction } from "../ui";
 import s from "./filters.module.css";
 
-type Option<T extends string> = { value: T; label: string; icon?: ReactNode };
-const stages: Option<EventFilters["stage"][number]>[] = [
-  { value: "new_inquiry", label: "New inquiry" },
-  { value: "quote_sent", label: "Quote sent" },
-  { value: "lost", label: "Lost", icon: <FiSlash aria-hidden /> },
-];
+type Option<T extends string> = { value: T; label: string; icon?: ReactNode; unavailable?: boolean };
+const unavailableAssociate = "Unavailable associate";
+const stages = filterStages.map((value) => ({
+  value,
+  label: value === "new_inquiry" ? "New inquiry" : stageLabel(value),
+  icon: value === "lost" ? <FiSlash aria-hidden /> : undefined,
+}));
 const visits: Option<EventFilters["visit"][number]>[] = [
   { value: "not_visited", label: "Not visited" },
   { value: "scheduled", label: "Scheduled", icon: <FiClock aria-hidden /> },
@@ -40,11 +42,20 @@ export function staffOptions(
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-export function FilterButton({ filters, onOpen }: { filters: EventFilters; onOpen: () => void }) {
+export function FilterButton({
+  filters,
+  onOpen,
+  trigger,
+}: {
+  filters: EventFilters;
+  onOpen: () => void;
+  trigger?: React.Ref<HTMLButtonElement>;
+}) {
   const count = selectionCount(filters);
   return (
     <button
       type="button"
+      ref={trigger}
       className={s.trigger}
       aria-label={count ? "Filters, " + count + " selected" : "Filters"}
       aria-haspopup="dialog"
@@ -64,36 +75,52 @@ function FilterGroup<T extends string>({
   selected,
   onChange,
   portraits,
+  emptyMessage,
 }: {
   label: string;
   options: Option<T>[];
   selected: readonly T[];
   onChange: (values: T[]) => void;
   portraits?: boolean;
+  emptyMessage?: string;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
   return (
     <section role="group" aria-label={label} className={s.group}>
       <div>
-        <h3>{label}</h3>
+        <h3 ref={heading} tabIndex={-1}>
+          {label}
+        </h3>
         {selected.length > 0 && (
-          <TextAction aria-label={"Clear " + label.toLowerCase()} onClick={() => onChange([])}>
+          <TextAction
+            aria-label={"Clear " + label.toLowerCase()}
+            onClick={() => {
+              heading.current?.focus();
+              onChange([]);
+            }}
+          >
             Clear
           </TextAction>
         )}
       </div>
+      {!options.length && <p className={s.notice}>{emptyMessage}</p>}
       <div className={s.options}>
-        {options.map(({ value, label, icon }) => {
+        {options.map(({ value, label, icon, unavailable }) => {
           const active = selected.includes(value);
           return (
             <button
               type="button"
               key={value}
               aria-pressed={active}
-              onClick={() =>
-                onChange(active ? selected.filter((key) => key !== value) : [...selected, value])
-              }
+              onClick={({ currentTarget }) => {
+                if (unavailable) {
+                  const neighbor = currentTarget.nextElementSibling ?? currentTarget.previousElementSibling;
+                  (neighbor instanceof HTMLElement ? neighbor : heading.current)?.focus();
+                }
+                onChange(active ? selected.filter((key) => key !== value) : [...selected, value]);
+              }}
             >
-              {portraits && (
+              {portraits && icon && (
                 <span aria-hidden className={s.photo}>
                   {icon}
                 </span>
@@ -110,21 +137,61 @@ function FilterGroup<T extends string>({
 
 type Controls = {
   filters: EventFilters;
-  staff: Option<string>[];
+  staff: Option<string>[] | undefined;
   onApply: (filters: EventFilters) => void;
 };
+
+type SheetProps = Controls & { events: FilterEvent[] | undefined; retry?: () => void };
+
+// Opening the sheet should not regroup the timeline or reformat every row.
+export function FilterMenu({
+  trigger,
+  onOpen,
+  onApply,
+  ...props
+}: SheetProps & {
+  trigger: React.Ref<HTMLButtonElement>;
+  onOpen: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <FilterButton
+        trigger={trigger}
+        filters={props.filters}
+        onOpen={() => {
+          onOpen();
+          setOpen(true);
+        }}
+      />
+      {open && (
+        <EventFilterSheet
+          {...props}
+          onDismiss={() => setOpen(false)}
+          onApply={(next) => {
+            setOpen(false);
+            onApply(next);
+          }}
+        />
+      )}
+    </>
+  );
+}
 
 // Mount for one editing session. All dismissal paths simply unmount this draft.
 export function EventFilterSheet({
   filters,
   staff,
   events,
+  retry,
   onDismiss,
   onApply,
-}: Controls & { events: FilterEvent[] | undefined; onDismiss: () => void }) {
+}: SheetProps & { onDismiss: () => void }) {
   const [draft, setDraft] = useState(filters);
+  const footer = useRef<HTMLElement>(null);
   const preview = events && filterEvents(events, draft);
   const count = preview?.matches.length;
+  const missing = staff ? draft.staff.filter((id) => !staff.some(({ value }) => value === id)) : [];
   return (
     <BottomSheet
       open
@@ -132,19 +199,40 @@ export function EventFilterSheet({
       onDismiss={onDismiss}
       headerAction={<TextAction onClick={() => setDraft(noFilters)}>Clear all</TextAction>}
       footer={
-        <Button disabled={!preview} onClick={() => onApply(draft)}>
-          <span aria-live="polite" aria-atomic="true">
-            {count === undefined
-              ? "Results unavailable"
-              : "Show " + count + (count === 1 ? " event" : " events")}
-          </span>
-        </Button>
+        <footer className={s.results} ref={footer} tabIndex={-1}>
+          {!!preview?.unavailable && <VisitNotice count={preview.unavailable} />}
+          {retry ? (
+            <>
+              <p role="alert">Couldn’t load events. Check your connection.</p>
+              <Button
+                onClick={() => {
+                  footer.current?.focus();
+                  retry();
+                }}
+              >
+                Try again
+              </Button>
+            </>
+          ) : (
+            <Button disabled={!preview} onClick={() => onApply(draft)}>
+              <span aria-live="polite" aria-atomic="true">
+                {count === undefined
+                  ? "Loading events…"
+                  : "Show " + count + (count === 1 ? " event" : " events")}
+              </span>
+            </Button>
+          )}
+        </footer>
       }
     >
       <div className={s.groups}>
         <FilterGroup
           label="Sales associate"
-          options={staff}
+          options={[
+            ...(staff ?? []),
+            ...missing.map((value) => ({ value, label: unavailableAssociate, unavailable: true })),
+          ]}
+          emptyMessage={staff ? "No associates" : retry ? "Couldn’t load associates." : "Loading associates…"}
           selected={draft.staff}
           portraits
           onChange={(staff) => setDraft({ ...draft, staff })}
@@ -161,7 +249,6 @@ export function EventFilterSheet({
           selected={draft.visit}
           onChange={(visit) => setDraft({ ...draft, visit })}
         />
-        {!!preview?.unavailable && <VisitNotice count={preview.unavailable} />}
       </div>
     </BottomSheet>
   );
@@ -178,10 +265,11 @@ export function ActiveFilters({ filters, staff, onApply }: Controls) {
       {filters.staff.length > 0 && (
         <div className={s.people}>
           {filters.staff.map((id) => {
-            const person = staff.find((option) => option.value === id);
+            const person = staff?.find((option) => option.value === id);
+            const label = person?.label ?? (staff ? unavailableAssociate : "Selected associate");
             return (
-              <span key={id} role="img" aria-label={person?.label ?? "Unavailable associate"}>
-                <span aria-hidden>{person?.icon ?? "?"}</span>
+              <span key={id} role="img" aria-label={label}>
+                <span aria-hidden>{person?.icon ?? (staff ? "?" : <FiUser />)}</span>
               </span>
             );
           })}

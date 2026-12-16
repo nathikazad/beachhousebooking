@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { useState } from "react";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { filterEvents, noFilters } from "../../../utils/lib/crm/eventFilters";
@@ -24,10 +24,11 @@ const staff = staffOptions(
   })),
 );
 
-function List({ hits }: { hits?: typeof events }) {
+function List({ hits, retry }: { hits?: typeof events; retry?: () => void }) {
   const [filters, setFilters] = useState(noFilters);
   const [open, setOpen] = useState(false);
   const result = hits && filterEvents(hits, filters);
+  const choices = hits && staff;
   function apply(next: typeof filters) {
     setFilters(next);
     setOpen(false);
@@ -35,14 +36,15 @@ function List({ hits }: { hits?: typeof events }) {
   return (
     <>
       <FilterButton filters={filters} onOpen={() => setOpen(true)} />
-      <ActiveFilters filters={filters} staff={staff} onApply={apply} />
+      <ActiveFilters filters={filters} staff={choices} onApply={apply} />
       {result && <output>{result.matches.length} shown</output>}
       {result?.matches.length === 0 && <FilterEmpty onReset={() => apply(noFilters)} />}
       {open && (
         <EventFilterSheet
           filters={filters}
-          staff={staff}
+          staff={choices}
           events={hits}
+          retry={retry}
           onApply={apply}
           onDismiss={() => setOpen(false)}
         />
@@ -104,18 +106,50 @@ it("clears each group independently and refreshes a draft without inventing a ze
   await click("Lost");
   await click("Yasmin");
   button("Show 0 events");
-  await click("Clear inquiry stage");
+  button("Clear inquiry stage").focus();
+  await userEvent.keyboard("{Enter}");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Inquiry stage" }));
   button("Show 1 event");
   await click("Clear sales associate");
-  button("Show 2 events");
-  screen.getByText(/Visit details unavailable for 1 event/);
+  const notice = screen.getByText(/Visit details unavailable for 1 event/);
+  expect(notice.closest("footer")?.contains(button("Show 2 events"))).toBe(true);
   rerender(<List />);
-  expect((button("Results unavailable") as HTMLButtonElement).disabled).toBe(true);
+  expect(button("Loading events…")).toHaveProperty("disabled", true);
   rerender(<List hits={events.slice(0, 2)} />);
   button("Show 1 event");
   await click("Clear site visit");
   await click("Show 2 events");
   button("Filters");
+});
+
+it("retries a failed refresh in the sheet without losing the draft or declaring an owner missing", async () => {
+  const retry = vi.fn();
+  const { rerender } = render(<List hits={events} />);
+  await click("Filters");
+  await click("Tejas");
+  await click("Show 2 events");
+  await click("Filters, 1 selected");
+  await click("Quote sent");
+  rerender(<List retry={retry} />);
+  within(dialog()).getByRole("alert");
+  screen.getByText("Couldn’t load associates.");
+  screen.getByRole("img", { name: "Selected associate" });
+  expect(screen.queryByLabelText("Unavailable associate")).toBeNull();
+  expect(screen.queryByText("Unavailable associate")).toBeNull();
+  await userEvent.click(within(dialog()).getByRole("button", { name: "Try again" }));
+  expect(retry).toHaveBeenCalledOnce();
+  rerender(<List />);
+  expect(document.activeElement).toBe(button("Loading events…").closest("footer"));
+  screen.getByText("Loading associates…");
+  screen.getByRole("img", { name: "Selected associate" });
+  expect(screen.queryByText("Unavailable associate")).toBeNull();
+  expect(button("Loading events…")).toHaveProperty("disabled", true);
+  rerender(<List hits={events} />);
+  expect(button("Tejas").getAttribute("aria-pressed")).toBe("true");
+  expect(button("Quote sent").getAttribute("aria-pressed")).toBe("true");
+  await click("Show 1 event");
+  button("Filters, 2 selected");
+  screen.getByText("1 shown");
 });
 
 it("keeps distinct IDs with the same display name", () => {
@@ -124,21 +158,36 @@ it("keeps distinct IDs with the same display name", () => {
   expect(options.map(({ label }) => label)).toEqual(["Tejas · 1", "Tejas · 2"]);
 });
 
-it("keeps a missing owner visible and clearable when the timeline refreshes", async () => {
+it("returns focus to the group after removing its only missing owner from an empty result", async () => {
   const filters = { ...noFilters, staff: ["former"] };
-  const applied: (typeof noFilters)[] = [];
-  const controls = { filters, staff, onApply: (next: typeof noFilters) => applied.push(next) };
+  const controls = { filters, staff: [], onApply: vi.fn() };
   render(
     <>
       <ActiveFilters {...controls} />
-      <EventFilterSheet {...controls} onDismiss={() => {}} events={events} />
+      <EventFilterSheet {...controls} onDismiss={() => {}} events={[]} />
     </>,
   );
   screen.getByRole("img", { name: "Unavailable associate" });
-  button("Show 0 events");
-  await click("Clear sales associate");
-  await click("Scheduled");
-  await click("Scheduled");
-  await click("Show 4 events");
-  expect(applied).toEqual([noFilters]);
+  button("Unavailable associate").focus();
+  await userEvent.keyboard("{Enter}");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Sales associate" }));
+  screen.getByText("No associates");
+  await click("Show 0 events");
+  expect(controls.onApply).toHaveBeenCalledWith(noFilters);
+});
+
+it("removes one missing associate at a time alongside current selections", async () => {
+  const filters = { ...noFilters, staff: ["former-1", "y", "former-2"] };
+  const onApply = vi.fn();
+  const controls = { filters, staff, onApply };
+  render(<EventFilterSheet {...controls} events={events} onDismiss={() => {}} />);
+  const missing = screen.getAllByRole("button", { name: "Unavailable associate", pressed: true });
+  expect(missing).toHaveLength(2);
+  missing[0].focus();
+  await userEvent.keyboard("{Enter}");
+  expect(document.activeElement).toBe(missing[1]);
+  expect(button("Unavailable associate")).toBe(missing[1]);
+  expect(button("Yasmin").getAttribute("aria-pressed")).toBe("true");
+  await click("Show 1 event");
+  expect(onApply).toHaveBeenCalledWith({ ...noFilters, staff: ["y", "former-2"] });
 });

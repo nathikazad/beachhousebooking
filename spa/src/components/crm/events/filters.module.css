@@ -49,6 +49,10 @@ dialog > div > .groups {
   flex: 1 1 auto;
   min-height: 92px;
 }
+.results {
+  display: grid;
+  gap: var(--crm-sm);
+}
 .group > div:first-child {
   display: flex;
   justify-content: space-between;
@@ -83,6 +87,9 @@ dialog > div > .groups {
   background: var(--crm-tint);
   border-color: #bcbfe8;
   font-weight: 570;
+}
+.options button > span {
+  overflow-wrap: anywhere;
 }
 .options button svg,
 .active .chip svg {

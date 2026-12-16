@@ -1,11 +1,4 @@
-import {
-  ActiveFilters,
-  EventFilterSheet,
-  FilterButton,
-  FilterEmpty,
-  staffOptions,
-  VisitNotice,
-} from "./events/EventFilters";
+import { ActiveFilters, FilterMenu, FilterEmpty, staffOptions, VisitNotice } from "./events/EventFilters";
 import { useEventsView } from "./events/EventsView";
 import { takeTimelinePosition } from "./events/returnPosition";
 import { filterEvents, noFilters, selectionCount, type EventFilters } from "../../utils/lib/crm/eventFilters";
@@ -124,10 +117,10 @@ function Events() {
   const { staff } = useCrmSession();
   const today = useIndiaDate();
   const scroll = useRef<HTMLDivElement>(null);
-  const [editing, setEditing] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const { filters, setFilters } = useEventsView();
   const search = useEventSearch();
-  const choices = useMemo(() => staffOptions(search.allEvents ?? []), [search.allEvents]);
+  const choices = useMemo(() => search.allEvents && staffOptions(search.allEvents), [search.allEvents]);
   const result = useMemo(
     () => search.events && filterEvents(search.events, filters),
     [search.events, filters],
@@ -138,7 +131,7 @@ function Events() {
   function apply(next: EventFilters) {
     takeTimelinePosition(staff.id);
     setFilters(next);
-    setEditing(false);
+    trigger.current?.focus({ preventScroll: true });
   }
 
   const controls = { filters, staff: choices, onApply: apply };
@@ -146,7 +139,15 @@ function Events() {
     <Shell
       tab="events"
       scroll={scroll}
-      action={<FilterButton filters={filters} onOpen={() => setEditing(true)} />}
+      action={
+        <FilterMenu
+          {...controls}
+          trigger={trigger}
+          onOpen={() => takeTimelinePosition(staff.id)}
+          events={search.events}
+          retry={search.failed ? search.retry : undefined}
+        />
+      }
     >
       <SaveConfirmation staffId={staff.id} />
       {search.controls}
@@ -171,9 +172,6 @@ function Events() {
         failed={search.failed}
         retry={search.retry}
       />
-      {editing && (
-        <EventFilterSheet {...controls} events={search.events} onDismiss={() => setEditing(false)} />
-      )}
     </Shell>
   );
 }

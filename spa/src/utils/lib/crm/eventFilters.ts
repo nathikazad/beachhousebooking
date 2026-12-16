@@ -1,9 +1,13 @@
-import type { STAGES } from "./contracts";
+import { STAGES } from "./contracts";
 import type { TimelineEvent } from "./timeline";
+
+// Paper leaves conversion to the Booking handoff. Without a stage selection
+// every inquiry remains visible, including those already converted.
+export const filterStages = STAGES.filter((stage) => stage !== "converted");
 
 export type EventFilters = {
   staff: readonly string[];
-  stage: readonly (typeof STAGES)[number][];
+  stage: readonly (typeof filterStages)[number][];
   visit: readonly ("not_visited" | "scheduled" | "visited")[];
 };
 

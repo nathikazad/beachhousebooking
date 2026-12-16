@@ -750,14 +750,25 @@ it("filters search hits before grouping, returns once and clears filters indepen
     { id: "planned", stage: "lost", owner: "Yasmin", date: "2099-02-05", completed: 0, scheduled: true },
     { id: "other", stage: "quote_sent", owner: "Tejas", date: null, completed: 1, scheduled: false },
   ].map(({ id, stage, owner, date, completed, scheduled }) => ({
-    ...record, id, stage, owner: { display_name: owner }, owner_staff_id: owner,
-    estimatePaise: null, ownerPhotoUrl: null, visit: { completed, scheduled },
+    ...record,
+    id,
+    stage,
+    owner: { display_name: owner },
+    owner_staff_id: owner,
+    estimatePaise: null,
+    ownerPhotoUrl: null,
+    visit: { completed, scheduled },
     functions: [{ name: "Wedding", position: 1, event_date: date }],
   }));
   vi.mocked(listTimeline).mockResolvedValue(rows);
-  vi.mocked(listSearchContacts).mockResolvedValue(rows.slice(0, 3).map(({ id }) => ({
-    id, event_id: id, is_primary: false, person: { full_name: "Relative " + id, phone_e164: "+919123456780" },
-  })));
+  vi.mocked(listSearchContacts).mockResolvedValue(
+    rows.slice(0, 3).map(({ id }) => ({
+      id,
+      event_id: id,
+      is_primary: false,
+      person: { full_name: "Relative " + id, phone_e164: "+919123456780" },
+    })),
+  );
   const list = <Workspace tab="events" />;
   const view = render(<EventsView>{list}</EventsView>);
   const click = (name: string) => userEvent.click(screen.getByRole("button", { name }));
@@ -785,15 +796,64 @@ it("filters search hits before grouping, returns once and clears filters indepen
   await click("Reset filters");
   screen.getByText("3 matching events");
   screen.getByDisplayValue("Rel");
-  expect(document.activeElement?.tagName).not.toBe("A");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Filters" }));
   await click("Filters");
   await click("Scheduled");
   await click("Show 2 events");
   await click("Clear search");
   await screen.findByText("2 matching events");
   screen.getByRole("button", { name: "Filters, 1 selected" });
-  view.rerender(<EventsView key="another"><Workspace tab="events" /></EventsView>);
+  view.rerender(
+    <EventsView key="another">
+      <Workspace tab="events" />
+    </EventsView>,
+  );
   await screen.findByText("Date pending");
   screen.getByRole("button", { name: "Filters" });
   expect(screen.getAllByRole("link")).toHaveLength(4);
+});
+
+it("preserves filter edits through a failed focus refresh and returns focus on clearing", async () => {
+  stubDialog();
+  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  vi.mocked(listTimeline)
+    .mockResolvedValueOnce([event])
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce([event]);
+  const view = render(<Workspace tab="events" />, { wrapper: EventsView });
+  await screen.findByText("Date pending");
+  const trigger = screen.getByRole("button", { name: "Filters" });
+  await userEvent.click(trigger);
+  const sheet = within(screen.getByRole("dialog"));
+  await userEvent.click(sheet.getByRole("button", { name: "Tejas" }));
+  await userEvent.click(sheet.getByRole("button", { name: "New inquiry" }));
+  session.listVersion++;
+  view.rerender(<Workspace tab="events" />);
+  await userEvent.click(await sheet.findByRole("button", { name: /retry|try again/i }));
+  const show = await sheet.findByRole("button", { name: "Show 1 event" });
+  expect(sheet.getByRole("button", { name: "Tejas" }).getAttribute("aria-pressed")).toBe("true");
+  await userEvent.click(show);
+  screen.getByRole("button", { name: "Filters, 2 selected" });
+  await userEvent.click(screen.getByRole("button", { name: "Clear all" }));
+  expect(document.activeElement).toBe(trigger);
+  expect(listTimeline).toHaveBeenCalledTimes(3);
+});
+
+it("does not restore a late row behind a newly opened filter sheet", async () => {
+  stubDialog();
+  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  let finish!: (events: (typeof event)[]) => void;
+  vi.mocked(listTimeline).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  rememberPosition({ staffId: session.staff.id, id: event.id, month: "pending", top: 500, offset: 40 });
+  render(<Workspace tab="events" />, { wrapper: EventsView });
+  await userEvent.click(screen.getByRole("button", { name: "Filters" }));
+  await act(async () => finish([event]));
+  expect(document.activeElement).not.toBe(screen.getByRole("link"));
+  expect(sessionStorage.getItem("crm-events-position")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Filters" }));
 });

@@ -83,7 +83,7 @@ export function useEventSearch() {
     controls,
     active,
     clear,
-    allEvents: data?.events,
+    allEvents: data === null ? matches?.events : data?.events,
     events: matches?.events,
     matchedNames: active ? matches?.matchedNames : undefined,
     failed: !!result && "failed" in result,

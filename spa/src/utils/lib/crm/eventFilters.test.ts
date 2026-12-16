@@ -1,5 +1,12 @@
 import { expect, it } from "vitest";
-import { filterEvents, noFilters, selectionCount, type EventFilters, type FilterEvent } from "./eventFilters";
+import {
+  filterEvents,
+  filterStages,
+  noFilters,
+  selectionCount,
+  type EventFilters,
+  type FilterEvent,
+} from "./eventFilters";
 
 const events = [
   { id: "new", owner_staff_id: "a", stage: "new_inquiry", visit: { completed: 0, scheduled: false } },
@@ -15,6 +22,7 @@ function ids(selection: Partial<EventFilters>) {
 }
 
 it("keeps unrestricted stages, original order and each row's details", () => {
+  expect(filterStages).toEqual(["new_inquiry", "quote_sent", "lost"]);
   expect(filterEvents(events, noFilters)).toEqual({ matches: events, unavailable: 0 });
   expect(ids({ stage: ["new_inquiry", "lost"] })).toEqual(["new", "planned"]);
 });
