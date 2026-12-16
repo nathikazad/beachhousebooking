@@ -7,6 +7,7 @@ import matchesApi from "../src/pages/api/crm/matches";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseEvent, parseSectionEdit, type CreateEvent } from "../src/utils/lib/crm/contracts";
 import { createEvent, editNotes } from "../src/utils/lib/crm/events.server";
+import { writeContact } from "../src/utils/lib/crm/contacts.server";
 import { checkInquiry, saveInquiry, saveMatchedInquiry } from "../src/utils/lib/crm/matching.server";
 import { getEvent } from "../src/utils/lib/crm/reads";
 import type { MatchDecision } from "../src/utils/lib/crm/matching";
@@ -141,11 +142,17 @@ async function verifyCorrections(a: Session, subject: string, event: CreateEvent
     const { other } = await contend(
       subject,
       (db) =>
-        db.query("select crm_private.edit_event_section($1,$2,$3)", [
-          eventId,
+        writeContact(db, {
+          operation: "edit",
+          event_id: eventId,
           revision,
-          JSON.stringify(edit),
-        ]),
+          contact_id: edit.child_id,
+          make_primary: false,
+          full_name: edit.full_name,
+          phone: edit.phone,
+          relationship: edit.relationship,
+          responsibilities: edit.responsibilities,
+        }),
       { ...input, contacts, request_id: randomUUID() },
       { snapshot: review.snapshot, people: [choice, { key: "b", kind: "new" }], event: { kind: "create" } },
       async (holder) => {

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { parseContactChange } from "./contacts";
+import { contactResult, parseContactChange } from "./contacts";
 
 const event_id = crypto.randomUUID();
 const contact_id = crypto.randomUUID();
@@ -42,7 +42,15 @@ it.each([
 });
 it("requires an explicit list of replacement recipients", () => {
   const unlink = { event_id, revision: 1, operation: "unlink", contact_id };
-  expect(() => parseContactChange(unlink)).toThrow();
-  expect(() => parseContactChange({ ...unlink, moves: [{ work_id: crypto.randomUUID() }] })).toThrow();
+  expect(() => parseContactChange(unlink)).toThrow("invalid_input");
+  expect(() => parseContactChange({ ...unlink, moves: [{ work_id: crypto.randomUUID() }] })).toThrow(
+    "invalid_input",
+  );
   expect(parseContactChange({ ...unlink, moves: [] })).toEqual({ ...unlink, moves: [] });
+});
+
+it("rejects unexpected saved revisions and malformed match responses", () => {
+  expect(() => contactResult({ revision: 1 }, 1)).toThrow("Invalid contact result");
+  expect(() => contactResult({ matches: [{ id: contact_id }] }, 1)).toThrow("Invalid contact result");
+  expect(contactResult({ matches: [] }, 1)).toEqual({ matches: [] });
 });

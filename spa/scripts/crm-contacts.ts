@@ -53,6 +53,7 @@ export async function contactChecks(
   };
   const initial = await load();
   const [p, b] = initial.contacts;
+  assert.equal(p.responsibilities, planner.responsibilities);
   const add = {
     event_id,
     operation: "add",
@@ -261,5 +262,30 @@ export async function contactChecks(
     checked.follow_ups.find((f) => f.id === unrelated.id),
     unrelated,
   );
+  // The former recipient's identity is frozen even if the only remaining
+  // event corrects their mobile to a number already used by a different person.
+  await changeContact(secondRep, {
+    ...edit,
+    event_id: other,
+    revision: shared.revision,
+    contact_id: relative.id,
+    phone: b.person.phone_e164,
+  });
+  const corrected = (await load(other)).contacts.find((c) => c.id === relative.id)!;
+  assert.equal(corrected.person_id, p.person_id);
+  assert.notEqual(corrected.person_id, b.person_id);
+  assert.equal(corrected.person.phone_e164, b.person.phone_e164);
+  const preserved = await load();
+  assert.deepEqual(preserved, checked);
+  const activity = preserved.history.find((entry) => entry.kind === "contact_unlinked");
+  const { person, ...membership } = p;
+  assert.deepEqual(activity?.details, {
+    before: { ...membership, responsibilities: "Music", is_primary: false },
+    before_phone_e164: person.phone_e164,
+    name: p.person.full_name,
+    contact_id: p.id,
+    moves,
+    revision: 6,
+  });
   console.log("Contact matches, concurrent promotion/unlink, reminder transfers and shared history passed");
 }

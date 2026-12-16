@@ -1,25 +1,19 @@
 import { array, boolean, InferType, mixed, number, object, string } from "yup";
-import { CrmInputError, normalizePhone } from "./contracts";
+import { contactFields, CrmInputError, normalizePhone } from "./contracts";
 
 const id = string().uuid().required();
 const target = { event_id: id, revision: number().integer().positive().max(2147483647).required() };
-const role = string().nullable().defined();
-const fields = {
-  full_name: string().matches(/\S/).required(),
-  phone: string().required(),
-  relationship: role,
-  responsibilities: role,
-};
 const candidate = object({ id, name: string().required() }).noUnknown().required();
 const choice = object({
   reviewed: array().of(candidate).min(1).required(),
   person_id: id.nullable().defined(),
 })
   .noUnknown()
+  .default(undefined)
   .optional();
 const add = object({
   ...target,
-  ...fields,
+  ...contactFields,
   operation: mixed<"add">().oneOf(["add"]).required(),
   choice,
 })
@@ -27,7 +21,7 @@ const add = object({
   .required();
 const edit = object({
   ...target,
-  ...fields,
+  ...contactFields,
   operation: mixed<"edit">().oneOf(["edit"]).required(),
   contact_id: id,
   make_primary: boolean().required(),
@@ -52,14 +46,19 @@ export type ContactResult = { revision: number } | { matches: Candidate[] };
 export function parseContactChange(input: unknown): ContactChange {
   const strict = { strict: true };
   if (unlink.isValidSync(input, strict)) return input;
-  if (add.isValidSync(input, strict) || edit.isValidSync(input, strict)) {
-    return {
-      ...input,
-      full_name: input.full_name.trim(),
-      phone: normalizePhone(input.phone),
-      relationship: input.relationship?.trim() || null,
-      responsibilities: input.responsibilities?.trim() || null,
-    };
-  }
-  throw new CrmInputError("contact");
+  const schema = add.isValidSync(input, strict) ? add : edit.isValidSync(input, strict) ? edit : null;
+  if (!schema) throw new CrmInputError("contact");
+  const normalized = schema.cast(input);
+  return { ...normalized, phone: normalizePhone(normalized.phone) };
+}
+
+const matches = object({ matches: array().of(candidate).required() })
+  .noUnknown()
+  .required();
+
+export function contactResult(value: unknown, revision: number): ContactResult {
+  if (matches.isValidSync(value, { strict: true })) return value;
+  if (value && typeof value === "object" && "revision" in value && value.revision === revision + 1)
+    return { revision: value.revision };
+  throw new Error("Invalid contact result");
 }

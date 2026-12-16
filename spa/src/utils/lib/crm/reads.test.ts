@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
-import { getCurrentStaff, listActiveStaff } from "./reads";
+import { getEvent, getCurrentStaff, listActiveStaff } from "./reads";
 
 it("resolves staff under one account even if the session changes between requests", async () => {
   const identities = [
@@ -45,3 +45,51 @@ it("continues past a shorter PostgREST cap when staff names tie", async () => {
   expect(await listActiveStaff(client)).toEqual(rows);
   expect(offsets).toEqual([0, 2]);
 });
+
+it.each([false, true])(
+  "fills short embedded pages only from the same event revision (stale=%s)",
+  async (stale) => {
+    const calls: URL[] = [];
+    const client = createClient("http://127.0.0.1:1", "test", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: async (input) => {
+          const url = new URL(String(input));
+          calls.push(url);
+          if (calls.length === 1)
+            return Response.json([
+              {
+                id: "event",
+                revision: 2,
+                contacts: [{ id: "a" }],
+                follow_ups: [{ id: "old", completed_at: "done" }],
+                contact_total: [{ count: 2 }],
+                work_total: [{ count: 2 }],
+              },
+            ]);
+          expect(url.searchParams.get("revision")).toBe("eq.2");
+          for (const list of ["contacts", "follow_ups"])
+            expect(url.searchParams.get(list + ".offset")).toBe("1");
+          return Response.json(
+            stale
+              ? []
+              : [
+                  {
+                    contacts: [{ id: "b" }],
+                    follow_ups: [{ id: "open", completed_at: null, recipient_contact_id: "b" }],
+                  },
+                ],
+          );
+        },
+      },
+    });
+    const event = getEvent(client, "event");
+    if (stale) await expect(event).rejects.toThrow("Incomplete event");
+    else
+      expect(await event).toMatchObject({
+        contacts: [{ id: "a" }, { id: "b" }],
+        follow_ups: [{ id: "old" }, { id: "open", recipient_contact_id: "b" }],
+      });
+    expect(calls).toHaveLength(2);
+  },
+);
