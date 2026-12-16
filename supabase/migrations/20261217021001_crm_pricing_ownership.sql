@@ -35,7 +35,7 @@ revoke all on function crm_private.edit_pricing(uuid,integer,bigint,bigint,text)
 -- Called only inside the parent inquiry transaction after it inserts or
 -- locks and revises the event. Never replace an answer on an append.
 create function crm_private.apply_inquiry_pricing(
-  target uuid, budget bigint, estimate bigint, promise text, event_notes text
+  target uuid, budget bigint, estimate bigint, promise text
 ) returns void language plpgsql set search_path = '' as $$
 declare
   actor uuid := crm_private.require_active(public.crm_current_staff_id());
@@ -43,14 +43,12 @@ begin
   update public.crm_events set
     budget_paise=coalesce(budget_paise,budget),
     estimate_paise=coalesce(estimate_paise,estimate),
-    next_promise=coalesce(next_promise,promise),
-    notes=coalesce(notes,event_notes)
+    next_promise=coalesce(next_promise,promise)
   where id=target and updated_by=actor and (
     (budget_paise is null and budget is not null) or
     (estimate_paise is null and estimate is not null) or
-    (next_promise is null and promise is not null) or
-    (notes is null and event_notes is not null)
+    (next_promise is null and promise is not null)
   );
 end $$;
-revoke all on function crm_private.apply_inquiry_pricing(uuid,bigint,bigint,text,text)
+revoke all on function crm_private.apply_inquiry_pricing(uuid,bigint,bigint,text)
   from public, anon, authenticated, service_role;

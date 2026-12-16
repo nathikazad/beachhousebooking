@@ -153,8 +153,9 @@ for retry identity. Call `applyInquiryPricing(db, event, saved)` after the
 parent write inside the same `asStaff` transaction. The same hook works
 after appending an explicitly matched inquiry, before recording its receipt.
 It skips replays and uses the private SQL operation to fill unanswered fields only.
-Exclude budget, promise and notes from append history while retaining
-them in the fingerprint. Intake collects event notes alongside pricing.
+Keep budget, estimate and promise in the fingerprint and out of append history.
+Intake collects event notes alongside pricing. An appended inquiry keeps
+its own notes in staff history and leaves the original event notes alone.
 After creation only the separate notes editor can change saved notes.
 Use `editPricing` for deliberate replacements. POST budget, estimate and next promise with
 `eventId` and `revision` to `/api/crm/events/pricing`. Explicit null clears

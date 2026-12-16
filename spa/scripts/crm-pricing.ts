@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { CreateEvent } from "../src/utils/lib/crm/contracts";
+import { parseEvent, type CreateEvent } from "../src/utils/lib/crm/contracts";
 import { asStaff, createEvent, editNotes, editPricing } from "../src/utils/lib/crm/events.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { getEvent } from "../src/utils/lib/crm/reads";
-import { applyInquiryPricing } from "../src/utils/lib/crm/pricing.server";
+import { checkInquiry, saveInquiry, saveMatchedInquiry } from "../src/utils/lib/crm/matching.server";
 import type { CrmRows } from "../src/utils/lib/crm/database.types";
 
 type Session = {
@@ -50,16 +50,25 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
     await assert.rejects(createEvent(a.token, { ...input, ...change }), { code: "CR002" });
   }
 
-  // Exercise the append hook inside a parent write. Roll it back, including all answers.
+  const match = await checkInquiry(b.token, input.contacts);
+  const decision = {
+    snapshot: match.snapshot,
+    people: [{ key: "payer", kind: "existing", personId: first.contacts[0].person_id }],
+    event: { kind: "update", eventId, revision: first.revision },
+  };
+  const append = parseEvent({
+    ...input,
+    request_id: randomUUID(),
+    budget_paise: 500,
+    estimate_paise: 600,
+    notes: "Later",
+    next_promise: "Later",
+  });
+  // Roll back the real matched write, including its receipt and pricing.
   const rollback = new Error("rollback");
   await assert.rejects(
-    asStaff(a.token, async (db) => {
-      await db.query("select id from public.crm_events where id=$1 for no key update", [eventId]);
-      await applyInquiryPricing(
-        db,
-        { ...input, budget_paise: 500, estimate_paise: 600, notes: "Later", next_promise: "Later" },
-        saved,
-      );
+    asStaff(b.token, async (db) => {
+      await saveMatchedInquiry(db, append, decision);
       const { rows } = await db.query(
         "select budget_paise,estimate_paise,notes,next_promise from public.crm_events where id=$1",
         [eventId],
@@ -141,5 +150,77 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
   assert.equal(latest?.notes, "Updated by another rep");
   assert.equal(latest?.estimate_paise, edit.estimate_paise);
   assert.equal(latest?.stage, first.stage);
-  console.log("Pricing create, replay, access, merge rollback, edit contention and clear passed");
+  await assert.rejects(saveInquiry(b.token, { ...append, match: decision }), { code: "CR003" });
+
+  // Exercise both branches of the staff intake API on a separate number.
+  const incoming = {
+    ...input,
+    request_id: randomUUID(),
+    contacts: [{ key: "payer", full_name: "Second Sample", phone: "9850001002", is_primary: true }],
+    budget_paise: 0,
+    estimate_paise: 105,
+    next_promise: "Send menu",
+    notes: null,
+  };
+  const created = await saveInquiry(a.token, incoming);
+  const readMatched = () => getEvent(b.client, created.event_id);
+  const initial = await readMatched();
+  assert(initial && initial.estimate_paise === 105 && initial.next_promise === "Send menu");
+  assert.deepEqual(await saveInquiry(a.token, incoming), { ...created, replayed: true });
+  assert.equal(
+    await editPricing(a.token, {
+      eventId: created.event_id,
+      revision: 1,
+      budget_paise: 0,
+      estimate_paise: null,
+      next_promise: null,
+    }),
+    2,
+  );
+  const matches = await checkInquiry(b.token, incoming.contacts);
+  const update = {
+    ...incoming,
+    request_id: randomUUID(),
+    budget_paise: 987654,
+    estimate_paise: 0,
+    next_promise: "Call before noon",
+    notes: "Incoming only",
+    match: {
+      snapshot: matches.snapshot,
+      people: [{ key: "payer", kind: "existing", personId: initial.contacts[0].person_id }],
+      event: { kind: "update", eventId: created.event_id, revision: 2 },
+    },
+  };
+  assert.throws(() => saveInquiry(b.token, { ...update, estimate_paise: -1 }), { code: "invalid_input" });
+  const added = await saveInquiry(b.token, update);
+  assert.deepEqual(added, { event_id: created.event_id, replayed: false });
+  const merged = await readMatched();
+  assert(merged && merged.revision === 3 && merged.history.length === 3);
+  assert.equal(merged.stage, "new_inquiry");
+  assert.equal(merged.budget_paise, 0);
+  assert.equal(merged.estimate_paise, 0);
+  assert.equal(merged.next_promise, update.next_promise);
+  assert.equal(merged.notes, null);
+  assert.equal(merged.history[2].kind, "inquiry_added");
+  assert.doesNotMatch(
+    JSON.stringify(merged.history[2].details),
+    /budget_paise|estimate_paise|next_promise|Call before noon/,
+  );
+  for (const change of [{ budget_paise: 1 }, { estimate_paise: 1 }, { next_promise: "Other" }]) {
+    await assert.rejects(saveInquiry(b.token, { ...update, ...change }), { code: "CR002" });
+  }
+  assert.equal(
+    await editPricing(a.token, {
+      eventId: created.event_id,
+      revision: 3,
+      budget_paise: null,
+      estimate_paise: null,
+      next_promise: null,
+    }),
+    4,
+  );
+  const cleared = await readMatched();
+  assert.deepEqual(await saveInquiry(b.token, update), { ...added, replayed: true });
+  assert.deepEqual(await readMatched(), cleared);
+  console.log("Pricing create, matched append, replay, access, rollback, edit contention and clear passed");
 }
