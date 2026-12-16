@@ -11,26 +11,72 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const event = {
+const reception = {
+  id: "r",
+  event_id: "event",
+  position: 1,
+  name: "Reception",
+  event_date: "2027-02-12",
+  start_time: "17:00:00",
+  end_time: "23:30:00",
+  guest_count: null,
+  notes: null,
+  choices: { venues: ["Annex"] },
+};
+const wedding = {
+  id: "w",
+  event_id: "event",
+  position: 2,
+  name: "Wedding",
+  event_date: "2027-02-11",
+  start_time: null,
+  end_time: "12:00:00",
+  guest_count: 70,
+  notes: null,
+};
+const created = { created_by: "staff", created_at: "2026-12-17T00:00:00Z" };
+const customer = { ...created, id: "person", full_name: "Demo", phone_e164: "+919876543210" };
+const contact = {
+  id: "contact",
+  event_id: "event",
+  person_id: customer.id,
+  person: customer,
+  is_primary: true,
+  relationship: null,
+  responsibilities: null,
+};
+const event: EventRecord = {
+  ...created,
+  id: "event",
+  updated_at: created.created_at,
+  updated_by: "staff",
+  owner_staff_id: "staff",
+  owner: { display_name: "Demo Rep" },
+  received_on: "2026-12-17",
+  channel: "call",
+  referral_source: null,
+  form_number: null,
+  bride_name: null,
+  next_promise: null,
+  request_id: "request",
+  request_hash: "hash",
   stage: "quote_sent",
   revision: 1,
   estimate_paise: 850000,
   notes: "Private",
   budget_paise: 950000,
-  contacts: [{ is_primary: true, person: { full_name: "Demo", phone_e164: "+919876543210" } }],
-  functions: [
-    {
-      id: "r",
-      name: "Reception",
-      event_date: "2027-02-12",
-      start_time: "17:00:00",
-      choices: { venues: ["Annex"] },
-    },
-    { id: "w", name: "Wedding", event_date: "2027-02-11", guest_count: 70 },
-  ],
-} as unknown as EventRecord;
-const props = { event, refresh: "ready" as const, onRetry: vi.fn(), onDismiss: vi.fn() };
-const summary = () => screen.getByText(/Customer: Demo/).textContent!;
+  contacts: [contact],
+  functions: [reception, wedding],
+  follow_ups: [],
+};
+const props = {
+  event,
+  coveredFunctionIds: [],
+  refresh: "ready" as const,
+  onRetry: vi.fn(),
+  onDismiss: vi.fn(),
+};
+const summary = () => screen.getByText(/^Customer:/).textContent!;
 const copy = () => fireEvent.click(screen.getByRole("button", { name: "Copy summary" }));
 
 it("scopes the agreed amount to the selection, independently of sent offers or estimates", async () => {
@@ -39,7 +85,8 @@ it("scopes the agreed amount to the selection, independently of sent offers or e
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   render(<BookingHandoff {...props} />);
   expect(screen.queryByRole("link")).toBeNull();
-  const [first, second] = screen.getAllByRole("checkbox");
+  const first = screen.getByRole("checkbox", { name: /Wedding · Thu 11 Feb 2027 · Until noon IST/ });
+  const second = screen.getByRole("checkbox", { name: /Reception · Fri 12 Feb 2027 · 5 pm – 11:30 pm IST/ });
   fireEvent.click(second);
   expect(summary()).toContain("Venues: Annex");
   expect(summary()).toContain("Agreed quote for selected functions: Unknown");
@@ -64,7 +111,7 @@ it("scopes the agreed amount to the selection, independently of sent offers or e
 it("offers the remaining function only, keeping active links visible and handling no work", () => {
   stubDialog();
   const { rerender } = render(<BookingHandoff {...props} coveredFunctionIds={["r"]} />);
-  expect((screen.getByRole("checkbox", { name: /Already linked/ }) as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Already linked/ }).disabled).toBe(true);
   expect(summary()).toContain("Wedding");
   expect(summary()).not.toContain("Reception");
   rerender(<BookingHandoff {...props} coveredFunctionIds={["r", "w"]} />);
@@ -86,11 +133,90 @@ it("offers manual copy on denial and ignores late clipboard success for a differ
   render(<BookingHandoff {...props} />);
   const [first, second] = screen.getAllByRole("checkbox");
   fireEvent.click(first);
+  const text = summary();
   copy();
   expect((await screen.findByRole("alert")).textContent).toContain("manually");
-  expect(summary()).toContain("Wedding");
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Summary for manual copy" });
+  expect(field.readOnly).toBe(true);
+  expect(document.activeElement).toBe(field);
+  expect(field.value).toBe(text);
+  expect(field.selectionStart).toBe(0);
+  expect(field.selectionEnd).toBe(text.length);
   copy();
   fireEvent.click(second);
   await act(async () => finish());
   expect(screen.queryByText("Summary copied")).toBeNull();
+});
+
+it("ignores a late clipboard denial after refreshing the same selection", async () => {
+  stubDialog();
+  let deny!: () => void;
+  const pending = new Promise<void>((_, reject) => (deny = () => reject(Error())));
+  vi.stubGlobal("navigator", { clipboard: { writeText: () => pending } });
+  const { rerender } = render(<BookingHandoff {...props} coveredFunctionIds={["r"]} />);
+  copy();
+  rerender(<BookingHandoff {...props} refresh="loading" />);
+  rerender(<BookingHandoff {...props} coveredFunctionIds={["r"]} />);
+  await act(async () => deny());
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByLabelText("Summary for manual copy")).toBeNull();
+  expect(summary()).toContain("Wedding");
+});
+
+it("preselects on the first successful read and keeps the quote through unrelated renumbering", () => {
+  stubDialog();
+  const { rerender } = render(<BookingHandoff {...props} refresh="loading" />);
+  const initial = { ...event, functions: [reception] };
+  rerender(<BookingHandoff {...props} event={initial} />);
+  expect(summary()).toContain("1. Reception");
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "1250" } });
+  rerender(<BookingHandoff {...props} event={initial} refresh="failed" />);
+  expect(screen.queryByText(/Customer: Demo/)).toBeNull();
+  expect(screen.queryByText("Copy summary")).toBeNull();
+  rerender(<BookingHandoff {...props} event={{ ...event, revision: 2, notes: "Updated" }} />);
+  expect(summary()).toContain("2. Reception");
+  expect(summary()).not.toContain("Wedding");
+  expect(summary()).toContain("₹1,250");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it.each(["deleted", "covered"])("does not switch or revive a %s selection", (change) => {
+  stubDialog();
+  const { rerender } = render(<BookingHandoff {...props} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: /Reception/ }));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "400" } });
+  const functions = change === "deleted" ? [wedding] : event.functions;
+  rerender(
+    <BookingHandoff
+      {...props}
+      event={{ ...event, revision: 2, functions }}
+      coveredFunctionIds={change === "covered" ? ["r"] : []}
+    />,
+  );
+  expect(screen.getByRole("alert").textContent).toContain("changed");
+  expect(screen.queryByRole("checkbox", { checked: true })).toBeNull();
+  expect(screen.queryByRole("link")).toBeNull();
+  rerender(<BookingHandoff {...props} event={{ ...event, revision: 3 }} />);
+  expect(screen.queryByRole("textbox")).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: /Reception/ }));
+  expect(summary()).not.toContain("₹");
+});
+
+it("flags updated function and customer details and discards the old amount each time", () => {
+  stubDialog();
+  const { rerender } = render(<BookingHandoff {...props} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: /Reception/ }));
+  const moved = { ...reception, choices: { venues: ["Garden"] } };
+  const updated = { ...event, revision: 2, functions: [moved, wedding] };
+  const renamed = { ...contact, person: { ...customer, full_name: "New name" } };
+  for (const next of [updated, { ...updated, revision: 3, contacts: [renamed] }]) {
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "600" } });
+    expect(summary()).toContain("₹600");
+    rerender(<BookingHandoff {...props} event={next} />);
+    expect(screen.getByRole("alert").textContent).toContain("before copying");
+    expect(summary()).toContain("Venues: Garden");
+    expect(summary()).not.toContain("₹");
+  }
+  expect(summary()).toContain("Customer: New name");
+  expect(summary()).not.toContain("Demo");
 });
