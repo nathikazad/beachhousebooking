@@ -43,7 +43,7 @@ it("keeps each wedding on one link with its range and real indicators", () => {
   render(<EventsTimeline {...props} events={[row]} />);
   expect(screen.getByRole("heading").textContent).toBe("January 2027");
   const link = screen.getByRole("link");
-  expect(link.getAttribute("href")).toBe("/crm/event?id=event");
+  expect(link.getAttribute("href")).toBe("/crm/event?id=event&from=events");
   expect(link.textContent).toContain("31– 1 Feb");
   for (const text of ["Ani", "Wedding · 2 functions", "2 visits", "Scheduled", "Est. ₹0", "Quote sent"])
     expect(screen.getByText(text)).toBeTruthy();
@@ -80,5 +80,12 @@ it("restores the same row after a fresh read only for the staff and list entry t
   rerender(renderList("staff", true));
   expect(document.activeElement).toBe(restored);
   expect(scroll.current!.scrollTop).toBe(270);
-  sessionStorage.clear();
+  // Scrolling up and clearing a filter or loading new results should not
+  // reapply the old bookmark or focus the previously selected event.
+  restored.blur();
+  scroll.current!.scrollTop = 12;
+  rerender(renderList("staff", true));
+  expect(document.activeElement).not.toBe(restored);
+  expect(scroll.current!.scrollTop).toBe(12);
+  expect(sessionStorage.getItem("crm-events-position")).toBeNull();
 });

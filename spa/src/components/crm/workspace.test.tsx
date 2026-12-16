@@ -7,7 +7,7 @@ import EventPage from "../../pages/crm/event";
 import { confirmSave } from "./intake/SaveConfirmation";
 import { Workspace } from "./Workspace";
 import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
-import { listEvents } from "../../utils/lib/crm/workspace";
+import { listTimeline } from "../../utils/lib/crm/timeline";
 import { stubDialog } from "./ui/stubDialog";
 const { router, session } = vi.hoisted(() => ({
   router: {
@@ -31,9 +31,9 @@ const { router, session } = vi.hoisted(() => ({
 vi.mock("next/router", () => ({ useRouter: () => router }));
 vi.mock("./session", () => ({ useCrmSession: () => session }));
 vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn() }));
-vi.mock("../../utils/lib/crm/workspace", async (original) => ({
-  ...(await original<typeof import("../../utils/lib/crm/workspace")>()),
-  listEvents: vi.fn(),
+vi.mock("../../utils/lib/crm/timeline", async (original) => ({
+  ...(await original<typeof import("../../utils/lib/crm/timeline")>()),
+  listTimeline: vi.fn(),
 }));
 afterEach(() => {
   cleanup();
@@ -114,10 +114,17 @@ it("recognizes a committed retry without another revision", async () => {
 it("checks approval on empty, refreshes on return and shows undated events and opens manual entry alongside the paper guide", async () => {
   stubDialog();
   session.recheck.mockResolvedValue(true);
-  vi.mocked(listEvents)
+  vi.mocked(listTimeline)
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([
-      { ...record, stage: "new_inquiry", functions: [{ name: "Wedding", event_date: null }] },
+      {
+        ...record,
+        stage: "new_inquiry",
+        estimatePaise: null,
+        visit: null,
+        ownerPhotoUrl: null,
+        functions: [{ name: "Wedding", position: 1, event_date: null }],
+      },
     ]);
   const { rerender } = render(<Workspace tab="events" />);
   await screen.findByText("No events yet");
@@ -143,7 +150,7 @@ it("reads the saved owner and assigned reminder with its recipient and India dat
 
 it("offers the exact saved event once and only to the saving rep", async () => {
   session.recheck.mockResolvedValue(true);
-  vi.mocked(listEvents).mockResolvedValue([]);
+  vi.mocked(listTimeline).mockResolvedValue([]);
   confirmSave("rep", record.id);
   const view = render(<Workspace tab="events" />);
   await screen.findByText("No events yet");
@@ -154,5 +161,31 @@ it("offers the exact saved event once and only to the saving rep", async () => {
   render(<Workspace tab="events" />);
   await screen.findByText("No events yet");
   expect(screen.queryByText("Event saved")).toBeNull();
-  expect(listEvents).toHaveBeenCalledTimes(2);
+  expect(listTimeline).toHaveBeenCalledTimes(2);
+});
+
+it("refreshes only the read after a committed edit and a failed reload", async () => {
+  stubDialog();
+  const event = { ...record, contacts: [{ ...record.contacts[0], id: router.query.id }] };
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(event)
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce({
+      ...event,
+      revision: 2,
+      contacts: [{ ...event.contacts[0], person: { ...event.contacts[0].person, full_name: "Revised" } }],
+    });
+  const post = vi.fn().mockResolvedValue(Response.json({ revision: 2 }));
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  await userEvent.click(await screen.findByRole("button", { name: "Edit contact" }));
+  const name = screen.getByLabelText("Full name");
+  await userEvent.clear(name);
+  await userEvent.type(name, "Revised");
+  await userEvent.click(screen.getByText("Save changes"));
+  await screen.findByText(/Changes saved. Couldn’t refresh/);
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByRole("heading", { name: "Revised" });
+  expect(post).toHaveBeenCalledOnce();
+  expect(getEvent).toHaveBeenCalledTimes(3);
 });

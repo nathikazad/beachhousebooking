@@ -31,6 +31,8 @@ export async function listTimeline(client: SupabaseClient, staffId: string): Pro
     `,
       )
       .eq("contacts.is_primary", true)
+      .order("event_date", { referencedTable: "functions", nullsFirst: false })
+      .order("position", { referencedTable: "functions" })
       .order("id")
       .limit(250);
     if (rows.length) query = query.gt("id", rows[rows.length - 1].id);

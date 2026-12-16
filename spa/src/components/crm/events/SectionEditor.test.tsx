@@ -21,7 +21,7 @@ it("isolates unsaved fields and keeps the contact draft through failure and a st
   const save = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce("stale");
   const onReload = vi.fn();
   const onDismiss = vi.fn();
-  const props = { event, save, onReload, onDismiss, FunctionEditor: () => null };
+  const props = { event, save, onReload, onDismiss };
   const { unmount } = render(<SectionEditor {...props} section="contact" />);
   const name = screen.getByLabelText("Full name") as HTMLInputElement;
   fireEvent.change(name, { target: { value: "New name" } });
@@ -49,14 +49,7 @@ it("sends only inquiry fields and reloads once the update has committed", async 
   const save = vi.fn().mockResolvedValue("saved");
   const onReload = vi.fn();
   render(
-    <SectionEditor
-      section="inquiry"
-      event={event}
-      save={save}
-      onReload={onReload}
-      onDismiss={vi.fn()}
-      FunctionEditor={() => null}
-    />,
+    <SectionEditor section="inquiry" event={event} save={save} onReload={onReload} onDismiss={vi.fn()} />,
   );
   fireEvent.change(screen.getByLabelText("Referral source"), { target: { value: " Friend " } });
   fireEvent.click(screen.getByText("Save changes"));

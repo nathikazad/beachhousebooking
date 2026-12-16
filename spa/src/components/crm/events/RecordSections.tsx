@@ -69,7 +69,11 @@ export function RecordSections({ value, actions, functions, services, pricing, n
               .join("")
               .toUpperCase()}
             detail={
-              <span>{[c.is_primary && "Primary", c.relationship, c.phone].filter(Boolean).join(" · ")}</span>
+              <span>
+                {[c.is_primary && "Primary", c.relationship].filter(Boolean).join(" · ")}
+                {(c.is_primary || c.relationship) && " · "}
+                <span>{c.phone}</span>
+              </span>
             }
             caption={c.responsibilities}
           />

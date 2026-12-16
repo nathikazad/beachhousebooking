@@ -1,10 +1,11 @@
+import { staffLabel } from "../../../utils/lib/crm/workspace";
 import React, { ReactNode, RefObject, useLayoutEffect } from "react";
 import Link from "next/link";
 import moment from "moment-timezone";
 import { Stage, Visit, Portrait } from "./EventIndicators";
 import { groupEvents, type TimelineEvent, type TimelineRow } from "../../../utils/lib/crm/timeline";
 import { Button } from "../ui";
-import { rememberPosition, timelinePosition } from "./returnPosition";
+import { rememberPosition, takeTimelinePosition } from "./returnPosition";
 import s from "./events.module.css";
 import { formatInr } from "./RecordSections";
 
@@ -41,7 +42,7 @@ function EventTimelineRow({
   return (
     <Link
       className={s.event}
-      href={"/crm/event?id=" + row.id}
+      href={"/crm/event?id=" + row.id + "&from=events"}
       prefetch={false}
       data-event={row.id}
       onClick={(e) => {
@@ -56,7 +57,7 @@ function EventTimelineRow({
           {row.count > 1 && " · " + row.count + " functions"}
           {row.partial && " · Dates pending"}
         </span>
-        <Portrait name={row.owner.display_name} url={row.ownerPhotoUrl} />
+        <Portrait name={staffLabel(row.owner.display_name)} url={row.ownerPhotoUrl} />
         <span className={s.status}>
           <Stage value={row.stage} />
           <Visit visit={row.visit} />
@@ -85,8 +86,9 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
   // to Events starts at the top. The list itself is always read afresh.
   useLayoutEffect(() => {
     const screen = scroll.current;
-    const saved = timelinePosition(staffId);
-    if (!screen || !events || !saved) return;
+    if (!screen || !events || failed) return;
+    const saved = takeTimelinePosition(staffId);
+    if (!saved) return;
     const section = Array.from(screen.querySelectorAll<HTMLElement>("[data-month]")).find(
       (el) => el.dataset.month === saved.month,
     );
@@ -101,7 +103,7 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
         (row ? saved.offset : 0)
       : saved.top;
     row?.focus({ preventScroll: true });
-  }, [events, scroll, staffId]);
+  }, [events, failed, scroll, staffId]);
 
   if (failed)
     return (

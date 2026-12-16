@@ -27,7 +27,14 @@ export function openedFromEvents(staffId: string, id: string) {
   return bookmark(staffId)?.id === id;
 }
 
-export function timelinePosition(staffId: string) {
+export function takeTimelinePosition(staffId: string) {
   const saved = bookmark(staffId);
-  return saved?.entry === history.state?.key ? saved : undefined;
+  if (!saved || saved.entry !== history.state?.key) return;
+  memory = undefined;
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // In-memory navigation also works when browser storage is disabled.
+  }
+  return saved;
 }

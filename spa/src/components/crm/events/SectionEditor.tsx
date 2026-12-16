@@ -1,3 +1,6 @@
+import { FunctionEditor } from "../intake/FunctionEditor";
+import type { FunctionDraft } from "../../../utils/lib/crm/intake";
+import { channelLabels } from "../../../utils/lib/crm/labels";
 import React, { useRef, useState } from "react";
 import { CrmInputError, parseSectionEdit, type SectionEdit } from "../../../utils/lib/crm/contracts";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
@@ -5,19 +8,9 @@ import { BottomSheet, Button, FormHint, SelectField, TextAction, TextAreaField, 
 import s from "./events.module.css";
 
 export type Section = SectionEdit["section"];
-type FunctionFields = {
-  key: string;
-  name: string;
-  event_date: string;
-  start_time: string;
-  end_time: string;
-  guest_count: string;
-  notes: string;
-};
 type Props = {
   event: EventRecord;
   section: Section;
-  FunctionEditor: React.ComponentType<{ value: FunctionFields; onChange: (value: FunctionFields) => void }>;
   save: (edit: SectionEdit) => Promise<"saved" | "stale" | "denied" | "invalid" | "failed">;
   onDismiss: () => void;
   onReload: () => void;
@@ -25,10 +18,12 @@ type Props = {
 
 const titles = { contact: "Edit contact", inquiry: "Edit inquiry details", function: "Edit first function" };
 
-export function SectionEditor({ event, section, FunctionEditor, save, onDismiss, onReload }: Props) {
+export function SectionEditor({ event: initial, section, save, onDismiss, onReload }: Props) {
+  // Validate against the revision the user actually started editing.
+  const [event] = useState(initial);
   const first = event.functions[0];
   const contact = event.contacts[0];
-  const [fn, setFn] = useState<FunctionFields>(() => ({
+  const [fn, setFn] = useState<FunctionDraft>(() => ({
     key: first.id,
     name: first.name,
     event_date: first.event_date ?? "",
@@ -141,10 +136,11 @@ export function SectionEditor({ event, section, FunctionEditor, save, onDismiss,
                 defaultValue={event.received_on}
               />
               <SelectField label="Channel" name="channel" defaultValue={event.channel}>
-                <option value="call">Call</option>
-                <option value="whatsapp">WhatsApp</option>
-                <option value="walk_in">Walk-in</option>
-                <option value="other">Other</option>
+                {Object.entries(channelLabels).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
               </SelectField>
               <TextField
                 label="Referral source"
