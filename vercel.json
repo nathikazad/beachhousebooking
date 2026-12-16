@@ -1,4 +1,10 @@
 {
+    "git": {
+      "deploymentEnabled": {
+        "release/crm": false,
+        "feature/BH-*": false
+      }
+    },
     "builds": [
       {
         "src": "spa/package.json",
