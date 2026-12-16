@@ -1,31 +1,24 @@
 ---
 name: backup-production-database
-description: Create and validate a local backup of the Beach House Booking production Supabase database. Use before destructive database work, data cleanup, schema migrations, bulk updates, or whenever the user asks to dump, snapshot, back up, restore-test, or verify production booking data.
+description: Create and verify a Supabase backup for authorized production booking work, including production migrations, cleanup and bulk updates. For local worktree databases use developer-workflow instead.
 ---
 
 # Backup Production Database
 
-Create a private, timestamped production snapshot under `supabase/backups/` and prove that its booking data restores successfully before reporting completion.
+Create a private, timestamped production snapshot and prove that its booking data restores successfully before reporting completion.
 
 ## Workflow
 
-1. Work from the repository root.
-2. Confirm `spa/.env.local` exists and contains `DATABASE_URL`; never print or log its value.
-3. Run `scripts/backup_production_database.sh`. Pass a short purpose as the first argument when useful, for example:
+1. Confirm the task authorizes production access. Work from the repository root.
+2. In a development worktree, set `BACKUP_ENV_FILE` to an existing private file outside the checkout containing `DATABASE_URL`. Set `BACKUP_OUTPUT_ROOT` to a private directory outside the worktree. Never print credentials or copy them into the project.
+3. The [backup script](scripts/backup_production_database.sh) uses the Supabase CLI or `npx`. If neither is available, it also accepts `CODEX_NODE_BIN` and `CODEX_PNPM_BIN` pointing to Node and pnpm in either agent's environment.
+4. Run the script with a short purpose for the backup.
 
    ```bash
-   skills/backup-production-database/scripts/backup_production_database.sh pre-booking-cleanup
+   .agents/skills/backup-production-database/scripts/backup_production_database.sh pre-booking-cleanup
    ```
 
-4. If neither `supabase` nor `npx` is available, load the Codex bundled workspace dependencies and set `CODEX_NODE_BIN` and `CODEX_PNPM_BIN` for the script:
-
-   ```bash
-   CODEX_NODE_BIN=/absolute/path/to/node \
-   CODEX_PNPM_BIN=/absolute/path/to/pnpm \
-   skills/backup-production-database/scripts/backup_production_database.sh pre-booking-cleanup
-   ```
-
-5. Approve production network access and Docker access when the environment requires it. The database operations are read-only.
+5. Keep production access read-only. Perform restore checks only in the temporary local container.
 6. Do not run the planned destructive operation unless the script finishes with `Backup verified successfully`.
 7. Report the backup path, table counts, restore-test result, and the fact that Storage object files are excluded.
 
@@ -36,12 +29,12 @@ Create a private, timestamped production snapshot under `supabase/backups/` and 
 - Include uncompressed and compressed data, a manifest, and SHA-256 checksums.
 - Restore roles, schema, and public data into an isolated temporary Supabase Postgres container.
 - Verify booking-related row counts and confirm there are no orphaned cost items, occupancies, payments, or security deposits.
-- Remove only the temporary validation container; retain a failed backup directory for diagnosis.
-- Use restrictive directory and file permissions and rely on the repository's `supabase/backups/` Git ignore rule.
+- Remove only the temporary validation container. Retain a failed backup directory for diagnosis.
+- Use restrictive directory and file permissions. The script's default output directory, `supabase/backups/`, is Git-ignored.
 - Never commit, upload, quote, or expose backup contents or database credentials.
 - Treat the backup as containing production customer, authentication, and financial data.
 - Note that Storage database metadata is included but Storage object files are not.
 
 ## Script
 
-Use `scripts/backup_production_database.sh` for the complete workflow. Optional environment overrides are `BACKUP_ENV_FILE`, `BACKUP_OUTPUT_ROOT`, `SUPABASE_VERSION`, `VALIDATION_IMAGE`, `CODEX_NODE_BIN`, and `CODEX_PNPM_BIN`.
+The script also accepts `SUPABASE_VERSION` and `VALIDATION_IMAGE` overrides.

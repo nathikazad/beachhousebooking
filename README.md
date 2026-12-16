@@ -40,14 +40,22 @@ deleted samples. Run **Check** and **Build** before merging.
 
 ## Project skills
 
-In a new T3 thread, name a skill in your request or use its `$name`.
+Claude Code and OpenAI Codex share the same project skills. In a new T3
+thread, describe the task or invoke a skill directly.
+
+| Claude Code | Codex |
+| --- | --- |
+| `/mobile-native` | `$mobile-native` |
+| `/animate` | `$animate` |
+| `/verify-in-browser` | `$verify-in-browser` |
 
 - [Developer workflow](.agents/skills/developer-workflow/SKILL.md) covers setup and isolation. [Verify in browser](.agents/skills/verify-in-browser/SKILL.md) checks a signed-in journey.
 - [Mobile native](.agents/skills/mobile-native/SKILL.md) handles touch and phone layouts. [Break UI](.agents/skills/break-ui/SKILL.md) tests difficult data and narrow screens.
 - [Animate](.agents/skills/animate/SKILL.md) adds subtle feedback. [Review animations](.agents/skills/review-animations/SKILL.md) checks interruptions and reduced motion.
 
-Example request — “Use `$mobile-native` and `$animate` to refine the booking
-filters. Then use `$verify-in-browser` to check them on phone and desktop.”
+Add or edit skills once in [`.agents/skills/`](.agents/skills/). Git tracks
+`.claude/skills` as a relative symlink to that directory so each worktree
+uses its own branch's skills. Keep symlinks enabled when checking out the repo.
 
 ## Finish a thread
 
