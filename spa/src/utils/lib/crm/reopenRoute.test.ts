@@ -14,10 +14,7 @@ async function call(authorization?: string, method = "POST") {
     json: vi.fn(),
   };
   await reopen(req as NextApiRequest, res as unknown as NextApiResponse);
-  expect(res.setHeader).toHaveBeenCalledWith(
-    "Cache-Control",
-    "private, no-store",
-  );
+  expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "private, no-store");
   return res;
 }
 it("requires an authenticated POST for reopening", async () => {

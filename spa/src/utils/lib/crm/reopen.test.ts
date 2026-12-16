@@ -39,9 +39,7 @@ it("normalizes every UUID before comparing losses, fingerprinting retries and sa
   });
 });
 it("rejects invalid commands asynchronously before accessing the database", async () => {
-  await expect(
-    reopenInquiry("", { ...command, loss_id: null }),
-  ).rejects.toMatchObject({
+  await expect(reopenInquiry("", { ...command, loss_id: null })).rejects.toMatchObject({
     code: "invalid_input",
     path: "loss_id",
   });
@@ -114,12 +112,8 @@ it("rejects missing, conflicting or newer quote evidence and unrelated decisions
     { ...quoted, revision: 8 },
   ])
     expect(() => restoredStage({ ...loss, details }, sent)).toThrow(stale);
-  expect(() =>
-    restoredStage({ ...loss, kind: "inquiry_declined" }, sent),
-  ).toThrow(stale);
-  expect(() => restoredStage({ kind: "converted", details: before })).toThrow(
-    stale,
-  );
+  expect(() => restoredStage({ ...loss, kind: "inquiry_declined" }, sent)).toThrow(stale);
+  expect(() => restoredStage({ kind: "converted", details: before })).toThrow(stale);
 });
 it("presents a dated reopening using the saved work even if the contact and task later change", () => {
   const actor = id();
@@ -149,8 +143,6 @@ it("presents a dated reopening using the saved work even if the contact and task
   expect(entry.day).toContain("1 Jan 2027");
   expect(entry.content).toMatchObject({
     title: "Inquiry reopened",
-    description: expect.stringMatching(
-      /Rep.*Quote sent.*Owner.*Call.*Asha.*Helper/,
-    ),
+    description: expect.stringMatching(/Rep.*Quote sent.*Owner.*Call.*Asha.*Helper/),
   });
 });

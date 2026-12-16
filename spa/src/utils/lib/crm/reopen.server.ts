@@ -1,10 +1,6 @@
 import { parseReopen } from "./contracts";
 import { asStaff } from "./events.server";
-import {
-  isConsistentSentQuote,
-  latestSentQuote,
-  type SentQuote,
-} from "./latestSentQuote.server";
+import { isConsistentSentQuote, latestSentQuote, type SentQuote } from "./latestSentQuote.server";
 
 function stale(): never {
   throw Object.assign(new Error("Reload the event"), { code: "CR003" });
@@ -45,8 +41,7 @@ export function restoredStage(loss: Loss, sent?: SentQuote) {
 
 export async function reopenInquiry(token: string, input: unknown) {
   const command = parseReopen(input);
-  const { event_id, revision, request_id, loss_id, owner_staff_id, item } =
-    command;
+  const { event_id, revision, request_id, loss_id, owner_staff_id, item } = command;
   return asStaff(token, async (db) => {
     const [event] = (
       await db.query(
@@ -67,8 +62,7 @@ export async function reopenInquiry(token: string, input: unknown) {
       )
     ).rows;
     if (receipt) {
-      if (!receipt.matches)
-        throw Object.assign(new Error("Changed retry"), { code: "CR002" });
+      if (!receipt.matches) throw Object.assign(new Error("Changed retry"), { code: "CR002" });
       return { id: receipt.id, replayed: true };
     }
     if (event.stage !== "lost" || event.revision !== revision) stale();
