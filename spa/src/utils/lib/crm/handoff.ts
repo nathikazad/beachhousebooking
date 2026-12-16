@@ -1,3 +1,4 @@
+import { formatRupees } from "./pricing";
 import { orderFunctions } from "./functions";
 import type { EventRecord } from "./reads";
 
@@ -22,7 +23,7 @@ export function handoffSummary(
   contacts: readonly Pick<EventRecord["contacts"][number], "is_primary" | "person">[],
   functions: ReturnType<typeof handoffFunctions>,
   selectedIds: readonly string[],
-  agreedQuote: string | null,
+  agreedPaise: number | null,
 ) {
   const selected = functions.filter((item) => !item.covered && selectedIds.includes(item.id));
   if (!selected.length) return null;
@@ -39,7 +40,7 @@ export function handoffSummary(
       "Guests: " + (item.guest_count ?? "Unknown"),
     ]),
     "",
-    "Agreed quote for selected functions: " + (agreedQuote ?? "Unknown"),
+    "Agreed quote for selected functions: " + (agreedPaise === null ? "Unknown" : formatRupees(agreedPaise)),
   ].join("\n");
 }
 

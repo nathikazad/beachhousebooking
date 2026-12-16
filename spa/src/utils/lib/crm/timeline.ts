@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
+import { effectiveEstimate } from "./pricing";
 import { orderFunctions } from "./functions";
 import { getCurrentStaff } from "./reads";
 
@@ -34,7 +35,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string): Pro
       .from("crm_events")
       .select(
         `
-      id, stage, owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
+      id, stage, estimate_paise, owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
       contacts:crm_event_contacts(person:crm_people(full_name)),
       functions:crm_functions(position,name,event_date,start_time)
     `,
@@ -45,13 +46,18 @@ export async function listTimeline(client: SupabaseClient, staffId: string): Pro
       .order("id")
       .limit(250);
     if (rows.length) query = query.gt("id", rows[rows.length - 1].id);
-    const { data, error } = await query.returns<Summary[]>();
+    const { data, error } =
+      await query.returns<(Summary & Pick<CrmRows["crm_events"], "estimate_paise">)[]>();
     if (error) throw error;
     if (!data.length) break;
-    for (const event of data) {
+    for (const { estimate_paise, ...event } of data) {
       if (!event.owner || !event.contacts[0]?.person || !event.functions.length)
         throw new Error("Incomplete event");
-      rows.push({ ...event, ...unknownIndicators });
+      rows.push({
+        ...event,
+        ...unknownIndicators,
+        estimatePaise: effectiveEstimate({ estimate_paise }),
+      });
     }
   }
   // RLS can silently return zero rows after revocation. Never turn that into an empty list.
@@ -73,7 +79,12 @@ export function describeFunctions(items: FunctionSummary[]) {
 }
 
 export type TimelineRow = TimelineEvent & ReturnType<typeof describeFunctions>;
-export type MonthGroup = { key: string; month: string | null; past: boolean; rows: TimelineRow[] };
+export type MonthGroup = {
+  key: string;
+  month: string | null;
+  past: boolean;
+  rows: TimelineRow[];
+};
 
 export function groupEvents(events: TimelineEvent[], today: string): MonthGroup[] {
   const groups = new Map<string, MonthGroup>();

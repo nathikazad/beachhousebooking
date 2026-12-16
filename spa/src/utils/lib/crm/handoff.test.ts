@@ -30,7 +30,7 @@ const items = [
 
 it("copies only the primary customer and eligible selection in record order, preserving zero", () => {
   const rows = handoffFunctions(items, ["morning"]);
-  expect(handoffSummary(contacts, rows, ["later", "morning", "evening", "foreign"], "₹0")).toBe(
+  expect(handoffSummary(contacts, rows, ["later", "morning", "evening", "foreign"], 0)).toBe(
     `Customer: Meera Iyer
 Phone: +919876543210
 

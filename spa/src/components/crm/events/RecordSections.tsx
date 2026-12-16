@@ -2,7 +2,10 @@ import React, { ReactNode } from "react";
 import moment from "moment-timezone";
 import { PersonRow, ReviewRow, ReviewSection } from "../ui";
 
-type ReviewData = {
+import { PricingSummary } from "../pricing/PricingFields";
+import type { Pricing } from "../../../utils/lib/crm/pricing";
+
+type ReviewData = Pricing & {
   contacts: {
     key: string;
     name: string;
@@ -16,18 +19,7 @@ type ReviewData = {
   referral_source: string | null;
   form_number?: string | null;
   bride_name?: string | null;
-  notes?: string | null;
-  budget_paise: number | null;
 };
-
-export function formatInr(paise: number) {
-  const fraction = paise % 100;
-  return (
-    "₹" +
-    Math.floor(paise / 100).toLocaleString("en-IN") +
-    (fraction ? "." + String(fraction).padStart(2, "0") : "")
-  );
-}
 
 const day = (date: string) => moment.utc(date).format("D MMM YYYY");
 type Props = {
@@ -70,15 +62,7 @@ export function RecordSections({ value, actions, functions, services, pricing, n
       </ReviewSection>
       {functions}
       {services}
-      {pricing ?? (
-        <ReviewSection title="Budget and quotes" action={actions?.budget}>
-          <ReviewRow
-            label="Budget"
-            value={value.budget_paise === null ? "Budget unknown" : formatInr(value.budget_paise)}
-          />
-          {value.notes && <ReviewRow label="Notes" value={value.notes} />}
-        </ReviewSection>
-      )}
+      {pricing ?? <PricingSummary title="Budget and quotes" value={value} action={actions?.budget} />}
       {nextSteps}
       <ReviewSection title="Inquiry details" action={actions?.inquiry}>
         {value.form_number && <ReviewRow label="Form number" value={value.form_number} />}

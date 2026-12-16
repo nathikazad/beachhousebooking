@@ -4,7 +4,7 @@ import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { describeFunctions, type EventIndicators } from "../../../utils/lib/crm/timeline";
 import { Header, MobileLayout, ReviewRow, Tabs } from "../ui";
 import { Stage, Visit, Portrait } from "./EventIndicators";
-import { formatInr } from "./RecordSections";
+import { formatRupees } from "../../../utils/lib/crm/pricing";
 import s from "./events.module.css";
 
 function dateRange(first: string | null, last: string | null) {
@@ -44,7 +44,7 @@ export function EventDetailsScreen({ event, owner, indicators, onBack, children,
         </div>
         <ReviewRow
           label="Estimate"
-          value={indicators.estimatePaise === null ? "No quote yet" : formatInr(indicators.estimatePaise)}
+          value={indicators.estimatePaise === null ? "No quote yet" : formatRupees(indicators.estimatePaise)}
         />
       </div>
       {children}

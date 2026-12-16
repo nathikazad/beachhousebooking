@@ -1,41 +1,35 @@
 import React, { useState } from "react";
 import { isOpenStage } from "../../../utils/lib/crm/contracts";
-import { functionDraft, scheduleLabel } from "../../../utils/lib/crm/functions";
 import { handoffFunctions, handoffSummary } from "../../../utils/lib/crm/handoff";
-import { budgetPaise } from "../../../utils/lib/crm/intake";
+import { parseRupees } from "../../../utils/lib/crm/pricing";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
-import { useCrmSession } from "../session";
 import { BottomSheet, Button, CheckboxTile, FormHint, TextField } from "../ui";
-import { useRead } from "../useRead";
-import { formatInr } from "./RecordSections";
 import ui from "../ui/ui.module.css";
 import s from "./BookingHandoff.module.css";
 
 type Props = {
   event: EventRecord;
   coveredFunctionIds?: readonly string[];
-  onChanged: () => Promise<void>;
+  refresh: "ready" | "loading" | "failed";
+  onRetry: () => void;
   onDismiss: () => void;
 };
 
-export function BookingHandoff({ event, coveredFunctionIds = [], onChanged, onDismiss }: Props) {
-  // Refresh the saved record on entry and verified return from Booking.
-  const { listVersion } = useCrmSession();
-  const { result, reload } = useRead(onChanged, listVersion);
+export function BookingHandoff({ event, coveredFunctionIds = [], refresh, onRetry, onDismiss }: Props) {
   const rows = handoffFunctions(event.functions, coveredFunctionIds);
   return (
     <BottomSheet open title="Prepare a hold" onDismiss={onDismiss}>
-      {!result && <p role="status">Checking event details…</p>}
-      {result && "failed" in result && (
+      {refresh === "loading" && <p role="status">Checking event details…</p>}
+      {refresh === "failed" && (
         <>
           <p role="alert">Couldn’t check the latest event details.</p>
-          <Button onClick={reload}>Try again</Button>
+          <Button onClick={onRetry}>Try again</Button>
         </>
       )}
       {!isOpenStage(event.stage) ? (
         <p role="status">This inquiry is no longer open.</p>
       ) : (
-        <div hidden={!result || "failed" in result}>
+        <div hidden={refresh !== "ready"}>
           <Selection key={event.revision} event={event} rows={rows} />
         </div>
       )}
@@ -59,7 +53,7 @@ function Selection({ event, rows }: { event: EventRecord; rows: ReturnType<typeo
       {rows.map((row) => (
         <CheckboxTile
           key={row.id}
-          label={`${row.number}. ${row.name} · ${scheduleLabel(functionDraft(row))}${row.covered ? " · Already linked" : ""}`}
+          label={`${row.number}. ${row.name} · ${row.event_date ?? "Date pending"}${row.start_time ? " · " + row.start_time.slice(0, 5) + " IST" : ""}${row.covered ? " · Already linked" : ""}`}
           disabled={row.covered}
           checked={selected.includes(row.id)}
           onChange={(e) =>
@@ -87,8 +81,7 @@ function Review({
   let agreedQuote = null;
   let error;
   try {
-    const paise = budgetPaise(amount);
-    if (paise !== null) agreedQuote = formatInr(paise);
+    agreedQuote = parseRupees(amount, "estimate_paise");
   } catch {
     error = "Enter ₹0 or more with up to two decimal places.";
   }
