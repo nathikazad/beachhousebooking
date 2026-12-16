@@ -54,7 +54,8 @@ export const quotesSchema = object({
   .optional()
   .test("selection", "Invalid selection", (quotes) => {
     if (!quotes) return true;
-    const ids = new Set(quotes.options.map((item) => item.option_id));
+    if (!Array.isArray(quotes.options)) return false;
+    const ids = new Set(quotes.options.map((item) => item?.option_id));
     return ids.size === quotes.options.length && ids.has(quotes.current_option_id);
   });
 

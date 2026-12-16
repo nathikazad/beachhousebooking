@@ -1,3 +1,4 @@
+import type { SavedPackage } from "./quoteHistory";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
 import { normalizePhone } from "./contracts";
@@ -35,6 +36,7 @@ export type EventRecord = CrmRows["crm_events"] & {
   contacts: (CrmRows["crm_event_contacts"] & { person: CrmRows["crm_people"] })[];
   functions: CrmRows["crm_functions"][];
   follow_ups: CrmRows["crm_follow_ups"][];
+  packages: SavedPackage[];
   history: CrmRows["crm_event_history"][];
 };
 
@@ -44,13 +46,16 @@ export async function getEvent(client: SupabaseClient, id: string) {
     .select(
       `
     *, owner:crm_staff!owner_staff_id(display_name), contacts:crm_event_contacts(*,person:crm_people(*)), functions:crm_functions(*),
-    follow_ups:crm_follow_ups(*), history:crm_event_history(*)
+    follow_ups:crm_follow_ups(*), history:crm_event_history(*),
+    packages:crm_quote_options(id,versions:crm_quote_versions(*,actor:crm_staff(display_name)))
   `,
     )
     .eq("id", id)
     .order("is_primary", { referencedTable: "contacts", ascending: false })
     .order("id", { referencedTable: "contacts" })
     .order("position", { referencedTable: "functions" })
+    .order("position", { referencedTable: "packages" })
+    .order("version", { referencedTable: "packages.versions" })
     .order("due_at", { referencedTable: "follow_ups" })
     .order("occurred_at", { referencedTable: "history" })
     .order("id", { referencedTable: "history" })

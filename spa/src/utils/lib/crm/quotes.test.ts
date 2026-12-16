@@ -26,6 +26,9 @@ it("rejects malformed or ambiguous offers before they can change the projection"
   const valid = (value: unknown) => quotesSchema.isValidSync(value, { strict: true });
   expect(valid(original)).toBe(true);
   expect(valid(undefined)).toBe(true);
+  for (const malformed of [{}, { options: "x" }, { options: [null] }]) {
+    expect(valid(malformed)).toBe(false);
+  }
   expect(valid({ ...original, current_option_id: crypto.randomUUID() })).toBe(false);
   expect(valid({ ...original, options: [glass, glass] })).toBe(false);
   for (const fields of [
