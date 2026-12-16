@@ -6,6 +6,16 @@ type Failure =
   | { kind: "invalid"; path?: string }
   | { kind: "denied" | "changed_retry" | "stale" | "needs_follow_up" | "retry" | "unexpected" };
 
+export const crmErrorStatus: Record<Failure["kind"], number> = {
+  invalid: 400,
+  denied: 403,
+  changed_retry: 409,
+  stale: 409,
+  needs_follow_up: 409,
+  retry: 503,
+  unexpected: 500,
+};
+
 // Routes should only send this classification to the client. Never serialize
 // raw SQL or validation errors (they can include customer input).
 export function classifyCrmError(error: unknown): Failure {
@@ -76,6 +86,7 @@ export async function asStaff<T>(token: string, operation: (db: QueryExecutor) =
   });
 }
 
+/** Low-level BH-31 command for resolved contacts. Intake routes must use saveInquiry. */
 export async function createEvent(token: string, input: unknown): Promise<SaveResult> {
   const event = parseEvent(input);
   return asStaff(token, async (db) => {

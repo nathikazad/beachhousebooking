@@ -6,6 +6,7 @@ import {
   type IntakeDraft,
   type FollowUpDraft,
 } from "../../../utils/lib/crm/intake";
+import type { Matches, MatchDecision } from "../../../utils/lib/crm/matching";
 import type { CrmRows } from "../../../utils/lib/crm/database.types";
 import {
   Button,
@@ -17,6 +18,13 @@ import {
   TextField,
 } from "../ui";
 import { actionLabels, repLabels } from "../../../utils/lib/crm/labels";
+import {
+  EventDetails,
+  IncomingFunctions,
+  personLabel,
+  SavedNames,
+  UpdateEffects,
+} from "../match/MatchSummary";
 import s from "./intake.module.css";
 
 export type Staff = CrmRows["crm_staff"];
@@ -37,17 +45,28 @@ function useIndiaDay() {
 }
 
 export function FollowUpForm({
+  confirmed,
   value,
   onChange,
   staff,
   team,
 }: {
+  confirmed?: { matches: Matches; decision: MatchDecision };
   value: IntakeDraft;
   onChange: (next: IntakeDraft) => void;
   staff: Staff;
   team: Staff[];
 }) {
-  const primary = value.contacts.find((c) => c.is_primary)!;
+  function recipient(contact: IntakeDraft["contacts"][number]) {
+    const choice = confirmed?.decision.people.find((p) => p.key === contact.key);
+    if (confirmed && choice?.kind === "existing") {
+      const { people } = confirmed.matches;
+      return personLabel(people.find((p) => p.id === choice.personId)!, people);
+    }
+    return contact.full_name;
+  }
+  const target = confirmed?.decision.event;
+  const primary = recipient(value.contacts.find((c) => c.is_primary)!);
   const today = useIndiaDay();
   const label = repLabels(team);
   const options = (
@@ -66,24 +85,40 @@ export function FollowUpForm({
   const change = (follow_ups: FollowUpDraft[]) => onChange({ ...value, follow_ups });
   return (
     <>
-      <PersonRow
-        name={primary.full_name}
-        initials={primary.full_name
-          .trim()
-          .split(/\s+/)
-          .slice(0, 2)
-          .map((word) => word[0])
-          .join("")
-          .toUpperCase()}
-        detail={functionSummary(value.functions).names.join(", ")}
-      />
-      <SelectField
-        label="Event owner"
-        value={team.some((rep) => rep.id === value.owner_staff_id) ? value.owner_staff_id : ""}
-        onChange={(e) => onChange({ ...value, owner_staff_id: e.target.value })}
-      >
-        {options}
-      </SelectField>
+      {confirmed && target?.kind === "update" ? (
+        <>
+          <section className={s.notice} aria-label="Event to update">
+            <EventDetails
+              event={confirmed.matches.events.find((event) => event.id === target.eventId)!}
+              matches={confirmed.matches}
+            />
+          </section>
+          <IncomingFunctions functions={value.functions} />
+          <UpdateEffects budget={value.budget} />
+        </>
+      ) : (
+        <>
+          <PersonRow
+            name={primary}
+            initials={primary
+              .trim()
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((word) => word[0])
+              .join("")
+              .toUpperCase()}
+            detail={functionSummary(value.functions).names.join(", ")}
+          />
+          <SelectField
+            label="Event owner"
+            value={team.some((rep) => rep.id === value.owner_staff_id) ? value.owner_staff_id : ""}
+            onChange={(e) => onChange({ ...value, owner_staff_id: e.target.value })}
+          >
+            {options}
+          </SelectField>
+        </>
+      )}
+      {confirmed && <SavedNames matches={confirmed.matches} choices={confirmed.decision.people} />}
       {value.follow_ups.map((item, index) => (
         <section className={s.group} key={item.key} aria-label={`Follow-up ${index + 1}`}>
           {value.follow_ups.length > 1 && <strong>Follow-up {index + 1}</strong>}
@@ -96,8 +131,8 @@ export function FollowUpForm({
           >
             {value.contacts.map((c) => (
               <option key={c.key} value={c.key}>
-                {c.full_name}
-                {c.is_primary ? " · Primary" : ""}
+                {recipient(c)}
+                {target?.kind !== "update" && c.is_primary ? " · Primary" : ""}
               </option>
             ))}
           </SelectField>
@@ -117,7 +152,12 @@ export function FollowUpForm({
       ))}
       <Button
         tone="secondary"
-        onClick={() => change([...value.follow_ups, defaultFollowUp(new Date(), staff.id, primary.key)])}
+        onClick={() =>
+          change([
+            ...value.follow_ups,
+            defaultFollowUp(new Date(), staff.id, value.contacts.find((c) => c.is_primary)!.key),
+          ])
+        }
       >
         + Add another follow-up
       </Button>

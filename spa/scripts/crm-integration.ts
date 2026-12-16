@@ -1,4 +1,6 @@
 import { testFunctions } from "./crm-functions";
+import { saveInquiry } from "../src/utils/lib/crm/matching.server";
+import { verifyMatches } from "./crm-matching";
 import { createSampleCall } from "./crm-call";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -327,7 +329,12 @@ export async function integration(db: Client) {
   });
   await assert.rejects(createEvent(b.token, reuse(randomUUID())), { code: "23503" });
   const eventNotes = "Bring flowers";
-  const another = await createEvent(b.token, { ...reuse(record.contacts[0].person_id), notes: eventNotes });
+  const legacy = { ...reuse(record.contacts[0].person_id), notes: eventNotes };
+  const another = await createEvent(b.token, legacy);
+  assert.deepEqual(await saveInquiry(b.token, legacy), { ...another, replayed: true });
+  await assert.rejects(saveInquiry(b.token, { ...legacy, request_id: randomUUID() }), {
+    code: "invalid_input",
+  });
   const shared = await getEvent(a.client, another.event_id);
   assert.equal(shared?.notes, eventNotes);
   assert.equal(shared?.contacts[0].person_id, record.contacts[0].person_id);
@@ -395,6 +402,7 @@ export async function integration(db: Client) {
   assert(functionEvent);
   await testFunctions(a, b, outsider, functionEvent, record, race);
 
+  await verifyMatches(a, b, outsider, a.staff.auth_user_id, input);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
     await db.query(
