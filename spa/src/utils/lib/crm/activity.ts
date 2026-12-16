@@ -196,6 +196,14 @@ export function presentActivity(
           join(actor, amount, text(d.terms), decision),
         );
       }
+      case "inquiry_reopened": {
+        const owner = names.get(text(d.owner_staff_id));
+        return change(
+          "Inquiry reopened",
+          join(actor, d.stage === "new_inquiry" ? "New inquiry" : stageLabel(text(d.stage)),
+            owner ? "Owner " + owner : "", reminder(d.follow_up_id, d.work)),
+        );
+      }
       case "stage_changed":
         return change("Stage changed", join(actor, stageLabel(text(d.stage)), decision));
       default:

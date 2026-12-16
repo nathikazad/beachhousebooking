@@ -419,6 +419,21 @@ const change = {
   request_id: id,
   revision: number().integer().positive().max(2147483647).required(),
 };
+const reopen = object({
+  ...change,
+  loss_id: id,
+  owner_staff_id: id,
+  item: replacementSchema,
+})
+  .noUnknown()
+  .required();
+
+export function parseReopen(input: unknown) {
+  const command = validate(reopen, input);
+  return { ...command, request_id: command.request_id.toLowerCase() };
+}
+export type ReopenCommand = ReturnType<typeof parseReopen>;
+
 const changes = {
   add: object({
     ...change,
