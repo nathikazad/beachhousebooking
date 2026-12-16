@@ -58,3 +58,50 @@ it("keeps leading zeros in local fragments and supports an unfinished country-pr
     expect(searchEvents(events, linked, text).events).toEqual([events[1]]);
   }
 });
+
+const phones = ["+919876543210", "+918919876500", "+917000098765"].map((phone_e164, index) => ({
+  ...contacts[index],
+  event_id: events[index].id,
+  person: { full_name: "Demo", phone_e164 },
+}));
+const byPhone = (query: string) => searchEvents(events, phones, query).events;
+
+it.each([
+  "+91 (0) 98765 43210",
+  "+91 09876543210",
+  "+91 (0) 98765",
+  "0091 98765",
+  "009198765",
+  "+91 98765",
+])("anchors international input %s to the start of the phone", (query) => {
+  expect(byPhone(query)).toEqual([events[0]]);
+});
+
+it("keeps literal national matches alongside unfinished Indian prefixes", () => {
+  expect(byPhone("91 98765")).toEqual(events.slice(0, 2));
+  expect(byPhone("098765")).toEqual([events[0], events[2]]);
+  expect(byPhone("91")).toEqual([events[1]]);
+  expect(byPhone("0000")).toEqual([events[2]]);
+  expect(byPhone("19876")).toEqual([events[1]]);
+  expect(byPhone("98765")).toEqual(events);
+  expect(byPhone("+44 98765")).toEqual([]);
+  expect(byPhone("0044 98765")).toEqual([]);
+});
+
+it("separates calling codes from national fragments for overseas contacts too", () => {
+  expect(find("4155").events).toEqual([events[2]]);
+  expect(find("14155").events).toEqual([]);
+  expect(find("14155550123").events).toEqual([events[2]]);
+  expect(find("+1 4155").events).toEqual([events[2]]);
+  expect(find("001 4155").events).toEqual([events[2]]);
+  const uk = [{ ...contacts[0], person: { full_name: "Demo", phone_e164: "+447911123456" } }];
+  expect(searchEvents(events, uk, "+44 (0) 7911 123456").events).toEqual([events[1]]);
+});
+
+it.each(["NFC", "NFD"])("matches %s names across Unicode forms and displays the original", (form) => {
+  const full_name = "கொடி".normalize(form);
+  const linked = [{ ...contacts[2], person: { ...bride, full_name } }];
+  const result = searchEvents(events, linked, "கொடி".normalize(form === "NFC" ? "NFD" : "NFC"));
+  expect(result.events).toEqual([events[0]]);
+  expect(result.matchedNames.get("one")).toEqual([full_name]);
+});

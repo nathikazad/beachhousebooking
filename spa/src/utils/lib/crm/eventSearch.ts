@@ -1,32 +1,48 @@
+import { parsePhoneNumberFromString } from "libphonenumber-js/core";
+import metadata from "libphonenumber-js/metadata.max.json";
 import type { CrmRows } from "./database.types";
+import { mobile } from "./intake";
 
 export type SearchContact = Pick<CrmRows["crm_event_contacts"], "id" | "event_id" | "is_primary"> & {
   person: Pick<CrmRows["crm_people"], "full_name" | "phone_e164">;
 };
 
-// Unlike intake, search accepts fragments. Never infer identity from a phone match.
+function nationalNumber(phone: string) {
+  if (phone.startsWith("+91")) return phone.slice(3);
+  return parsePhoneNumberFromString(phone, metadata)?.nationalNumber ?? "";
+}
+
+function dialingPrefix(digits: string, plus: boolean) {
+  if (plus || /^00[1-9]/.test(digits)) {
+    const international = plus ? digits : digits.slice(2);
+    return "+" + international.replace(/^910(?=[6-9])/, "91");
+  }
+  const indian = digits.match(/^(?:91|0)([6-9]\d*)$/);
+  return indian ? "+91" + indian[1] : null;
+}
+
+function phoneMatcher(query: string, digits: string) {
+  const complete = mobile(query);
+  if (complete) return ({ person }: SearchContact) => person.phone_e164 === complete;
+
+  // Without a plus, unfinished dialing prefixes can also be literal local digits.
+  const plus = query.includes("+");
+  const prefix = dialingPrefix(digits, plus);
+  return ({ person }: SearchContact) => {
+    const phone = person.phone_e164;
+    if (prefix && phone.startsWith(prefix)) return true;
+    return !plus && (phone === "+" + digits || nationalNumber(phone).includes(digits));
+  };
+}
+
 function contactMatcher(query: string) {
   const digits = query.replace(/\D/g, "");
   if (digits && /^[+\d\s().,\-/–—]+$/.test(query)) {
-    // Short strings like 0000 can be the last digits of a local number.
-    if (query.includes("+") || (digits.startsWith("00") && digits.length > 10)) {
-      const prefix = query.includes("+") ? digits : digits.slice(2);
-      return ({ person }: SearchContact) => person.phone_e164.startsWith("+" + prefix);
-    }
-
-    // Keep short fragments (including 91) inside the national number for Indian contacts.
-    const local = /^0\d{10}$/.test(digits) ? digits.slice(1) : digits;
-    return ({ person }: SearchContact) => {
-      const phone = person.phone_e164;
-      if (!phone.startsWith("+91")) return phone.slice(1).includes(digits);
-      return digits.length > 10 && digits.startsWith("91")
-        ? phone.startsWith("+" + digits)
-        : phone.slice(3).includes(local);
-    };
+    return phoneMatcher(query, digits);
   }
-  const parts = query.toLowerCase().split(/\s+/);
+  const parts = query.normalize().toLowerCase().split(/\s+/);
   return ({ person }: SearchContact) => {
-    const name = person.full_name.toLowerCase();
+    const name = person.full_name.normalize().toLowerCase();
     return parts.every((part) => name.includes(part));
   };
 }
