@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { changeContact } from "../src/utils/lib/crm/contacts.server";
+import { createEvent, completeFollowUp } from "../src/utils/lib/crm/events.server";
+import { getEvent } from "../src/utils/lib/crm/reads";
+import type { CreateEvent } from "../src/utils/lib/crm/contracts";
+
+type Race = (
+  subject: string,
+  sql: string,
+  first: unknown[],
+  second: unknown[],
+  secondSql?: string,
+) => Promise<unknown[]>;
+
+export async function contactChecks(
+  client: SupabaseClient,
+  token: string,
+  outsider: string,
+  actor: string,
+  subject: string,
+  race: Race,
+) {
+  const phone = "9660012345";
+  const planner = { full_name: "Demo Planner", phone, relationship: "Planner", responsibilities: "Decor" };
+  const work = (recipient_key: string, day: number) => ({
+    recipient_key,
+    assignee_staff_id: actor,
+    action: "call" as const,
+    due_at: `2027-02-${day}T09:00:00+05:30`,
+    note: "Keep " + day,
+  });
+  const input: CreateEvent = {
+    request_id: randomUUID(),
+    owner_staff_id: actor,
+    channel: "call",
+    received_on: "2026-12-17",
+    contacts: [
+      { key: "p", is_primary: true, ...planner },
+      { key: "b", is_primary: false, full_name: "Demo Bride", phone: "9660012346" },
+    ],
+    functions: [{ name: "Reception" }],
+    follow_ups: [work("p", 10), work("p", 11), work("p", 12), work("b", 13)],
+  };
+  const { event_id } = await createEvent(token, input);
+  const load = async (id = event_id) => {
+    const event = await getEvent(client, id);
+    assert(event);
+    return event;
+  };
+  const initial = await load();
+  const [p, b] = initial.contacts;
+  const add = {
+    event_id,
+    operation: "add",
+    revision: 1,
+    ...planner,
+    full_name: "Different person",
+    phone: "+919660012345",
+  };
+  await assert.rejects(changeContact(outsider, add), { code: "42501" });
+  await assert.rejects(changeContact(token, { ...add, phone: "123" }), { code: "invalid_input" });
+  const lookup = await changeContact(token, add);
+  assert("matches" in lookup);
+  assert.deepEqual(lookup.matches, [{ id: p.person_id, name: planner.full_name }]);
+  const reviewed = lookup.matches;
+  await assert.rejects(changeContact(token, { ...add, choice: { reviewed, person_id: b.person_id } }), {
+    code: "CR003",
+  });
+  await assert.rejects(changeContact(token, { ...add, choice: { reviewed, person_id: p.person_id } }), {
+    code: "23505",
+  });
+  assert.deepEqual(await load(), initial);
+  const distinct = { ...add, choice: { reviewed, person_id: null } };
+  assert.deepEqual(await changeContact(token, distinct), { revision: 2 });
+  await assert.rejects(changeContact(token, distinct), { code: "CR003" });
+  const third = (await load()).contacts.find((c) => c.id !== p.id && c.id !== b.id)!;
+  assert.notEqual(third.person_id, p.person_id);
+  assert.equal(third.person.phone_e164, p.person.phone_e164);
+
+  const other = (
+    await createEvent(token, {
+      ...input,
+      request_id: randomUUID(),
+      contacts: [
+        input.contacts[1],
+        { key: "p", is_primary: true, full_name: "Second bride", phone: "9660012347" },
+      ],
+    })
+  ).event_id;
+  const link = { ...add, event_id: other, relationship: "Family", responsibilities: "Travel" };
+  const refreshed = await changeContact(token, { ...link, choice: { reviewed, person_id: p.person_id } });
+  assert("matches" in refreshed && refreshed.matches.length === 2);
+  await changeContact(token, { ...link, choice: { reviewed: refreshed.matches, person_id: p.person_id } });
+  const shared = await load(other);
+  const relative = shared.contacts.find((c) => c.person_id === p.person_id)!;
+  assert.equal(relative.relationship, "Family");
+  assert.equal(relative.responsibilities, "Travel");
+
+  const edit = {
+    event_id,
+    operation: "edit",
+    ...planner,
+    revision: 2,
+    contact_id: p.id,
+    make_primary: false,
+    responsibilities: "Music",
+  };
+  await assert.rejects(changeContact(token, { ...edit, contact_id: relative.id }), { code: "CR003" });
+  await changeContact(token, edit);
+  assert.equal((await load()).contacts[0].person_id, p.person_id);
+  const remove = { event_id, operation: "unlink", contact_id: p.id, revision: 3, moves: [] };
+  await assert.rejects(changeContact(token, remove), { code: "22023" });
+  const promote = {
+    ...edit,
+    revision: 3,
+    contact_id: b.id,
+    full_name: b.person.full_name,
+    phone: b.person.phone_e164,
+    relationship: "Bride",
+    responsibilities: null,
+    make_primary: true,
+  };
+  const sql = "select crm_private.change_contact($1) as result";
+  const [won, lost] = await race(
+    subject,
+    sql,
+    [JSON.stringify(promote)],
+    [JSON.stringify({ ...remove, contact_id: b.id })],
+  );
+  assert.deepEqual([won, lost], [{ revision: 4 }, "CR003"]);
+  const after = await load();
+  assert.deepEqual(
+    after.contacts.filter((c) => c.is_primary).map((c) => c.id),
+    [b.id],
+  );
+  assert.deepEqual(after.follow_ups, initial.follow_ups);
+  assert.equal(after.contacts.find((c) => c.id === p.id)?.responsibilities, "Music");
+  const [done, first, second, unrelated] = after.follow_ups;
+  await completeFollowUp(token, event_id, done.id);
+  const before = await load();
+  const moves = [
+    { work_id: first.id, recipient_id: b.id },
+    { work_id: second.id, recipient_id: third.id },
+  ];
+  const unlink = { ...remove, revision: 5, moves };
+  for (const invalid of [
+    [],
+    moves.slice(1),
+    [moves[0], moves[0]],
+    [...moves, { work_id: unrelated.id, recipient_id: b.id }],
+    [moves[0], { ...moves[1], recipient_id: relative.id }],
+    [moves[0], { ...moves[1], recipient_id: p.id }],
+  ]) {
+    await assert.rejects(changeContact(token, { ...unlink, moves: invalid }), { code: "22023" });
+  }
+  assert.deepEqual(await load(), before);
+  const [, badReplacement] = await race(
+    subject,
+    sql,
+    [JSON.stringify(unlink)],
+    [event_id, unrelated.id, JSON.stringify({ ...work("p", 14), recipient_contact_id: p.id })],
+    "select crm_private.complete_follow_up($1,$2,$3) as result",
+  );
+  assert.equal(badReplacement, "23503");
+  const final = await load();
+  assert.equal(final.revision, 6);
+  assert.equal(final.contacts.length, 2);
+  assert(!final.contacts.some((c) => c.id === p.id));
+  assert.equal(final.history.at(-1)?.kind, "contact_unlinked");
+  assert.equal(final.history.at(-1)?.actor_staff_id, actor);
+  assert.deepEqual(
+    final.follow_ups,
+    before.follow_ups.map((f) => {
+      const moved = moves.find((m) => m.work_id === f.id);
+      return moved
+        ? { ...f, recipient_contact_id: moved.recipient_id, linked_recipient_id: moved.recipient_id }
+        : f;
+    }),
+  );
+  assert.deepEqual(await load(other), shared);
+  // Re-linking does not repurpose a completed work item's original recipient.
+  await changeContact(token, {
+    ...link,
+    event_id,
+    revision: 6,
+    choice: { reviewed: refreshed.matches, person_id: p.person_id },
+  });
+  const relinked = (await load()).contacts.find((c) => c.person_id === p.person_id)!;
+  assert.notEqual(relinked.id, p.id);
+  await changeContact(token, {
+    ...edit,
+    revision: 7,
+    contact_id: relinked.id,
+    full_name: "Corrected locally",
+  });
+  assert.notEqual((await load()).contacts.find((c) => c.id === relinked.id)?.person_id, p.person_id);
+  assert.deepEqual(await load(other), shared);
+  console.log("Contact matches, concurrent promotion/unlink, reminder transfers and shared history passed");
+}

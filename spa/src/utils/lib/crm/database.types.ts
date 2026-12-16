@@ -47,6 +47,7 @@ export interface CrmRows {
     created_at: string;
     completed_by: string | null;
     completed_at: string | null;
+    linked_recipient_id: string | null;
   };
   crm_functions: {
     id: string;
