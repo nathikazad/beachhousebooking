@@ -11,7 +11,17 @@ import {
 } from "../../../utils/lib/crm/functionChoices";
 import s from "./choices.module.css";
 
-export function FunctionChoices({ value, onChange }: { value: Choices; onChange: (next: Choices) => void }) {
+export function FunctionChoices({
+  value,
+  onChange,
+  stayAnswerName,
+  children,
+}: {
+  value: Choices;
+  onChange: (next: Choices) => void;
+  stayAnswerName?: string;
+  children?: React.ReactNode;
+}) {
   return (
     <>
       <section aria-label="Venues">
@@ -43,6 +53,7 @@ export function FunctionChoices({ value, onChange }: { value: Choices; onChange:
           <SegmentedControl
             inline
             key={key}
+            name={key === "stay_requested" ? stayAnswerName : undefined}
             label={label}
             options={ANSWERS}
             value={value[key]}
@@ -51,6 +62,7 @@ export function FunctionChoices({ value, onChange }: { value: Choices; onChange:
           />
         ))}
       </section>
+      {children}
       <TextAreaField
         label="Service notes · Optional"
         rows={2}
