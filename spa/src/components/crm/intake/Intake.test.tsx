@@ -824,3 +824,32 @@ it("guards Save after photo review and replaces an unavailable draft without los
   });
   expect(onSaved).toHaveBeenCalledWith(id);
 });
+
+it("keeps the budget on phone Back from quote details and submits the selected package", async () => {
+  const { click, post, router } = start();
+  await toReview(click);
+  await click("Edit budget");
+  change("Customer budget (₹)", "120");
+  change("Quoted amount (₹)", "100");
+  await click("+ Add option");
+  change("Option name", "Discard");
+  act(() => { expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false); });
+  expect(screen.queryByRole("dialog", {name:"Quote option"})).toBeNull();
+  expect(field("Customer budget (₹)").value).toBe("120");
+  await click("+ Add option");
+  const nested = within(screen.getByRole("dialog", {name:"Quote option"}));
+  change("Option name", "Dinner");
+  fireEvent.change(nested.getByLabelText("Quoted amount (₹)"), { target: {value:"110.05"} });
+  fireEvent.click(nested.getByText("Done"));
+  await click("Make Dinner current");
+  await click("Done");
+  await click("Continue");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  const command = JSON.parse(post.mock.calls[0][1].body);
+  expect(command.quotes.options.map((item: {name:string}) => item.name)).toEqual(["Original estimate", "Dinner"]);
+  expect(command.quotes.current_option_id).toBe(command.quotes.options[1].option_id);
+  expect(command.estimate_paise).toBe(11005);
+  expect(command.budget_paise).toBe(12000);
+  expect(command).not.toHaveProperty("estimateOptionId");
+});
