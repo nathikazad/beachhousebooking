@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { Client } from "pg";
+import type { CreateEvent } from "../src/utils/lib/crm/contracts";
+import { createEvent } from "../src/utils/lib/crm/events.server";
+import { getEvent } from "../src/utils/lib/crm/reads";
+import { listToday } from "../src/utils/lib/crm/today";
+import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
+import type { login, race } from "./crm-integration";
+
+type Account = Awaited<ReturnType<typeof login>>;
+export async function testFollowUps(
+  db: Client,
+  raceWrites: typeof race,
+  a: Account,
+  b: Account,
+  outsider: Account,
+  input: CreateEvent,
+) {
+  assert(a.staff && b.staff);
+  const bride = a.staff.id,
+    planner = b.staff.id;
+  const { event_id } = await createEvent(a.token, {
+    ...input,
+    request_id: randomUUID(),
+    contacts: [input.contacts[0], { ...input.contacts[1], relationship: "Planner" }],
+    follow_ups: [{ ...input.follow_ups[0], due_at: "2026-12-18T00:00+05:30" }],
+  });
+  const reload = async () => {
+    const value = await getEvent(b.client, event_id);
+    assert(value);
+    return value;
+  };
+  const initial = await reload();
+  const call = initial.follow_ups[0];
+  const start = new Date("2026-12-17T18:30Z");
+  const mine = async (user: Account, now = start) =>
+    (await listToday(user.client, user.staff?.id ?? bride, now)).filter((row) => row.event_id === event_id);
+  assert.deepEqual(await mine(outsider), []);
+  assert.deepEqual(await mine(a, new Date(+start - 1)), []);
+  assert.equal((await mine(a))[0].recipient.person.full_name, "Demo Bride");
+  const item = {
+    assignee_staff_id: planner,
+    recipient_contact_id: initial.contacts[1].id,
+    due_at: "2026-12-18T14:00+05:30",
+    action: "send_quote",
+    note: "Planner copy",
+  };
+  const add = { event_id, operation: "add", item, request_id: randomUUID(), revision: 1 };
+  await assert.rejects(changeFollowUp(outsider.token, add), { code: "42501" });
+  const sql = "select crm_private.change_follow_up($1) as result";
+  const args = [JSON.stringify(add)];
+  assert.deepEqual(await raceWrites(a.staff.auth_user_id, sql, args, args), [2, 2]);
+  assert.deepEqual(await changeFollowUp(a.token, add), { revision: 2 });
+  await assert.rejects(changeFollowUp(a.token, { ...add, item: { ...item, note: "Changed" } }), {
+    code: "CR002",
+  });
+  const afterAdd = await reload();
+  assert.equal(afterAdd.follow_ups.length, 2);
+  const quote = afterAdd.follow_ups[1];
+  assert.deepEqual(
+    (await mine(a)).map((r) => r.id),
+    [call.id],
+  );
+  const [recipient] = await mine(b);
+  assert.equal(recipient.id, quote.id);
+  assert.equal(recipient.recipient.person.full_name, initial.contacts[1].person.full_name);
+  assert.equal(recipient.event.functions[0].name, "Haldi");
+  const edit = {
+    ...add,
+    request_id: randomUUID(),
+    revision: 2,
+    operation: "edit",
+    work_id: quote.id,
+    item: { ...item, assignee_staff_id: bride, due_at: "2026-12-18T15:00+05:30" },
+  };
+  await assert.rejects(
+    changeFollowUp(a.token, { ...edit, item: { ...item, assignee_staff_id: randomUUID() } }),
+    { code: "CR004" },
+  );
+  const foreign = await createEvent(a.token, { ...input, request_id: randomUUID() });
+  const other = await getEvent(a.client, foreign.event_id);
+  assert(other);
+  await assert.rejects(
+    changeFollowUp(a.token, { ...edit, item: { ...item, recipient_contact_id: other.contacts[0].id } }),
+    { code: "23503" },
+  );
+  assert.deepEqual(await reload(), afterAdd);
+  const finish = {
+    event_id,
+    revision: 2,
+    operation: "complete",
+    work_id: quote.id,
+    item: null,
+    request_id: randomUUID(),
+  };
+  assert.deepEqual(
+    await raceWrites(b.staff.auth_user_id, sql, [JSON.stringify(edit)], [JSON.stringify(finish)]),
+    [3, "CR003"],
+  );
+  assert.deepEqual(await mine(b), []);
+  assert.deepEqual(
+    (await mine(a)).map((r) => r.id),
+    [call.id, quote.id],
+  );
+  const moved = await reload();
+  assert.deepEqual(moved.follow_ups[0], call);
+  const change = moved.history.at(-1)!;
+  assert.equal(change.actor_staff_id, planner);
+  assert.equal(change.kind, "follow_up_rescheduled");
+  assert(Number.isFinite(Date.parse(change.occurred_at)));
+  const details = change.details as { before: typeof quote; after: typeof quote };
+  assert.deepEqual(details.before, quote);
+  assert.deepEqual(details.after, moved.follow_ups[1]);
+  const complete = { ...finish, work_id: call.id, revision: 3 };
+  await changeFollowUp(b.token, complete);
+  const finished = await reload();
+  assert.deepEqual(finished.follow_ups[1], moved.follow_ups[1]);
+  assert.equal(finished.follow_ups[0].completed_by, planner);
+  assert.equal(finished.follow_ups[0].closed_by_event, false);
+  assert(finished.follow_ups[0].completed_at);
+  await assert.rejects(changeFollowUp(a.token, { ...finish, revision: 4 }), { code: "CR001" });
+  const replace = { ...finish, revision: 4, item: { ...item, due_at: "2026-12-19T00:00+05:30" } };
+  await changeFollowUp(a.token, replace);
+  assert.deepEqual(await changeFollowUp(a.token, replace), { revision: 5 });
+  assert.deepEqual(await changeFollowUp(b.token, edit), { revision: 3 });
+  assert.deepEqual(await mine(a), []);
+  assert.deepEqual(await mine(b), []);
+  const tomorrow = new Date(+start + 86400000);
+  assert.equal((await mine(b, tomorrow)).length, 1);
+  // Stage transitions belong to other features. Exercise their SQL contract.
+  await db.query("begin");
+  try {
+    await db.query("select set_config('request.jwt.claims',$1,true)", [
+      JSON.stringify({ sub: a.staff.auth_user_id }),
+    ]);
+    await db.query("update crm_events set stage='lost',updated_by=$2,revision=revision+1 where id=$1", [
+      event_id,
+      bride,
+    ]);
+    await db.query("commit");
+    assert.deepEqual(await mine(b, tomorrow), []);
+    const closed = await reload();
+    assert.equal(closed.follow_ups.length, 3);
+    assert.deepEqual(closed.follow_ups[0], finished.follow_ups[0]);
+    assert.equal(closed.follow_ups[2].closed_by_event, true);
+    assert.equal(closed.follow_ups[2].completed_by, bride);
+    assert.equal(closed.history.at(-1)?.kind, "follow_ups_closed");
+    await assert.rejects(changeFollowUp(a.token, { ...add, request_id: randomUUID(), revision: 6 }), {
+      code: "CR003",
+    });
+    await assert.rejects(db.query("update crm_events set stage='quote_sent' where id=$1", [event_id]), {
+      code: "CR001",
+    });
+    await db.query("begin");
+    await db.query("update crm_events set stage='quote_sent',revision=revision+1 where id=$1", [event_id]);
+    await db.query("select crm_private.add_follow_up($1,$2,$3,$4)", [
+      event_id,
+      item.recipient_contact_id,
+      item,
+      bride,
+    ]);
+    await db.query("commit");
+    const reopened = await mine(b, tomorrow);
+    assert.equal(reopened.length, 1);
+    assert.notEqual(reopened[0].id, closed.follow_ups[2].id);
+  } finally {
+    await db.query("rollback");
+  }
+  console.log("Today, reassignment, replay, concurrent edits, replacement, closure and reopening passed");
+}

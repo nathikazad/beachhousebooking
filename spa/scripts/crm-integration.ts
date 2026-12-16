@@ -1,3 +1,4 @@
+import { testFollowUps } from "./crm-follow-ups";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -18,7 +19,7 @@ const browser = () =>
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-async function login(phone: string) {
+export async function login(phone: string) {
   const client = browser();
   const { data, error } = await client.auth.signInWithPassword({ phone, password: localPassword });
   if (error) throw error;
@@ -27,7 +28,7 @@ async function login(phone: string) {
 
 // Hold the first transaction open until Postgres confirms the second is blocked.
 // This distinguishes a real race from two calls that happened to run in order.
-async function race(subject: string, sql: string, first: unknown[], second: unknown[], secondSql = sql) {
+export async function race(subject: string, sql: string, first: unknown[], second: unknown[], secondSql = sql) {
   const [a, b] = [0, 1].map(() => new Client({ connectionString: process.env.DATABASE_URL }));
   try {
     for (const db of [b, a]) {
@@ -230,6 +231,7 @@ export async function integration(db: Client) {
   assert.equal(code, "CR001");
   const final = await getEvent(a.client, wedding.id);
   assert.equal(final?.follow_ups.filter((f) => !f.completed_at).length, 1);
+  await testFollowUps(db, race, a, b, outsider, input);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
     await db.query(

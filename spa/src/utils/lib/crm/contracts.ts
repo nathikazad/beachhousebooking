@@ -200,3 +200,45 @@ const completionSchema = object({
 export function parseCompletion(eventId: unknown, workId: unknown, next?: unknown) {
   return validate(completionSchema, { eventId, workId, next: next ?? null });
 }
+
+const change = {
+  event_id: id,
+  request_id: id,
+  revision: number().integer().positive().max(2147483647).required(),
+};
+const changes = {
+  add: object({ ...change, operation: mixed<"add">().oneOf(["add"]).required(), item: replacementSchema })
+    .noUnknown()
+    .required(),
+  edit: object({
+    ...change,
+    operation: mixed<"edit">().oneOf(["edit"]).required(),
+    work_id: id,
+    item: replacementSchema,
+  })
+    .noUnknown()
+    .required(),
+  complete: object({
+    ...change,
+    operation: mixed<"complete">().oneOf(["complete"]).required(),
+    work_id: id,
+    item: replacementSchema.nullable().defined(),
+  })
+    .noUnknown()
+    .required(),
+};
+
+export function parseFollowUpChange(input: unknown) {
+  if (!input || typeof input !== "object" || !("operation" in input)) throw new CrmInputError("operation");
+  switch (input.operation) {
+    case "add":
+      return validate(changes.add, input);
+    case "edit":
+      return validate(changes.edit, input);
+    case "complete":
+      return validate(changes.complete, input);
+    default:
+      throw new CrmInputError("operation");
+  }
+}
+export type FollowUpChange = ReturnType<typeof parseFollowUpChange>;
