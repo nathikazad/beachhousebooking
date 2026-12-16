@@ -1,5 +1,6 @@
 import { dismissContactScreen } from "../../components/crm/contacts/controls";
 import { SavedContacts } from "../../components/crm/contacts";
+import { NextSteps } from "../../components/crm/follow-ups";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
 import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
 import { saveSection } from "../../components/crm/events/save";
@@ -108,6 +109,12 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
     setSection(undefined);
     // The failure state below offers a read retry, never a repeat write.
     void onChanged().catch(() => {});
+  }
+
+  function refreshAfterChange(saved: boolean) {
+    setConfirmed(saved);
+    setSaved(false);
+    reloadSection();
   }
 
   const [draft, setDraft] = useState<string | null>(null);
@@ -229,13 +236,17 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
               setConfirmed(false);
               setSaved(false);
             }}
-            onChanged={async (saved) => {
-              setConfirmed(!!saved);
-              await onChanged();
-            }}
+            onChanged={refreshAfterChange}
           />
         }
         actions={{ inquiry: edit("inquiry"), function: edit("function") }}
+        nextSteps={
+          <NextSteps
+            event={record}
+            disabled={draft !== null || refresh !== "ready"}
+            onChanged={refreshAfterChange}
+          />
+        }
       />
       {section && (
         <SectionEditor

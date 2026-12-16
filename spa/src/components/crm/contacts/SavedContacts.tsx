@@ -12,7 +12,7 @@ type Props = {
   event: EventRecord;
   disabled?: boolean;
   onEdit?: (trigger: HTMLButtonElement) => void;
-  onChanged: (saved?: boolean) => void | Promise<void>;
+  onChanged: (saved: boolean) => void;
   historyAction?: (contact: EventRecord["contacts"][number]) => ReactNode;
 };
 
@@ -85,8 +85,7 @@ export function ContactSection({
       : [];
   function reload(saved = false) {
     setEditing(undefined);
-    // The record owns the refresh error and retries the read only.
-    void Promise.resolve(onChanged(saved)).catch(() => {});
+    onChanged(saved);
   }
   return (
     <ReviewSection

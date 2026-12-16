@@ -2,7 +2,8 @@ import { listTimeline, groupEvents } from "./timeline";
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
 import { createClient } from "@supabase/supabase-js";
-import { indiaDate, staffLabel, groupReminders, listReminders, type Reminder } from "./workspace";
+import { indiaDate, staffLabel } from "./workspace";
+import { listReminders, groupToday, type Reminder } from "./today";
 import { ensureCrmWorker } from "./browser";
 import manifest from "../../../../public/crm/manifest.json";
 import booking from "../../../../public/manifest.json";
@@ -51,10 +52,16 @@ it("fetches all event and reminder pages before sorting, including an early wedd
         if (url.pathname.endsWith("/crm_current_staff")) return Response.json({ id: "staff" });
         requests.push(url);
         const cursor = url.searchParams.get("id");
-        const offset = cursor ? Number(cursor.slice(3)) + 1 : Number(url.searchParams.get("offset"));
+        const last = url.searchParams.get("or")?.match(/id\.gt\.([0-9]+)/)?.[1];
+        const offset = last
+          ? Number(last) + 1
+          : cursor
+            ? Number(cursor.slice(3)) + 1
+            : Number(url.searchParams.get("offset"));
         const limit = Number(url.searchParams.get("limit"));
         const data = Array.from({ length: Math.min(1001 - offset, limit) }, (_, i) => ({
           id: String(offset + i),
+          due_at: "2026-12-17T10:00:00Z",
           contacts: [{ person: { full_name: "Customer" } }],
           owner: { display_name: "Owner" },
           functions: [
@@ -76,8 +83,10 @@ it("fetches all event and reminder pages before sorting, including an early wedd
     "gt.999",
     "gt.1000",
   ]);
-  expect(await listReminders(client, "staff", "2026-12-17")).toHaveLength(1001);
-  expect(requests.map((r) => r.searchParams.get("offset"))).toEqual(["0", "500", "1000"]);
+  expect(await listReminders(client, "staff", new Date("2026-12-17T00:00:00+05:30"))).toHaveLength(1001);
+  expect(requests).toHaveLength(3);
+  expect(requests[1].searchParams.get("or")).toContain("id.gt.499");
+  expect(requests[2].searchParams.get("or")).toContain("id.gt.999");
   expect(requests[0].searchParams.get("order")).toBe("due_at.asc,id.asc");
   expect(requests[0].searchParams.get("due_at")).toBe("lt.2026-12-17T18:30:00.000Z");
 });
@@ -87,9 +96,7 @@ it("groups past visits as overdue at India midnight", () => {
     { due_at: "2026-12-17T18:30:00Z", action: "call" },
     { due_at: "2026-12-17T18:31:00Z", action: "visit" },
   ] as Reminder[];
-  expect(groupReminders(reminders, "2026-12-18")).toEqual({
-    Overdue: [reminders[0]],
-    "Follow up today": [reminders[1]],
-    "Site visit": [reminders[2]],
-  });
+  const groups = groupToday(reminders, new Date("2026-12-18T00:00:00+05:30"));
+  expect(groups.overdue).toEqual([reminders[0]]);
+  expect(groups.today).toEqual([reminders[1], reminders[2]]);
 });
