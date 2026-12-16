@@ -156,6 +156,8 @@ export function presentActivity(
       case "visit_scheduled":
       case "visit_rescheduled": {
         const previous = when(d.previous_scheduled_at);
+        if (previous && d.previous_scheduled_at === d.scheduled_at)
+          return change("Visit plan edited", join(actor, previous, text(d.note)), true);
         return change(
           row.kind === "visit_scheduled" ? "Visit scheduled" : "Visit rescheduled",
           join(actor, previous ? "From " + previous : "", when(d.scheduled_at), text(d.note)),

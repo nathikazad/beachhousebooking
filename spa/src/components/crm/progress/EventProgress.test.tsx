@@ -36,7 +36,9 @@ vi.mock("../../../utils/lib/crm/reads", () => ({
 vi.mock("../../../utils/lib/crm/visits", async (load) => ({
   ...(await load<typeof import("../../../utils/lib/crm/visits")>()),
   readVisits: async () => [],
+  changedVisitRevision: async () => null,
 }));
+vi.mock("../../../utils/lib/crm/appointments", () => ({ readAppointments: async () => [] }));
 vi.mock("../../../utils/lib/crm/progress", () => ({ readProgress: vi.fn(), sendProgress: vi.fn() }));
 
 const confirm = vi.fn(() => false);

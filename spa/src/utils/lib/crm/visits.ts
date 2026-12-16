@@ -1,3 +1,4 @@
+import type { AppointmentCommand } from "./appointments";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import moment from "moment-timezone";
 import { object, string, ValidationError } from "yup";
@@ -22,21 +23,24 @@ export function visitInstant(date: string, time: string) {
 
 export const VISIT_NOTE_LIMIT = 2000;
 
+export const visitTimestamp = string()
+  .required()
+  .matches(/^\d{4}-\d\d-\d\dT([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?(Z|[+-](0\d|1[0-4]):[0-5]\d)$/)
+  .test(
+    "instant",
+    "Invalid instant",
+    (s) => !s.startsWith("0000") && moment.parseZone(s, moment.ISO_8601, true).isValid(),
+  );
+export const visitNote = string()
+  .max(VISIT_NOTE_LIMIT)
+  .matches(/^[^\u0000]*$/)
+  .nullable();
+
 const schema = object({
   event_id: string().uuid().required(),
   request_id: string().uuid().required(),
-  visited_at: string()
-    .required()
-    .matches(/^\d{4}-\d\d-\d\dT([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?(Z|[+-](0\d|1[0-4]):[0-5]\d)$/)
-    .test(
-      "instant",
-      "Invalid instant",
-      (s) => !s.startsWith("0000") && moment.parseZone(s, moment.ISO_8601, true).isValid(),
-    ),
-  note: string()
-    .max(VISIT_NOTE_LIMIT)
-    .matches(/^[^\u0000]*$/)
-    .nullable(),
+  visited_at: visitTimestamp,
+  note: visitNote,
 })
   .noUnknown()
   .required();
@@ -87,6 +91,48 @@ export function visitIndicator(completed: number | undefined, scheduled = false)
   return typeof completed === "number" ? { completed, scheduled } : null;
 }
 
+// An event revision brackets both paged reads. Every visit write advances it.
+export async function changedVisitRevision(
+  client: SupabaseClient,
+  eventId: string,
+  expected: number,
+  signal: AbortSignal,
+) {
+  const { data, error } = await client
+    .from("crm_events")
+    .select("revision")
+    .eq("id", eventId)
+    .abortSignal(signal)
+    .maybeSingle<{ revision: number }>();
+  if (error) throw error;
+  if (!data) throw Object.assign(new Error("Event unavailable"), { code: "42501" });
+  return data.revision === expected ? null : data.revision;
+}
+
+export function openAppointments<
+  T extends {
+    is(column: string, value: null): unknown;
+    eq(column: string, value: boolean): unknown;
+  },
+>(query: T, prefix: "" | "plans." = "") {
+  query.is(prefix + "completed_visit_id", null);
+  query.eq(prefix + "closed_by_event", false);
+  return query;
+}
+
+export function selectVisitCounts(client: SupabaseClient, fields: string, count?: "exact") {
+  const query = client
+    .from("crm_events")
+    .select(fields + ",crm_visits(count),plans:crm_visit_appointments(count)", { count });
+  return openAppointments(query, "plans.");
+}
+
+export type VisitCounts = { crm_visits?: { count: number }[] | null; plans?: { count: number }[] | null };
+export function projectVisits({ crm_visits, plans }: VisitCounts) {
+  const pending = plans?.[0]?.count;
+  return typeof pending === "number" ? visitIndicator(crm_visits?.[0]?.count, pending > 0) : null;
+}
+
 export async function loadVisitIndicators(
   client: SupabaseClient,
   eventIds: readonly string[],
@@ -99,17 +145,15 @@ export async function loadVisitIndicators(
     let offset = 0;
     while (offset < batch.length) {
       signal?.throwIfAborted();
-      let query = client
-        .from("crm_events")
-        .select("id,crm_visits(count)", { count: "exact" })
+      let query = selectVisitCounts(client, "id", "exact")
         .in("id", batch)
         .order("id")
         .range(offset, batch.length - 1);
       if (signal) query = query.abortSignal(signal);
-      const { data, count, error } = await query.returns<{ id: string; crm_visits: { count: number }[] }[]>();
+      const { data, count, error } = await query.returns<(VisitCounts & { id: string })[]>();
       if (error) throw error;
       for (const row of data) {
-        const visit = visitIndicator(row.crm_visits[0]?.count);
+        const visit = projectVisits(row);
         if (visit) result.set(row.id, visit);
       }
       offset += data.length;
@@ -119,13 +163,18 @@ export async function loadVisitIndicators(
   return result;
 }
 
-export async function submitVisit(client: SupabaseClient, userId: string, command: VisitCommand) {
+export async function submitVisit(
+  client: SupabaseClient,
+  userId: string,
+  command: VisitCommand | AppointmentCommand,
+) {
   const {
     data: { session },
     error,
   } = await client.auth.getSession();
   if (error || !session || session.user.id !== userId) return "denied";
-  const response = await fetch("/api/crm/visits", {
+  const appointment = "operation" in command;
+  const response = await fetch(appointment ? "/api/crm/appointments" : "/api/crm/visits", {
     method: "POST",
     headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
     body: JSON.stringify(command),
@@ -133,7 +182,8 @@ export async function submitVisit(client: SupabaseClient, userId: string, comman
   });
   if (response.status === 401 || response.status === 403) return "denied";
   const result = await response.json();
-  if (response.ok && typeof result?.visit_id === "string") return "saved";
+  if (response.ok && typeof (appointment ? result?.appointment_id : result?.visit_id) === "string")
+    return "saved";
   if (response.status === 400 && result?.kind === "invalid") return "invalid";
   if (response.status === 409) return "conflict";
   return "uncertain";
