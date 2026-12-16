@@ -6,6 +6,7 @@ import {
   Button,
   Header,
   MobileLayout,
+  PersonRow,
   ReviewRow,
   ReviewSection,
   SelectField,
@@ -20,10 +21,6 @@ type Block = { title: string; labels: Record<string, string>; values: Answers };
 
 function sections(scan: ScanDraftV1) {
   const blocks: Block[] = [];
-  scan.contacts.forEach((values, i) =>
-    blocks.push({ title: "Contact " + (i + 1), labels: fields.contacts, values }),
-  );
-  if (!scan.contacts.length) blocks.push({ title: "Contact", labels: fields.contacts, values: {} });
   scan.functions.forEach(({ stays, ...values }, i) => {
     blocks.push({ title: "Function " + (i + 1), labels: fields.functions, values });
     stays.forEach((stay, j) =>
@@ -40,7 +37,8 @@ function sections(scan: ScanDraftV1) {
   scan.quotes.forEach((values, i) =>
     blocks.push({ title: "Quote option " + (i + 1), labels: fields.quotes, values }),
   );
-  blocks.push({ title: "Next steps", labels: { next_promise: "Promise" }, values: { next_promise } });
+  if (next_promise || !scan.next_steps.length)
+    blocks.push({ title: "Next steps", labels: { next_promise: "Promise" }, values: { next_promise } });
   scan.next_steps.forEach((values, i) =>
     blocks.push({ title: "Next step " + (i + 1), labels: fields.next_steps, values }),
   );
@@ -72,10 +70,9 @@ export function ScanReview({ reading, draft, backRef, onBack, onContinue, canImp
   }, []);
   useImperativeHandle(backRef, () => (side ? () => setSide(undefined) : onBack));
   const blocks = sections(reading);
-  const checks = blocks.reduce(
-    (total, { values }) =>
-      total + Object.entries(values).filter(([key, v]) => v && needsCheck(key, v)).length,
-    0,
+  const checks = [...blocks.map((b) => b.values), ...reading.contacts].reduce(
+    (total, values) => total + Object.entries(values).filter(([key, v]) => v && needsCheck(key, v)).length,
+    reading.contacts.filter((c) => !c.phone).length,
   );
   const other = side === "front" ? "back" : "front";
   return (
@@ -112,12 +109,44 @@ export function ScanReview({ reading, draft, backRef, onBack, onContinue, canImp
           ))}
         </SelectField>
       )}
-      {blocks.map(({ title, labels, values }) => {
-        const keys = Object.keys(labels).filter(
-          (key) => values[key] || (title.startsWith("Contact") && key === "phone"),
-        );
+      {!reading.contacts.length && <p className={s.muted}>No contacts read. Enter a contact in details.</p>}
+      {reading.contacts.map((contact, i) => {
+        const name = contact.full_name?.raw || "Contact " + (i + 1);
+        const initials = name
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((word) => Array.from(word)[0])
+          .join("")
+          .toUpperCase();
         return (
-          <ReviewSection key={title} title={title}>
+          <PersonRow
+            key={i}
+            initials={initials}
+            name={
+              <>
+                {name}
+                {contact.full_name?.uncertain && <span className={s.check}> · Unclear</span>}
+              </>
+            }
+            detail={
+              <span className={s.check}>
+                Check · {contact.phone?.raw || "Mobile missing"}
+                {contact.phone?.uncertain && " · Unclear"}
+              </span>
+            }
+            caption={[contact.relationship, contact.responsibilities]
+              .map((c) => c && c.raw + (c.uncertain ? " (unclear)" : ""))
+              .filter(Boolean)
+              .join(" · ")}
+          />
+        );
+      })}
+      {blocks.map(({ title, labels, values }) => {
+        const keys = Object.keys(labels).filter((key) => values[key]);
+        const source = values[keys[0]]?.side;
+        const page = source && keys.every((k) => values[k]?.side === source) ? label[source] : null;
+        return (
+          <ReviewSection key={title} title={title} action={page && <small className={s.muted}>{page}</small>}>
             {keys.length === 0 && <p className={s.muted}>Not provided</p>}
             {keys.map((key) => {
               const cell = values[key];
@@ -130,7 +159,7 @@ export function ScanReview({ reading, draft, backRef, onBack, onContinue, canImp
                     cell ? (
                       <span className={s.transcript}>
                         {cell.raw}
-                        {cell.uncertain && " · Unclear"} <small>{label[cell.side]}</small>
+                        {cell.uncertain && " · Unclear"} {!page && <small>{label[cell.side]}</small>}
                       </span>
                     ) : (
                       "Not provided"
@@ -148,9 +177,9 @@ export function ScanReview({ reading, draft, backRef, onBack, onContinue, canImp
       >
         {canImport && (
           <p className={s.muted}>
-            Continue to edit clear contact, inquiry, schedule, budget and estimate details. Unclear fields
-            stay blank. Services, locations, stays, quote options, written actions and progress stay here for
-            reference with the photos. Set reminders yourself.
+            Continue to edit contacts, inquiry, schedule and pricing. Unclear fields stay blank. Locations,
+            services, stays, quote options, actions and updates are for comparison only. The photos are saved
+            with the event. Set reminders yourself.
           </p>
         )}
       </ReviewSection>

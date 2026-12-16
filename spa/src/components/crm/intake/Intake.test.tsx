@@ -824,3 +824,119 @@ it("guards Save after photo review and replaces an unavailable draft without los
   });
   expect(onSaved).toHaveBeenCalledWith(id);
 });
+
+it("imports only clear answers once, then compares without overwriting clears, identities or the selected originals", async () => {
+  vi.stubGlobal("URL", { createObjectURL: () => "blob:scan", revokeObjectURL: vi.fn() });
+  const { click, post, lookup } = start();
+  const photos = { draft_id: crypto.randomUUID(), front: 1, back: 2 };
+  const cell = (raw: string) => ({ raw, side: "front", uncertain: false });
+  const response = () =>
+    Response.json({
+      version: 1,
+      photos,
+      pages: { front: "read", back: "unreadable" },
+      inquiry: {
+        form_number: cell("024"),
+        received_on: cell("2026-12-15"),
+        channel: cell("call"),
+        budget: cell("0"),
+        estimate: cell("1?000"),
+      },
+      contacts: [
+        { full_name: cell("Sample One"), phone: cell("9876502424"), responsibilities: cell("Menu") },
+        { full_name: cell("Sample Two"), phone: cell("9876502425"), relationship: cell("Planner") },
+      ],
+      functions: [
+        { name: cell("Lunch"), guest_count: cell("0"), stays: [] },
+        { name: cell("Dinner"), stays: [] },
+      ],
+      quotes: [],
+      next_steps: [],
+      progress: [],
+    });
+  let late!: (reply: Response) => void;
+  post
+    .mockResolvedValueOnce(Response.json({ draft_id: photos.draft_id }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(null, { status: 504 }))
+    .mockResolvedValueOnce(Response.json({ version: 2 }))
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          late = resolve;
+        }),
+    )
+    .mockImplementationOnce(response)
+    .mockImplementationOnce(response)
+    .mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  const choose = () =>
+    fireEvent.change(screen.getByLabelText("Choose photo"), {
+      target: { files: [new File(["demo"], "sample.png", { type: "image/png" })] },
+    });
+  await click("Scan a paper form");
+  choose();
+  await screen.findByText("Front uploaded");
+  expect(screen.queryByText("Read both pages")).toBeNull();
+  await click("Add back page");
+  choose();
+  await screen.findByText("Read both pages");
+  await click("Read both pages");
+  await screen.findByText(/took too long/);
+  await click("Retry reading");
+  await screen.findByText(/Couldn’t read both pages/);
+  await click("Retry reading");
+  await click("Cancel reading");
+  await act(async () => late(response()));
+  expect(screen.queryByText("Review the form")).toBeNull();
+  await click("Read both pages");
+  await screen.findByText(/Back page unreadable/);
+  expect(screen.getByText(/1\?000/)).toBeTruthy();
+  expect((button("Continue") as HTMLButtonElement).disabled).toBe(true);
+  change("Primary contact", "1");
+  await click("View both photos");
+  await click("View back page");
+  expect(screen.getByAltText("Back of form")).toBeTruthy();
+  await click("Close");
+  await click("Continue");
+  expect(field("Form number").value).toBe("024");
+  change("Form number", "");
+  await click("Edit Sample One");
+  change("Full name", "First corrected");
+  await click("Save");
+  await click("Review photos");
+  await click("Read both pages");
+  await screen.findByText(/For comparison only/);
+  await click("Return to details");
+  expect(field("Form number").value).toBe("");
+  await click("Next");
+  await click("Next");
+  expect(field("Quoted amount (₹)").value).toBe("");
+  expect(field("Customer budget (₹)").value).toBe("0");
+  await click("Review");
+  expect(lookup).not.toHaveBeenCalled();
+  expect(post.mock.calls.some(([path]) => path === "/api/crm/events")).toBe(false);
+  fireEvent.click(button("Continue"));
+  await screen.findByText("Save event");
+  expect(field("Reminder date").value).toBe("");
+  expect(field("Time (IST)").value).toBe("");
+  await click("Who should we contact? Sample Two · Primary");
+  await click("Choose First corrected");
+  await click("Done");
+  change("Reminder date", "2027-05-02");
+  change("Time (IST)", "10:45");
+  await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
+  await click("Save event");
+  expect(lookup).toHaveBeenCalledTimes(1);
+  const commands = post.mock.calls.filter(([path]) => path === "/api/crm/events");
+  expect(commands).toHaveLength(1);
+  const saved = JSON.parse(commands[0][1].body);
+  expect(saved.photos).toEqual(photos);
+  expect(saved.contacts).toMatchObject([
+    { full_name: "Sample Two", relationship: "Planner", is_primary: true },
+    { full_name: "First corrected", responsibilities: "Menu", is_primary: false },
+  ]);
+  expect(saved.follow_ups[0].recipient_key).toBe(saved.contacts[1].key);
+  expect(saved.functions.map((f: { name: string }) => f.name)).toEqual(["Lunch", "Dinner"]);
+  expect(saved.estimate_paise).toBeNull();
+}, 15000);
