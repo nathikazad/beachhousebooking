@@ -1,5 +1,6 @@
 import { contactLabels } from "../../../utils/lib/crm/labels";
 import React, { ReactNode, useId, useRef } from "react";
+import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { FiPhone } from "react-icons/fi";
 import { mobile, type ContactDraft } from "../../../utils/lib/crm/contactDraft";
 import { Header, MobileLayout, PersonRow, TextField } from "../ui";
@@ -67,13 +68,27 @@ export function ContactFields({
   );
 }
 
+export type ContactHistory = (
+  event: EventRecord,
+  checking: boolean,
+) => {
+  heading: ReactNode;
+  row: (
+    id: string,
+    name: string,
+    detail: string,
+  ) => { shared: boolean; caption: ReactNode; button: ReactNode } | undefined;
+};
+
 export function ContactList({
   contacts,
   action,
+  history,
   call = false,
 }: {
   contacts: ContactDraft[];
   action?: (person: ContactDraft, label: string) => ReactNode;
+  history?: ReturnType<ContactHistory>["row"];
   call?: boolean;
 }) {
   const label = contactLabels(contacts, "row");
@@ -82,8 +97,15 @@ export function ContactList({
       {contacts.map((person) => {
         const { key, full_name, phone, is_primary, relationship, responsibilities } = person;
         const number = mobile(phone);
+        const detail = [
+          relationship,
+          number ? (number.startsWith("+91") ? "+91 " : "") + "••••• ••" + number.slice(-3) : "Check mobile",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        const summary = history?.(key, label(key), detail);
         return (
-          <div key={key} className={s.row}>
+          <div key={key} className={s.row} data-history={!!summary}>
             <PersonRow
               name={
                 <>
@@ -100,17 +122,20 @@ export function ContactList({
                 .toUpperCase()}
               detail={
                 <span>
-                  {[
-                    relationship,
-                    number
-                      ? (number.startsWith("+91") ? "+91 " : "") + "••••• ••" + number.slice(-3)
-                      : "Check mobile",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {detail}
+                  {summary?.shared && <span className={s.shared}>Shared number</span>}
                 </span>
               }
-              caption={responsibilities}
+              caption={
+                summary ? (
+                  <>
+                    {responsibilities}
+                    {summary.caption}
+                  </>
+                ) : (
+                  responsibilities
+                )
+              }
               action={
                 <span className={s.actions}>
                   {call && number && (
@@ -122,6 +147,7 @@ export function ContactList({
                 </span>
               }
             />
+            {summary?.button}
           </div>
         );
       })}
@@ -144,9 +170,31 @@ export function ContactScreen({
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   return (
+    <ContactDialog title={title} heading={heading} onBack={onBack}>
+      <MobileLayout header={<Header titleRef={heading} title={title} onBack={onBack} />} bottom={bottom}>
+        {children}
+      </MobileLayout>
+    </ContactDialog>
+  );
+}
+
+export function ContactDialog({
+  title,
+  heading,
+  onBack,
+  className = "",
+  children,
+}: {
+  title: string;
+  heading: React.RefObject<HTMLHeadingElement>;
+  onBack?: () => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
     <Modal
       data-contact-screen=""
-      className={s.screen}
+      className={s.screen + " " + className}
       initialFocus={heading}
       aria-label={title}
       onCancel={(e) => {
@@ -155,9 +203,7 @@ export function ContactScreen({
         onBack?.();
       }}
     >
-      <MobileLayout header={<Header titleRef={heading} title={title} onBack={onBack} />} bottom={bottom}>
-        {children}
-      </MobileLayout>
+      {children}
     </Modal>
   );
 }
