@@ -3,7 +3,7 @@ import type { TimelineEvent } from "./timeline";
 
 export type EventFilters = {
   staff: readonly string[];
-  stage: readonly Exclude<(typeof STAGES)[number], "converted">[];
+  stage: readonly (typeof STAGES)[number][];
   visit: readonly ("not_visited" | "scheduled" | "visited")[];
 };
 

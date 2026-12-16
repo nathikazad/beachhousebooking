@@ -65,7 +65,7 @@ it("previews the search subset before applying, renders portraits, then resets o
     within(stageGroup)
       .getAllByRole("button")
       .map((item) => item.textContent),
-  ).toEqual(["New inquiry", "Quote sent", "Lost"]);
+  ).toEqual(["New inquiry", "Quote sent", "Lost", "Converted"]);
   await click("Tejas");
   await click("Yasmin");
   await click("Visited");
