@@ -5,7 +5,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import events from "../src/pages/api/crm/events";
 import matchesApi from "../src/pages/api/crm/matches";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { parseEvent, type CreateEvent } from "../src/utils/lib/crm/contracts";
+import { parseEvent, parseSectionEdit, type CreateEvent } from "../src/utils/lib/crm/contracts";
 import { createEvent, editNotes } from "../src/utils/lib/crm/events.server";
 import { checkInquiry, saveInquiry, saveMatchedInquiry } from "../src/utils/lib/crm/matching.server";
 import { getEvent } from "../src/utils/lib/crm/reads";
@@ -120,19 +120,30 @@ async function verifyCorrections(a: Session, subject: string, event: CreateEvent
   const saved = await getEvent(a.client, created.event_id);
   assert(saved);
   const selected = { ...contact, phone: "+919876500103" };
+  const corrected = { ...selected, phone: "+919876500104" };
   const smaller = { key: "b", full_name: "Other caller", phone: "+919876500101", is_primary: false };
   const choice = { key: "a", kind: "existing", personId } as const;
-  for (const phone of [selected.phone, "+919876500104"]) {
+  for (const phone of [selected.phone, corrected.phone]) {
     const contacts = [selected, smaller];
     const review = await checkInquiry(a.token, contacts);
     const target = review.events[0];
-    const edit = { section: "contact", child_id: saved.contacts[0].id, full_name: "Updated by rep", phone };
+    const { eventId, revision, ...edit } = parseSectionEdit({
+      eventId: target.id,
+      revision: target.revision,
+      section: "contact",
+      child_id: saved.contacts[0].id,
+      full_name: "Updated by rep",
+      phone,
+      relationship: null,
+      responsibilities: null,
+    });
+    assert.equal(edit.section, "contact");
     const { other } = await contend(
       subject,
       (db) =>
         db.query("select crm_private.edit_event_section($1,$2,$3)", [
-          target.id,
-          target.revision,
+          eventId,
+          revision,
           JSON.stringify(edit),
         ]),
       { ...input, contacts, request_id: randomUUID() },
@@ -151,16 +162,15 @@ async function verifyCorrections(a: Session, subject: string, event: CreateEvent
       fresh.events.map((row) => row.id),
       [created.event_id],
     );
-    selected.phone = phone;
   }
 
   // Only a new review may link the corrected person. A BH-31 replay proves
   // the precise ID-only contact payload matches the stored creation hash.
-  const review = await checkInquiry(a.token, [selected]);
+  const review = await checkInquiry(a.token, [corrected]);
   const command = { ...input, request_id: randomUUID() };
   const linked = await saveInquiry(a.token, {
     ...command,
-    contacts: [selected],
+    contacts: [corrected],
     match: { snapshot: review.snapshot, people: [choice], event: { kind: "create" } },
   });
   const replay = await createEvent(a.token, {
