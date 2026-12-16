@@ -40,3 +40,31 @@ export function quoteBook(packages: SavedPackage[], selectedId: string | null): 
   if (!current_option_id) throw new Error("Missing current quote");
   return { current_option_id, options };
 }
+
+// A timeout followed by a stale retry is a success only if every saved term
+// matches. Equal headline amounts are insufficient, even on the same option.
+export function matchesQuotes(saved?: QuoteBook, submitted?: QuoteBook) {
+  if (!saved || !submitted) return saved === submitted;
+  if (
+    saved.current_option_id !== submitted.current_option_id ||
+    saved.options.length !== submitted.options.length
+  )
+    return false;
+  return submitted.options.every((item) => {
+    const current = saved.options.find((row) => row.option_id === item.option_id);
+    return (
+      current &&
+      current.name === item.name &&
+      current.amount_paise === item.amount_paise &&
+      current.gst === item.gst &&
+      current.inclusions === item.inclusions &&
+      current.deposit_paise === item.deposit_paise &&
+      current.deposit_terms === item.deposit_terms &&
+      current.revision_note === item.revision_note &&
+      current.extras.length === item.extras.length &&
+      current.extras.every(
+        (extra, i) => extra.name === item.extras[i].name && extra.price_paise === item.extras[i].price_paise,
+      )
+    );
+  });
+}

@@ -1,3 +1,4 @@
+import { matchesQuotes } from "./quoteHistory";
 import { expect, it } from "vitest";
 import { currentOption, gstLabel, offerSnapshot, plainOption, putOption, quotesSchema } from "./quotes";
 
@@ -69,4 +70,16 @@ it("copies only customer terms and distinguishes unknown, zero and GST extra", (
   });
   expect(gstLabel(snapshot.gst)).toBe("18% GST extra");
   expect(Object.isFrozen(snapshot.extras[0])).toBe(true);
+});
+
+it("treats an equal-price retry as unresolved if any package, selection or terms differ", () => {
+  expect(matchesQuotes(original, structuredClone(original))).toBe(true);
+  expect(matchesQuotes(undefined, undefined)).toBe(true);
+  expect(matchesQuotes(undefined, original)).toBe(false);
+  expect(matchesQuotes(original, { ...original, current_option_id: lawn.option_id })).toBe(false);
+  expect(matchesQuotes(original, putOption(original, { ...lawn, gst: "none" }))).toBe(false);
+  expect(
+    matchesQuotes(original, putOption(original, { ...glass, extras: [{ name: "Room", price_paise: null }] })),
+  ).toBe(false);
+  expect(matchesQuotes(original, putOption(original, { ...glass, revision_note: null }))).toBe(false);
 });
