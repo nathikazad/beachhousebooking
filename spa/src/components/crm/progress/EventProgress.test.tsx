@@ -233,3 +233,48 @@ it("keeps Back in a pending quote and recovers a failed event refresh without an
   expect(historyPanel.getByText("Rep · ₹3,25,000.01 · Tax · GST included")).toBeTruthy();
   expect(screen.getByDisplayValue("Call tomorrow")).toBe(field());
 });
+
+const note = {
+  id: "note",
+  event_id: event.id,
+  actor_staff_id: session.staff.id,
+  occurred_at: "2026-12-17T10:00:00Z",
+  kind: "progress_note",
+  details: { body: "Call tomorrow" },
+};
+const names = new Map([[session.staff.id, "Rep"], ["second", "Lee"]]);
+
+it("refreshes recent activity when a post finishes after leaving Progress", async () => {
+  const pending = Promise.withResolvers<"saved">();
+  send.mockReturnValueOnce(pending.promise);
+  fireEvent.click(screen.getByRole("button", { name: "Post update" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  await screen.findByText("No updates yet.");
+  vi.mocked(readProgress).mockResolvedValue({ names, history: [note] });
+  await act(async () => pending.resolve("saved"));
+  expect(await screen.findByText(/· Call tomorrow/)).toBeTruthy();
+  expect(vi.mocked(readProgress).mock.calls.at(-1)?.[4]).toBe("recent");
+});
+
+it("retries the preview, reconciles newer ownership and shows the newest update first", async () => {
+  const newer = {
+    names,
+    revision: 2,
+    history: [
+      note,
+      { ...note, id: "transfer", occurred_at: "2026-12-17T11:00:00Z", kind: "owner_changed",
+        details: { owner_staff_id: "second", revision: 2 } },
+    ],
+  };
+  vi.mocked(readProgress).mockRejectedValueOnce(Error("offline")).mockResolvedValue(newer);
+  vi.mocked(getEvent).mockResolvedValue({ ...event, revision: 2, owner_staff_id: "second", owner: { display_name: "Lee" } });
+  fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  fireEvent.click(await screen.findByText("Retry updates"));
+  await screen.findByRole("button", { name: "Change event owner, currently Lee" });
+  const transfer = await screen.findByText("Owner changed");
+  expect(transfer.parentElement?.textContent).toContain("Rep assigned this event to Lee.");
+  expect(transfer.closest("div")?.querySelector("time")?.textContent).toContain("IST");
+  expect(transfer.compareDocumentPosition(screen.getByText(/· Call tomorrow/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  expect(screen.getByDisplayValue("Call tomorrow")).toBe(field());
+});

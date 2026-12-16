@@ -7,13 +7,28 @@ import { useRead } from "../useRead";
 import { ReviewSection, TextAction } from "../ui";
 import s from "./progress.module.css";
 
-export function LatestUpdates({ event }: { event: EventRecord }) {
+type Props = {
+  event: EventRecord;
+  posts: number;
+  readLatest: (signal: AbortSignal) => Promise<EventRecord>;
+};
+
+export function LatestUpdates({ event, posts, readLatest }: Props) {
   const { client, staff, listVersion } = useCrmSession();
   const load = useCallback(
-    async (signal: AbortSignal) => readProgress(client, event.id, staff.id, signal, "recent"),
-    [client, event.id, staff.id],
+    async (signal: AbortSignal) => {
+      const recent = await readProgress(client, event.id, staff.id, signal, "recent");
+      // A transfer can commit between the record and history reads. Never
+      // show its new assignment alongside an older saved record.
+      if ("revision" in recent && recent.revision > event.revision) {
+        const current = await readLatest(signal);
+        if (current.revision < recent.revision) throw Error("Event still out of date");
+      }
+      return recent;
+    },
+    [client, event.id, event.revision, staff.id, readLatest],
   );
-  const { result, reload } = useRead(load, event.revision + "/" + listVersion);
+  const { result, reload } = useRead(load, event.revision + "/" + listVersion + "/" + posts);
   const data = result && "data" in result && result.data;
   return (
     <ReviewSection title="Latest updates">

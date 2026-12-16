@@ -1,4 +1,4 @@
-import { verifyReview } from "./crm-review";
+import { verifyReview, verifyOwnerDeactivation } from "./crm-review";
 import { verifyAppointments } from "./crm-appointments";
 import { testSentQuotes } from "./crm-quote-sent";
 import { verifyStays } from "./crm-stays";
@@ -465,6 +465,7 @@ export async function integration(db: Client) {
   assert.equal(membershipError, "CR004");
   await db.query("update crm_staff set active=true where id=$1", [staff.id]);
   console.log("Concurrent actor revocation rejected at the membership lock");
+  await verifyOwnerDeactivation(a, staff.id, input, race);
   const assign = parseEvent({
     ...input,
     request_id: randomUUID(),

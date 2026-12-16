@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(5);
+select plan(6);
 select ok(not exists (
   select from unnest(array['anon','authenticated','service_role']) r
   where has_table_privilege(r,'crm_private.owner_receipts','SELECT,INSERT,UPDATE,DELETE')
@@ -23,6 +23,10 @@ select is(crm_private.change_owner(event_id,1,public.crm_current_staff_id(),gen_
   'Choosing the same owner preserves the revision') from wedding;
 select is((select count(*) from public.crm_event_history where kind='owner_changed' and event_id in (select event_id from wedding)),
   0::bigint,'No false ownership changes');
+update public.crm_staff set active=false where id<>public.crm_current_staff_id();
+select throws_ok($$select crm_private.change_owner(event_id,1,
+  (select id from public.crm_staff where not active limit 1),gen_random_uuid()) from wedding$$,
+  'CR004',null,'Cannot transfer to a deactivated rep');
 update public.crm_events set stage='lost',updated_by=public.crm_current_staff_id(),revision=2
   where id in (select event_id from wedding);
 select throws_ok($$select crm_private.change_owner(event_id,2,public.crm_current_staff_id(),gen_random_uuid()) from wedding$$,

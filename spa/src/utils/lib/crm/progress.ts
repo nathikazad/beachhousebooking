@@ -29,12 +29,21 @@ export async function readHistory(client: SupabaseClient, eventId: string, signa
 }
 
 async function recentHistory(client: SupabaseClient, eventId: string, signal?: AbortSignal) {
-  const query = client.from("crm_event_history").select("*").eq("event_id", eventId)
-    .order("occurred_at", { ascending: false }).order("id", { ascending: false }).limit(3);
+  const query = client
+    .from("crm_event_history")
+    .select("*,event:crm_events!inner(revision)")
+    .eq("event_id", eventId)
+    .order("occurred_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(3);
   if (signal) query.abortSignal(signal);
-  const { data, error } = await query;
+  type Recent = CrmRows["crm_event_history"] & { event: { revision: number } };
+  const { data: rows, error } = await query.returns<Recent[]>();
   if (error) throw error;
-  return data.reverse() as CrmRows["crm_event_history"][];
+  return {
+    revision: rows[0]?.event.revision,
+    history: rows.reverse().map(({ event: _event, ...row }) => row),
+  };
 }
 
 // Another staff member can append without changing the edit revision.
@@ -45,7 +54,10 @@ export async function readProgress(
   signal?: AbortSignal,
   scope: "all" | "recent" = "all",
 ) {
-  const history = await (scope === "recent" ? recentHistory : readHistory)(client, eventId, signal);
+  const result =
+    scope === "recent"
+      ? await recentHistory(client, eventId, signal)
+      : { history: await readHistory(client, eventId, signal) };
   // Include inactive colleagues. Their entries still belong to them.
   const team: Pick<Staff, "id" | "display_name">[] = [];
   for (let offset = 0; ; ) {
@@ -66,7 +78,7 @@ export async function readProgress(
   if ((await getCurrentStaff(client))?.id !== staffId)
     throw Object.assign(new Error("Staff access changed"), { code: "42501" });
   const label = repLabels(team);
-  return { history, names: new Map(team.map(({ id }) => [id, label(id)])) };
+  return { ...result, names: new Map(team.map(({ id }) => [id, label(id)])) };
 }
 
 export async function sendProgress(client: SupabaseClient, staff: Staff, command: ProgressCommand) {

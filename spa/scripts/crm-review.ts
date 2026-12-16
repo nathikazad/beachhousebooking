@@ -4,6 +4,8 @@ import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { changeOwner, createEvent } from "../src/utils/lib/crm/events.server";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
+import { listOwnerAppointments } from "../src/utils/lib/crm/appointments";
+import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
 import { listToday } from "../src/utils/lib/crm/today";
 import { readProgress } from "../src/utils/lib/crm/progress";
 import { presentActivity } from "../src/utils/lib/crm/activity";
@@ -118,6 +120,11 @@ export async function verifyReview(
     assert(Number.isFinite(Date.parse(row.at)));
     assert(row.content.type === "change" && row.content.description.includes(names.get(b.staff.id)!));
   }
+  const taskChange = activity[1].content;
+  assert(
+    taskChange.type === "change" &&
+      taskChange.description.includes("Previously assigned to " + names.get(a.staff.id)),
+  );
   assert.deepEqual(
     await race(
       a.staff.auth_user_id,
@@ -137,6 +144,7 @@ export async function verifyReview(
     [call.id],
   );
   const recent = await readProgress(a.client, event_id, a.staff.id, undefined, "recent");
+  assert("revision" in recent && recent.revision === 4);
   assert.deepEqual(recent.history, (await reload()).history.slice(-3));
 
   // An owner transfer invalidates the old confirmation but never changes a sent offer.
@@ -167,7 +175,85 @@ export async function verifyReview(
     offer,
   );
   assert.deepEqual(transferred?.follow_ups, sent.follow_ups);
+  await verifyVisitTransfer(a, b, input);
   console.log(
-    "Owner and selected task races, receipts, editor history, contacts and both Today lists passed",
+    "Owner and task races, receipts, history, quotes and both Today lists with a scheduled visit passed",
   );
+}
+
+async function verifyVisitTransfer(a: FixtureSession, b: FixtureSession, input: CreateEvent) {
+  assert(a.staff && b.staff);
+  const { event_id } = await createEvent(a.token, {
+    ...input,
+    request_id: randomUUID(),
+    follow_ups: input.follow_ups.map((item, index) => ({
+      ...item,
+      due_at: index ? "2099-01-01T12:30:00+05:30" : "2099-01-01T10:30:00+05:30",
+    })),
+  });
+  const visit = await changeAppointment(b.token, {
+    operation: "schedule",
+    event_id,
+    request_id: randomUUID(),
+    scheduled_at: "2099-01-01T11:30:00+05:30",
+    note: "Meet at gate",
+  });
+  const before = await getEventWithHistory(a.client, event_id);
+  assert(before);
+  const [first, second] = before.follow_ups;
+  assert.notEqual(first.recipient_contact_id, second.recipient_contact_id);
+  const now = new Date("2099-01-01T00:05:00+05:30");
+  async function checkToday(user: FixtureSession, reminder: string, ownsVisit: boolean) {
+    const visits = await listOwnerAppointments(user.client, user.staff!.id, now);
+    const reminders = await listToday(user.client, user.staff!.id, now);
+    const forEvent = (rows: { event_id: string; id: string }[]) =>
+      rows.filter((row) => row.event_id === event_id).map((row) => row.id);
+    assert.deepEqual(forEvent(visits), ownsVisit ? [visit.appointment_id] : []);
+    assert.deepEqual(forEvent(reminders), [reminder]);
+  }
+  await checkToday(a, first.id, true);
+  await checkToday(b, second.id, false);
+  const command = {
+    event_id,
+    revision: before.revision,
+    owner_staff_id: b.staff.id,
+    request_id: randomUUID(),
+  };
+  const saved = await changeOwner(b.token, command);
+  assert.deepEqual(await changeOwner(b.token, command), saved);
+  await checkToday(a, first.id, false);
+  await checkToday(b, second.id, true);
+  const after = await getEventWithHistory(b.client, event_id);
+  assert(after);
+  assert.deepEqual(after.contacts, before.contacts);
+  assert.deepEqual(after.follow_ups, before.follow_ups);
+  assert.equal(after.history.length, before.history.length + 1);
+  assert.equal(after.history.at(-1)?.kind, "owner_changed");
+  assert.equal(after.history.at(-1)?.actor_staff_id, b.staff.id);
+}
+
+// Use an otherwise unassigned fixture so the only reason to reject revocation
+// is the event transferred by the competing transaction.
+export async function verifyOwnerDeactivation(
+  a: FixtureSession,
+  target: string,
+  input: CreateEvent,
+  race: Race,
+) {
+  assert(a.staff);
+  const { event_id } = await createEvent(a.token, { ...input, request_id: randomUUID() });
+  const result = await race(
+    a.staff.auth_user_id,
+    "select crm_private.change_owner($1,$2,$3,$4) as result",
+    [event_id, 1, target, randomUUID()],
+    [target],
+    "update crm_staff set active=false where id=$1 returning active as result",
+  );
+  assert.deepEqual(result, [2, "23514"]);
+  await changeOwner(a.token, {
+    event_id,
+    revision: 2,
+    owner_staff_id: a.staff.id,
+    request_id: randomUUID(),
+  });
 }
