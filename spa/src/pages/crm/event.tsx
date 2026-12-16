@@ -1,4 +1,5 @@
 import { Bookings, dismissBookingDialog, useBookingLinks } from "../../components/crm/bookings/Bookings";
+import { MarkQuoteSent, dismissSentQuote } from "../../components/crm/quote-sent";
 import { SiteVisits, dismissVisitDialog, useVisitHistory } from "../../components/crm/visits";
 import { ModalVisibility } from "../../components/crm/ui/feedback";
 import { BookingHandoff } from "../../components/crm/events/BookingHandoff";
@@ -240,7 +241,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         history.forward();
         return false;
       }
-      if (dismissBookingDialog() || dismissContactScreen()) {
+      if (dismissBookingDialog() || dismissSentQuote() || dismissContactScreen()) {
         history.forward();
         return false;
       }
@@ -386,12 +387,22 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           />
         }
         pricing={
-          <PricingSummary
-            title="Budget and quotes"
-            value={record}
-            action={edit("pricing")}
-            showNotes={false}
-          />
+          <>
+            <PricingSummary
+              title="Budget and quotes"
+              value={record}
+              action={edit("pricing")}
+              showNotes={false}
+            />
+            <MarkQuoteSent
+              event={record}
+              disabled={draft !== null || refresh !== "ready"}
+              onChanged={(committed, button) => {
+                trigger.current = button;
+                refreshAfterEdit(committed);
+              }}
+            />
+          </>
         }
         actions={{ inquiry: edit("inquiry") }}
         functions={

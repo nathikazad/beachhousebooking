@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { stubDialog } from "../ui/stubDialog";
 import EventPage from "../../../pages/crm/event";
 import { getEvent, type EventRecord } from "../../../utils/lib/crm/reads";
@@ -16,7 +16,11 @@ const { router, session } = vi.hoisted(() => ({
     beforePopState: vi.fn(),
   },
   session: {
-    client: {},
+    client: {
+      auth: {
+        getSession: async () => ({ data: { session: { user: { id: "test" }, access_token: "fixture" } } }),
+      },
+    },
     staff: { id: "rep", auth_user_id: "test", display_name: "Rep" },
     recheck: vi.fn(),
   },
@@ -25,7 +29,15 @@ vi.mock("next/router", () => ({ useRouter: () => router }));
 vi.mock("../bookings/request", () => ({ readLinks: async () => ({ links: [], covered: [] }) }));
 vi.mock("../photos/requests", () => ({ requestPhotos: async () => Response.json([]) }));
 vi.mock("../session", () => ({ useCrmSession: () => session }));
-vi.mock("../../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn() }));
+vi.mock("../../../utils/lib/crm/reads", () => ({
+  getEvent: vi.fn(),
+  listActiveStaff: vi.fn(),
+  assertCurrentStaff: vi.fn(),
+}));
+vi.mock("../../../utils/lib/crm/visits", async (load) => ({
+  ...(await load<typeof import("../../../utils/lib/crm/visits")>()),
+  readVisits: async () => [],
+}));
 vi.mock("../../../utils/lib/crm/progress", () => ({ readProgress: vi.fn(), sendProgress: vi.fn() }));
 
 const confirm = vi.fn(() => false);
@@ -35,25 +47,27 @@ const reloadBlocked = () => !window.dispatchEvent(new Event("beforeunload", { ca
 const field = () => screen.getByRole("textbox", { name: "Private update for staff" });
 const headerBack = () => fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
+const event = {
+  id: router.query.id,
+  revision: 1,
+  stage: "new_inquiry",
+  contacts: [{ id: "contact", person: { full_name: "Sample", phone_e164: "+919876543210" } }],
+  owner_staff_id: session.staff.id,
+  owner: { display_name: "Rep" },
+  follow_ups: [],
+  functions: [{ id: "f", name: "Wedding", event_date: null }],
+  budget_paise: null,
+  estimate_paise: 32500001,
+  next_promise: null,
+  received_on: "2026-12-17",
+  channel: "call",
+  notes: null,
+} as unknown as EventRecord;
+
 beforeEach(async () => {
   vi.stubGlobal("confirm", confirm);
   vi.spyOn(history, "forward").mockImplementation(() => {});
-  vi.mocked(getEvent).mockResolvedValue({
-    id: router.query.id,
-    revision: 1,
-    stage: "new_inquiry",
-    contacts: [{ id: "contact", person: { full_name: "Sample", phone_e164: "+919876543210" } }],
-    owner_staff_id: session.staff.id,
-    owner: { display_name: "Rep" },
-    follow_ups: [],
-    functions: [{ id: "f", name: "Wedding", event_date: null }],
-    budget_paise: null,
-    estimate_paise: null,
-    next_promise: null,
-    received_on: "2026-12-17",
-    channel: "call",
-    notes: null,
-  } as unknown as EventRecord);
+  vi.mocked(getEvent).mockResolvedValue(event);
   vi.mocked(readProgress).mockResolvedValue({ history: [], names: new Map() });
   render(<EventPage />);
   fireEvent.click(await screen.findByRole("tab", { name: "Progress updates" }));
@@ -149,5 +163,72 @@ it("dismisses the Booking sheet before guarding a hidden progress draft", async 
   expect(back()).toBe(false);
   expect(confirm).toHaveBeenCalledWith("Discard the progress draft?");
   fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  expect(screen.getByDisplayValue("Call tomorrow")).toBe(field());
+});
+
+it("keeps Back in a pending quote and recovers a failed event refresh without another write", async () => {
+  stubDialog();
+  const save = Promise.withResolvers<Response>();
+  const refresh = Promise.withResolvers<EventRecord>();
+  const quote = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        kind: "preview",
+        amount: "₹3,25,000.01",
+        terms: [{ label: "Tax", value: "GST included" }],
+        fingerprint: "a".repeat(64),
+      }),
+    )
+    .mockReturnValueOnce(save.promise);
+  vi.stubGlobal("fetch", quote);
+  vi.mocked(getEvent)
+    .mockReturnValueOnce(refresh.promise)
+    .mockResolvedValueOnce({ ...event, revision: 2, stage: "quote_sent" });
+  fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  const trigger = screen.getByRole("button", { name: "Mark quote as sent" });
+  fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole("button", { name: "Mark as sent" }));
+  await waitFor(() => expect(quote).toHaveBeenCalledTimes(2));
+  act(() => {
+    expect(back()).toBe(false);
+  });
+  expect(history.forward).toHaveBeenCalledOnce();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(getEvent).toHaveBeenCalledTimes(1);
+
+  await act(async () => save.resolve(Response.json({ kind: "saved", id: "receipt", replayed: false })));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText("Refreshing event…")).toBeTruthy();
+  expect(trigger.hasAttribute("disabled")).toBe(true);
+  await act(async () => refresh.reject(new Error()));
+  const alert = screen.getByRole("alert");
+  expect(alert.textContent).toContain("Changes saved. Couldn’t refresh");
+  expect(document.activeElement).toBe(alert);
+  expect(trigger.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+  const revised = await screen.findByRole("button", { name: "Record revised quote" });
+  await waitFor(() => expect(document.activeElement).toBe(revised));
+  expect(getEvent).toHaveBeenCalledTimes(3);
+  expect(quote.mock.calls.map(([, init]) => JSON.parse(init.body).mode)).toEqual(["preview", "confirm"]);
+
+  vi.mocked(readProgress).mockResolvedValueOnce({
+    names: new Map([[session.staff.id, "Rep"]]),
+    history: [
+      {
+        id: "receipt",
+        event_id: event.id,
+        actor_staff_id: session.staff.id,
+        occurred_at: "2026-12-17T12:00:00Z",
+        kind: "quote_sent",
+        details: { amount_paise: event.estimate_paise, terms: "Tax · GST included" },
+      },
+    ],
+  });
+  fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  const historyPanel = within(screen.getByRole("region", { name: "Event history in India time" }));
+  await historyPanel.findByText("Quote sent");
+  expect(historyPanel.getByText("Rep · ₹3,25,000.01 · Tax · GST included")).toBeTruthy();
   expect(screen.getByDisplayValue("Call tomorrow")).toBe(field());
 });
