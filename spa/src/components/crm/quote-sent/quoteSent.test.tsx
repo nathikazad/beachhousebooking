@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MarkQuoteSent } from ".";
+import { MarkQuoteSent, dismissSentQuote } from ".";
 import { stubDialog } from "../ui/stubDialog";
 
 const { session } = vi.hoisted(() => ({
@@ -138,4 +138,29 @@ it("distinguishes missing, failed and zero offers, and rechecks denied access", 
 it.each(["lost", "converted"])("has no action for %s", (stage) => {
   render(<MarkQuoteSent event={{ ...event, stage }} onChanged={changed} />);
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("Back closes the preview and ignores its late response after reopening", async () => {
+  let release!: (response: Response) => void;
+  fetchQuote
+    .mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        release = resolve;
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ ...preview, amount: "₹1" }));
+  render(<MarkQuoteSent event={event} onChanged={changed} />);
+  await click("Mark quote as sent");
+  act(() => {
+    expect(dismissSentQuote()).toBe(true);
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await click("Mark quote as sent");
+  await screen.findByText("₹1");
+  await act(async () => {
+    release(Response.json(preview));
+  });
+  expect(screen.queryByText(preview.amount)).toBeNull();
+  expect(screen.getByText("₹1")).toBeTruthy();
+  expect(changed).not.toHaveBeenCalled();
 });

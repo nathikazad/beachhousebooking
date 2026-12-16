@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import type { QuoteSentCommand } from "../../../utils/lib/crm/contracts";
+import { actionLabel } from "../../../utils/lib/crm/labels";
+import { isOpenStage, type QuoteSentCommand } from "../../../utils/lib/crm/contracts";
 import type { QuoteSentResult } from "../../../utils/lib/crm/quoteSent.server";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { staffLabel } from "../../../utils/lib/crm/workspace";
@@ -9,7 +10,8 @@ import s from "./quoteSent.module.css";
 
 type Props = {
   event: Pick<EventRecord, "id" | "stage" | "revision" | "owner" | "follow_ups">;
-  onChanged: () => void | Promise<void>;
+  disabled?: boolean;
+  onChanged: (committed: boolean) => void | Promise<void>;
 };
 type Session = ReturnType<typeof useCrmSession>;
 type ResponseState = QuoteSentResult | { kind: "stale" | "denied" | "uncertain" };
@@ -49,12 +51,12 @@ const indiaTime = new Intl.DateTimeFormat("en-IN", {
   minute: "2-digit",
   timeZone: "Asia/Kolkata",
 });
-const actions: Record<string, string> = {
-  send_quote: "Send quote",
-  visit: "Visit",
-  call: "Call",
-  other: "Follow up",
-};
+export function dismissSentQuote() {
+  const dialog = document.querySelector("[data-sent-quote]")?.closest("dialog[open]");
+  if (!dialog) return false;
+  dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+  return true;
+}
 
 function Offer({ event, preview }: Pick<Props, "event"> & { preview: Preview }) {
   const next = event.follow_ups.find((item) => !item.completed_at);
@@ -70,7 +72,7 @@ function Offer({ event, preview }: Pick<Props, "event"> & { preview: Preview }) 
         {next && (
           <ReviewRow
             label="Next step"
-            value={actions[next.action] + " · " + indiaTime.format(new Date(next.due_at))}
+            value={actionLabel(next.action) + " · " + indiaTime.format(new Date(next.due_at))}
           />
         )}
       </div>
@@ -84,11 +86,11 @@ type Sheet =
 
 export function MarkQuoteSent(props: Props) {
   const session = useCrmSession();
-  if (!["new_inquiry", "quote_sent"].includes(props.event.stage)) return null;
+  if (!isOpenStage(props.event.stage)) return null;
   return <QuoteAction {...props} key={session.staff.id + props.event.id} session={session} />;
 }
 
-function QuoteAction({ event, onChanged, session }: Props & { session: Session }) {
+function QuoteAction({ event, onChanged, session, disabled }: Props & { session: Session }) {
   const [sheet, setSheet] = useState<Sheet>();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
@@ -112,7 +114,7 @@ function QuoteAction({ event, onChanged, session }: Props & { session: Session }
 
   async function refresh(saved: boolean) {
     try {
-      await onChanged();
+      await onChanged(saved);
     } catch {
       setMessage(
         saved ? "Quote recorded. Reload to see the latest details." : "Reload to see the latest details.",
@@ -169,7 +171,9 @@ function QuoteAction({ event, onChanged, session }: Props & { session: Session }
   const label = event.stage === "quote_sent" ? "Record revised quote" : "Mark quote as sent";
   return (
     <>
-      <TextAction onClick={open}>{label}</TextAction>
+      <TextAction disabled={disabled} onClick={open}>
+        {label}
+      </TextAction>
       {message && <p role="status">{message}</p>}
       <BottomSheet open={!!sheet} title={label} onDismiss={close} pending={pending}>
         {sheet?.kind === "loading" && <p role="status">Checking the current quote…</p>}
@@ -193,7 +197,7 @@ function QuoteAction({ event, onChanged, session }: Props & { session: Session }
             </Button>
           </>
         )}
-        <Button tone="secondary" disabled={pending} onClick={close}>
+        <Button tone="secondary" data-sent-quote disabled={pending} onClick={close}>
           {sheet?.kind === "stale"
             ? "Refresh event"
             : sheet?.kind === "review" && sheet.uncertain

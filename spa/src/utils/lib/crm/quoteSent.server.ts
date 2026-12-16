@@ -1,17 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { QueryExecutor } from "../helper";
-import { parseQuoteSent } from "./contracts";
+import { readSentOffer } from "./sentOffer.server";
+import { parseQuoteSent, isOpenStage } from "./contracts";
 import { asStaff } from "./events.server";
-
-export type QuotePreview = {
-  amount: string;
-  terms: { label: string; value: string }[];
-};
-
-type ReadOffer = (
-  db: QueryExecutor,
-  eventId: string,
-) => Promise<(QuotePreview & { snapshot: { amount_paise: number } }) | null>;
 
 function stale(): never {
   throw Object.assign(new Error("Reload the event"), { code: "CR003" });
@@ -19,7 +9,7 @@ function stale(): never {
 
 // Preview and confirmation always read through the same pricing owner.
 // Only the server-side reader supplies the amount and terms being filed.
-export function recordSentQuote(token: string, input: unknown, readOffer: ReadOffer) {
+export function recordSentQuote(token: string, input: unknown) {
   const command = parseQuoteSent(input);
   const { eventId, revision } = command;
   return asStaff(token, async (db) => {
@@ -50,8 +40,8 @@ export function recordSentQuote(token: string, input: unknown, readOffer: ReadOf
       }
     }
 
-    if (event.revision !== revision || !["new_inquiry", "quote_sent"].includes(event.stage)) stale();
-    const offer = await readOffer(db, event.id);
+    if (event.revision !== revision || !isOpenStage(event.stage)) stale();
+    const offer = await readSentOffer(db, event.id);
     if (!offer) {
       if (command.mode === "confirm") stale();
       return { kind: "missing" as const };

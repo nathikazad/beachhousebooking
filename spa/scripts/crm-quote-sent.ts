@@ -2,61 +2,86 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
-import { createEvent } from "../src/utils/lib/crm/events.server";
+import { asStaff, createEvent, editPricing } from "../src/utils/lib/crm/events.server";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
-import { getEvent } from "../src/utils/lib/crm/reads";
-import { listEvents } from "../src/utils/lib/crm/workspace";
+import { offerSnapshot, plainOption, putOption } from "../src/utils/lib/crm/quotes";
+import { listTimeline } from "../src/utils/lib/crm/timeline";
+import { getEventWithHistory as getEvent } from "./crm-record";
 
 type Rep = { token: string; client: Parameters<typeof getEvent>[0] };
 
 export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep, rep: Rep, outsider: Rep) {
-  const { event_id: eventId } = await createEvent(owner.token, { ...input, request_id: randomUUID() });
+  const create = async (fields: Partial<CreateEvent>) =>
+    (await createEvent(owner.token, { ...input, request_id: randomUUID(), ...fields })).event_id;
+  const empty = await create({ estimate_paise: null });
+  const target = { mode: "preview", eventId: empty, revision: 1 };
+  await assert.rejects(recordSentQuote(outsider.token, target), { code: "42501" });
+  assert.deepEqual(await recordSentQuote(rep.token, target), { kind: "missing" });
+  await assert.rejects(
+    recordSentQuote(rep.token, {
+      ...target,
+      mode: "confirm",
+      request_id: randomUUID(),
+      fingerprint: "a".repeat(64),
+    }),
+    { code: "CR003" },
+  );
+  assert.equal((await getEvent(owner.client, empty))?.stage, "new_inquiry");
+
+  const preview = async (eventId: string, revision: number, who = rep) => {
+    const review = await recordSentQuote(who.token, { mode: "preview", eventId, revision });
+    assert(review.kind === "preview");
+    return { mode: "confirm", eventId, revision, request_id: randomUUID(), fingerprint: review.fingerprint };
+  };
+  const act = (command: unknown) => recordSentQuote(rep.token, command);
+  const plain = await create({ estimate_paise: 0 });
+  await act(await preview(plain, 1));
+  const sentPlain = (await getEvent(owner.client, plain))?.history.at(-1)?.details;
+  assert.deepEqual((sentPlain as { snapshot: unknown }).snapshot, offerSnapshot(0));
+
+  const first = {
+    ...plainOption(32500001, "Reception"),
+    gst: "extra_18" as const,
+    inclusions: "Valet",
+    extras: [{ name: "Room", price_paise: 650000 }],
+    deposit_paise: 2500000,
+    deposit_terms: "Return after check-out",
+    revision_note: "Private correction",
+  };
+  const quotes = putOption(putOption(undefined, plainOption(85000000, "Other")), first);
+  quotes.current_option_id = first.option_id;
+  const pricing = { budget_paise: 123456, next_promise: "Private promise" };
+  const eventId = await create({
+    ...pricing,
+    notes: "Private notes",
+    quotes,
+    estimate_paise: first.amount_paise,
+  });
   const read = async () => {
     const event = await getEvent(owner.client, eventId);
     assert(event);
     return event;
   };
   const initial = await read();
-  const preview = { mode: "preview", eventId, revision: initial.revision };
-  const first = { amount_paise: 32500001, name: "Reception", gst: "included" };
-  let current = first;
-  const offer = async () => ({
-    snapshot: current,
-    amount: current.amount_paise === 0 ? "₹0" : "₹3,25,000.01",
-    terms: [
-      { label: "Option", value: current.name },
-      { label: "GST", value: current.gst },
-    ],
-  });
-  const act = (command: unknown) => recordSentQuote(rep.token, command, offer);
-  await assert.rejects(recordSentQuote(outsider.token, preview, offer), { code: "42501" });
-  assert.deepEqual(await recordSentQuote(rep.token, preview, async () => null), { kind: "missing" });
-  const review = await act(preview);
-  assert(review.kind === "preview");
-  const confirm = { ...preview, mode: "confirm", request_id: randomUUID(), fingerprint: review.fingerprint };
-  await assert.rejects(
-    recordSentQuote(rep.token, confirm, async () => null),
-    { code: "CR003" },
-  );
-  current = { ...first, gst: "extra" };
-  await assert.rejects(act(confirm), { code: "CR003" });
-  current = first;
-
-  // Fail the history insert after the event update on this connection only.
-  await assert.rejects(
-    recordSentQuote(rep.token, confirm, async () => ({
-      ...(await offer()),
-      terms: [{ label: "Invalid JSONB text", value: "\u0000" }],
-    })),
-    { code: "22P05" },
-  );
+  const confirm = await preview(eventId, initial.revision);
+  await assert.rejects(recordSentQuote(owner.token, confirm), { code: "CR003" });
+  // Force only this event's history insert to fail after its stage update.
+  await db.query(`alter table crm_event_history add constraint reject_test_send
+    check (kind <> 'quote_sent' or event_id <> '${eventId}'::uuid) not valid`);
+  try {
+    await assert.rejects(act(confirm), { code: "23514" });
+  } finally {
+    await db.query("alter table crm_event_history drop constraint reject_test_send");
+  }
   assert.deepEqual(await read(), initial);
   const [a, b] = await Promise.all([act(confirm), act(confirm)]);
   assert(a.kind === "saved" && b.kind === "saved" && a.id === b.id && a.replayed !== b.replayed);
   const saved = await read();
   assert.equal(saved.stage, "quote_sent");
   assert.equal(saved.revision, initial.revision + 1);
-  assert.equal((await listEvents(owner.client)).find((e) => e.id === eventId)?.stage, "quote_sent");
+  const row = (await listTimeline(owner.client, initial.owner_staff_id)).find((e) => e.id === eventId);
+  assert.equal(row?.stage, "quote_sent");
+  assert.equal(row.estimatePaise, first.amount_paise);
   assert.equal(saved.owner_staff_id, initial.owner_staff_id);
   assert.deepEqual(saved.follow_ups, initial.follow_ups);
   assert.equal(saved.history.length, initial.history.length + 1);
@@ -66,15 +91,17 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
   assert.equal(entry.actor_staff_id, saved.updated_by);
   assert.notEqual(entry.actor_staff_id, initial.owner_staff_id);
   assert(Number.isFinite(Date.parse(entry.occurred_at)));
+  assert(initial.current_quote_version_id);
   assert.deepEqual(entry.details, {
     quote_id: entry.id,
     amount_paise: first.amount_paise,
-    snapshot: first,
+    snapshot: offerSnapshot(null, { ...first, id: initial.current_quote_version_id }),
     previous_stage: "new_inquiry",
     stage: "quote_sent",
     revision: saved.revision,
-    terms: "Option · Reception\nGST · included",
-    fingerprint: review.fingerprint,
+    terms:
+      "Option · Reception\nTax · 18% GST extra\nIncludes · Valet\nOptional extra · Room · ₹6,500\nRefundable deposit · ₹25,000\nDeposit terms · Return after check-out",
+    fingerprint: confirm.fingerprint,
     request_id: confirm.request_id,
   });
   for (const sql of [
@@ -83,27 +110,45 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
   ])
     await assert.rejects(db.query(sql, [entry.id]), { code: "23514" });
   await assert.rejects(act({ ...confirm, revision: saved.revision }), { code: "CR002" });
-  await assert.rejects(act({ ...confirm, request_id: randomUUID() }), { code: "CR003" });
-
-  current = { ...first, amount_paise: 0 };
-  const next = { ...preview, revision: saved.revision };
-  const other = await recordSentQuote(owner.token, next, offer);
-  const revised = await act(next);
-  assert(other.kind === "preview" && revised.kind === "preview");
-  const revise = (who: Rep, fingerprint: string) =>
-    recordSentQuote(who.token, { ...next, mode: "confirm", request_id: randomUUID(), fingerprint }, offer);
-  const race = await Promise.allSettled([revise(rep, revised.fingerprint), revise(owner, other.fingerprint)]);
+  const stale = await preview(eventId, saved.revision);
+  const revised = { ...first, gst: "included" as const };
+  const edit = async (revision: number, amount_paise: number) =>
+    editPricing(owner.token, {
+      ...pricing,
+      eventId,
+      revision,
+      estimate_paise: amount_paise,
+      quotes: putOption(quotes, { ...revised, amount_paise }),
+    });
+  const samePrice = await edit(saved.revision, first.amount_paise);
+  await assert.rejects(act(stale), { code: "CR003" });
+  await assert.rejects(act({ ...stale, revision: samePrice }), { code: "CR003" });
+  const commands = await Promise.all([preview(eventId, samePrice), preview(eventId, samePrice, owner)]);
+  const race = await Promise.allSettled([act(commands[0]), recordSentQuote(owner.token, commands[1])]);
   assert.equal(race.filter((r) => r.status === "fulfilled").length, 1);
   assert(race.some((r) => r.status === "rejected" && r.reason.code === "CR003"));
+  const version = (await read()).current_quote_version_id;
+  assert(version && version !== initial.current_quote_version_id);
+  const changed = await edit(samePrice + 1, 35000000);
+  await act(await preview(eventId, changed));
   assert.deepEqual(await act(confirm), { kind: "saved", id: entry.id, replayed: true });
   const final = await read();
   const sends = final.history.filter((h) => h.kind === "quote_sent");
-  assert.equal(sends.length, 2);
+  assert.equal(sends.length, 3);
   assert.deepEqual(sends[0], entry);
-  assert.equal((sends[1].details as { amount_paise: number }).amount_paise, 0);
+  assert.deepEqual(
+    (sends[1].details as { snapshot: unknown }).snapshot,
+    offerSnapshot(null, { ...revised, id: version }),
+  );
+  assert.equal((sends[2].details as { amount_paise: number }).amount_paise, 35000000);
   assert.deepEqual(final.follow_ups, initial.follow_ups);
-  await db.query("update crm_events set stage='lost',revision=revision+1 where id=$1", [eventId]);
-  await assert.rejects(act({ ...preview, revision: final.revision + 1 }), { code: "CR003" });
+  await asStaff(owner.token, (tx) =>
+    tx.query(
+      "update crm_events set stage='lost',updated_by=public.crm_current_staff_id(),revision=revision+1 where id=$1",
+      [eventId],
+    ),
+  );
+  await assert.rejects(act({ ...target, eventId, revision: final.revision + 1 }), { code: "CR003" });
   assert.deepEqual(await act(confirm), { kind: "saved", id: entry.id, replayed: true });
   assert.equal((await read()).stage, "lost");
   console.log("Quote previews, conflicts, immutable sends, retries and competing reps passed");
