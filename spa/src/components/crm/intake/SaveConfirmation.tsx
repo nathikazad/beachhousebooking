@@ -7,7 +7,7 @@ export function confirmSave(staffId: string) {
   saved = { staffId, until: Date.now() + 10000 };
 }
 export function SaveConfirmation({ staffId }: { staffId: string }) {
-  const [show, setShow] = useState(() => saved?.staffId === staffId && saved.until > Date.now());
+  const [show, setShow] = useState(() => !!saved && saved.staffId === staffId && saved.until > Date.now());
   useEffect(() => {
     saved = undefined;
     if (!show) return;

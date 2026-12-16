@@ -46,7 +46,7 @@ export type EventRecord = CrmRows["crm_events"] & {
   owner: Pick<Staff, "display_name">;
   contacts: (CrmRows["crm_event_contacts"] & { person: CrmRows["crm_people"] })[];
   functions: CrmRows["crm_functions"][];
-  follow_ups: CrmRows["crm_follow_ups"][];
+  follow_ups: (CrmRows["crm_follow_ups"] & { assignee: Pick<Staff, "display_name"> })[];
   history: CrmRows["crm_event_history"][];
 };
 
@@ -56,7 +56,7 @@ export async function getEvent(client: SupabaseClient, id: string) {
     .select(
       `
     *, owner:crm_staff!owner_staff_id(display_name), contacts:crm_event_contacts(*,person:crm_people(*)), functions:crm_functions(*),
-    follow_ups:crm_follow_ups(*), history:crm_event_history(*)
+    follow_ups:crm_follow_ups(*,assignee:crm_staff!assignee_staff_id(display_name)), history:crm_event_history(*)
   `,
     )
     .eq("id", id)
@@ -64,6 +64,7 @@ export async function getEvent(client: SupabaseClient, id: string) {
     .order("id", { referencedTable: "contacts" })
     .order("position", { referencedTable: "functions" })
     .order("due_at", { referencedTable: "follow_ups" })
+    .order("id", { referencedTable: "follow_ups" })
     .order("occurred_at", { referencedTable: "history" })
     .order("id", { referencedTable: "history" })
     .maybeSingle<EventRecord>();

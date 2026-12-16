@@ -21,6 +21,7 @@ import {
   groupReminders,
 } from "../../utils/lib/crm/workspace";
 import { useCrmSession } from "./session";
+import { SaveConfirmation } from "./intake/SaveConfirmation";
 import { useRead } from "./useRead";
 import s from "./workspace.module.css";
 
@@ -48,41 +49,44 @@ export function Workspace({ tab }: { tab: Destination }) {
         />
       }
     >
-      {tab === "today" ? <Today /> : <Events />}
+      {tab === "today" ? (
+        <Today />
+      ) : (
+        <>
+          <SaveConfirmation staffId={staff.id} />
+          <Events />
+        </>
+      )}
       <BottomSheet title="Staff account" open={account} onDismiss={() => setAccount(false)}>
         <p>{staffLabel(staff.display_name)}</p>
         <Button tone="secondary" onClick={signOut}>
           Sign out
         </Button>
       </BottomSheet>
-      {adding && <NewEvent close={() => setAdding(false)} />}
+      {adding && <NewEvent tab={tab} close={() => setAdding(false)} />}
     </MobileLayout>
   );
 }
 
-function NewEvent({ close }: { close: () => void }) {
-  const [guide, setGuide] = useState<"paper" | "manual">();
+function NewEvent({ tab, close }: { tab: Destination; close: () => void }) {
+  const [paper, setPaper] = useState(false);
+  const router = useRouter();
   return (
     <BottomSheet open title="New event" onDismiss={close}>
-      <p className={s.muted}>Event entry isn’t available yet. Choose a checklist to prepare an inquiry.</p>
       <ChoiceCard
         icon={<FiCamera aria-hidden />}
         title="Scan a paper form"
         description="What to check on the form"
-        onClick={() => setGuide("paper")}
+        onClick={() => setPaper(true)}
       />
       <ChoiceCard
         icon={<FiUser aria-hidden />}
         title="Enter details"
         description="For a call, WhatsApp or walk-in"
-        onClick={() => setGuide("manual")}
+        onClick={() => void router.push(tab === "today" ? "/crm/new?from=today" : "/crm/new")}
       />
       <p role="status">
-        {guide === "paper"
-          ? "Keep both sides of the form together. Check the form number, phone and event date."
-          : guide === "manual"
-            ? "Note the customer’s name, mobile number, function and date. Agree who will follow up and when."
-            : null}
+        {paper ? "Keep both sides of the form together. Check the form number, phone and event date." : null}
       </p>
     </BottomSheet>
   );
@@ -181,7 +185,7 @@ function Events() {
   if (!result.data.length)
     return (
       <Empty title="No events yet">
-        Inquiries saved by anyone on your team will appear here. Tap + for the inquiry checklist.
+        Inquiries saved by anyone on your team will appear here. Tap + to add an event.
       </Empty>
     );
   let previous = "";

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CreateEvent } from "../../../utils/lib/crm/contracts";
 import {
@@ -44,6 +45,8 @@ const nextLabels = {
 };
 
 type Props = {
+  listVersion?: number;
+  router?: Pick<NextRouter, "beforePopState" | "asPath">;
   staff: Staff;
   client: SupabaseClient;
   recheck: () => void;
@@ -59,7 +62,7 @@ function budgetError(value: string) {
   }
 }
 
-export function Intake({ staff, client, recheck, onSaved, onCancel, onOpen }: Props) {
+export function Intake({ staff, client, recheck, router, listVersion, onSaved, onCancel, onOpen }: Props) {
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
   const [step, setStep] = useState<Step>("contact");
   const [beforeEdit, setBeforeEdit] = useState<IntakeDraft>();
@@ -103,7 +106,7 @@ export function Intake({ staff, client, recheck, onSaved, onCancel, onOpen }: Pr
     return () => {
       current = false;
     };
-  }, [client, staff.id, refresh, recheck]);
+  }, [client, staff.id, refresh, recheck, listVersion]);
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
     if (layout.current) layout.current.scrollTop = 0;
@@ -147,6 +150,26 @@ export function Intake({ staff, client, recheck, onSaved, onCancel, onOpen }: Pr
     } else if (index === 0) setDiscard(true);
     else go(steps[index - 1]);
   }
+
+  // A hardware Back can leave the route without using the header.
+  useEffect(() => {
+    if (!router || saved) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    router.beforePopState(({ as }) => {
+      if (as === router.asPath) return true;
+      history.forward();
+      back();
+      return false;
+    });
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      router.beforePopState(() => true);
+    };
+  });
 
   async function advance(acknowledged?: string) {
     if (busy.current || !valid[step] || conflict) return;

@@ -4,7 +4,8 @@ import { budgetPaise, type IntakeDraft } from "../../../utils/lib/crm/intake";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { ReviewRow, ReviewSection, TextAction } from "../ui";
 import { channelLabels, mobile } from "./ContactEditor";
-import { actionLabels, type Staff } from "./FollowUpForm";
+import { staffLabel } from "../../../utils/lib/crm/workspace";
+import { actionLabels } from "./FollowUpForm";
 
 export type Section = "contact" | "function" | "budget";
 const day = (date: string) => moment.utc(date).format("D MMM YYYY");
@@ -113,13 +114,12 @@ export function EventReview({ value, onEdit }: { value: IntakeDraft; onEdit?: (s
   );
 }
 
-export function SavedEventSummary({ event, staff }: { event: EventRecord; staff: Staff[] }) {
-  const rep = (id: string) => staff.find((s) => s.id === id)?.display_name ?? "Staff unavailable";
+export function SavedEventSummary({ event }: { event: EventRecord }) {
   const outstanding = event.follow_ups.filter((f) => !f.completed_at);
   return (
     <>
       <ReviewSection title={event.contacts[0].person.full_name}>
-        <ReviewRow label="Owner" value={rep(event.owner_staff_id)} />
+        <ReviewRow label="Owner" value={staffLabel(event.owner.display_name)} />
         {outstanding.map((f) => {
           const person = event.contacts.find((c) => c.id === f.recipient_contact_id)?.person;
           const action = actionLabels[f.action as keyof typeof actionLabels] ?? f.action;
@@ -129,7 +129,7 @@ export function SavedEventSummary({ event, staff }: { event: EventRecord; staff:
               label={action}
               value={
                 <>
-                  {person?.full_name} · {rep(f.assignee_staff_id)}
+                  {person?.full_name} · {staffLabel(f.assignee.display_name)}
                   <br />
                   {moment.tz(f.due_at, "Asia/Kolkata").format("D MMM YYYY · h:mm a")} IST
                   {f.note && <p>{f.note}</p>}
