@@ -1,4 +1,5 @@
 import { getEventWithHistory as getEvent } from "./crm-record";
+import { functionDraft } from "../src/utils/lib/crm/functions";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { saveInquiry } from "../src/utils/lib/crm/matching.server";
@@ -17,7 +18,7 @@ export async function createSampleCall(client: SupabaseClient, token: string, ow
   });
   draft.referral_source = "Friend";
   draft.budget = "0";
-  Object.assign(draft.functions[0], { name: "Reception", guest_count: "0" });
+  draft.functions.push({ ...functionDraft(), name: "Reception", guest_count: "0" });
   draft.follow_ups.push({
     ...defaultFollowUp(now, other, draft.contacts[0].key),
     action: "send_quote",

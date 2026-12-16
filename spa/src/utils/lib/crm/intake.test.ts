@@ -1,3 +1,4 @@
+import { functionDraft } from "./functions";
 import { repLabels } from "./labels";
 import { expect, it } from "vitest";
 import { budgetPaise, defaultFollowUp, newIntake, toCreateEvent, toInquiryCommand } from "./intake";
@@ -7,7 +8,7 @@ const rep = crypto.randomUUID();
 function call() {
   const draft = newIntake(now, rep);
   Object.assign(draft.contacts[0], { full_name: " Demo ", phone: "09876543210" });
-  draft.functions[0].name = "Wedding";
+  draft.functions.push({ ...functionDraft(), name: "Wedding" });
   return draft;
 }
 
@@ -69,4 +70,10 @@ it("distinguishes reps with equivalent display labels", () => {
   ]);
   expect(names("00000000-0000-4000-8000-000011112222")).toBe("Tejas · 11112222");
   expect(names("00000000-0000-4000-8000-000033334444")).toBe("Tejas · 33334444");
+});
+
+it("rejects final save without a function", () => {
+  const draft = call();
+  draft.functions = [];
+  expect(() => toCreateEvent(draft)).toThrow("invalid_input");
 });

@@ -1,4 +1,5 @@
 import { ProgressUpdates, type ProgressLeaveState } from "../../components/crm/progress";
+import { SavedFunctions, dismissFunctionDialog } from "../../components/crm/functions";
 import { NextSteps } from "../../components/crm/follow-ups";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
 import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
@@ -62,6 +63,9 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const router = useRouter();
   const { client, staff, recheck } = useCrmSession();
   const [record, setRecord] = useState(initial);
+  const [draft, setDraft] = useState<{ text: string; baseline: string | null } | null>(null);
+  const conflictMessage =
+    "This event changed. Compare the latest notes below with your draft before saving again.";
   const alert = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const [section, setSection] = useState<Section>();
@@ -81,16 +85,15 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   }, [section, refresh]);
 
   // Keep all sections mounted during a refresh so their local state survives.
-  async function onChanged(): Promise<void> {
-    setRefresh("loading");
+  async function readLatest(signal?: AbortSignal) {
     try {
-      const latest = await getEvent(client, record.id);
+      const latest = await getEvent(client, record.id, signal);
       if (!latest) {
         await recheck();
         throw Error("Missing event");
       }
-      setRecord(latest);
-      setRefresh("ready");
+      setRecord((current) => (latest.revision >= current.revision ? latest : current));
+      return latest;
     } catch (cause) {
       if (
         cause &&
@@ -99,23 +102,30 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         ["42501", "PGRST301", "PGRST303"].includes(String(cause.code))
       )
         void recheck();
-      setRefresh("failed");
       throw cause;
     }
+  }
+
+  // Each section owns its retry UI. A failed read must never repeat a write.
+  async function onChanged(signal?: AbortSignal) {
+    await readLatest(signal);
   }
 
   function reloadSection() {
     setSection(undefined);
     // The failure state below offers a read retry, never a repeat write.
-    void onChanged().catch(() => {});
+    setRefresh("loading");
+    void onChanged().then(
+      () => setRefresh("ready"),
+      () => setRefresh("failed"),
+    );
   }
 
-  const [draft, setDraft] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [progress, setProgress] = useState<ProgressLeaveState>("clean");
-  const dirty = draft !== null && draft !== (record.notes ?? "");
+  const dirty = draft !== null && draft.text !== (record.notes ?? "");
   const mayLeave = useCallback(() => {
     if (pending || progress === "posting") return false;
     if (progress === "clean") return !dirty || window.confirm("Discard unsaved notes?");
@@ -124,12 +134,11 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
     return window.confirm(warning + discard);
   }, [dirty, pending, progress]);
   useEffect(() => {
-    if (!dirty && !pending && !section && progress === "clean") return;
     function warn(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = true;
     }
-    window.addEventListener("beforeunload", warn);
+    if (dirty || pending || section || progress !== "clean") window.addEventListener("beforeunload", warn);
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       if (section) {
@@ -137,7 +146,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         history.forward();
         return false;
       }
-      if (mayLeave()) return true;
+      if (!dismissFunctionDialog() && mayLeave()) return true;
       // popstate has already moved the browser. Restore this entry on Cancel.
       history.forward();
       return false;
@@ -149,6 +158,13 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   }, [dirty, pending, progress, mayLeave, router, section]);
   async function save() {
     if (pending || draft === null) return;
+    // A function refresh can advance the record while a notes draft is open.
+    // Only carry it forward silently if its original text still matches.
+    if (record.notes !== draft.baseline) {
+      setDraft({ ...draft, baseline: record.notes });
+      setError(conflictMessage);
+      return;
+    }
     setPending(true);
     setError("");
     try {
@@ -156,7 +172,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         data: { session },
       } = await client.auth.getSession();
       if (!session || session.user.id !== staff.auth_user_id) return recheck();
-      const notes = draft.trim() || null;
+      const notes = draft.text.trim() || null;
       const response = await fetch("/api/crm/notes", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
@@ -168,21 +184,20 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         return;
       }
       if (response.status === 409 && (await response.json()).kind === "stale") {
-        const latest = await getEvent(client, record.id);
-        if (!latest) throw Error();
-        setRecord(latest);
+        const latest = await readLatest();
         if (latest.notes === notes) {
           // A successful commit can outlive the first HTTP response.
           setDraft(null);
           setSaved(true);
           return;
         }
-        setError("This event changed. Compare the latest notes below with your draft before saving again.");
+        setDraft({ ...draft, baseline: latest.notes });
+        setError(conflictMessage);
         return;
       }
       if (!response.ok) throw Error();
       const { revision } = await response.json();
-      setRecord({ ...record, notes, revision });
+      setRecord((current) => (revision >= current.revision ? { ...current, notes, revision } : current));
       setDraft(null);
       setSaved(true);
     } catch {
@@ -231,6 +246,17 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       )}
       <SavedEventSummary
         event={record}
+        actions={{ contact: edit("contact"), inquiry: edit("inquiry") }}
+        functions={
+          <SavedFunctions
+            event={record}
+            client={client}
+            authUserId={staff.auth_user_id}
+            recheck={recheck}
+            onChanged={onChanged}
+            disabled={refresh !== "ready"}
+          />
+        }
         nextSteps={
           <NextSteps
             event={record}
@@ -242,7 +268,6 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
             }}
           />
         }
-        actions={{ contact: edit("contact"), inquiry: edit("inquiry"), function: edit("function") }}
       />
       {section && (
         <SectionEditor
@@ -271,7 +296,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
             <TextAction
               disabled={refresh !== "ready"}
               onClick={() => {
-                setDraft(record.notes ?? "");
+                setDraft({ text: record.notes ?? "", baseline: record.notes });
                 setSaved(false);
               }}
             >
@@ -284,9 +309,9 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           <>
             <TextAreaField
               label="Your notes"
-              value={draft}
+              value={draft.text}
               disabled={pending}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => setDraft({ ...draft, text: e.target.value })}
             />
             {error && <p role="alert">{error}</p>}
           </>

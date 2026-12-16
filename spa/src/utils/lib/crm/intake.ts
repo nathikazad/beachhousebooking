@@ -1,3 +1,5 @@
+import { functionInput, type FunctionDraft } from "./functions";
+export type { FunctionDraft } from "./functions";
 import moment from "moment-timezone";
 import type { MatchDecision } from "./matching";
 import { hasProgressText, normalizePhone, CrmInputError, parseEvent, type CreateEvent } from "./contracts";
@@ -19,16 +21,6 @@ export type ContactDraft = {
   /** Legacy BH-31 conversion only. For fresh intake keep phone and name,
    * and send explicit identities separately in MatchDecision. */
   existing_person_id?: string;
-};
-
-export type FunctionDraft = {
-  key: string;
-  name: string;
-  event_date: string;
-  start_time: string;
-  end_time: string;
-  guest_count: string;
-  notes: string;
 };
 
 export type FollowUpDraft = {
@@ -75,17 +67,7 @@ export function newIntake(now: Date, staffId: string): IntakeDraft {
     channel: "call",
     referral_source: "",
     contacts: [{ key: primaryKey, full_name: "", phone: "", is_primary: true, relationship: "" }],
-    functions: [
-      {
-        key: crypto.randomUUID(),
-        name: "",
-        event_date: "",
-        start_time: "",
-        end_time: "",
-        guest_count: "",
-        notes: "",
-      },
-    ],
+    functions: [],
     progress_note: "",
     budget: "",
     notes: "",
@@ -104,10 +86,6 @@ export function budgetPaise(input: string) {
   return amount;
 }
 
-export function validGuests(value: string) {
-  return !value.trim() || (/^\d+$/.test(value.trim()) && Number(value) <= 2147483647);
-}
-
 export function toCreateEvent(draft: IntakeDraft): CreateEvent {
   return parseEvent({
     request_id: draft.request_id,
@@ -124,19 +102,7 @@ export function toCreateEvent(draft: IntakeDraft): CreateEvent {
         return existing_person_id ? { ...role, existing_person_id } : { ...role, full_name, phone };
       },
     ),
-    functions: draft.functions.map(
-      ({ name, event_date, start_time, end_time, guest_count, notes }, index) => {
-        if (!validGuests(guest_count)) throw new CrmInputError(`functions[${index}].guest_count`);
-        return {
-          name,
-          event_date,
-          start_time,
-          end_time,
-          notes,
-          guest_count: guest_count.trim() ? Number(guest_count) : null,
-        };
-      },
-    ),
+    functions: draft.functions.map(functionInput),
     follow_ups: draft.follow_ups.map(
       ({ recipient_key, assignee_staff_id, action, due_date, due_time, note }) => ({
         recipient_key,

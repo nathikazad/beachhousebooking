@@ -74,7 +74,14 @@ export async function asStaff<T>(token: string, operation: (db: QueryExecutor) =
   const claims = JSON.stringify({ sub: data.user.id });
   return withTransaction(async (db) => {
     await db.query("select set_config('request.jwt.claims',$1,true)", [claims]);
-    await db.query("select crm_private.require_active(public.crm_current_staff_id())");
+    try {
+      await db.query("select crm_private.require_active(public.crm_current_staff_id())");
+    } catch (error) {
+      // A revocation can win the row lock after identity lookup. Only this
+      // membership check concerns the caller. Preserve assignment errors below.
+      if (error && typeof error === "object" && "code" in error && error.code === "CR004") throw denied();
+      throw error;
+    }
     return operation(db);
   });
 }
