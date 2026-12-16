@@ -74,6 +74,8 @@ export function presentActivity(
         return change("Event created", actor + " created this event.");
       case "notes_edited":
         return change("Event notes", actor + " edited the event notes.");
+      case "quote_edited":
+        return change("Quote updated", actor + " updated the event pricing.");
       case "pricing_edited": {
         const changed = Array.isArray(d.fields) ? d.fields : [];
         return change(

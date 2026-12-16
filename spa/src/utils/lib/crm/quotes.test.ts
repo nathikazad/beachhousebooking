@@ -1,4 +1,4 @@
-import { matchesQuotes } from "./quoteHistory";
+import { matchesQuotes, reconcileQuotes } from "./quoteHistory";
 import { expect, it } from "vitest";
 import { currentOption, gstLabel, offerSnapshot, plainOption, putOption, quotesSchema } from "./quotes";
 
@@ -82,4 +82,12 @@ it("treats an equal-price retry as unresolved if any package, selection or terms
     matchesQuotes(original, putOption(original, { ...glass, extras: [{ name: "Room", price_paise: null }] })),
   ).toBe(false);
   expect(matchesQuotes(original, putOption(original, { ...glass, revision_note: null }))).toBe(false);
+});
+
+it("reconciles an independently edited package without reverting another rep's selection", () => {
+  const local = putOption(original, { ...glass, deposit_terms: "Refund next day" });
+  const saved = putOption({ ...original, current_option_id: lawn.option_id }, { ...lawn, gst: "included" });
+  const merged = reconcileQuotes(original, local, saved)!;
+  expect(currentOption(merged)).toEqual(currentOption(saved));
+  expect(merged.options[0].deposit_terms).toBe("Refund next day");
 });

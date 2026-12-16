@@ -11,6 +11,7 @@ import {
 } from "../../../utils/lib/crm/intake";
 import { listActiveStaff } from "../../../utils/lib/crm/reads";
 import { Button, BottomSheet, Header, MobileLayout, StepProgress, TextAreaField, FormHint } from "../ui";
+import { dismissQuoteDialog } from "../quotes/QuoteOptionForm";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
 import { ContactEditor } from "./ContactEditor";
@@ -193,7 +194,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       history.forward();
-      if (!dismissFunctionDialog()) back();
+      if (!dismissQuoteDialog() && !dismissFunctionDialog()) back();
       return false;
     });
     return () => {

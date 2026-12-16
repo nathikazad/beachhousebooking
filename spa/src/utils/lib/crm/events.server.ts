@@ -1,6 +1,7 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { QueryExecutor, withTransaction } from "../helper";
 import { parseEvent, parseNotes, parsePricingEdit, parseProgress, SaveResult } from "./contracts";
+import { editQuotePricing } from "./quotes.server";
 import { applyInquiryPricing } from "./pricing.server";
 
 type Failure =
@@ -102,6 +103,7 @@ export async function createEvent(token: string, input: unknown): Promise<SaveRe
 export async function editPricing(token: string, input: unknown): Promise<number> {
   const edit = parsePricingEdit(input);
   return asStaff(token, async (db) => {
+    if (edit.quotes) return editQuotePricing(db, { ...edit, quotes: edit.quotes });
     const result = await db.query("select crm_private.edit_pricing($1,$2,$3,$4,$5) as revision", [
       edit.eventId,
       edit.revision,

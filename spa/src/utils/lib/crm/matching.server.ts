@@ -113,7 +113,7 @@ export async function saveMatchedInquiry(
   if (!people) throw new CrmInputError("match.people");
   // Fingerprint the entire submission above, but never include a private
   // update in event fields or the matched inquiry history snapshot.
-  const { progress_note, ...fields } = event;
+  const { progress_note, quotes, ...fields } = event;
   const payload = {
     ...fields,
     contacts: event.contacts.map((contact, i) => {
@@ -136,8 +136,11 @@ export async function saveMatchedInquiry(
       ])
     ).rows[0].result;
   } else {
-    saved = (await db.query("select crm_private.create_event($1) as result", [JSON.stringify(payload)]))
-      .rows[0].result;
+    saved = (
+      await db.query("select crm_private.create_event($1) as result", [
+        JSON.stringify({ ...payload, quotes }),
+      ])
+    ).rows[0].result;
   }
   // The parent owns the revision and history. Fill blanks before recording the receipt.
   await applyInquiryPricing(db, event, saved);

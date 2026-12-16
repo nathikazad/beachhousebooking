@@ -1,4 +1,4 @@
-import type { SavedPackage } from "./quoteHistory";
+import { quoteBook, type SavedPackage } from "./quoteHistory";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
 import { normalizePhone } from "./contracts";
@@ -48,6 +48,7 @@ export type EventRecord = CrmRows["crm_events"] & {
   contacts: (CrmRows["crm_event_contacts"] & { person: CrmRows["crm_people"] })[];
   functions: CrmRows["crm_functions"][];
   packages: SavedPackage[];
+  quotes?: ReturnType<typeof quoteBook>;
   follow_ups: (CrmRows["crm_follow_ups"] & { assignee: Pick<Staff, "display_name"> })[];
 };
 
@@ -72,5 +73,6 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
   if (signal) query.abortSignal(signal);
   const { data, error } = await query.maybeSingle<EventRecord>();
   if (error) throw error;
+  if (data) data.quotes = quoteBook(data.packages, data.current_quote_version_id);
   return data;
 }

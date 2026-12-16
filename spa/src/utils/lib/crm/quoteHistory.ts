@@ -52,19 +52,42 @@ export function matchesQuotes(saved?: QuoteBook, submitted?: QuoteBook) {
     return false;
   return submitted.options.every((item) => {
     const current = saved.options.find((row) => row.option_id === item.option_id);
-    return (
-      current &&
-      current.name === item.name &&
-      current.amount_paise === item.amount_paise &&
-      current.gst === item.gst &&
-      current.inclusions === item.inclusions &&
-      current.deposit_paise === item.deposit_paise &&
-      current.deposit_terms === item.deposit_terms &&
-      current.revision_note === item.revision_note &&
-      current.extras.length === item.extras.length &&
-      current.extras.every(
-        (extra, i) => extra.name === item.extras[i].name && extra.price_paise === item.extras[i].price_paise,
-      )
-    );
+    return current && sameTerms(current, item);
   });
+}
+
+function sameTerms(current: QuoteOption, item: QuoteOption) {
+  return (
+    current.name === item.name &&
+    current.amount_paise === item.amount_paise &&
+    current.gst === item.gst &&
+    current.inclusions === item.inclusions &&
+    current.deposit_paise === item.deposit_paise &&
+    current.deposit_terms === item.deposit_terms &&
+    current.revision_note === item.revision_note &&
+    current.extras.length === item.extras.length &&
+    current.extras.every(
+      (extra, i) => extra.name === item.extras[i].name && extra.price_paise === item.extras[i].price_paise,
+    )
+  );
+}
+
+// Keep deliberate local changes while carrying forward untouched packages and
+// a colleague's new alternatives. The rep still reviews the conflict before saving.
+export function reconcileQuotes(base?: QuoteBook, local?: QuoteBook, saved?: QuoteBook) {
+  if (!local || matchesQuotes(base, local)) return saved;
+  if (!saved) return local;
+  const options = [...saved.options];
+  for (const item of local.options) {
+    const previous = base?.options.find((row) => row.option_id === item.option_id);
+    if (previous && sameTerms(previous, item)) continue;
+    const index = options.findIndex((row) => row.option_id === item.option_id);
+    if (index === -1) options.push(item);
+    else options[index] = item;
+  }
+  return {
+    options,
+    current_option_id:
+      local.current_option_id === base?.current_option_id ? saved.current_option_id : local.current_option_id,
+  };
 }

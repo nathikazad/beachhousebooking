@@ -1,11 +1,14 @@
+import { currentOption, type QuoteBook } from "./quotes";
+import type { SavedPackage } from "./quoteHistory";
 import { CrmInputError } from "./contracts";
 import type { CrmRows } from "./database.types";
 
 export type Pricing = Pick<
   CrmRows["crm_events"],
   "budget_paise" | "estimate_paise" | "next_promise" | "notes"
->;
+> & { quotes?: QuoteBook; packages?: SavedPackage[] };
 export type PricingDraft = {
+  quotes?: QuoteBook;
   budget: string;
   estimate: string;
   next_promise: string;
@@ -51,6 +54,7 @@ export function estimateLabel(paise: number | null) {
 export function pricingDraft(value: Pricing): PricingDraft {
   const estimate = value.estimate_paise;
   return {
+    ...(value.quotes && { quotes: value.quotes }),
     budget: value.budget_paise === null ? "" : rupees(value.budget_paise, false),
     estimate: estimate === null ? "" : rupees(estimate, false),
     next_promise: value.next_promise ?? "",
@@ -60,8 +64,11 @@ export function pricingDraft(value: Pricing): PricingDraft {
 
 export function pricingAnswers(draft: PricingDraft): Pricing {
   return {
+    ...(draft.quotes && { quotes: draft.quotes }),
     budget_paise: parseRupees(draft.budget, "budget_paise"),
-    estimate_paise: parseRupees(draft.estimate, "estimate_paise"),
+    estimate_paise: draft.quotes
+      ? currentOption(draft.quotes).amount_paise
+      : parseRupees(draft.estimate, "estimate_paise"),
     next_promise: draft.next_promise.trim() || null,
     notes: draft.notes.trim() || null,
   };

@@ -305,3 +305,36 @@ it("does not submit a previous rep’s draft under a new login", async () => {
   expect(request).not.toHaveBeenCalled();
   expect(amount.value).toBe("12");
 });
+
+it("keeps a completed option local until the budget is saved and discards it on Cancel", async () => {
+  const { user, request, props, sheet, amount, promise } = open();
+  await user.type(promise, " this week");
+  await user.type(amount, "1.05");
+  await user.click(sheet.getByText("₹1.05 · Quote details"));
+  const nested = within(screen.getByRole("dialog", { name: "Quote option" }));
+  await user.type(nested.getByLabelText("What’s included"), "Valet");
+  await user.click(nested.getByText("Done"));
+  expect(promise.value).toBe("Discuss menu this week");
+  expect(sheet.getByText(/Valet/)).toBeTruthy();
+  expect(request).not.toHaveBeenCalled();
+  await user.click(sheet.getByText("Cancel"));
+  expect(props.onDismiss).toHaveBeenCalledOnce();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("does not confirm a lost response by price alone when the terms differ", async () => {
+  const { user, request, props, sheet, amount, done } = open();
+  await user.type(amount, "1.05");
+  await user.click(sheet.getByText("₹1.05 · Quote details"));
+  const nested = within(screen.getByRole("dialog", { name: "Quote option" }));
+  await user.type(nested.getByLabelText("What’s included"), "Valet");
+  await user.click(nested.getByText("Done"));
+  request.mockResolvedValueOnce(stale());
+  vi.mocked(getEvent).mockResolvedValueOnce({ ...event, revision: 2, estimate_paise: 105 } as EventRecord);
+  await user.click(done);
+  expect(await sheet.findByRole("alert")).toBeTruthy();
+  const command = JSON.parse(request.mock.calls[0][1].body);
+  expect(command.quotes.options[0].inclusions).toBe("Valet");
+  expect(command).not.toHaveProperty("notes");
+  expect(props.onChanged).not.toHaveBeenCalled();
+});

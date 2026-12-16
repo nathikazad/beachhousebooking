@@ -1,6 +1,14 @@
+import { matchesQuotes, reconcileQuotes } from "../../../utils/lib/crm/quoteHistory";
+import { currentOption } from "../../../utils/lib/crm/quotes";
 import React, { useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { pricingAnswers, pricingDraft, pricingErrors, type Pricing } from "../../../utils/lib/crm/pricing";
+import {
+  formatRupees,
+  pricingAnswers,
+  pricingDraft,
+  pricingErrors,
+  type Pricing,
+} from "../../../utils/lib/crm/pricing";
 import { BottomSheet, Button, CheckboxTile } from "../ui";
 import { PricingFields, PricingSummary } from "./PricingFields";
 import { savePricing } from "./save";
@@ -37,6 +45,7 @@ export function SavedPricing({
   const [initial] = useState(() => pricingDraft(original));
   const [draft, setDraft] = useState(initial);
   const dirty =
+    !matchesQuotes(draft.quotes, initial.quotes) ||
     draft.budget !== initial.budget ||
     draft.estimate !== initial.estimate ||
     draft.next_promise !== initial.next_promise;
@@ -96,10 +105,16 @@ export function SavedPricing({
             promise: conflict?.edited.promise || answers.next_promise !== previous.next_promise,
           };
           const latest = pricingDraft(result.current);
+          const quotes = reconcileQuotes(previous.quotes, draft.quotes, latest.quotes);
           setDraft({
             ...latest,
             budget: edited.budget ? draft.budget : latest.budget,
-            estimate: edited.estimate ? draft.estimate : latest.estimate,
+            quotes,
+            estimate: quotes
+              ? formatRupees(currentOption(quotes).amount_paise)
+              : edited.estimate
+                ? draft.estimate
+                : latest.estimate,
             next_promise: edited.promise ? draft.next_promise : latest.next_promise,
           });
           setConflict({ current: result.current, edited });
@@ -114,7 +129,7 @@ export function SavedPricing({
           setError("Check the amounts and try again.");
           return;
         case "too_large":
-          setError("The next step is too long. Shorten your promise and try again.");
+          setError("Shorten your promise or quote details and try again.");
           return;
         case "uncertain":
           refreshOnCancel.current = true;

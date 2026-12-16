@@ -1,3 +1,4 @@
+import { currentOption, quotesSchema } from "./quotes";
 import { parsePhoneNumberFromString } from "libphonenumber-js/core";
 import metadata from "libphonenumber-js/metadata.max.json";
 import moment from "moment-timezone";
@@ -130,6 +131,7 @@ const progressSchema = object({
 
 const paise = number().integer().min(0).max(Number.MAX_SAFE_INTEGER).nullable();
 const pricing = {
+  quotes: quotesSchema,
   budget_paise: paise,
   estimate_paise: paise,
   next_promise: optional,
@@ -137,6 +139,7 @@ const pricing = {
 };
 
 const pricingEdit = object({
+  quotes: quotesSchema,
   eventId: id,
   revision: number().integer().positive().max(2147483647).required(),
   budget_paise: pricing.budget_paise.defined(),
@@ -152,7 +155,10 @@ export function parseProgress(input: unknown): ProgressCommand {
 }
 
 export function parsePricingEdit(input: unknown) {
-  return validate(pricingEdit, input);
+  const edit = validate(pricingEdit, input);
+  if (edit.quotes && currentOption(edit.quotes).amount_paise !== edit.estimate_paise)
+    throw new CrmInputError("estimate_paise");
+  return edit;
 }
 
 const functionFields = {
@@ -250,7 +256,13 @@ export type CreateEvent = Omit<InferType<typeof createSchema>, "contacts"> & {
 export type SaveResult = { event_id: string; replayed: boolean };
 
 export function parseEvent(input: unknown): CreateEvent {
-  const event = validate(createSchema, input);
+  let event = validate(createSchema, input);
+  if (event.quotes) {
+    const amount = currentOption(event.quotes).amount_paise;
+    if (event.estimate_paise != null && event.estimate_paise !== amount)
+      throw new CrmInputError("estimate_paise");
+    event = { ...event, estimate_paise: amount };
+  }
   const keys = new Set<string>();
   const people = new Set<string>();
   const contacts = event.contacts.map((contact, index): Contact => {

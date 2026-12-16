@@ -1,6 +1,10 @@
+import { QuoteOptions } from "../quotes/QuoteOptions";
+import { QuoteSummary } from "../quotes/QuoteSummary";
+import { currentOption } from "../../../utils/lib/crm/quotes";
 import React, { type ReactNode } from "react";
 import {
   effectiveEstimate,
+  parseRupees,
   formatRupees,
   pricingErrors,
   type Pricing,
@@ -17,7 +21,7 @@ type Props = {
 
 export function PricingFields({ value, onChange, disabled, showNotes = true }: Props) {
   const errors = pricingErrors(value);
-  function field(key: keyof PricingDraft) {
+  function field(key: Exclude<keyof PricingDraft, "quotes">) {
     return {
       value: value[key],
       disabled,
@@ -36,12 +40,22 @@ export function PricingFields({ value, onChange, disabled, showNotes = true }: P
         error={errors.budget}
         {...field("budget")}
       />
-      <TextField
-        label="Quoted amount (₹)"
-        placeholder="Not quoted yet"
-        inputMode="decimal"
-        error={errors.estimate}
-        {...field("estimate")}
+      {!value.quotes && (
+        <TextField
+          label="Quoted amount (₹)"
+          placeholder="Not quoted yet"
+          inputMode="decimal"
+          error={errors.estimate}
+          {...field("estimate")}
+        />
+      )}
+      <QuoteOptions
+        book={value.quotes}
+        disabled={disabled || !!errors.estimate}
+        estimate={errors.estimate ? null : parseRupees(value.estimate, "estimate_paise")}
+        onChange={(quotes) =>
+          onChange({ ...value, quotes, estimate: formatRupees(currentOption(quotes).amount_paise) })
+        }
       />
       <FormHint>This estimate covers the whole event. It won’t mark a quote as sent.</FormHint>
       <h3 style={{ fontWeight: 580, fontSize: "var(--crm-field)" }}>What did you promise?</h3>
@@ -69,7 +83,11 @@ export function PricingSummary({
         label="Budget"
         value={value.budget_paise === null ? "Budget unknown" : formatRupees(value.budget_paise)}
       />
-      <ReviewRow label="Estimate" value={estimate === null ? "Not quoted yet" : formatRupees(estimate)} />
+      {value.quotes ? (
+        <QuoteSummary book={value.quotes} packages={value.packages} />
+      ) : (
+        <ReviewRow label="Estimate" value={estimate === null ? "Not quoted yet" : formatRupees(estimate)} />
+      )}
       <ReviewRow label="Next step" value={value.next_promise || "Not agreed yet"} />
       {showNotes && value.notes && (
         <ReviewRow label="Notes" value={<span style={{ whiteSpace: "pre-wrap" }}>{value.notes}</span>} />
