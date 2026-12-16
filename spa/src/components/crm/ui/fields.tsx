@@ -49,13 +49,15 @@ function Field({
   );
 }
 
-function useField<P extends FieldProps>({
+function useField<P extends FieldProps & React.AriaAttributes>({
   label,
   id,
   hint,
   error,
   flagged,
   leading,
+  "aria-invalid": invalid,
+  "aria-describedby": describedBy,
   ...rest
 }: P) {
   const uid = useId();
@@ -63,10 +65,13 @@ function useField<P extends FieldProps>({
   return {
     box: { id: inputId, label, hint, error, flagged, leading },
     input: {
-      id: inputId,
-      "aria-invalid": error ? true : undefined,
-      "aria-describedby": error || hint ? inputId + "-message" : undefined,
       ...rest,
+      id: inputId,
+      "aria-invalid": error ? true : invalid,
+      "aria-describedby":
+        error || hint
+          ? [describedBy, inputId + "-message"].filter(Boolean).join(" ")
+          : describedBy,
     },
   };
 }

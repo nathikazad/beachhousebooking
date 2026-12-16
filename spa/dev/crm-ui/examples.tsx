@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
 import {
   PersonRow,
   BottomSheet,
@@ -50,7 +50,7 @@ function Budget({
         label="Base quote"
         value={long ? "₹12,34,567.89 + 18% GST" : "Not quoted yet"}
       />
-      <ReviewRow label="Notes" value={notes || "Unknown"} />
+      <ReviewRow label="Notes" value={notes || "No notes"} />
     </ReviewSection>
   );
 }
@@ -77,13 +77,20 @@ export function Intake({
   const [step, setStep] = useState(1);
   const [notes, setNotes] = useState(note);
   const [venue, setVenue] = useState(false);
+  const layout = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (layout.current) layout.current.scrollTop = 0;
+    heading.current?.focus({ preventScroll: true });
+  }, [step]);
   const validPhone = /^[0-9]{10}$/.test(mobile);
   const valid = !!name.trim() && validPhone;
   return (
     <MobileLayout
-      key={step}
+      ref={layout}
       header={
         <Header
+          titleRef={heading}
           title={
             [
               "Primary contact",

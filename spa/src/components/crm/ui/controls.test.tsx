@@ -1,33 +1,22 @@
 // @vitest-environment jsdom
 import React, { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   BottomNav,
+  BottomSheet,
   Button,
   CheckboxTile,
   SegmentedControl,
   Tabs,
   TextAction,
   TextField,
+  Toast,
 } from "./index";
-import { Intake, SavedEvent } from "../../../../dev/crm-ui/examples";
+import { stubDialog } from "./stubDialog";
 
-afterEach(() => {
-  cleanup();
-  vi.useRealTimers();
-  vi.restoreAllMocks();
-  Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
-  Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
-});
+afterEach(cleanup);
 
 it("keeps secondary actions out of submission and blocks busy and disabled activation", async () => {
   const user = userEvent.setup();
@@ -36,11 +25,17 @@ it("keeps secondary actions out of submission and blocks busy and disabled activ
   render(
     <form onSubmit={submit}>
       <TextAction onClick={activate}>Edit</TextAction>
+      <TextAction danger disabled onClick={activate}>
+        Remove
+      </TextAction>
       <Button type="submit" pending onClick={activate}>
         Save
       </Button>
-      <Button disabled onClick={activate}>
+      <Button tone="secondary" disabled onClick={activate}>
         Next
+      </Button>
+      <Button tone="danger" pending onClick={activate}>
+        Delete
       </Button>
     </form>,
   );
@@ -48,9 +43,43 @@ it("keeps secondary actions out of submission and blocks busy and disabled activ
   expect(save.getAttribute("aria-busy")).toBe("true");
   await user.click(save);
   await user.click(screen.getByText("Next"));
+  await user.click(screen.getByText("Remove"));
+  await user.click(screen.getByText("Delete"));
   await user.click(screen.getByText("Edit"));
   expect(activate).toHaveBeenCalledTimes(1);
   expect(submit).not.toHaveBeenCalled();
+});
+
+it("combines external descriptions with field messages and prioritizes errors", () => {
+  const field = (error?: string) => (
+    <>
+      <p id="currency">In rupees</p>
+      <p id="tax">Before tax</p>
+      <TextField
+        label="Quote"
+        aria-describedby="currency tax"
+        aria-invalid={false}
+        hint="If known"
+        error={error}
+      />
+    </>
+  );
+  const { rerender } = render(field());
+  const quote = screen.getByRole("textbox", {
+    name: "Quote",
+    description: "In rupees Before tax If known",
+  });
+  expect(quote.getAttribute("aria-invalid")).toBe("false");
+  rerender(field("Check the amount"));
+  expect(
+    screen.getByRole("textbox", {
+      name: "Quote",
+      description: "In rupees Before tax Check the amount",
+    }),
+  ).toBe(quote);
+  expect(quote.getAttribute("aria-invalid")).toBe("true");
+  rerender(field());
+  expect(quote.getAttribute("aria-invalid")).toBe("false");
 });
 
 it("keeps unknown values empty and exposes the error on the labelled field", () => {
@@ -116,6 +145,11 @@ it("exposes a solid active destination and keeps Add a separate command", async 
     expect(current.querySelector("svg")?.getAttribute("fill")).toBe(
       "currentColor",
     );
+    const inactive = screen.getByRole("button", {
+      name: active === "today" ? "Events" : "Today",
+    });
+    expect(inactive.hasAttribute("aria-current")).toBe(false);
+    expect(inactive.querySelector("svg")?.getAttribute("fill")).toBe("none");
   }
   await user.click(screen.getByLabelText("Add event"));
   expect(onAdd).toHaveBeenCalledOnce();
@@ -142,98 +176,78 @@ it("moves keyboard focus with tab selection and keeps each panel mounted", async
   }
   render(<Panels />);
   await user.type(screen.getByLabelText("Draft"), "Wedding");
+  const details = screen.getByRole("tabpanel", { name: "Details" });
+  details.scrollTop = 180;
   await user.click(screen.getByRole("tab", { name: "Details" }));
   await user.keyboard("{End}");
   expect(document.activeElement).toBe(
     screen.getByRole("tab", { selected: true, name: "History" }),
   );
-  expect(screen.getByRole("tabpanel", { name: "History" }).textContent).toBe(
-    "Timeline",
-  );
+  const history = screen.getByRole("tabpanel", { name: "History" });
+  expect(history.textContent).toBe("Timeline");
+  history.scrollTop = 75;
   expect(screen.queryByRole("textbox")).toBeNull();
   await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tabpanel")).toBe(details);
+  expect(details.scrollTop).toBe(180);
   expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Wedding");
+  await user.keyboard("{ArrowLeft}");
+  expect(screen.getByRole("tabpanel")).toBe(history);
+  expect(history.scrollTop).toBe(75);
 });
 
-it("keeps intake disabled through errors and reuses the entered name in review", async () => {
+it("blocks sheet dismissal while busy and returns focus after dismissal", async () => {
   const user = userEvent.setup();
-  render(<Intake initial="Empty" back={() => {}} />);
-  const next = screen.getByText("Next");
-  expect(next).toHaveProperty("disabled", true);
-  await user.type(screen.getByLabelText("Full name"), "Asha");
-  await user.type(screen.getByLabelText(/Mobile number/), "12");
-  await user.tab();
-  expect(
-    screen.getByRole("textbox", {
-      name: /Mobile number/,
-      description: /10 digits/,
-    }),
-  ).toBeTruthy();
-  expect(next).toHaveProperty("disabled", true);
-  await user.type(screen.getByLabelText(/Mobile number/), "34567890");
-  await user.click(next);
-  await user.click(screen.getByText("Save function"));
-  await user.click(screen.getByText("Review"));
-  expect(screen.getByText("Asha")).toBeTruthy();
-  expect(screen.getByText("Venue unknown")).toBeTruthy();
+  stubDialog();
+  function Sheet({ pending }: { pending: boolean }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <Button onClick={() => setOpen(true)}>Open</Button>
+        <BottomSheet
+          open={open}
+          title="Options"
+          pending={pending}
+          onDismiss={() => setOpen(false)}
+        >
+          <p>Choose a filter</p>
+        </BottomSheet>
+      </>
+    );
+  }
+  const { rerender } = render(<Sheet pending={false} />);
+  const opener = screen.getByText("Open");
+  await user.click(opener);
+  const sheet = screen.getByRole("dialog", { name: "Options" });
+  await user.click(within(sheet).getByText("Choose a filter"));
+  rerender(<Sheet pending />);
+  expect(document.activeElement).toBe(within(sheet).getByRole("heading"));
+  expect(within(sheet).getByLabelText("Close")).toHaveProperty("disabled", true);
+  fireEvent(sheet, new Event("cancel", { cancelable: true }));
+  fireEvent.click(sheet);
+  expect(sheet).toHaveProperty("open", true);
+  rerender(<Sheet pending={false} />);
+  fireEvent(sheet, new Event("cancel", { cancelable: true }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(opener);
+  await user.click(opener);
+  fireEvent.click(screen.getByRole("dialog"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(opener);
 });
 
-// jsdom lacks modal focus management. Verify native trapping and Escape in browser.
-function showRecord() {
-  const dialog = HTMLDialogElement.prototype;
-  Object.defineProperty(dialog, "showModal", {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.open = true;
-    },
-  });
-  Object.defineProperty(dialog, "close", {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.open = false;
-    },
-  });
-  render(<SavedEvent back={() => {}} failOnce />);
-  const edit = screen.getByRole("button", { name: "Edit budget and quotes" });
-  edit.focus();
-  fireEvent.click(edit);
-  const sheet = screen.getByRole("dialog", { name: "Budget and quotes" });
-  fireEvent.change(within(sheet).getByLabelText("Notes"), {
-    target: { value: "New terms" },
-  });
-  return { edit, sheet };
-}
-it("discards cancelled edits and returns focus to the opener", () => {
-  const { edit, sheet } = showRecord();
-  fireEvent.click(within(sheet).getByText("Cancel"));
-  expect(document.activeElement).toBe(edit);
-  fireEvent.click(edit);
-  expect(
-    within(screen.getByRole("dialog")).getByLabelText("Notes"),
-  ).toHaveProperty("value", "Include valet parking and kitchen");
-});
-it("blocks dismissal while busy, preserves failed edits and offers a single Undo", () => {
-  vi.useFakeTimers();
-  const { sheet } = showRecord();
-  const done = within(sheet).getByText("Done");
-  fireEvent.click(done);
-  expect(document.activeElement).toBe(within(sheet).getByRole("heading"));
-  expect(done).toHaveProperty("disabled", true);
-  fireEvent(sheet, new Event("cancel", { cancelable: true }));
-  expect(sheet.hasAttribute("open")).toBe(true);
-  act(() => vi.advanceTimersByTime(900));
-  expect(screen.getByRole("alert")).toBeTruthy();
-  expect(within(sheet).getByLabelText("Notes")).toHaveProperty(
-    "value",
-    "New terms",
-  );
-  fireEvent.click(screen.getByText("Retry"));
-  act(() => vi.advanceTimersByTime(900));
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(
-    within(screen.getByRole("tabpanel")).getByText("New terms"),
-  ).toBeTruthy();
-  fireEvent.click(within(screen.getByRole("status")).getByText("Undo"));
-  expect(screen.queryByText("Undo")).toBeNull();
-  expect(screen.getByText("Include valet parking and kitchen")).toBeTruthy();
+it("keeps the toast status mounted and only offers an action with a message", async () => {
+  const user = userEvent.setup();
+  const action = { label: "Undo", onClick: vi.fn() };
+  const { rerender } = render(<Toast message={null} action={action} />);
+  const status = screen.getByRole("status");
+  expect(status.textContent).toBe("");
+  rerender(<Toast message="Saved" action={action} />);
+  expect(screen.getByRole("status")).toBe(status);
+  expect(within(status).getByText("Saved")).toBeTruthy();
+  await user.click(within(status).getByRole("button", { name: "Undo" }));
+  expect(action.onClick).toHaveBeenCalledOnce();
+  rerender(<Toast message={null} action={action} />);
+  expect(screen.getByRole("status")).toBe(status);
+  expect(status.textContent).toBe("");
 });

@@ -5,6 +5,14 @@
   font-weight: 100 900;
   font-display: swap;
 }
+@font-face {
+  font-family: "CRM Inter";
+  src: url("@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2")
+    format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+20B9;
+}
 .root {
   --font-family-base: "CRM Inter", system-ui, sans-serif;
   --crm-paper: #fff;
@@ -69,18 +77,6 @@
   outline: 2px solid var(--crm-active);
   outline-offset: 1px;
 }
-.root .button:disabled,
-.root button:disabled,
-.root :is(input, textarea, select):disabled,
-.segment input:disabled + span,
-.tile:has(:disabled) {
-  cursor: default;
-  color: var(--crm-disabled-text);
-  background: var(--crm-disabled);
-}
-.root .action:disabled {
-  background: transparent;
-}
 .root button:active:enabled {
   filter: brightness(0.87);
 }
@@ -104,7 +100,6 @@
   display: flex;
   flex-direction: column;
   padding-top: var(--crm-safe-top);
-  padding-bottom: var(--crm-safe-bottom);
   padding-inline: max(env(safe-area-inset-left), env(safe-area-inset-right));
   overflow: auto;
   overscroll-behavior: contain;
@@ -126,20 +121,35 @@
   flex: 1 0 auto;
   padding-block: 9px var(--crm-md);
 }
+.content:last-child {
+  padding-bottom: calc(var(--crm-md) + var(--crm-safe-bottom));
+}
 .content > * {
   flex: none;
   min-width: 0;
 }
 .bottom {
   background: var(--crm-paper);
-  padding-block: var(--crm-xs) var(--crm-sm);
+  padding-block: var(--crm-xs) calc(var(--crm-sm) + var(--crm-safe-bottom));
   position: sticky;
   bottom: 0;
 }
 .screen:focus-within {
-  scroll-padding-block: 12px 95px;
+  scroll-padding-block: 12px calc(95px + var(--crm-safe-bottom));
 }
-.screen:has(input:focus, textarea:focus) .bottom {
+.screen:has(
+    :is(
+      textarea,
+      input:not([type]),
+      input[type="text"],
+      input[type="tel"],
+      input[type="email"],
+      input[type="url"],
+      input[type="search"],
+      input[type="number"],
+      input[type="password"]
+    ):focus:read-write:not([inputmode="none"])
+  ) > .bottom {
   position: static;
 }
 .header,
@@ -450,6 +460,19 @@
 }
 .root .action {
   align-self: flex-start;
+}
+.root .button:disabled,
+.root .action:disabled,
+.root button:disabled,
+.root :is(input, textarea, select):disabled,
+.root .segment input:disabled + span,
+.tile:has(:disabled) {
+  cursor: default;
+  color: var(--crm-disabled-text);
+  background: var(--crm-disabled);
+}
+.root .action:disabled {
+  background: transparent;
 }
 .spinner {
   width: 16px;

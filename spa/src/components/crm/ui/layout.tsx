@@ -1,4 +1,4 @@
-import React, { ReactNode, useId, useRef } from "react";
+import React, { forwardRef, ReactNode, useId, useRef } from "react";
 import {
   FiArrowLeft,
   FiMoreHorizontal,
@@ -12,23 +12,22 @@ export function CrmRoot({ children }: { children: ReactNode }) {
   return <div className={s.root}>{children}</div>;
 }
 
-export function MobileLayout({
-  header,
-  bottom,
-  children,
-}: {
+type MobileLayoutProps = {
   header: ReactNode;
   bottom?: ReactNode;
   children: ReactNode;
-}) {
-  return (
-    <div className={s.screen}>
-      <header>{header}</header>
-      <div className={s.content}>{children}</div>
-      {bottom && <div className={s.bottom}>{bottom}</div>}
-    </div>
-  );
-}
+};
+export const MobileLayout = forwardRef<HTMLDivElement, MobileLayoutProps>(
+  function MobileLayout({ header, bottom, children }, ref) {
+    return (
+      <div className={s.screen} ref={ref}>
+        <header>{header}</header>
+        <div className={s.content}>{children}</div>
+        {bottom && <div className={s.bottom}>{bottom}</div>}
+      </div>
+    );
+  },
+);
 
 const icons = {
   back: FiArrowLeft,
@@ -63,17 +62,25 @@ export function IconButton({
 
 export function Header({
   title,
+  titleRef,
   onBack,
   actions,
 }: {
   title: string;
+  titleRef?: React.Ref<HTMLHeadingElement>;
   onBack?: () => void;
   actions?: ReactNode;
 }) {
   return (
     <div className={s.header}>
       {onBack && <IconButton label="Back" icon="back" onClick={onBack} />}
-      <h1 className={onBack ? s.detail : s.title}>{title}</h1>
+      <h1
+        ref={titleRef}
+        tabIndex={titleRef ? -1 : undefined}
+        className={onBack ? s.detail : s.title}
+      >
+        {title}
+      </h1>
       {actions}
     </div>
   );
