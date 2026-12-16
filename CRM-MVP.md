@@ -1,0 +1,84 @@
+# Blue House CRM · Mobile MVP
+
+**Product brief · 17 December 2026**
+
+[Mobile journeys](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa2) · [Paper component library](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa3) · [BH backlog](https://linear.app/renegades/project/blue-house-crm-mobile-mvp-cf95fc60c75a)
+
+Help the sales team win more events by remembering **who to contact, when to follow up and what was promised**. A wedding has one record, even when several family members are involved and each function has different requirements.
+
+Tejas, Yasmin and Indhu capture inquiries and follow up. Rafica reviews open events with the team. Customers continue talking to staff on WhatsApp and by phone. The CRM replaces the shared paper binder.
+
+## Shared CRM rules
+
+- All approved CRM staff can view and edit all events. Ownership assigns responsibility. Record who changed what and when.
+- Every saved contact needs a valid phone number. Different people can share a number. Confirm identity before reusing a person across events and keep roles and responsibilities specific to each event.
+- Each open event has one owner and at least one outstanding follow-up. Allow multiple follow-ups, each with its own assignee, recipient, action and due time.
+- One inquiry can link to multiple verified Booking records. Track which functions each covers. Preserve follow-ups for unresolved functions when only part of the event is booked.
+
+## What the team sees
+
+| Entry point | Job |
+| --- | --- |
+| **Today** | Work through overdue items first, then today’s follow-ups and site visits. See the customer, the promise and the time. Open the event for context. |
+| **Center +** | Start from either tab. Choose **Scan a paper form** or **Enter details** for a call, WhatsApp conversation or walk-in. |
+| **Events** | Browse by event month, soonest first. Search by name or phone. Open an event to read and update it. |
+
+## 1. Capture an inquiry
+
+**Scan a paper form.** Photograph or select both sides, check the images and retake either page. Read handwriting and ticked boxes into a draft. Show the full form with uncertain values flagged and both originals available for comparison. If reading fails, retry or continue manually with the photos. Save only after staff review.
+
+**Enter details.** Start with the primary contact, add functions, record the budget and quote, then review. Choose one clear next action per step. The review shows expanded sections in the same order as the saved record. Edit opens that section. Done saves the change and returns to review. Back discards unsaved edits.
+
+| Section | What to capture |
+| --- | --- |
+| People | One primary contact and any number of additional contacts. Capture a name and valid mobile for each, their relationship and responsibilities, and the bride’s name if different. |
+| Inquiry | Date received, contact channel, referral source and paper form number if available. |
+| Functions | Name, date, start and end time, guests, venues, schedule notes and services for each function. Leave unanswered details unknown. |
+| Services and stays | Select venues, DJ, kitchen, valet, beach setup and overnight needs inside the function. For each stay, record property, guests, arrival, departure and notes. |
+| Budget and quotes | Customer budget, estimate, options, GST treatment, inclusions, extras and prices, refundable deposit terms, revisions, promises and notes. |
+| Each follow-up | Person to contact, responsible rep, Call / Send quote / Visit / Other, reminder date and time, optional note. |
+
+**Check for a match.** Compare every normalized number with existing contacts. Staff can correct the number, confirm an existing person or add someone else who shares it. Separately choose whether to update a specific event or create a new one. Never merge people or events on phone alone.
+
+**Save.** Set the event owner and add one or more follow-ups. For example, Tejas can call the bride tomorrow while Yasmin sends the planner a quote on Friday. Choosing a recipient leaves the primary contact unchanged. Save once, return to Events and show a brief confirmation. Each item appears on its assignee’s Today list when due. Completing one leaves the others intact. If the last one is completed, schedule another or close the event.
+
+## 2. Find and manage an event
+
+Each list row shows the customer, date or range, function summary, estimate, inquiry stage, visit status and rep photo. The top-right filter opens multi-select controls for **sales associate, inquiry stage and site visit**. Show selected people as photos and other filters as short tags. Keep search, filters and scroll position when returning.
+
+The record has two tabs.
+
+- **Event details** shows the expanded intake information, current quote, original photos, next steps and visit history. Change the primary contact or unlink a person from this event. Number each function and show its guest count. Add or edit one function at a time. Confirm deletion in a bottom sheet and offer Undo for five seconds in a top toast.
+- **Progress updates** shows dated activity and private staff notes. Record the author and time automatically. Include visits, assignments, quote decisions and stage changes. Keep the composer at the bottom. Switching tabs preserves the reader’s place.
+
+**Log a visit** records a past or current visit. **Schedule a visit** creates an upcoming appointment that can be edited. Both need only date, time and optional notes. Count a scheduled visit once, when marked complete. Keep every visit on the event.
+
+**WhatsApp history is a read-only mock for this release.** Use synthetic examples only. Flag shared numbers without guessing who wrote a message. Tap a contact to see that person’s available messages. The phone icon starts a call. Last contacted means the latest verified WhatsApp message the team sent to that person. An incoming reply never resets it. Distinguish missing access from an empty conversation. Keep sending in WhatsApp.
+
+## 3. Record the outcome
+
+| Situation | What happens |
+| --- | --- |
+| New inquiry | The event stays open. A budget or estimated price alone does not change its stage. |
+| Quote sent | After sharing externally, the rep records the offer. Preserve its terms and amount. Keep negotiations open while the customer decides. |
+| Quote declined | Tap Quote sent and choose Price too high, Date unavailable, Chose another venue, Event cancelled or Other. Only Other requires a note. |
+| No response | Record this separately from a customer declining. In either path, only **Mark as lost** closes the event and clears open work. |
+| Lost | Show the reason and note with the original quote. Log amount, reason, rep and time in Progress updates. Find it through Lost and confirm Reopen to restore Quote sent with a new next step. Keep the decision history. |
+
+## Planned extensions and open decisions
+
+These jobs are in Linear. The current Paper screens cover only part of each flow.
+
+- **Team review.** Rafica uses filtered Events and the existing record to agree or reassign a next step. Move only the selected follow-up to the new assignee and record who made the change.
+- **Booking handoff.** Open the existing booking app with a copyable summary. See the [Booking journey map](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa1). Select functions for each handoff. Link only verified Preconfirmed holds or Confirmed reservations. Show live status per booking. A reception hold leaves an unresolved wedding and its follow-ups open. Mark the event Converted once all requested functions are covered. An abandoned handoff leaves the event open. Flag a cancelled hold for review without removing other links.
+- **Before rollout.** Agree which paper forms are still live and pilot a small reviewed batch. Confirm how to read Booking references. Test a routine intake in under a minute and rescheduling in under 15 seconds with staff.
+
+## Delivery order
+
+Start with staff access and a single-function event that staff can save and find. Expand the form and daily work in parallel. Add quote outcomes and booking handoff, then scan paper forms. Defer live WhatsApp access and sync until approved.
+
+## Product boundaries
+
+Ship a separately installable staff-only mobile PWA at /crm in the same SPA. Share the existing Supabase database. Reuse existing tables where ownership fits and keep CRM-specific records in dedicated tables. Use E.164 numbers, India time and INR. Restrict original photos and chats to authorized staff. Preserve unknown values separately from zero or No.
+
+Booking continues to own availability, holds, confirmations and payments. Leave its screens and tables unchanged. Exclude a separate inbox or review tab, automatic event creation from chats, outbound messaging, campaigns, personal chat imports, standalone stay sales and payment tracking.
