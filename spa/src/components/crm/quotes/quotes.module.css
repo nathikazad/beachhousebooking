@@ -1,0 +1,83 @@
+.editor {
+  color: var(--crm-ink);
+  background: var(--crm-paper);
+  width: min(100%, 560px);
+  max-width: 100%;
+  max-height: 100%;
+  border: 0;
+  margin: auto;
+  padding: 0;
+}
+.editor::backdrop {
+  background: var(--crm-backdrop);
+}
+.bar,
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--crm-sm);
+  flex-wrap: wrap;
+}
+.bar h3 {
+  font-size: var(--crm-field);
+  font-weight: 600;
+}
+.extra {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--crm-xs) var(--crm-sm);
+}
+.extra button {
+  grid-column: 1 / -1;
+  justify-self: end;
+}
+.option {
+  border-bottom: 1px solid var(--crm-border);
+}
+.open {
+  display: flex;
+  flex: 1 1 190px;
+  align-items: center;
+  gap: var(--crm-sm);
+  text-align: left;
+  padding-block: var(--crm-md);
+  min-height: var(--crm-target);
+}
+.open > span {
+  flex: 1;
+  min-width: 0;
+}
+.open > svg:first-child {
+  border-radius: 8px;
+  background: var(--crm-subtle);
+  padding: 6px;
+  box-sizing: content-box;
+  color: var(--crm-muted);
+}
+.open small,
+.current {
+  display: block;
+  color: var(--crm-muted);
+  font-size: var(--crm-caption);
+}
+.current {
+  color: var(--crm-active);
+  font-weight: 600;
+}
+.history summary {
+  cursor: pointer;
+  padding-block: var(--crm-md);
+  color: var(--crm-active);
+  min-height: var(--crm-target);
+}
+.history article {
+  border-top: 1px solid var(--crm-border);
+  padding-block: var(--crm-md);
+  white-space: pre-wrap;
+}
+
+/* Keep the shared mobile header full width inside the saved pricing sheet. */
+.editor > div > header > div {
+  width: 100%;
+}

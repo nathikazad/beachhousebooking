@@ -22,12 +22,11 @@ erDiagram
   STAFF ||--o{ FOLLOW_UPS : handles
   STAFF ||--o{ EVENT_HISTORY : acts
   EVENTS ||--|{ EVENT_HISTORY : records
-  FUNCTIONS ||..o{ FUNCTION_VENUES : selects
-  FUNCTIONS ||..o{ FUNCTION_SERVICES : needs
+  FUNCTIONS ||--o| FUNCTION_CHOICES : requests
   FUNCTIONS ||..o{ STAYS : includes
   EVENTS ||..o{ VISITS : arranges
-  EVENTS ||..o{ QUOTE_VERSIONS : negotiates
-  QUOTE_VERSIONS ||..o{ QUOTE_ITEMS : prices
+  EVENTS ||--o{ QUOTE_OPTIONS : compares
+  QUOTE_OPTIONS ||--|{ QUOTE_VERSIONS : revises
   EVENTS ||..o{ OUTCOMES : decides
   QUOTE_VERSIONS o|..o{ OUTCOMES : preserves
   EVENTS ||..o{ SOURCE_PHOTOS : retains
@@ -39,7 +38,7 @@ erDiagram
 
 ## Shipped tables
 
-UUID primary keys remain stable across edits. Foreign keys restrict deletion.
+UUID primary keys remain stable across edits. Foreign keys restrict deletion except for children owned entirely by their parent.
 All creation through the app is attributed to the approved actor. The creation
 entry covers the initial contacts and functions. Later child edits must append
 their own activity.
@@ -48,20 +47,38 @@ their own activity.
 |---|---|
 | crm_staff | Unique Auth UUID, display name and explicit active approval. Admin-provisioned. Spelling variants such as Tejas/Thejas cannot grant access. |
 | crm_people | Full name and indexed non-unique E.164 phone. Multiple people may share a number. |
-| crm_events | Owner staff ID, date received, channel, referral, optional form number, bride name, notes, budget in paise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
-| crm_event_contacts | Unique event/person pair with relationship, responsibilities and primary flag. Exactly one primary per saved event. |
+| crm_events | Owner staff ID, date received, channel, referral, optional form number, bride name, notes, customer budget and working estimate in paise, next promise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
+| crm_event_contacts | Current event/person membership with a unique pair, relationship, responsibilities and primary flag. Exactly one primary per saved event. |
 | crm_functions | At least one per event. Stable ID, display position, name, optional date, local times, guests and notes. Derive date range from known dates. Group by earliest date or show date pending if none. |
-| crm_follow_ups | One assignee, same-event contact, action, due instant and optional note per row. Completion records actor and time together. Outstanding means completed_at is null. |
+| crm_follow_ups | One assignee, recipient contact ID, action, due instant and optional note per row. The generated linked_recipient_id enforces the same-event contact while work is open. Completion records actor and time together. Outstanding means completed_at is null. |
 | crm_event_history | Append-only for app callers. Event, kind, actor, server time and details such as revision or affected reminder IDs. |
+| crm_quote_options | One stable ID and display position per package within the event. |
+| crm_quote_versions | Immutable versions ordered within an option, including name, amount, GST, inclusions, priced extras, deposit terms, private revision note, actor and time. |
+| crm_function_choices | One optional row per function, removed with it. Ordered venue names, independent service answers and service notes. |
+
+### Function choices
+
+BH-8 uses the CRM names Blue House, Glass House, Annex, Meadow Lane, Le Chalet
+and Villa Armati. They describe a request. Booking availability and holds are
+independent. Each function has its own DJ, kitchen, valet, beach setup and
+overnight stay answers. Each answer is `yes`, `no`, `unsure` or null for an
+unanswered question. Overnight details and verified booking coverage belong
+to the stable function ID, independent of the answer.
+
+The form and API use a complete `choices` value when supplied. Legacy creates
+omit it to preserve their retry hash. Editing such a function in the new
+form can create a row with no selections and all answers unanswered. The owning
+save adds the choices after inserting the functions in the same transaction.
+Replays skip this step. Matching uses the same ordered names. Schedule notes
+stay on the function. Service notes belong to its choices and survive changes
+to individual answers.
 
 ## Planned tables and decisions
 
 | Later feature | Dictionary |
 |---|---|
-| Venues and services | function_venues pairs a function with each requested venue. function_services pairs it with DJ, kitchen, valet, beach setup or overnight requirement. An explicit false means No. Missing answer means unknown. |
 | Stays | stays links property, guest count, arrival, departure and notes to a function. No standalone stay sales. |
 | Visits | visits stores scheduled and actual instants plus notes and staff. Complete the same appointment once. A reminder to visit is separate from the actual visit. |
-| Quotes | quote_versions identifies event, version, estimate, options, GST treatment, promises, inclusions, extras, refundable deposit terms and sent time. quote_items holds priced components. Preserve sent terms immutably. |
 | Decisions | outcomes appends event, relevant quote version, decision, reason, note, staff and timestamp. Keep previous decisions through reopening. |
 | Paper intake | source_photos links reviewed front and back private object keys to an event with upload attribution. Restrict storage and metadata to approved staff. No processing here. |
 | WhatsApp | Mock only. Future authorized messages carry conversation, provider ID, direction, instant and verified person ID where known. Flag shared numbers without attribution. Only verified outbound messages advance last contacted. Missing access differs from empty history. |
@@ -111,12 +128,19 @@ Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
   `findSubmission(client, requestId)` to open the caller's committed event.
   Preserve any new edits separately until reviewed.
 - `editNotes(token, eventId, revision, notes)` rejects stale edits and returns
-  the next revision. `completeFollowUp(token, eventId, workId, replacement?)`
-  returns { next_id, revision }. Pass null or omit replacement for none.
-  A replacement uses recipient_contact_id. The revision covers the whole event,
+  the next revision. Use `changeFollowUp(token, command)` for add, edit and
+  complete. Send the current event revision and a fresh request_id. Retry the
+  identical command on a lost response to retrieve the original revision.
+  On completion pass item=null for no replacement. A replacement uses
+  recipient_contact_id. The revision covers the whole event,
   including completions. Keep the notes draft across conflicts and reload the
   event before reconciling edits. An omitted notes edit is invalid. Use explicit
   null to clear notes. Contact order is primary first then stable ID.
+- Stage writers must use `asStaff` and update the stage, updated_by and revision
+  together. Closing an open event requires an active authenticated staff claim.
+  The trigger records that actor and the new revision in `follow_ups_closed`,
+  marks outstanding rows `closed_by_event` and leaves prior outcomes intact.
+  Reopening needs new work. Never count retired rows as completed actions.
 - Map failures with `classifyCrmError`. Return only its safe category and
   optional field path. Distinguish invalid input, denied access, changed retry,
   stale revision, missing next step, retryable outage and unexpected failure.
@@ -137,6 +161,54 @@ and display all timestamptz values in Asia/Kolkata regardless of device zone.
 For example 18 Dec 00:05 IST falls on 17 Dec UTC. Store exact INR amounts in
 integer paise within JavaScript's safe range. ₹1.05 is 105 paise. Null means
 unknown, different from ₹0, zero guests or No.
+
+### Event pricing
+
+`pricing.ts` converts INR text to integer paise. An empty answer is null.
+Review, details and timeline read the working estimate through
+`effectiveEstimate`. Select only `estimate_paise` for list pricing. Never
+fall back to the customer’s budget. When staff choose an option, the event references
+its immutable version and amount through a same-event foreign key. Editing an estimate
+does not change the stage, book a date, take payment or schedule the promise.
+
+Staff intake uses `saveMatchedInquiry` for creates and confirmed updates.
+Both paths call `applyInquiryPricing(db, event, saved)` inside the same
+`asStaff` transaction after the parent write and before the submission
+receipt. The low-level `createEvent` command for resolved contacts also
+uses this hook. Keep the complete input in the create fingerprint.
+It skips replays and uses the private SQL operation to fill unanswered fields only.
+Keep budget, estimate and promise in the fingerprint and out of append history.
+Intake collects event notes alongside pricing. An appended inquiry keeps
+its own notes in staff history and leaves the original event notes alone.
+After creation only the separate notes editor can change saved notes.
+Use `editPricing` for deliberate replacements. POST budget, estimate and next promise with
+`eventId` and `revision` to `/api/crm/events/pricing`. Explicit null clears
+an answer. A changed edit increments the revision once and records the actor
+and changed keys. A stale editor must compare against the saved values
+before replacing them.
+
+### Quote options
+
+A plain estimate may stand alone. The first option becomes current unless
+there is an existing estimate. Later alternatives require an explicit choice.
+Intake and saved pricing submit `quotes` with the chosen option ID and
+the complete current terms of each package. The inquiry hook adds these
+before filling any unanswered pricing fields and skips replays. A matched
+inquiry preserves an existing offer. Saved edits lock the parent and check
+its revision before appending only changed terms. Selection alone reuses
+an existing version. A saved edit names the option continuing a plain estimate
+with `estimate_option_id`. Without that reference the old amount stays in its
+own package, regardless of option order. The editor starts each revision with
+a blank staff note and keeps the previous note on its original version.
+Extras are an ordered JSON array within each version
+because they have no independent lifecycle. Neither optional prices, GST
+nor a refundable deposit are added to the quoted amount.
+
+For external sharing, call `readCurrentOffer(db, eventId)` from
+`quotes.server.ts` inside the approved staff transaction after locking the
+event and checking its revision. Copy the result at send time. A plain
+estimate has no version ID. No offer returns null. Budget, staff notes,
+revision commentary and promises stay out of the snapshot.
 
 ### Authority and concurrency
 
@@ -161,6 +233,127 @@ rechecks outstanding work after the competing transaction commits. Every
 future change affecting this invariant must lock the same parent first.
 Deferred constraint triggers check final membership, primary, function and
 work counts. No external effects occur during save.
+
+
+### Contact changes
+
+Use `changeContact(token, command)` through POST `/api/crm/contacts`. A saved
+contact key is the event membership ID. A person ID alone cannot select a
+contact for an edit, reminder or removal. The mobile editor uses the same
+fields for a draft and a saved contact. Calls open a separate E.164 dialer
+link and have no write side effects.
+
+- Add checks the normalized number under the same ordered transaction locks
+  as inquiry matching (hash seed 6). If there are candidates, the response
+  lists their IDs and names without changing the event. Return the reviewed
+  list and choose one ID or explicitly send null for a different person.
+  Changed candidates require another review. Reuse never edits the person.
+- Edit applies to one event. When correcting a shared name or number, keep
+  the other events on the original person and keep this event's membership
+  ID stable. A primary change preserves the previous member and every
+  reminder recipient. A corrected number can belong to someone else. It
+  never silently links to them. Use Add and confirm to reuse another identity.
+  The older primary-only HTTP section command also calls change_contact with
+  the primary guard enabled. New screens use the contact command directly.
+- Unlink rejects the primary. Supply a new same-event recipient for each
+  outstanding reminder addressed to the departing contact. Their IDs must
+  match the complete set under the parent lock. The transfer and removal
+  commit together. Keep completed work unchanged. For a former recipient,
+  join its original recipient_contact_id to the contact_id in the event's
+  contact_unlinked history details. The before field retains the membership
+  including person ID and role, and moves records each replacement. Read name
+  and before_phone_e164 from this entry for the identity at removal. A later
+  change to a remaining event can correct the person record in place. Do not
+  infer the number at the time of a call from the current phone.
+- The event read compares embedded contacts and reminders with their counts.
+  It retrieves any missing pages at the original revision. Do not submit a
+  transfer plan using a partial read or mixed revisions.
+- Each change checks event revision, increments it once and adds activity
+  with the verified staff actor. A lost-response retry cannot duplicate an
+  addition. On a stale response, retain the draft until staff reload and
+  inspect the current event.
+
+### Event activity and private notes
+
+Each writer inserts one `crm_event_history` row for its decision in the same
+transaction. Use the affected event, the current verified staff ID and the
+database default for `occurred_at`. Serialize changes under the event lock.
+For edits include the resulting revision and snapshot the values needed to
+explain the change later. Use stable IDs for the specific records involved.
+The [activity presenter](../../spa/src/utils/lib/crm/activity.ts) reads these
+details in ascending `occurred_at, id` order and shows India time. Extend the
+presenter and its tests alongside new writers. Unknown fields stay private.
+
+| Kind | Details used in Progress updates |
+|---|---|
+| created, notes_edited, inquiry_edited, contact_edited, inquiry_added | Actor and time are on the history row. |
+| quote_edited | Changed version IDs, current and prior selections, amounts, changed pricing keys and event revision. Matched additions identify the incoming version IDs without private terms. |
+| contact_added, contact_unlinked, primary change | Name at the time of the change and count of moved follow-ups when applicable. Never display raw phone snapshots or transfer IDs. |
+| pricing_edited | Changed field names only. Keep amounts, promises and notes in their own sections. |
+| function_added, function_edited, function_deleted, function_restored | function_id, name |
+| follow_up_added, follow_up_edited, follow_up_assigned, follow_up_rescheduled, follow_up_completed | follow_up_id, work, before and after for edits, next_id and next for a replacement |
+| follow_ups_closed | follow_up_ids, stage |
+| owner_changed | owner_staff_id |
+| visit_scheduled, visit_rescheduled | appointment_id, scheduled_at, previous_scheduled_at, note |
+| visits_closed | appointment_ids, stage |
+| visit_logged, visit_completed | visit_id, number, visited_at, note |
+| quote_sent, quote_declined | quote_id, amount_paise, terms as display text, reason, note |
+| stage_changed | stage, reason, note |
+| progress_note | body, request_id for standalone submissions |
+
+The history insert trigger captures the action, recipient name, assignee ID
+and due time in `work` and `next` before a later edit can change them. Earlier
+ID-only rows label any live reminder details as current. The paged
+`readHistory` query runs separately from ordinary event details.
+
+`POST /api/crm/progress` accepts only event_id, request_id and body. The staff
+member's request UUID identifies one attempt across retries. Reusing it with
+different text or another event returns CR002. Submitting the same words
+intentionally uses a fresh ID. Notes only append to history. They leave the
+editable fields and revision unchanged.
+
+On intake, keep optional `progress_note` separate from event notes and from
+sales terms. Include it in the enclosing submission fingerprint. Call
+`saveIntakeProgress(db, saved, event.progress_note)` inside the existing
+transaction after applying pricing and before recording the receipt. Skip replays. Never copy the note into
+an inquiry snapshot, Booking summary, external message or customer response.
+
+### Individual functions
+
+Intake keeps the whole keyed function in its draft until the event is saved.
+Use the stable key for editing. Use the ordered view for numbering only.
+Known dates sort first, with start time and insertion order breaking ties.
+A saved row's position is its insertion order and may have gaps.
+
+For a saved event, POST one change to `/api/crm/functions` with the staff
+bearer token, eventId, revision and action. Add takes a value. Edit takes a
+functionId and the six schedule fields, including nulls for cleared answers.
+The editor also sends a complete `choices` object. An older client can omit
+that object to keep the saved choices unchanged. Delete and restore take only the functionId alongside the event
+target and action. Use the returned revision for Undo. A stale revision
+requires reloading the event, including after an ambiguous network failure.
+Never retry an add with a newer revision without checking the saved list.
+
+The private operation serializes on the event and changes one function,
+the event audit fields and history together. The last saved function cannot
+be removed. Draft Undo reinstates the same object. Saved Undo offers five
+seconds after confirmation and restores the original UUID and position from
+a private snapshot. Only the deleting actor at that revision can restore it.
+The server allows a minute for delivery and refresh. Expired snapshots are
+ineligible and cleared on subsequent removals. History keeps the function
+ID, name and revision. The private `change_function_with_choices` operation
+locks the event before saving choices into the same private Undo record.
+It reads that snapshot before restore consumes it. It writes choices back
+only if the actor, revision, ID and deadline checks succeed. The original
+`change_function` signature routes through the same operation for older servers.
+`change_function_schedule` is internal to that operation. Preserve Booking
+references independently of any change to a function.
+
+The snapshot stores the composite row type of `crm_functions`. Keep
+per-function choices in child tables keyed by the function UUID. If changing
+the parent column types, migrate the private snapshot representation first.
+The early last-function check gives direct callers an immediate error. The
+deferred event constraint remains the final safeguard for all writers.
 
 ### Recording an external quote
 

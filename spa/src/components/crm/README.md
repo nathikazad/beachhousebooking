@@ -13,7 +13,8 @@ staff tree. Never put a customer, phone, notes or a token into the URL.
 - Today lives at `/crm`, Events at `/crm/events` and one event at
   `/crm/event?id=<uuid>`. Use normal document links between Booking and CRM
   so each gets its own service worker and manifest. Inside CRM use Next links.
-- Replace the manual checklist in `Workspace.tsx` when BH-2 adds `/crm/new`.
+- Enter details opens `/crm/new`. Intake keeps its draft inside the staff gate.
+  Submit the same command on an uncertain retry. A confirmed save returns to Events.
   Scanning, filters, full record and follow-up actions have separate owners.
 - Use the CRM client for RLS reads. Pass its current access token as a bearer
   to same-origin POST commands. Server operations such as `editNotes` verify

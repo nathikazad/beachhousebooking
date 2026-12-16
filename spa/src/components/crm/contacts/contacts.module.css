@@ -1,0 +1,77 @@
+.screen {
+  margin: auto;
+  padding: 0;
+  width: min(100%, 560px);
+  max-width: 100%;
+  max-height: 100dvh;
+  background: var(--crm-paper);
+  color: var(--crm-ink);
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.screen::backdrop {
+  background: var(--crm-backdrop);
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--crm-gap);
+  min-width: 0;
+}
+.row + .row {
+  border-top: 1px solid var(--crm-border);
+}
+.list .row > div {
+  min-height: 72px;
+  gap: var(--crm-gap);
+}
+.row > div > span:first-child {
+  background: #e4f4ed;
+  color: #166954;
+}
+.row:nth-child(3n) > div > span:first-child {
+  background: #fff1d5;
+  color: #905812;
+}
+.badge {
+  display: inline-block;
+  background: var(--crm-tint);
+  color: var(--crm-active);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 560;
+  padding: 3px 6px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.call {
+  display: grid;
+  place-items: center;
+  height: var(--crm-target);
+  width: var(--crm-target);
+  color: var(--crm-active);
+  border-radius: 50%;
+}
+.call:active {
+  background: var(--crm-tint);
+}
+.call:focus-visible {
+  outline: 2px solid var(--crm-active);
+}
+.call svg {
+  width: var(--crm-icon-sm);
+  height: var(--crm-icon-sm);
+}
+.error {
+  color: var(--crm-danger);
+  font-size: 14px;
+  margin-bottom: var(--crm-sm);
+}
+.center {
+  text-align: center;
+}

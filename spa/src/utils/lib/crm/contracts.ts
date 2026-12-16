@@ -1,3 +1,5 @@
+import { currentOption, quotesSchema } from "./quotes";
+import { optionalChoices } from "./functionChoices";
 import { parsePhoneNumberFromString } from "libphonenumber-js/core";
 import metadata from "libphonenumber-js/metadata.max.json";
 import moment from "moment-timezone";
@@ -16,7 +18,9 @@ import {
 
 export const CHANNELS = ["call", "whatsapp", "walk_in", "other"] as const;
 export const ACTIONS = ["call", "send_quote", "visit", "other"] as const;
-export const STAGES = ["new_inquiry", "quote_sent", "lost", "converted"] as const;
+export const OPEN_STAGES = ["new_inquiry", "quote_sent"] as const;
+export const STAGES = [...OPEN_STAGES, "lost", "converted"] as const;
+export const isOpenStage = (stage: string) => OPEN_STAGES.some((value) => value === stage);
 
 export class CrmInputError extends Error {
   readonly code = "invalid_input";
@@ -66,7 +70,8 @@ const key = string().trim().required();
 const text = string().transform((value) => value?.trim() || null);
 const label = text.matches(/\S/).required();
 const optional = text.nullable();
-const isDate = (value: string) => moment.utc(value, "YYYY-MM-DD", true).isValid();
+const isDate = (value: string) =>
+  !value.startsWith("0000-") && moment.utc(value, "YYYY-MM-DD", true).isValid();
 const date = optional.test("date", "Invalid date", (value) => !value?.trim() || isDate(value));
 const time = optional
   .matches(/^(?:([01]\d|2[0-3]):[0-5]\d(:00)?|\s*)$/)
@@ -112,32 +117,148 @@ export const replacementSchema = object({
   .required();
 export type Replacement = InferType<typeof replacementSchema>;
 
+// UTF-16 code units, matching textarea maxLength. SQL also caps characters.
+export const PROGRESS_LIMIT = 2000;
+const visibleText = new RegExp("[^\\s\\p{C}\\p{M}\\u2800]", "u");
+export const hasProgressText = (value: string) => visibleText.test(value);
+const progress = text.max(PROGRESS_LIMIT).matches(/^[^\u0000]*$/);
+const progressSchema = object({
+  event_id: id,
+  request_id: id,
+  body: progress.required().test("visible", "Write an update", hasProgressText),
+})
+  .noUnknown()
+  .required();
+
+const paise = number().integer().min(0).max(Number.MAX_SAFE_INTEGER).nullable();
+const pricing = {
+  quotes: quotesSchema,
+  budget_paise: paise,
+  estimate_paise: paise,
+  next_promise: optional,
+  notes: optional,
+};
+
+const pricingEdit = object({
+  estimate_option_id: id.lowercase().optional(),
+  quotes: quotesSchema,
+  eventId: id,
+  revision: number().integer().positive().max(2147483647).required(),
+  budget_paise: pricing.budget_paise.defined(),
+  estimate_paise: pricing.estimate_paise,
+  next_promise: pricing.next_promise.defined(),
+})
+  .noUnknown()
+  .required();
+
+export type ProgressCommand = InferType<typeof progressSchema>;
+export function parseProgress(input: unknown): ProgressCommand {
+  return validate(progressSchema, input);
+}
+
+// A package determines its own estimate on both intake and saved edits.
+function checkedEstimate({ quotes, estimate_paise }: Pick<CreateEvent, "quotes" | "estimate_paise">) {
+  if (!quotes) {
+    if (estimate_paise === undefined) throw new CrmInputError("estimate_paise");
+    return estimate_paise;
+  }
+  const amount = currentOption(quotes).amount_paise;
+  if (estimate_paise != null && estimate_paise !== amount) throw new CrmInputError("estimate_paise");
+  return amount;
+}
+
+export function parsePricingEdit(input: unknown) {
+  const edit = validate(pricingEdit, input);
+  if (
+    edit.estimate_option_id &&
+    !edit.quotes?.options.some((item) => item.option_id === edit.estimate_option_id)
+  )
+    throw new CrmInputError("estimate_option_id");
+  return { ...edit, estimate_paise: checkedEstimate(edit) };
+}
+
+const functionFields = {
+  name: label,
+  event_date: date,
+  start_time: time,
+  end_time: time,
+  guest_count: number().integer().min(0).max(2147483647).nullable(),
+  notes: optional,
+};
+const functionSchema = object({ ...functionFields, choices: optionalChoices }).noUnknown().required();
+
+export type FunctionInput = InferType<typeof functionSchema>;
+
+export function parseFunction(input: unknown): FunctionInput {
+  return validate(functionSchema, input);
+}
+
+const editTarget = {
+  eventId: id,
+  revision: number().integer().positive().max(2147483647).required(),
+};
+
+const functionChanges = {
+  add: object({ ...editTarget, action: mixed<"add">().oneOf(["add"]).required(), value: functionSchema })
+    .noUnknown()
+    .required(),
+  edit: object({
+    ...editTarget,
+    action: mixed<"edit">().oneOf(["edit"]).required(),
+    functionId: id,
+    value: functionSchema,
+  })
+    .noUnknown()
+    .required(),
+  delete: object({ ...editTarget, action: mixed<"delete">().oneOf(["delete"]).required(), functionId: id })
+    .noUnknown()
+    .required(),
+  restore: object({ ...editTarget, action: mixed<"restore">().oneOf(["restore"]).required(), functionId: id })
+    .noUnknown()
+    .required(),
+};
+
+export type FunctionChange = InferType<(typeof functionChanges)[keyof typeof functionChanges]>;
+
+export function parseFunctionChange(input: unknown): FunctionChange {
+  if (!input || typeof input !== "object" || !("action" in input)) throw new CrmInputError("action");
+  const { action } = input;
+  if (action !== "add" && action !== "edit" && action !== "delete" && action !== "restore") {
+    throw new CrmInputError("action");
+  }
+  const command = validate(functionChanges[action], input);
+  // An omitted field in a replacement must not silently erase a saved answer.
+  if (command.action === "edit") {
+    for (const key of Object.keys(functionFields)) {
+      if (!Object.hasOwn(command.value, key)) throw new CrmInputError("value." + key);
+    }
+  }
+  return command;
+}
+
+const receivedOn = string().required().test("date", "Invalid date", isDate);
+const channel = mixed<(typeof CHANNELS)[number]>().oneOf(CHANNELS).required();
+
+const pageVersion = number().integer().positive().max(2147483647);
+const photoSelection = object({ draft_id: id, front: pageVersion, back: pageVersion })
+  .noUnknown()
+  .test("page", "Select a page", (v) => !v || !!(v.front || v.back))
+  .default(undefined)
+  .optional();
+
 const createSchema = object({
+  photos: photoSelection,
   request_id: id,
   owner_staff_id: id,
-  received_on: string().required().test("date", "Invalid date", isDate),
-  channel: mixed<(typeof CHANNELS)[number]>().oneOf(CHANNELS).required(),
+  received_on: receivedOn,
+  channel,
   referral_source: optional,
   form_number: optional,
   bride_name: optional,
-  notes: optional,
-  budget_paise: number().integer().min(0).max(Number.MAX_SAFE_INTEGER).nullable(),
+  ...pricing,
+  progress_note: progress.nullable().transform((value) => (value && hasProgressText(value) ? value : null)),
   contacts: array().of(contact).min(1).required(),
-  functions: array()
-    .of(
-      object({
-        name: label,
-        event_date: date,
-        start_time: time,
-        end_time: time,
-        guest_count: number().integer().min(0).max(2147483647).nullable(),
-        notes: optional,
-      })
-        .noUnknown()
-        .required(),
-    )
-    .min(1)
-    .required(),
+  functions: array().of(functionSchema).min(1).required(),
   follow_ups: array()
     .of(
       object({ ...reminder, recipient_key: key })
@@ -159,7 +280,8 @@ export type CreateEvent = Omit<InferType<typeof createSchema>, "contacts"> & {
 export type SaveResult = { event_id: string; replayed: boolean };
 
 export function parseEvent(input: unknown): CreateEvent {
-  const event = validate(createSchema, input);
+  let event = validate(createSchema, input);
+  if (event.quotes) event = { ...event, estimate_paise: checkedEstimate(event) };
   const keys = new Set<string>();
   const people = new Set<string>();
   const contacts = event.contacts.map((contact, index): Contact => {
@@ -182,8 +304,7 @@ export function parseEvent(input: unknown): CreateEvent {
 }
 
 const notesSchema = object({
-  eventId: id,
-  revision: number().integer().positive().max(2147483647).required(),
+  ...editTarget,
   notes: label.nullable(),
 }).required();
 
@@ -201,16 +322,116 @@ export function parseCompletion(eventId: unknown, workId: unknown, next?: unknow
   return validate(completionSchema, { eventId, workId, next: next ?? null });
 }
 
-const quoteTarget = {
-  eventId: id,
+// Edits replace one complete section. Missing keys cannot silently erase data.
+export const contactFields = {
+  full_name: label,
+  phone: string().required(),
+  relationship: optional.defined(),
+  responsibilities: optional.defined(),
+};
+const contactEdit = object({
+  ...editTarget,
+  section: mixed<"contact">().oneOf(["contact"]).required(),
+  child_id: id,
+  ...contactFields,
+})
+  .noUnknown()
+  .required();
+const inquiryEdit = object({
+  ...editTarget,
+  section: mixed<"inquiry">().oneOf(["inquiry"]).required(),
+  received_on: receivedOn,
+  channel,
+  referral_source: optional.defined(),
+  form_number: optional.defined(),
+  bride_name: optional.defined(),
+})
+  .noUnknown()
+  .required();
+const functionEdit = object({
+  ...editTarget,
+  section: mixed<"function">().oneOf(["function"]).required(),
+  child_id: id,
+  name: functionFields.name,
+  event_date: functionFields.event_date.defined(),
+  start_time: functionFields.start_time.defined(),
+  end_time: functionFields.end_time.defined(),
+  guest_count: functionFields.guest_count.defined(),
+  notes: functionFields.notes.defined(),
+})
+  .noUnknown()
+  .required();
+
+export function parseSectionEdit(input: unknown) {
+  if (!input || typeof input !== "object" || !("section" in input)) throw new CrmInputError("section");
+  switch (input.section) {
+    case "contact": {
+      const edit = validate(contactEdit, input);
+      return { ...edit, phone: normalizePhone(edit.phone) };
+    }
+    case "function":
+      return validate(functionEdit, input);
+    case "inquiry":
+      return validate(inquiryEdit, input);
+    default:
+      throw new CrmInputError("section");
+  }
+}
+
+export type SectionEdit = ReturnType<typeof parseSectionEdit>;
+
+const change = {
+  event_id: id,
+  request_id: id,
   revision: number().integer().positive().max(2147483647).required(),
 };
+const changes = {
+  add: object({
+    ...change,
+    operation: mixed<"add">().oneOf(["add"]).required(),
+    item: replacementSchema,
+  })
+    .noUnknown()
+    .required(),
+  edit: object({
+    ...change,
+    operation: mixed<"edit">().oneOf(["edit"]).required(),
+    work_id: id,
+    item: replacementSchema,
+  })
+    .noUnknown()
+    .required(),
+  complete: object({
+    ...change,
+    operation: mixed<"complete">().oneOf(["complete"]).required(),
+    work_id: id,
+    item: replacementSchema.nullable().defined(),
+  })
+    .noUnknown()
+    .required(),
+};
+
+export function parseFollowUpChange(input: unknown) {
+  if (!input || typeof input !== "object" || !("operation" in input)) throw new CrmInputError("operation");
+  switch (input.operation) {
+    case "add":
+      return validate(changes.add, input);
+    case "edit":
+      return validate(changes.edit, input);
+    case "complete":
+      return validate(changes.complete, input);
+    default:
+      throw new CrmInputError("operation");
+  }
+}
+export type FollowUpChange = ReturnType<typeof parseFollowUpChange>;
+
 const previewQuote = object({
-  ...quoteTarget,
+  ...editTarget,
   mode: mixed<"preview">().oneOf(["preview"]).required(),
 }).noUnknown().required();
 const confirmQuote = object({
-  ...quoteTarget,
+  ...editTarget,
   mode: mixed<"confirm">().oneOf(["confirm"]).required(),
   request_id: id,
   fingerprint: string().length(64).matches(/^[a-f0-9]+$/).required(),

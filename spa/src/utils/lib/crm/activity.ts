@@ -1,0 +1,221 @@
+import moment from "moment-timezone";
+import { actionLabel, stageLabel } from "./labels";
+import type { EventRecord } from "./reads";
+import type { CrmRows } from "./database.types";
+
+type History = CrmRows["crm_event_history"];
+type Context = {
+  contacts: Pick<EventRecord["contacts"][number], "id" | "person">[];
+  follow_ups: Pick<
+    EventRecord["follow_ups"][number],
+    "id" | "action" | "recipient_contact_id" | "assignee_staff_id" | "due_at"
+  >[];
+};
+type Detail = Record<string, unknown>;
+export type Activity = {
+  id: string;
+  actor: string;
+  at: string;
+  time: string;
+  day: string;
+  content:
+    | { type: "note"; body: string }
+    | { type: "change"; title: string; description: string; visit: boolean };
+};
+
+const local = (time: string) => moment.parseZone(time, moment.ISO_8601, true).tz("Asia/Kolkata");
+const fields = (input: unknown): Detail =>
+  input && typeof input === "object" && !Array.isArray(input) ? (input as Detail) : {};
+const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+const join = (...parts: string[]) => parts.filter(Boolean).join(" · ");
+function pricingChanges(value: unknown) {
+  const changed = Array.isArray(value) ? value : [];
+  return join(
+    changed.includes("budget_paise") ? "Customer budget" : "",
+    changed.includes("estimate_paise") ? "Estimate" : "",
+    changed.includes("next_promise") ? "Next step" : "",
+  );
+}
+const when = (value: unknown) => {
+  const date = local(text(value));
+  return date.isValid() ? date.format("D MMM YYYY, h:mm a") : "";
+};
+const money = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  minimumFractionDigits: 0,
+});
+
+// Rows arrive in database order (occurred_at, id). Keep microsecond precision
+// by using that order directly, even if displayed times share a minute.
+export function presentActivity(
+  event: Context,
+  history: History[],
+  names: ReadonlyMap<string, string>,
+): Activity[] {
+  const work = new Map(event.follow_ups.map((f) => [f.id, f]));
+  function reminder(value: unknown, snapshot?: unknown) {
+    const id = text(value);
+    if (!id) return "";
+    // Older entries have only a link. Mark live details as current and do
+    // not infer a past recipient from a contact that can since have changed.
+    const row = snapshot ? fields(snapshot) : work.get(id);
+    const assignee = names.get(text(row?.assignee_staff_id));
+    const due = when(row?.due_at);
+    return join(
+      row && !snapshot ? "Current details" : "",
+      actionLabel(text(row?.action)) || "Follow-up",
+      text(fields(snapshot).recipient_name),
+      due ? "Due " + due : "",
+      assignee ? "Assigned to " + assignee : "",
+      "#" + id.slice(-8),
+    );
+  }
+
+  function describe(row: History, actor: string): Activity["content"] {
+    const d = fields(row.details);
+    const change = (title: string, description: string, visit = false) =>
+      ({ type: "change", title, description, visit }) as const;
+    const decision = join(text(d.reason), text(d.note));
+    switch (row.kind) {
+      case "created":
+        return change("Event created", actor + " created this event.");
+      case "notes_edited":
+        return change("Event notes", actor + " edited the event notes.");
+      case "quote_edited": {
+        const count = Array.isArray(d.version_ids) ? d.version_ids.length : 0;
+        if (d.source === "inquiry" && count) {
+          const options = count === 1 ? "1 option" : count + " options";
+          return change("Quote updated", join(actor, options + " added from inquiry"));
+        }
+        const current = text(d.current_version_id);
+        const changes = join(
+          count ? (count === 1 ? "1 new version" : count + " new versions") : "",
+          current && current !== text(d.previous_version_id) ? "Current quote changed" : "",
+          pricingChanges(d.fields),
+        );
+        return change("Quote updated", changes ? join(actor, changes) : actor + " updated the event pricing.");
+      }
+      case "pricing_edited":
+        return change("Pricing updated", join(actor, pricingChanges(d.fields)));
+      case "contact_added":
+        return change("Contact added", join(actor, text(d.full_name)));
+      case "contact_edited":
+        if (text(d.former_primary_id))
+          return change("Primary contact changed", join(actor, text(d.full_name)));
+        return change("Contact edited", actor + " updated the contact details.");
+      case "contact_unlinked": {
+        const count = Array.isArray(d.moves) ? d.moves.length : 0;
+        return change(
+          "Contact removed",
+          join(
+            actor,
+            text(d.name),
+            count ? count + (count === 1 ? " follow-up moved" : " follow-ups moved") : "",
+          ),
+        );
+      }
+      case "inquiry_edited":
+        return change("Inquiry edited", actor + " updated the inquiry details.");
+      case "photos_attached":
+        return change("Original photos", actor + " attached a paper form.");
+      case "inquiry_added":
+        return change("Inquiry added", actor + " added another inquiry.");
+      case "function_added":
+      case "function_edited":
+      case "function_deleted":
+      case "function_restored":
+        return change("Function " + row.kind.slice(9), join(actor, text(d.name)));
+      case "progress_note":
+        if (text(d.body)) return { type: "note", body: text(d.body) };
+        return change("Update unavailable", actor);
+      case "follow_up_added":
+      case "follow_up_rescheduled":
+      case "follow_up_edited":
+      case "follow_up_assigned":
+      case "follow_up_completed": {
+        const next = reminder(d.next_id, d.next);
+        const assigned = names.get(text(d.assignee_staff_id));
+        const task = reminder(d.follow_up_id, d.work ?? d.after);
+        return change(
+          "Follow-up " + row.kind.slice(10),
+          join(
+            actor,
+            assigned && !d.work && !d.after ? "Assigned to " + assigned : "",
+            task,
+            next ? "Next — " + next : "",
+          ),
+        );
+      }
+      case "follow_ups_closed": {
+        const count = Array.isArray(d.follow_up_ids) ? d.follow_up_ids.length : 0;
+        return change(
+          "Follow-ups closed",
+          join(actor, count ? String(count) + " closed" : "", stageLabel(text(d.stage))),
+        );
+      }
+      case "owner_changed": {
+        const owner = names.get(text(d.owner_staff_id));
+        return change("Owner changed", owner ? actor + " assigned this event to " + owner + "." : actor);
+      }
+      case "visit_scheduled":
+      case "visit_rescheduled": {
+        const previous = when(d.previous_scheduled_at);
+        return change(
+          row.kind === "visit_scheduled" ? "Visit scheduled" : "Visit rescheduled",
+          join(actor, previous ? "From " + previous : "", when(d.scheduled_at), text(d.note)),
+          true,
+        );
+      }
+      case "visits_closed": {
+        const count = Array.isArray(d.appointment_ids) ? d.appointment_ids.length : 0;
+        return change(
+          "Visits closed",
+          join(actor, count ? String(count) + " closed" : "", stageLabel(text(d.stage))),
+          true,
+        );
+      }
+      case "visit_logged":
+      case "visit_completed": {
+        const number = typeof d.number === "number" ? " " + d.number : "";
+        return change(
+          "Site visit" + number,
+          join(
+            actor + (row.kind === "visit_logged" ? " logged a visit." : " marked the visit complete."),
+            when(d.visited_at),
+            text(d.note),
+          ),
+          true,
+        );
+      }
+      case "quote_sent":
+      case "quote_declined": {
+        const amount =
+          typeof d.amount_paise === "number" && Number.isSafeInteger(d.amount_paise)
+            ? money.format(d.amount_paise / 100)
+            : "";
+        return change(
+          row.kind === "quote_sent" ? "Quote sent" : "Quote declined",
+          join(actor, amount, text(d.terms), decision),
+        );
+      }
+      case "stage_changed":
+        return change("Stage changed", join(actor, stageLabel(text(d.stage)), decision));
+      default:
+        return change("Event updated", actor);
+    }
+  }
+
+  return history.map((row) => {
+    const at = local(row.occurred_at);
+    const actor = names.get(row.actor_staff_id) ?? "Staff member";
+    return {
+      id: row.id,
+      actor,
+      at: row.occurred_at,
+      day: at.format("ddd, D MMM YYYY"),
+      time: at.format("h:mm a"),
+      content: describe(row, actor),
+    };
+  });
+}
