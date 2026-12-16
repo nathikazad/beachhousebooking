@@ -1,3 +1,4 @@
+import { optionalChoices } from "./functionChoices";
 import { parsePhoneNumberFromString } from "libphonenumber-js/core";
 import metadata from "libphonenumber-js/metadata.max.json";
 import moment from "moment-timezone";
@@ -163,7 +164,7 @@ const functionFields = {
   guest_count: number().integer().min(0).max(2147483647).nullable(),
   notes: optional,
 };
-const functionSchema = object(functionFields).noUnknown().required();
+const functionSchema = object({ ...functionFields, choices: optionalChoices }).noUnknown().required();
 
 export type FunctionInput = InferType<typeof functionSchema>;
 
@@ -300,14 +301,17 @@ export function parseCompletion(eventId: unknown, workId: unknown, next?: unknow
 }
 
 // Edits replace one complete section. Missing keys cannot silently erase data.
-const contactEdit = object({
-  ...editTarget,
-  section: mixed<"contact">().oneOf(["contact"]).required(),
-  child_id: id,
+export const contactFields = {
   full_name: label,
   phone: string().required(),
   relationship: optional.defined(),
   responsibilities: optional.defined(),
+};
+const contactEdit = object({
+  ...editTarget,
+  section: mixed<"contact">().oneOf(["contact"]).required(),
+  child_id: id,
+  ...contactFields,
 })
   .noUnknown()
   .required();

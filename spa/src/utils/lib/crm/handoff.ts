@@ -2,9 +2,7 @@ import { formatRupees } from "./pricing";
 import { orderFunctions } from "./functions";
 import type { EventRecord } from "./reads";
 
-type HandoffFunction = EventRecord["functions"][number] & {
-  choices?: { venues: readonly string[] } | null;
-};
+type HandoffFunction = EventRecord["functions"][number];
 
 const singleLine = (value?: string) => value?.replace(/\s+/g, " ").trim() || "Unknown";
 

@@ -26,6 +26,7 @@ type Props = {
   value: ReviewData;
   actions?: Partial<Record<"contact" | "inquiry" | "budget", ReactNode>>;
   functions: ReactNode;
+  contacts?: ReactNode;
   services?: ReactNode;
   pricing?: ReactNode;
   nextSteps?: ReactNode;
@@ -33,33 +34,35 @@ type Props = {
 
 // The review and saved record use the same expanded sections. Each caller
 // supplies actions for the fields it can change and owns the edit session.
-export function RecordSections({ value, actions, functions, services, pricing, nextSteps }: Props) {
+export function RecordSections({ value, actions, contacts, functions, services, pricing, nextSteps }: Props) {
   return (
     <>
-      <ReviewSection title={"Contacts · " + value.contacts.length} action={actions?.contact}>
-        {value.contacts.map((c) => (
-          <PersonRow
-            key={c.key}
-            name={c.name}
-            initials={c.name
-              .trim()
-              .split(/\s+/)
-              .slice(0, 2)
-              .map((x) => Array.from(x)[0])
-              .join("")
-              .toUpperCase()}
-            detail={
-              <span>
-                {[c.is_primary && "Primary", c.relationship].filter(Boolean).join(" · ")}
-                {(c.is_primary || c.relationship) && " · "}
-                <span>{c.phone}</span>
-              </span>
-            }
-            caption={c.responsibilities}
-          />
-        ))}
-        {value.bride_name && <ReviewRow label="Bride" value={value.bride_name} />}
-      </ReviewSection>
+      {contacts ?? (
+        <ReviewSection title={"Contacts · " + value.contacts.length} action={actions?.contact}>
+          {value.contacts.map((c) => (
+            <PersonRow
+              key={c.key}
+              name={c.name}
+              initials={c.name
+                .trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((x) => Array.from(x)[0])
+                .join("")
+                .toUpperCase()}
+              detail={
+                <span>
+                  {[c.is_primary && "Primary", c.relationship].filter(Boolean).join(" · ")}
+                  {(c.is_primary || c.relationship) && " · "}
+                  <span>{c.phone}</span>
+                </span>
+              }
+              caption={c.responsibilities}
+            />
+          ))}
+          {value.bride_name && <ReviewRow label="Bride" value={value.bride_name} />}
+        </ReviewSection>
+      )}
       {functions}
       {services}
       {pricing ?? <PricingSummary title="Budget and quotes" value={value} action={actions?.budget} />}

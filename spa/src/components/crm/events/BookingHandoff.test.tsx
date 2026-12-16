@@ -2,6 +2,7 @@
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { functionChoices } from "../../../utils/lib/crm/functionChoices";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { stubDialog } from "../ui/stubDialog";
 import { BookingHandoff } from "./BookingHandoff";
@@ -21,10 +22,11 @@ const reception = {
   end_time: "23:30:00",
   guest_count: null,
   notes: null,
-  choices: { venues: ["Annex"] },
+  choices: { ...functionChoices(), function_id: "r", venues: ["Annex"], service_notes: "Private" },
 };
 const wedding = {
   id: "w",
+  choices: null,
   event_id: "event",
   position: 2,
   name: "Wedding",
@@ -206,7 +208,7 @@ it("flags updated function and customer details and discards the old amount each
   stubDialog();
   const { rerender } = render(<BookingHandoff {...props} />);
   fireEvent.click(screen.getByRole("checkbox", { name: /Reception/ }));
-  const moved = { ...reception, choices: { venues: ["Garden"] } };
+  const moved = { ...reception, choices: { ...reception.choices, venues: ["Meadow Lane"] } };
   const updated = { ...event, revision: 2, functions: [moved, wedding] };
   const renamed = { ...contact, person: { ...customer, full_name: "New name" } };
   for (const next of [updated, { ...updated, revision: 3, contacts: [renamed] }]) {
@@ -214,9 +216,46 @@ it("flags updated function and customer details and discards the old amount each
     expect(summary()).toContain("₹600");
     rerender(<BookingHandoff {...props} event={next} />);
     expect(screen.getByRole("alert").textContent).toContain("before copying");
-    expect(summary()).toContain("Venues: Garden");
+    expect(summary()).toContain("Venues: Meadow Lane");
     expect(summary()).not.toContain("₹");
   }
   expect(summary()).toContain("Customer: New name");
   expect(summary()).not.toContain("Demo");
+});
+
+it("rechecks agreement when the primary changes even if both customers share a phone", () => {
+  stubDialog();
+  const { rerender } = render(<BookingHandoff {...props} coveredFunctionIds={["w"]} />);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "1250" } });
+  const other = {
+    ...contact,
+    id: "other-contact",
+    person_id: "other",
+    person: { ...customer, id: "other", full_name: "Pat" },
+    responsibilities: "Private arrangements",
+    is_primary: false,
+  };
+  const revised = {
+    ...event,
+    revision: 2,
+    functions: [
+      { ...reception, choices: { ...reception.choices, service_notes: "Private change" } },
+      wedding,
+    ],
+    contacts: [contact, other],
+  };
+  rerender(<BookingHandoff {...props} coveredFunctionIds={["w"]} event={revised} />);
+  expect(summary()).toContain("₹1,250");
+  expect(summary()).not.toMatch(/Pat|Private|Wedding/);
+  const contacts = [
+    { ...contact, is_primary: false },
+    { ...other, is_primary: true },
+  ];
+  rerender(
+    <BookingHandoff {...props} coveredFunctionIds={["w"]} event={{ ...revised, revision: 3, contacts }} />,
+  );
+  expect(screen.getByRole("alert").textContent).toContain("before copying");
+  expect(summary()).toContain("Customer: Pat");
+  expect(summary()).toContain("Venues: Annex");
+  expect(summary()).not.toMatch(/Demo|Private|Wedding|₹/);
 });

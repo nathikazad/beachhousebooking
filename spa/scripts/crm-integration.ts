@@ -1,3 +1,5 @@
+import { testFunctionChoices } from "./crm-function-choices";
+import { contactChecks } from "./crm-contacts";
 import { photoIntegration } from "./crm-photos-integration";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import { checkProgress } from "./crm-progress";
@@ -157,7 +159,10 @@ async function contactRaces(
       async (holder) => {
         await holder.query("select id from crm_people where id=$1 for update nowait", [primary.person_id]);
         if (change === "phone") {
-          await holder.query("update crm_people set phone_e164=$1 where id=$2", [original, primary.person_id]);
+          await holder.query("update crm_people set phone_e164=$1 where id=$2", [
+            original,
+            primary.person_id,
+          ]);
         } else {
           await holder.query("update crm_event_contacts set person_id=$1 where id=$2", [
             samePhonePerson,
@@ -245,7 +250,10 @@ export async function integration(db: Client) {
   assert.equal(today[0].recipient.person.full_name, "Demo Bride");
   assert.equal(today[0].event.functions.length, 2);
   assert.deepEqual((await outsider.client.from("crm_events").select("id")).data, []);
-  assert.deepEqual(await listReminders(outsider.client, a.staff.id, new Date("2026-12-19T00:00:00+05:30")), []);
+  assert.deepEqual(
+    await listReminders(outsider.client, a.staff.id, new Date("2026-12-19T00:00:00+05:30")),
+    [],
+  );
   await assert.rejects(listTimeline(browser(), a.staff.id), { code: "42501" });
   await assert.rejects(editNotes("", id, 1, "Denied"), { code: "42501" });
   await assert.rejects(editNotes(outsider.token, id, 1, "Denied"), { code: "42501" });
@@ -424,6 +432,8 @@ export async function integration(db: Client) {
 
   await testFollowUps(db, race, a, b, outsider, input);
   await verifyMatches(a, b, outsider, a.staff.auth_user_id, input);
+  await testFunctionChoices(input, a, b, outsider, race);
+  await contactChecks(a.client, a.token, b.token, outsider.token, a.staff.id, a.staff.auth_user_id, race);
   await checkEventSearch(a.token, a.staff.id, b.client, b.staff.id, outsider.client, browser());
   await photoIntegration(db, input, a.token, b.token, outsider.token);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
@@ -471,7 +481,12 @@ export async function integration(db: Client) {
     code: "CR003",
   });
   await assert.rejects(
-    editSection(b.token, { ...contact, eventId: id, revision: ordered.revision, child_id: record.contacts[1].id }),
+    editSection(b.token, {
+      ...contact,
+      eventId: id,
+      revision: ordered.revision,
+      child_id: record.contacts[1].id,
+    }),
     { code: "CR003" },
   );
   assert.equal(await editSection(b.token, contact), 2);
@@ -501,7 +516,9 @@ export async function integration(db: Client) {
     bride_name: null,
   };
   await assert.rejects(
-    asStaff(a.token, (tx) => tx.query(sectionSql, [shared.id, 3, JSON.stringify({ ...inquiry, notes: null })])),
+    asStaff(a.token, (tx) =>
+      tx.query(sectionSql, [shared.id, 3, JSON.stringify({ ...inquiry, notes: null })]),
+    ),
     { code: "22023" },
   );
   const [edited, stale] = await race(

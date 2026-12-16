@@ -1,9 +1,9 @@
+import { dismissContactScreen } from "../contacts/controls";
 import React, { useEffect, useRef, useState } from "react";
 import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CrmInputError, PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import {
-  mobile,
   newIntake,
   toInquiryCommand,
   type InquiryCommand,
@@ -13,6 +13,7 @@ import { listActiveStaff } from "../../../utils/lib/crm/reads";
 import { Button, BottomSheet, Header, MobileLayout, StepProgress, TextAreaField, FormHint, TextAction } from "../ui";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
+import { validContact } from "../../../utils/lib/crm/contactDraft";
 import { IntakeCamera, PhotoStatus } from "../photos/IntakeCamera";
 import { usePhotos } from "../photos/usePhotos";
 import { ContactEditor } from "./ContactEditor";
@@ -154,8 +155,7 @@ export function Intake({
   function updateFunctions(functions: IntakeDraft["functions"]) {
     setDraft((current) => ({ ...current, functions }));
   }
-  const editing =
-    draft.contacts.find((c) => c.key === correction) ?? draft.contacts.find((c) => c.is_primary)!;
+  const editing = draft.contacts.find((c) => c.key === correction);
   const locked = pending || photos.discarding || submission.kind !== "editing";
   const pricing = pricingErrors(draft);
   const assigned = [
@@ -163,7 +163,7 @@ export function Intake({
     ...draft.follow_ups.map((f) => f.assignee_staff_id),
   ].every((id) => team.some((rep) => rep.id === id));
   const valid = {
-    contact: !!(editing.full_name.trim() && mobile(editing.phone) && draft.received_on),
+    contact: !!(draft.contacts.every(validContact) && draft.received_on),
     function: hasFunctions,
     budget: !pricing.budget && !pricing.estimate,
     review: hasFunctions,
@@ -214,7 +214,7 @@ export function Intake({
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       history.forward();
-      if (!dismissFunctionDialog()) back();
+      if (!dismissContactScreen() && !dismissFunctionDialog()) back();
       return false;
     });
     return () => {
@@ -345,7 +345,13 @@ export function Intake({
       ref={layout}
       header={
         <Header
-          title={correction ? "Check phone number" : titles[step]}
+          title={
+            correction
+              ? "Check phone number"
+              : step === "contact" && draft.contacts.length > 1
+                ? "Event contacts"
+                : titles[step]
+          }
           titleRef={title}
           onBack={locked ? undefined : back}
         />
@@ -449,7 +455,20 @@ export function Intake({
               <FollowUpForm
                 confirmed={confirmed}
                 value={draft}
-                onChange={setDraft}
+                onChange={(next) => {
+                  setDraft(next);
+                  if (
+                    next.contacts !== draft.contacts &&
+                    (next.contacts.length !== draft.contacts.length ||
+                      next.contacts.some((c, i) => {
+                        const old = draft.contacts[i];
+                        return c.key !== old.key || c.phone !== old.phone || c.full_name !== old.full_name;
+                      }))
+                  ) {
+                    go("review");
+                    setError("Contact added. Continue to check all numbers again.");
+                  }
+                }}
                 staff={staff}
                 team={team}
               />

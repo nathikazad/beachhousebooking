@@ -1,7 +1,9 @@
 import React from "react";
 import { channelLabels } from "../../../utils/lib/crm/labels";
-import { mobile, type IntakeDraft } from "../../../utils/lib/crm/intake";
-import { FormHint, SegmentedControl, TextField } from "../ui";
+import { EventContactsForm } from "../contacts";
+import { ContactFields } from "../contacts/controls";
+import { type IntakeDraft } from "../../../utils/lib/crm/intake";
+import { SegmentedControl, TextField } from "../ui";
 
 export function ContactEditor({
   contact,
@@ -9,55 +11,24 @@ export function ContactEditor({
   value,
   onChange,
 }: {
-  contact: IntakeDraft["contacts"][number];
+  contact?: IntakeDraft["contacts"][number];
   phoneRef: React.Ref<HTMLInputElement>;
   value: IntakeDraft;
   onChange: (next: IntakeDraft) => void;
 }) {
-  function update(field: "full_name" | "phone" | "relationship", text: string) {
-    onChange({
-      ...value,
-      contacts: value.contacts.map((person) => (person === contact ? { ...person, [field]: text } : person)),
-    });
-  }
+  if (contact)
+    return (
+      <ContactFields
+        value={contact}
+        phoneRef={phoneRef}
+        onChange={(next) =>
+          onChange({ ...value, contacts: value.contacts.map((c) => (c.key === next.key ? next : c)) })
+        }
+      />
+    );
   return (
     <>
-      <FormHint>Enter a name and valid mobile number to continue.</FormHint>
-      <TextField
-        label="Full name"
-        required
-        autoComplete="off"
-        placeholder="Enter a name"
-        value={contact.full_name}
-        onChange={(e) => update("full_name", e.target.value)}
-      />
-      <TextField
-        ref={phoneRef}
-        type="tel"
-        required
-        label="Mobile number"
-        autoComplete="off"
-        placeholder="10 digits or + country code"
-        error={
-          contact.phone && !mobile(contact.phone)
-            ? "Enter an Indian mobile or include the international country code."
-            : undefined
-        }
-        value={contact.phone}
-        onChange={(e) => update("phone", e.target.value)}
-      />
-      <TextField
-        label="Relationship to the couple"
-        list="relationships"
-        placeholder="Choose or enter if known"
-        value={contact.relationship}
-        onChange={(e) => update("relationship", e.target.value)}
-      />
-      <datalist id="relationships">
-        {["Bride", "Groom", "Parent", "Sibling", "Wedding planner", "Friend"].map((role) => (
-          <option key={role}>{role}</option>
-        ))}
-      </datalist>
+      <EventContactsForm value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
       <SegmentedControl
         label="How did they contact us?"
         value={value.channel}

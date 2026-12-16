@@ -16,7 +16,7 @@ import { stubDialog } from "../ui/stubDialog";
 import { DraftFunctions, SavedFunctions, type FunctionItem } from "./index";
 
 const wedding = { ...functionDraft(), name: "Wedding", guest_count: "120", event_date: "2027-02-14" };
-const sangeet = {
+const sangeet: FunctionItem = {
   ...functionDraft(),
   name: "Sangeet",
   guest_count: "100",
@@ -24,8 +24,7 @@ const sangeet = {
   event_date: "2027-02-13",
   start_time: "18:00",
   end_time: "22:00",
-  venueNames: ["Meadow Lane"],
-  serviceSummary: "DJ, kitchen and valet",
+  choices: { ...wedding.choices, venues: ["Meadow Lane"], dj: "yes", kitchen: "yes", valet: "yes" },
 };
 const haldi = { ...functionDraft(), name: "Haldi", guest_count: "0", event_date: "2027-02-12" };
 const initial = [wedding, sangeet, haldi];
@@ -209,6 +208,9 @@ it("locks a double tap to the opened revision, retains input on conflicts and cl
     value: { guest_count: 110 },
   });
   expect(screen.getByRole("alert").textContent).toContain("event changed");
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
+  await userEvent.setup().tab();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Reopen latest" }));
   expect((screen.getByLabelText("Guests") as HTMLInputElement).value).toBe("110");
   expect(screen.getByRole("button", { name: "Save changes" }).hasAttribute("disabled")).toBe(true);
   expect(screen.getByRole("button", { name: "Delete" }).hasAttribute("disabled")).toBe(true);
@@ -377,6 +379,36 @@ it("closes a normalized no-op without posting or refreshing", async () => {
   expect(refresh).not.toHaveBeenCalled();
 });
 
+it("clears one saved answer to Not asked by keyboard and preserves the rest of the edit", async () => {
+  const user = userEvent.setup();
+  const fetch = vi.fn().mockResolvedValue(success(7));
+  vi.stubGlobal("fetch", fetch);
+  render(saved());
+  edit();
+  change("Guests", "103");
+  change("Service notes · Optional", "Sound check");
+  const dj = within(screen.getByRole("group", { name: "DJ" }));
+  const yes = dj.getByRole("radio", { name: "Yes", checked: true });
+  yes.focus();
+  await user.tab();
+  expect(document.activeElement).toBe(dj.getByRole("button", { name: "Clear DJ answer" }));
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(yes);
+  expect(dj.queryByRole("button")).toBeNull();
+  expect(dj.queryByRole("radio", { checked: true })).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+  await submitEdit();
+  expect(parseFunctionChange(JSON.parse(fetch.mock.calls[0][1].body))).toMatchObject({
+    action: "edit",
+    functionId: sangeet.key,
+    value: {
+      guest_count: 103,
+      notes: sangeet.notes,
+      choices: { ...sangeet.choices, dj: null, service_notes: "Sound check" },
+    },
+  });
+});
+
 it("posts complete replacements including clears, and adds without a client-generated ID", async () => {
   const fetch = vi.fn().mockResolvedValueOnce(success(7)).mockResolvedValueOnce(success(8));
   vi.stubGlobal("fetch", fetch);
@@ -392,7 +424,7 @@ it("posts complete replacements including clears, and adds without a client-gene
     revision: 6,
     eventId: event.id,
     functionId: sangeet.key,
-    value: { name: "Sangeet", ...cleared },
+    value: { name: "Sangeet", ...cleared, choices: sangeet.choices },
   });
   rerender(saved({ ...event, revision: 7 }));
   click("Add function");
@@ -405,7 +437,7 @@ it("posts complete replacements including clears, and adds without a client-gene
     action: "add",
     revision: 7,
     eventId: event.id,
-    value: { ...cleared, name: "Dinner", guest_count: 0 },
+    value: { ...cleared, name: "Dinner", guest_count: 0, choices: functionDraft().choices },
   });
 });
 
@@ -463,6 +495,8 @@ it("bounds a stalled POST, retains the draft and requires a read before another 
   });
   expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
   expect(screen.getByRole("alert").textContent).toContain("Couldn’t confirm");
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
+  expect(within(screen.getByRole("alert")).getByRole("button", { name: "Reload event" })).toBeTruthy();
   expect(screen.getByDisplayValue("99")).toBeTruthy();
   click("Back");
   expect(screen.getByRole("button", { name: "Add function" }).hasAttribute("disabled")).toBe(true);
@@ -588,3 +622,45 @@ it.each(["timeout", "staff change"])(
     expect(fetch).not.toHaveBeenCalled();
   },
 );
+
+it("cancels unsaved choices and keeps notes and sibling functions through Done and Undo", async () => {
+  const changed = vi.fn();
+  render(<Draft onChange={changed} />);
+  edit();
+  fireEvent.click(screen.getByLabelText("Annex"));
+  change("Service notes · Optional", "Sound check");
+  await act(async () => {
+    click("Done");
+  });
+  const updated = changed.mock.lastCall?.[0][1];
+  expect(changed).toHaveBeenCalledWith([
+    wedding,
+    {
+      ...sangeet,
+      choices: { ...sangeet.choices, venues: ["Annex", "Meadow Lane"], service_notes: "Sound check" },
+    },
+    haldi,
+  ]);
+  expect(cards()[1]).toContain("Sound check");
+  edit();
+  fireEvent.click(screen.getByLabelText("Annex"));
+  change("Service notes · Optional", "Discard");
+  click("Back");
+  expect(cards()[1]).toContain("Annex, Meadow Lane");
+  edit();
+  fireEvent.click(within(screen.getByRole("group", { name: "DJ" })).getByRole("radio", { name: "Unsure" }));
+  await act(async () => {
+    click("Done");
+  });
+  const expected = [wedding, { ...updated, choices: { ...updated.choices, dj: "unsure" } }, haldi];
+  expect(changed.mock.lastCall?.[0]).toEqual(expected);
+  edit();
+  click("Delete");
+  await act(async () => {
+    confirm();
+  });
+  await act(async () => {
+    click("Undo");
+  });
+  expect(changed.mock.lastCall?.[0]).toEqual(expected);
+});

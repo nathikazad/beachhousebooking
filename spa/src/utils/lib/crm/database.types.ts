@@ -49,7 +49,18 @@ export interface CrmRows {
     created_at: string;
     completed_by: string | null;
     completed_at: string | null;
+    linked_recipient_id: string | null;
     closed_by_event: boolean;
+  };
+  crm_function_choices: {
+    function_id: string;
+    venues: string[];
+    dj: string | null;
+    kitchen: string | null;
+    valet: string | null;
+    beach_setup: string | null;
+    stay_requested: string | null;
+    service_notes: string | null;
   };
   crm_functions: {
     id: string;

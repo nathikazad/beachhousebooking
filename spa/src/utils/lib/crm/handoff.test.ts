@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import type { CrmRows } from "./database.types";
+import type { EventRecord } from "./reads";
+import { functionChoices } from "./functionChoices";
 import { handoffFunctions, handoffSelection, handoffSummary } from "./handoff";
 
 const person = {
@@ -23,7 +24,12 @@ const reception = {
   end_time: null,
   guest_count: 0,
   notes: "Private",
-  choices: { venues: ["Blue House", "Glass House"], service_notes: "Private" },
+  choices: {
+    ...functionChoices(),
+    function_id: "evening",
+    venues: ["Blue House", "Glass House"],
+    service_notes: "Private",
+  },
 };
 const items = [
   {
@@ -36,7 +42,7 @@ const items = [
     choices: null,
   },
   reception,
-  { ...reception, id: "morning", position: 3, start_time: "00:00:00", end_time: "12:00:00" },
+  { ...reception, id: "morning", position: 3, choices: null, start_time: "00:00:00", end_time: "12:00:00" },
 ];
 
 it("copies only the primary customer and eligible selection in record order, preserving zero", () => {
@@ -73,7 +79,8 @@ it("ignores stale or covered IDs and never substitutes a secondary contact or a 
 });
 
 it("handles a saved row without choices and asks for the end date instead of guessing it", () => {
-  const row: CrmRows["crm_functions"] = {
+  const row: EventRecord["functions"][number] = {
+    choices: null,
     id: "late",
     event_id: "event",
     position: 1,
