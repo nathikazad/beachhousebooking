@@ -279,12 +279,12 @@ export async function verifyBookingLinks(
     const held = await reservation("2027-02-12", "preconfirmed", "bluehouse");
     const confirmed = await reservation("2027-02-14", "confirmed", "glasshouse");
     const unchanged = await snapshot();
-    async function reviewed(booking: string, fn: string, revision: number) {
+    const reviewed = async (booking: string, fn: string, revision: number) => {
       const input = { ...preview(booking, fn, revision), event_id };
       const checked = await bookingLinks(a.token, input);
       assert("proof" in checked);
       return { ...input, action: "link", proof: checked.proof, request_id: randomUUID() };
-    }
+    };
     const hold = await reviewed(held, receptionId, 1);
     const loss = {
       event_id,
