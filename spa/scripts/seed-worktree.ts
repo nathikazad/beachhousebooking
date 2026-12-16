@@ -1,3 +1,4 @@
+import { localPassword as password, staffFixtures } from "./crm-fixtures";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createClient } from "@supabase/supabase-js";
@@ -8,7 +9,6 @@ import type { QueryExecutor } from "../src/utils/lib/helper";
 
 // Intentionally public fixtures for the loopback-only stack.
 const phone = "+919000000001";
-const password = "SunnyCove-47!";
 const samples = [
   ["Demo Anya", Property.Bluehouse, "Inquiry", 2, 12000],
   ["Demo Ravi", Property.Glasshouse, "Quotation", 4, 18000],
@@ -80,6 +80,29 @@ async function seed() {
         }, { id: data.user.id, displayName }, { executor });
       }
       await client.auth.signOut({ scope: "local" });
+    }
+    const crm = await db.query(
+      "INSERT INTO worktree.applied VALUES ('crm-fixtures-v1') ON CONFLICT DO NOTHING RETURNING name"
+    );
+    if (crm.rowCount) {
+      const admin = createClient(api, service, options);
+      for (const fixture of staffFixtures) {
+        // Auth writes survive a failed seed transaction. Reuse only our own fixture.
+        const email = `crm-${id}-${fixture.phone.slice(-3)}@example.invalid`;
+        const existing = await db.query("SELECT id FROM auth.users WHERE email=$1 AND phone=$2",
+          [email, fixture.phone.slice(1)]);
+        let userId = existing.rows[0]?.id;
+        if (!userId) {
+          const { data, error } = await admin.auth.admin.createUser({
+            email, phone: fixture.phone, password, phone_confirm: true, email_confirm: true,
+            user_metadata: { display_name: fixture.name },
+          });
+          if (error) throw error;
+          userId = data.user.id;
+        }
+        await db.query("INSERT INTO public.crm_staff(auth_user_id, display_name, active) VALUES ($1,$2,true)",
+          [userId, fixture.name]);
+      }
     }
     await db.query("COMMIT");
     if (marker.rowCount) console.log("Created the local test login and four sample bookings.");
