@@ -429,6 +429,7 @@ it("keeps the whole wedding across intake, review, browser Back and submission",
   expect(names()).toEqual(["Haldi", "Sangeet", "Wedding"]);
   await click("Next");
   await click("Review");
+  change("Private progress update · Optional", "Confirm timings");
   await click("Edit Sangeet, function 2");
   change("Guests", "110");
   await click("Delete");
@@ -445,6 +446,7 @@ it("keeps the whole wedding across intake, review, browser Back and submission",
   post.mockResolvedValue(Response.json({ event_id: id, replayed: false }));
   await click("Save event");
   const data = JSON.parse(post.mock.calls[0][1].body);
+  expect(data.progress_note).toBe("Confirm timings");
   expect(data.functions).toHaveLength(3);
   expect(data.functions).toEqual(
     expect.arrayContaining([
