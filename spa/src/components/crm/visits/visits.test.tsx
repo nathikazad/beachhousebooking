@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import React from "react";
-import { readAppointments } from "../../../utils/lib/crm/appointments";
-vi.mock("../../../utils/lib/crm/appointments", () => ({ readAppointments: vi.fn(async () => []) }));
+import { parseAppointment, readAppointments } from "../../../utils/lib/crm/appointments";
+vi.mock("../../../utils/lib/crm/appointments", async (original) => ({
+  ...(await original<typeof import("../../../utils/lib/crm/appointments")>()),
+  readAppointments: vi.fn(async () => []),
+}));
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { readVisits, type Visit } from "../../../utils/lib/crm/visits";
+import { changedVisitRevision, readVisits, type Visit } from "../../../utils/lib/crm/visits";
 import { stubDialog } from "../ui/stubDialog";
 import { SiteVisits, useVisitHistory } from ".";
 vi.mock("../../../utils/lib/crm/reads", () => ({ assertCurrentStaff: async () => {} }));
@@ -47,6 +50,7 @@ const mockClient = { auth: { getSession: async () => ({ data: { session } }) } }
 vi.mock("../../../utils/lib/crm/visits", async (original) => ({
   ...(await original<typeof import("../../../utils/lib/crm/visits")>()),
   readVisits: vi.fn(),
+  changedVisitRevision: vi.fn(async () => null),
 }));
 
 afterEach(() => {
@@ -263,7 +267,7 @@ it("schedules for the future, retries the exact save, and keeps plans separate f
   await user.click(form.getByText("Retry visit"));
   expect(fetch.mock.calls[0][0]).toBe("/api/crm/appointments");
   expect(fetch.mock.calls[1][1].body).toBe(fetch.mock.calls[0][1].body);
-  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
+  expect(parseAppointment(JSON.parse(fetch.mock.calls[0][1].body))).toMatchObject({
     operation: "schedule",
     scheduled_at: planned.scheduled_at,
     note: planned.note,
@@ -291,7 +295,7 @@ it("edits only the selected appointment, cancels without saving and completes wi
   vi.mocked(readAppointments).mockResolvedValue([updated, second]);
   fetch.mockResolvedValueOnce(Response.json({ appointment_id: planned.id }));
   await user.click(form.getByText("Save changes"));
-  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
+  expect(parseAppointment(JSON.parse(fetch.mock.calls[0][1].body))).toMatchObject({
     operation: "edit",
     appointment_id: planned.id,
     version: 1,
@@ -325,7 +329,7 @@ it("edits only the selected appointment, cancels without saving and completes wi
   expect(screen.getByText("Other plan")).toBeTruthy();
   expect(screen.queryByText(planned.note)).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(2);
-  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
+  expect(parseAppointment(JSON.parse(fetch.mock.calls[1][1].body))).toMatchObject({
     operation: "complete",
     appointment_id: planned.id,
     version: 2,
@@ -346,6 +350,9 @@ it("checks an empty visit history once and never shows a stale plan after confli
   fetch.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }));
   await user.click(form.getByText("Mark complete"));
   expect((await form.findByRole("alert")).textContent).toContain("record changed");
+  expect(form.getByLabelText("Visit time").hasAttribute("disabled")).toBe(true);
+  await user.type(form.getByRole("textbox"), "Discard me");
+  expect(form.getByRole("alert").textContent).toContain("record changed");
   vi.mocked(readAppointments).mockResolvedValue([]);
   await user.click(form.getByText("Mark complete"));
   expect(fetch).toHaveBeenCalledOnce();
@@ -373,14 +380,44 @@ it("keeps only a scheduling key across reload and retries a lost response withou
   view.unmount();
   const request = JSON.parse(fetch.mock.calls[0][1].body);
   expect(sessionStorage.getItem("crm-visit:rep:" + event.id)).toBe("schedule:" + request.request_id);
+  vi.setSystemTime(new Date(Date.now() + 30 * 60 * 1000));
   render(<RecordView event={event} onChanged={onChanged} />);
   await screen.findByText("No completed visits yet.");
   await user.click(screen.getByRole("button", { name: "Retry visit" }));
   const retry = within(screen.getByRole("dialog"));
   expect(retry.queryByDisplayValue("Private tour")).toBeNull();
+  const date = retry.getByLabelText("Planned date") as HTMLInputElement;
+  const time = retry.getByLabelText("Planned time") as HTMLInputElement;
+  expect([date.value, time.value]).toEqual(["", ""]);
+  await user.click(retry.getByRole("button", { name: "Retry visit" }));
+  expect(fetch).toHaveBeenCalledOnce();
+  fireEvent.change(date, { target: { value: "2026-12-18" } });
+  fireEvent.change(time, { target: { value: "01:05" } });
   await user.type(retry.getByRole("textbox"), "Private tour");
   fetch.mockResolvedValueOnce(Response.json({ appointment_id: planned.id, replayed: true }));
   await user.click(retry.getByRole("button", { name: "Retry visit" }));
   expect(fetch.mock.calls[1][1].body).toBe(fetch.mock.calls[0][1].body);
   expect(sessionStorage.length).toBe(0);
+});
+
+it("discards a snapshot split by another rep completing an appointment", async () => {
+  vi.mocked(readAppointments).mockResolvedValueOnce([planned]).mockResolvedValueOnce([]);
+  const actual = {
+    id: crypto.randomUUID(),
+    number: 1,
+    recorded_by: "other",
+    request_id: crypto.randomUUID(),
+    recorder: { display_name: "Yasmin" },
+    visited_at: "2026-01-01T10:00:00Z",
+    recorded_at: "2026-01-01T10:01:00Z",
+    note: "Gate visit",
+  };
+  vi.mocked(readVisits).mockResolvedValue([actual]);
+  vi.mocked(changedVisitRevision).mockResolvedValueOnce(2);
+  render(<RecordView event={event} onChanged={vi.fn()} />);
+  await screen.findByText("Gate visit");
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(readVisits).toHaveBeenCalledTimes(2);
+  expect(readAppointments).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(changedVisitRevision).mock.calls.map((call) => call[2])).toEqual([1, 2]);
 });

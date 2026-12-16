@@ -26,10 +26,15 @@ function promise(row: Work) {
     : action + " · " + row.note;
 }
 
+function accessDenied(result: PromiseSettledResult<unknown>) {
+  if (result.status !== "rejected") return false;
+  return ["42501", "PGRST301", "PGRST303"].includes(String(result.reason?.code));
+}
+
 function useToday({ client, staff, recheck, listVersion }: Session) {
   const [items, setItems] = useState<Reminder[]>();
   const [appointments, setAppointments] = useState<TodayAppointment[]>();
-  const [failed, setFailed] = useState(false);
+  const [read, setRead] = useState<{ end: number; failed: boolean }>();
   const [version, setVersion] = useState(0);
   const [now, setNow] = useState(() => new Date());
   const end = dayEnd(now);
@@ -54,30 +59,22 @@ function useToday({ client, staff, recheck, listVersion }: Session) {
       if (document.hidden) return;
       const at = new Date();
       setNow(at);
-      try {
-        const [reminders, visits] = await Promise.allSettled([
-          listToday(client, staff.id, at),
-          listOwnerAppointments(client, staff.id, at),
-        ]);
-        if (id !== latest) return;
+      const [reminders, visits] = await Promise.allSettled([
+        listToday(client, staff.id, at),
+        listOwnerAppointments(client, staff.id, at),
+      ]);
+      if (id !== latest) return;
+      setRead({
+        end: dayEnd(at),
+        failed: reminders.status === "rejected" || visits.status === "rejected",
+      });
+      if (accessDenied(reminders) || accessDenied(visits)) {
+        setItems(undefined);
+        setAppointments(undefined);
+        void recheck();
+      } else {
         if (reminders.status === "fulfilled") setItems(reminders.value);
         if (visits.status === "fulfilled") setAppointments(visits.value);
-        if (reminders.status === "rejected") throw reminders.reason;
-        if (visits.status === "rejected") throw visits.reason;
-        setFailed(false);
-      } catch (error) {
-        if (id !== latest) return;
-        if (
-          error &&
-          typeof error === "object" &&
-          "code" in error &&
-          ["42501", "PGRST301", "PGRST303"].includes(String(error.code))
-        ) {
-          setItems(undefined);
-          setAppointments(undefined);
-          recheck();
-        }
-        setFailed(true);
       }
       if (id === latest) timer = setTimeout(refresh, 15000);
     }
@@ -96,8 +93,8 @@ function useToday({ client, staff, recheck, listVersion }: Session) {
   return {
     now,
     groups,
-    failed,
-    loaded: !!items && !!appointments,
+    failed: read?.end === end && read.failed,
+    loaded: read?.end === end && !read.failed && !!items,
     reload: (command?: FollowUpChange) => {
       // A confirmed move or completion must disappear even if the next
       // read fails. Preserve siblings and verify an empty day on the server.
@@ -113,7 +110,7 @@ function useToday({ client, staff, recheck, listVersion }: Session) {
           return remaining?.length ? remaining : undefined;
         });
       }
-      setFailed(false);
+      if (read?.failed) setRead(undefined);
       setVersion((v) => v + 1);
     },
   };
@@ -126,8 +123,9 @@ function Day({ session }: { session: Session }) {
   const { groups, now, loaded, failed, reload } = useToday(session);
   const [selected, setSelected] = useState<Reminder>();
   const sections = [
-    { title: "Overdue", rows: groups.overdue, urgent: true },
+    { id: "overdue", title: "Overdue", rows: groups.overdue, urgent: true },
     {
+      id: "today",
       title: groups.today.some((row) => "scheduled_at" in row) ? "Visits and follow-ups" : "Follow up today",
       rows: groups.today,
       urgent: false,
@@ -154,9 +152,9 @@ function Day({ session }: { session: Session }) {
         </div>
       ) : null}
       {sections.map(
-        ({ title, rows, urgent }) =>
+        ({ id, title, rows, urgent }) =>
           rows.length > 0 && (
-            <section key={title} className={s.group} data-urgent={urgent}>
+            <section key={id} className={s.group} data-urgent={urgent}>
               <h2>{title}</h2>
               {rows.map((row) => {
                 const appointment = "scheduled_at" in row;

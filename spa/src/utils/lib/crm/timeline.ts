@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
 import { assertCurrentStaff } from "./reads";
 import { effectiveEstimate } from "./pricing";
-import { projectVisits, visitCounts, type VisitCounts } from "./visits";
+import { projectVisits, selectVisitCounts, type VisitCounts } from "./visits";
 import { orderFunctions } from "./functions";
 
 export type EventIndicators = {
@@ -34,19 +34,12 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
   const rows: TimelineEvent[] = [];
   for (;;) {
     signal?.throwIfAborted();
-    let query = client
-      .from("crm_events")
-      .select(
-        `
+    let query = selectVisitCounts(client, `
       id, stage, estimate_paise, owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
       contacts:crm_event_contacts(person:crm_people(full_name)),
-      functions:crm_functions(position,name,event_date,start_time),
-      ${visitCounts}
-    `,
-      )
+      functions:crm_functions(position,name,event_date,start_time)
+    `)
       .eq("contacts.is_primary", true)
-      .is("plans.completed_visit_id", null)
-      .eq("plans.closed_by_event", false)
       .order("event_date", { referencedTable: "functions", nullsFirst: false })
       .order("position", { referencedTable: "functions" })
       .order("id")
@@ -63,7 +56,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
         ...event,
         ...unknownIndicators,
         estimatePaise: effectiveEstimate({ estimate_paise }),
-        visit: projectVisits({crm_visits, plans}),
+        visit: projectVisits({ crm_visits, plans }),
       });
     }
   }

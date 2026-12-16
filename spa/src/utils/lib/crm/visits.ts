@@ -91,7 +91,42 @@ export function visitIndicator(completed: number | undefined, scheduled = false)
   return typeof completed === "number" ? { completed, scheduled } : null;
 }
 
-export const visitCounts = "crm_visits(count),plans:crm_visit_appointments(count)";
+// An event revision brackets both paged reads. Every visit write advances it.
+export async function changedVisitRevision(
+  client: SupabaseClient,
+  eventId: string,
+  expected: number,
+  signal: AbortSignal,
+) {
+  const { data, error } = await client
+    .from("crm_events")
+    .select("revision")
+    .eq("id", eventId)
+    .abortSignal(signal)
+    .maybeSingle<{ revision: number }>();
+  if (error) throw error;
+  if (!data) throw Object.assign(new Error("Event unavailable"), { code: "42501" });
+  return data.revision === expected ? null : data.revision;
+}
+
+export function openAppointments<
+  T extends {
+    is(column: string, value: null): unknown;
+    eq(column: string, value: boolean): unknown;
+  },
+>(query: T, prefix: "" | "plans." = "") {
+  query.is(prefix + "completed_visit_id", null);
+  query.eq(prefix + "closed_by_event", false);
+  return query;
+}
+
+export function selectVisitCounts(client: SupabaseClient, fields: string, count?: "exact") {
+  const query = client
+    .from("crm_events")
+    .select(fields + ",crm_visits(count),plans:crm_visit_appointments(count)", { count });
+  return openAppointments(query, "plans.");
+}
+
 export type VisitCounts = { crm_visits?: { count: number }[] | null; plans?: { count: number }[] | null };
 export function projectVisits({ crm_visits, plans }: VisitCounts) {
   const pending = plans?.[0]?.count;
@@ -110,11 +145,7 @@ export async function loadVisitIndicators(
     let offset = 0;
     while (offset < batch.length) {
       signal?.throwIfAborted();
-      let query = client
-        .from("crm_events")
-        .select("id," + visitCounts, { count: "exact" })
-        .is("plans.completed_visit_id", null)
-        .eq("plans.closed_by_event", false)
+      let query = selectVisitCounts(client, "id", "exact")
         .in("id", batch)
         .order("id")
         .range(offset, batch.length - 1);

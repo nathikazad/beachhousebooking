@@ -1,9 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { visitTimestamp, visitNote } from "./visits";
+import { openAppointments, visitTimestamp, visitNote } from "./visits";
 import { mixed, number, object, string, ValidationError } from "yup";
 import { CrmInputError, OPEN_STAGES } from "./contracts";
 import type { CrmRows } from "./database.types";
-import { indiaDate } from "./workspace";
+import { dayEnd, india } from "./today";
 
 const id = string().uuid().required();
 const common = { event_id: id, request_id: id, note: visitNote };
@@ -83,11 +83,7 @@ async function openPlans<T extends Cursor>(
   }
 }
 function planQuery(client: SupabaseClient, fields: string) {
-  return client
-    .from("crm_visit_appointments")
-    .select(fields, { count: "exact" })
-    .is("completed_visit_id", null)
-    .eq("closed_by_event", false)
+  return openAppointments(client.from("crm_visit_appointments").select(fields, { count: "exact" }))
     .order("scheduled_at")
     .order("id")
     .limit(500);
@@ -102,7 +98,7 @@ export function readAppointments(client: SupabaseClient, eventId: string, signal
 }
 
 export function listOwnerAppointments(client: SupabaseClient, staffId: string, now: Date) {
-  const startOfDay = Date.parse(indiaDate(now) + "T00:00:00+05:30");
+  const startOfDay = india(now).startOf("day");
   return openPlans<TodayAppointment>(
     client,
     `id,event_id,scheduled_at,note,
@@ -114,7 +110,7 @@ export function listOwnerAppointments(client: SupabaseClient, staffId: string, n
         .in("event.stage", OPEN_STAGES)
         .eq("event.contacts.is_primary", true)
         .order("position", { referencedTable: "event.functions" })
-        .gte("scheduled_at", new Date(startOfDay).toISOString())
-        .lt("scheduled_at", new Date(startOfDay + 86400000).toISOString()),
+        .gte("scheduled_at", startOfDay.toISOString())
+        .lt("scheduled_at", new Date(dayEnd(now)).toISOString()),
   );
 }

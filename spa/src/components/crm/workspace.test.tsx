@@ -46,6 +46,7 @@ vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff
 vi.mock("../../utils/lib/crm/visits", async (original) => ({
   ...(await original<typeof import("../../utils/lib/crm/visits")>()),
   readVisits: vi.fn(async () => []),
+  changedVisitRevision: vi.fn(async () => null),
 }));
 vi.mock("../../utils/lib/crm/timeline", async (original) => ({
   ...(await original<typeof import("../../utils/lib/crm/timeline")>()),

@@ -8,6 +8,8 @@ function pagedClient(failAfterFirst = false) {
     if (pathname.endsWith("/crm_current_staff")) return Response.json({ id: "rep" });
     expect(searchParams.get("select")).toContain("estimate_paise");
     expect(searchParams.get("select")).toContain("crm_visits(count)");
+    expect(searchParams.get("plans.completed_visit_id")).toBe("is.null");
+    expect(searchParams.get("plans.closed_by_event")).toBe("eq.false");
     expect(searchParams.get("select")).not.toMatch(/budget|note|promise|phone|visited_at/);
     const cursor = searchParams.get("id");
     expect(searchParams.get("order")).toBe("id.asc");

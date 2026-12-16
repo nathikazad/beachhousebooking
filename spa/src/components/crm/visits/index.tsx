@@ -1,7 +1,13 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { FiEdit2, FiCalendar } from "react-icons/fi";
 import { assertCurrentStaff, type EventRecord } from "../../../utils/lib/crm/reads";
-import { readVisits, visitIndicator, visitTime, type Visit } from "../../../utils/lib/crm/visits";
+import {
+  changedVisitRevision,
+  readVisits,
+  visitIndicator,
+  visitTime,
+  type Visit,
+} from "../../../utils/lib/crm/visits";
 import { readAppointments } from "../../../utils/lib/crm/appointments";
 import { isOpenStage } from "../../../utils/lib/crm/contracts";
 import { AppointmentCard } from "./AppointmentCard";
@@ -19,15 +25,24 @@ export function useVisitHistory(event: VisitEvent) {
   const { client, listVersion, staff } = useCrmSession();
   const load = useCallback(
     async (signal: AbortSignal) => {
-      const [visits, plans] = await Promise.all([
-        readVisits(client, event.id, signal),
-        readAppointments(client, event.id, signal),
-      ]);
-      signal.throwIfAborted();
-      await assertCurrentStaff(client, staff.id);
-      return { visits, plans };
+      let revision = event.revision;
+      // Concurrent completion must never show both the plan and its actual, or neither.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const [visits, plans] = await Promise.all([
+          readVisits(client, event.id, signal),
+          readAppointments(client, event.id, signal),
+        ]);
+        signal.throwIfAborted();
+        const changed = await changedVisitRevision(client, event.id, revision, signal);
+        if (changed === null) {
+          await assertCurrentStaff(client, staff.id);
+          return { visits, plans };
+        }
+        revision = changed;
+      }
+      throw new Error("Visits changed during refresh");
     },
-    [client, event.id, staff.id],
+    [client, event.id, event.revision, staff.id],
   );
   const { result, reload } = useRead(load, listVersion + ":" + event.revision);
   const data = result && "data" in result ? result.data : undefined;
@@ -207,7 +222,8 @@ function VisitHistory({
                   complete: "Visit completed",
                 }[mode.kind],
               );
-            if (outcome === "refresh" || (outcome === "saved" && mode.kind !== "log")) reload();
+            // Confirmed writes refresh through the event revision, including walk-ins.
+            if (outcome === "refresh") reload();
             if (outcome !== "cancel") onChanged(outcome === "saved");
           }}
         />

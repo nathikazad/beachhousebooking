@@ -215,13 +215,31 @@ export async function verifyAppointments(
   );
   assert.deepEqual(await plans(), []);
   const final = await changeAppointment(owner.token, { ...plan, request_id: randomUUID() });
+  await changeAppointment(rep.token, {
+    ...edit,
+    appointment_id: final.appointment_id,
+    request_id: randomUUID(),
+    scheduled_at: plan.scheduled_at,
+    note: "Use the east gate",
+  });
+  const [corrected] = await plans();
+  assert.equal(corrected.scheduler.display_name, a.display_name);
+  assert.equal(corrected.note, "Use the east gate");
+  assert.equal((await event()).history.at(-1)?.actor_staff_id, b.id);
   const close =
     "update crm_events set stage='lost',revision=revision+1,updated_by=$2 where id=$1 returning id as result";
   const [, closed] = await race(
     a.auth_user_id,
     close,
     [event_id, a.id],
-    [{ ...complete, appointment_id: final.appointment_id, request_id: randomUUID() }],
+    [
+      {
+        ...complete,
+        appointment_id: final.appointment_id,
+        version: corrected.version,
+        request_id: randomUUID(),
+      },
+    ],
     sql,
   );
   assert.equal(closed, "CR003");
@@ -246,6 +264,22 @@ export async function verifyAppointments(
   });
   assert.deepEqual(await plans(), []);
   assert.deepEqual(await summary(), { completed: 2, scheduled: false });
+  await changeAppointment(owner.token, { ...plan, request_id: randomUUID() });
+  assert.deepEqual(await summary(), { completed: 2, scheduled: true });
+  await asStaff(owner.token, (tx) =>
+    tx.query("update crm_events set stage='converted',revision=revision+1,updated_by=$2 where id=$1", [
+      event_id,
+      a.id,
+    ]),
+  );
+  assert.deepEqual(await summary(), { completed: 2, scheduled: false });
+  assert.deepEqual(await plans(), []);
+  assert.deepEqual(await today(b), []);
+  assert.equal((await event()).history.filter((h) => h.kind === "visits_closed").length, 2);
+  assert.deepEqual((await listTimeline(owner.client, a.id)).find((row) => row.id === event_id)?.visit, {
+    completed: 2,
+    scheduled: false,
+  });
   console.log(
     "Appointment access, India owner day, edit and completion races, replay, rollback and closure passed",
   );

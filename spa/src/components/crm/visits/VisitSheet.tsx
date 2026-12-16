@@ -77,6 +77,8 @@ export function VisitSheet({
   const planning = mode.kind === "schedule" || mode.kind === "edit";
   const [fields, setFields] = useState(() => {
     const previous = retry?.command;
+    // Only the opaque key survives a reload. Never silently move the plan to now + 1h.
+    if (retry && !previous && mode.kind === "schedule") return { date: "", time: "", note: "" };
     if (!previous) return initialFields(mode);
     const time = "scheduled_at" in previous ? previous.scheduled_at : previous.visited_at;
     return { ...visitFields(new Date(time)), note: previous.note ?? "" };
@@ -86,7 +88,7 @@ export function VisitSheet({
   const busy = useRef(false);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
-  const disabled = pending || !!submitted;
+  const disabled = pending || !!submitted || conflict;
   function change(key: keyof typeof fields, value: string) {
     setError("");
     setFields({ ...fields, [key]: value });
