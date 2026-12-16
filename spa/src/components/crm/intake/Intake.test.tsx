@@ -142,6 +142,7 @@ it("opens inquiry fields directly from review and keeps notes with budget", asyn
 it("discards one edit, applies the next, appends reminders and replays identical bytes after a lost response", async () => {
   const { click, post, onSaved, lookup } = start();
   await toReview(click);
+  change("Private progress update · Optional", "  Team handoff  ");
   expect(screen.getByText(/Date pending · Time pending/)).toBeTruthy();
   expect(screen.getByText("Budget unknown")).toBeTruthy();
   await click("Edit Wedding, function 1");
@@ -198,6 +199,7 @@ it("discards one edit, applies the next, appends reminders and replays identical
   expect(command).toMatchObject({
     owner_staff_id: other.id,
     budget_paise: 105,
+    progress_note: "Team handoff",
     estimate_paise: 32500005,
     next_promise: "Send options",
     notes: "Include parking",
@@ -406,6 +408,21 @@ it("never submits as a newly signed-in user", async () => {
   expect(recheck).toHaveBeenCalledOnce();
 });
 
+it("keeps the private update through review edits and publishes nothing on discard", async () => {
+  const { click, post, onCancel } = start();
+  await toReview(click);
+  change("Private progress update · Optional", "Ask about timing");
+  await click("Edit budget");
+  change("Event notes · Optional", "Separate description");
+  await click("Done");
+  expect(field("Private progress update · Optional").value).toBe("Ask about timing");
+  expect(screen.getByText("Separate description")).toBeTruthy();
+  for (let i = 0; i < 4; i++) await click("Back");
+  await click("Discard event");
+  expect(onCancel).toHaveBeenCalledOnce();
+  expect(post).not.toHaveBeenCalled();
+});
+
 it("keeps the whole wedding across intake, review, browser Back and submission", async () => {
   const { click, post, router } = start();
   change("Full name", "Wedding Caller");
@@ -432,6 +449,7 @@ it("keeps the whole wedding across intake, review, browser Back and submission",
   change("Quoted amount (₹)", "3,25,000.05");
   change("Next step", "Share options");
   await click("Review");
+  change("Private progress update · Optional", "Confirm timings");
   await click("Edit Sangeet, function 2");
   change("Guests", "110");
   await click("Delete");
@@ -448,6 +466,7 @@ it("keeps the whole wedding across intake, review, browser Back and submission",
   post.mockResolvedValue(Response.json({ event_id: id, replayed: false }));
   await click("Save event");
   const data = JSON.parse(post.mock.calls[0][1].body);
+  expect(data.progress_note).toBe("Confirm timings");
   expect(data).toMatchObject({
     budget_paise: 30000000,
     estimate_paise: 32500005,
@@ -530,6 +549,7 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
   change("Next step", "Call back");
   change("Event notes · Optional", "New notes");
   await click("Done");
+  change("Private progress update · Optional", "Staff only");
   lookup.mockResolvedValueOnce(Response.json(sameNameMatches));
   await click("Continue");
   const radio = (name: RegExp) => screen.getByRole("radio", { name }) as HTMLInputElement;
@@ -568,6 +588,7 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
   post.mockResolvedValueOnce(Response.json({ kind: "invalid" }, { status: 400 }));
   await click("Save event");
   expect(screen.getByRole("alert").textContent).not.toMatch(/owner/i);
+  expect(JSON.parse(post.mock.calls[0][1].body).progress_note).toBe("Staff only");
   expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
     budget_paise: 0,
     estimate_paise: 10005,

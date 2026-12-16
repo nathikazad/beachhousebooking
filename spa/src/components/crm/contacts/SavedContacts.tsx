@@ -12,6 +12,7 @@ type Props = {
   event: EventRecord;
   disabled?: boolean;
   stale?: boolean;
+  onDraftChange?: (active: boolean) => void;
   onEdit?: (trigger: HTMLButtonElement | null) => void;
   onChanged: (saved: boolean) => void;
   historyAction?: (contact: EventRecord["contacts"][number]) => ReactNode;
@@ -63,6 +64,7 @@ export function ContactSection({
   onChanged,
   disabled,
   stale,
+  onDraftChange,
   onEdit,
   historyAction,
   save,
@@ -87,13 +89,9 @@ export function ContactSection({
   const person = editing?.person;
   useEffect(() => {
     if (!person) return;
-    function warn(event: BeforeUnloadEvent) {
-      event.preventDefault();
-      event.returnValue = true;
-    }
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [person]);
+    onDraftChange?.(true);
+    return () => onDraftChange?.(false);
+  }, [person, onDraftChange]);
   const reminders =
     person && person !== "add"
       ? record.follow_ups

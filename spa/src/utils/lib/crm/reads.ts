@@ -47,7 +47,6 @@ export type EventRecord = CrmRows["crm_events"] & {
   contacts: (CrmRows["crm_event_contacts"] & { person: CrmRows["crm_people"] })[];
   functions: CrmRows["crm_functions"][];
   follow_ups: (CrmRows["crm_follow_ups"] & { assignee: Pick<Staff, "display_name"> })[];
-  history: CrmRows["crm_event_history"][];
 };
 
 type Counts = {
@@ -61,7 +60,7 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     .select(
       `
     *, owner:crm_staff!owner_staff_id(display_name), contacts:crm_event_contacts(*,person:crm_people(*)), functions:crm_functions(*),
-    follow_ups:crm_follow_ups(*,assignee:crm_staff!assignee_staff_id(display_name)), history:crm_event_history(*),
+    follow_ups:crm_follow_ups(*,assignee:crm_staff!assignee_staff_id(display_name)),
     contact_total:crm_event_contacts(count), work_total:crm_follow_ups(count)
   `,
     )
@@ -71,9 +70,7 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     .order("position", { referencedTable: "functions" })
     .order("due_at", { referencedTable: "follow_ups" })
     .order("id", { referencedTable: "follow_ups" })
-    .limit(100, { referencedTable: "follow_ups" })
-    .order("occurred_at", { referencedTable: "history" })
-    .order("id", { referencedTable: "history" });
+    .limit(100, { referencedTable: "follow_ups" });
   if (signal) query.abortSignal(signal);
   const { data, error } = await query.maybeSingle<EventRecord & Counts>();
   if (error) throw error;

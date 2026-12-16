@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { changeContact } from "../src/utils/lib/crm/contacts.server";
 import { createEvent } from "../src/utils/lib/crm/events.server";
-import { getEvent } from "../src/utils/lib/crm/reads";
+import { getEventWithHistory as getEvent } from "./crm-record";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 
 type Race = (

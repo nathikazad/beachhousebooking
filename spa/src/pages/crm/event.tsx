@@ -1,5 +1,6 @@
 import { dismissContactScreen } from "../../components/crm/contacts/controls";
 import { SavedContacts } from "../../components/crm/contacts";
+import { ProgressUpdates, type ProgressLeaveState } from "../../components/crm/progress";
 import { PricingSummary } from "../../components/crm/pricing/PricingFields";
 import { SavedPricing } from "../../components/crm/pricing/SavedPricing";
 import { effectiveEstimate } from "../../utils/lib/crm/pricing";
@@ -74,6 +75,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
     "This event changed. Compare the latest notes below with your draft before saving again.";
   const alert = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
+  const [contactDraft, setContactDraft] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
   const [section, setSection] = useState<EditableSection>();
   const [refresh, setRefresh] = useState<"ready" | "loading" | "failed">("ready");
@@ -156,6 +158,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [progress, setProgress] = useState<ProgressLeaveState>("clean");
   // Refresh on verified return. Keep an open editor on its original revision.
   useEffect(() => {
     if (
@@ -170,17 +173,21 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
     reloadSection();
   }, [contactsOpen, section, draft, refresh, listVersion, reloadSection]);
   const dirty = draft !== null && draft.text !== (record.notes ?? "");
-  const mayLeave = useCallback(
-    () => !pending && (!dirty || window.confirm("Discard unsaved notes?")),
-    [dirty, pending],
-  );
+  const mayLeave = useCallback(() => {
+    if (pending || progress === "posting") return false;
+    if (progress === "clean") return !dirty || window.confirm("Discard unsaved notes?");
+    const discard = dirty ? "Discard unsaved notes and the progress draft?" : "Discard the progress draft?";
+    const warning = progress === "uncertain" ? "Your progress update may already be saved. " : "";
+    return window.confirm(warning + discard);
+  }, [dirty, pending, progress]);
   useEffect(() => {
     function warn(event: BeforeUnloadEvent) {
-      if (section === "pricing" && !pricingDirty.current && !editing.current) return;
+      if (section === "pricing" && !pricingDirty.current && !editing.current && progress === "clean") return;
       event.preventDefault();
       event.returnValue = true;
     }
-    if (dirty || pending || section) window.addEventListener("beforeunload", warn);
+    if (dirty || pending || contactDraft || section || progress !== "clean")
+      window.addEventListener("beforeunload", warn);
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       if (dismissContactScreen()) {
@@ -204,7 +211,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       router.beforePopState(() => true);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [dirty, pending, mayLeave, router, section, reloadSection]);
+  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection]);
   async function save() {
     if (pending || draft === null) return;
     // A function refresh can advance the record while a notes draft is open.
@@ -282,6 +289,16 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         ...unknownIndicators,
         estimatePaise: effectiveEstimate(record),
       }}
+      progress={(active) => (
+        <ProgressUpdates
+          event={record}
+          active={active}
+          staff={staff}
+          client={client}
+          recheck={recheck}
+          onLeaveStateChange={setProgress}
+        />
+      )}
       onBack={() => back(mayLeave)}
     >
       {refresh === "loading" && <p role="status">Refreshing event…</p>}
@@ -298,6 +315,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
             event={record}
             disabled={draft !== null}
             stale={refresh !== "ready"}
+            onDraftChange={setContactDraft}
             onEdit={(button) => {
               setContactsOpen(!!button);
               trigger.current = button;

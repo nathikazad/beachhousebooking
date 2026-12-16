@@ -3,7 +3,7 @@ import { functionInput, type FunctionDraft } from "./functions";
 export type { FunctionDraft } from "./functions";
 import moment from "moment-timezone";
 import type { MatchDecision } from "./matching";
-import { CrmInputError, parseEvent, type CreateEvent } from "./contracts";
+import { hasProgressText, CrmInputError, parseEvent, type CreateEvent } from "./contracts";
 
 import type { ContactDraft } from "./contactDraft";
 export { mobile, type ContactDraft } from "./contactDraft";
@@ -22,6 +22,7 @@ export type IntakeDraft = PricingDraft &
   Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on" | "channel"> & {
     referral_source: string;
     contacts: ContactDraft[];
+    progress_note: string;
     functions: FunctionDraft[];
     follow_ups: FollowUpDraft[];
   };
@@ -51,6 +52,7 @@ export function newIntake(now: Date, staffId: string): IntakeDraft {
     referral_source: "",
     contacts: [{ key: primaryKey, full_name: "", phone: "", is_primary: true, relationship: "" }],
     functions: [],
+    progress_note: "",
     budget: "",
     estimate: "",
     next_promise: "",
@@ -67,6 +69,7 @@ export function toCreateEvent(draft: IntakeDraft): CreateEvent {
     referral_source: draft.referral_source,
     channel: draft.channel,
     ...pricingAnswers(draft),
+    ...(hasProgressText(draft.progress_note) && { progress_note: draft.progress_note }),
     contacts: draft.contacts.map(
       ({ key, is_primary, relationship, responsibilities, full_name, phone, existing_person_id }) => {
         const role = { key, is_primary, relationship, responsibilities };

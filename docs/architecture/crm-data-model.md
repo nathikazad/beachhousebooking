@@ -234,6 +234,50 @@ link and have no write side effects.
   addition. On a stale response, retain the draft until staff reload and
   inspect the current event.
 
+### Event activity and private notes
+
+Each writer inserts one `crm_event_history` row for its decision in the same
+transaction. Use the affected event, the current verified staff ID and the
+database default for `occurred_at`. Serialize changes under the event lock.
+For edits include the resulting revision and snapshot the values needed to
+explain the change later. Use stable IDs for the specific records involved.
+The [activity presenter](../../spa/src/utils/lib/crm/activity.ts) reads these
+details in ascending `occurred_at, id` order and shows India time. Extend the
+presenter and its tests alongside new writers. Unknown fields stay private.
+
+| Kind | Details used in Progress updates |
+|---|---|
+| created, notes_edited, inquiry_edited, contact_edited, inquiry_added | Actor and time are on the history row. |
+| contact_added, contact_unlinked, primary change | Name at the time of the change and count of moved follow-ups when applicable. Never display raw phone snapshots or transfer IDs. |
+| pricing_edited | Changed field names only. Keep amounts, promises and notes in their own sections. |
+| function_added, function_edited, function_deleted, function_restored | function_id, name |
+| follow_up_added, follow_up_edited, follow_up_assigned, follow_up_rescheduled, follow_up_completed | follow_up_id, work, before and after for edits, next_id and next for a replacement |
+| follow_ups_closed | follow_up_ids, stage |
+| owner_changed | owner_staff_id |
+| visit_scheduled, visit_rescheduled | appointment_id, scheduled_at, previous_scheduled_at, note |
+| visits_closed | appointment_ids, stage |
+| visit_logged, visit_completed | visit_id, number, visited_at, note |
+| quote_sent, quote_declined | quote_id, amount_paise, terms as display text, reason, note |
+| stage_changed | stage, reason, note |
+| progress_note | body, request_id for standalone submissions |
+
+The history insert trigger captures the action, recipient name, assignee ID
+and due time in `work` and `next` before a later edit can change them. Earlier
+ID-only rows label any live reminder details as current. The paged
+`readHistory` query runs separately from ordinary event details.
+
+`POST /api/crm/progress` accepts only event_id, request_id and body. The staff
+member's request UUID identifies one attempt across retries. Reusing it with
+different text or another event returns CR002. Submitting the same words
+intentionally uses a fresh ID. Notes only append to history. They leave the
+editable fields and revision unchanged.
+
+On intake, keep optional `progress_note` separate from event notes and from
+sales terms. Include it in the enclosing submission fingerprint. Call
+`saveIntakeProgress(db, saved, event.progress_note)` inside the existing
+transaction after applying pricing and before recording the receipt. Skip replays. Never copy the note into
+an inquiry snapshot, Booking summary, external message or customer response.
+
 ### Individual functions
 
 Intake keeps the whole keyed function in its draft until the event is saved.

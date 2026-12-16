@@ -1,3 +1,4 @@
+import { getEventWithHistory as getEvent } from "./crm-record";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -9,7 +10,6 @@ import { parseEvent, parseSectionEdit, type CreateEvent } from "../src/utils/lib
 import { createEvent, editNotes } from "../src/utils/lib/crm/events.server";
 import { writeContact } from "../src/utils/lib/crm/contacts.server";
 import { checkInquiry, saveInquiry, saveMatchedInquiry } from "../src/utils/lib/crm/matching.server";
-import { getEvent } from "../src/utils/lib/crm/reads";
 import type { MatchDecision } from "../src/utils/lib/crm/matching";
 
 type Session = { client: SupabaseClient; token: string };
