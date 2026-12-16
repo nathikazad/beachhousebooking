@@ -6,7 +6,7 @@ import events from "../src/pages/api/crm/events";
 import matchesApi from "../src/pages/api/crm/matches";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseEvent, type CreateEvent } from "../src/utils/lib/crm/contracts";
-import { editNotes } from "../src/utils/lib/crm/events.server";
+import { createEvent, editNotes } from "../src/utils/lib/crm/events.server";
 import { checkInquiry, saveInquiry, saveMatchedInquiry } from "../src/utils/lib/crm/matching.server";
 import { getEvent } from "../src/utils/lib/crm/reads";
 import type { MatchDecision } from "../src/utils/lib/crm/matching";
@@ -38,6 +38,7 @@ async function contend<T>(
   write: (db: Client) => Promise<T>,
   event: CreateEvent,
   match?: MatchDecision,
+  whileBlocked?: (holder: Client) => Promise<void>,
 ) {
   const [a, b] = [0, 1].map(() => new Client({ connectionString: process.env.DATABASE_URL }));
   try {
@@ -61,6 +62,7 @@ async function contend<T>(
         .blocked
     )
       assert(Date.now() < deadline, "Competing save did not wait on the first transaction");
+    await whileBlocked?.(a);
     await a.query("commit");
     return { first, other: await other };
   } finally {
@@ -112,6 +114,61 @@ async function verifyCorrections(a: Session, subject: string, event: CreateEvent
     );
   }
   assert.deepEqual((await checkInquiry(a.token, [contact])).people, []);
+
+  // The integrated editor holds the larger number. Matching must take the
+  // smaller number first, despite the order of contacts in the draft.
+  const saved = await getEvent(a.client, created.event_id);
+  assert(saved);
+  const selected = { ...contact, phone: "+919876500103" };
+  const smaller = { key: "b", full_name: "Other caller", phone: "+919876500101", is_primary: false };
+  const choice = { key: "a", kind: "existing", personId } as const;
+  for (const phone of [selected.phone, "+919876500104"]) {
+    const contacts = [selected, smaller];
+    const review = await checkInquiry(a.token, contacts);
+    const target = review.events[0];
+    const edit = { section: "contact", child_id: saved.contacts[0].id, full_name: "Updated by rep", phone };
+    const { other } = await contend(
+      subject,
+      (db) =>
+        db.query("select crm_private.edit_event_section($1,$2,$3)", [
+          target.id,
+          target.revision,
+          JSON.stringify(edit),
+        ]),
+      { ...input, contacts, request_id: randomUUID() },
+      { snapshot: review.snapshot, people: [choice, { key: "b", kind: "new" }], event: { kind: "create" } },
+      async (holder) => {
+        const probe = await holder.query("select pg_try_advisory_xact_lock(hashtextextended($1,6)) as free", [
+          smaller.phone,
+        ]);
+        assert.equal(probe.rows[0].free, false);
+      },
+    );
+    assert.equal(other, "CR003");
+    const fresh = await checkInquiry(a.token, [{ ...contact, phone }, smaller]);
+    assert.deepEqual(fresh.people, [{ id: personId, name: edit.full_name, phone }]);
+    assert.deepEqual(
+      fresh.events.map((row) => row.id),
+      [created.event_id],
+    );
+    selected.phone = phone;
+  }
+
+  // Only a new review may link the corrected person. A BH-31 replay proves
+  // the precise ID-only contact payload matches the stored creation hash.
+  const review = await checkInquiry(a.token, [selected]);
+  const command = { ...input, request_id: randomUUID() };
+  const linked = await saveInquiry(a.token, {
+    ...command,
+    contacts: [selected],
+    match: { snapshot: review.snapshot, people: [choice], event: { kind: "create" } },
+  });
+  const replay = await createEvent(a.token, {
+    ...command,
+    contacts: [{ key: "a", is_primary: true, existing_person_id: personId }],
+  });
+  assert.deepEqual(replay, { ...linked, replayed: true });
+  assert.deepEqual((await getEvent(a.client, linked.event_id))?.contacts[0].person_id, personId);
 }
 
 export async function verifyMatches(

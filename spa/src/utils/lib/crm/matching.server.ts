@@ -83,9 +83,10 @@ export async function saveMatchedInquiry(
   // Lock even absent numbers. Under READ COMMITTED the next statement sees
   // any links inserted by a competing save while we were waiting.
   await db.query(
-    `select pg_advisory_xact_lock(lock_id) from (
-    select distinct hashtextextended(phone, 6) as lock_id from unnest($1::text[]) as phone order by lock_id
-  ) locks`,
+    // Same lexical order as edit_event_section, including numbers with no person yet.
+    `select pg_advisory_xact_lock(hashtextextended(phone, 6)) from (
+       select distinct phone collate "C" as phone from unnest($1::text[]) as phones(phone) order by 1
+     ) locks`,
     [contacts.map((c) => c.phone)],
   );
   // Contact edits lock the event before the person. Wait for both before
