@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 import { scanIntegration } from "./crm-scan-integration";
+=======
+import { quoteIntegration } from "./crm-quotes";
+>>>>>>> edf6f7a755e98508da575223047c2619a4d3ed4b
 import { testFunctionChoices } from "./crm-function-choices";
 import { contactChecks } from "./crm-contacts";
 import { photoIntegration } from "./crm-photos-integration";
@@ -425,6 +429,7 @@ export async function integration(db: Client) {
   await contactRaces(a.staff.auth_user_id, a.client, final, record.contacts[0].person_id);
   await checkProgress(db, input, a, b, outsider, browser(), race);
   await pricingIntegration(a, b, outsider, race);
+  await quoteIntegration(db, a, b, outsider, race);
   // Keep the section and single-function races independent of one another's revisions.
   const separate = await createEvent(b.token, { ...reuse(record.contacts[0].person_id), notes: eventNotes });
   const functionEvent = await getEvent(a.client, separate.event_id);

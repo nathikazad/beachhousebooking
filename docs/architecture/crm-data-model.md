@@ -25,8 +25,8 @@ erDiagram
   FUNCTIONS ||--o| FUNCTION_CHOICES : requests
   FUNCTIONS ||..o{ STAYS : includes
   EVENTS ||..o{ VISITS : arranges
-  EVENTS ||..o{ QUOTE_VERSIONS : negotiates
-  QUOTE_VERSIONS ||..o{ QUOTE_ITEMS : prices
+  EVENTS ||--o{ QUOTE_OPTIONS : compares
+  QUOTE_OPTIONS ||--|{ QUOTE_VERSIONS : revises
   EVENTS ||..o{ OUTCOMES : decides
   QUOTE_VERSIONS o|..o{ OUTCOMES : preserves
   EVENTS ||..o{ SOURCE_PHOTOS : retains
@@ -52,6 +52,8 @@ their own activity.
 | crm_functions | At least one per event. Stable ID, display position, name, optional date, local times, guests and notes. Derive date range from known dates. Group by earliest date or show date pending if none. |
 | crm_follow_ups | One assignee, recipient contact ID, action, due instant and optional note per row. The generated linked_recipient_id enforces the same-event contact while work is open. Completion records actor and time together. Outstanding means completed_at is null. |
 | crm_event_history | Append-only for app callers. Event, kind, actor, server time and details such as revision or affected reminder IDs. |
+| crm_quote_options | One stable ID and display position per package within the event. |
+| crm_quote_versions | Immutable versions ordered within an option, including name, amount, GST, inclusions, priced extras, deposit terms, private revision note, actor and time. |
 | crm_function_choices | One optional row per function, removed with it. Ordered venue names, independent service answers and service notes. |
 
 ### Function choices
@@ -77,7 +79,6 @@ to individual answers.
 |---|---|
 | Stays | stays links property, guest count, arrival, departure and notes to a function. No standalone stay sales. |
 | Visits | visits stores scheduled and actual instants plus notes and staff. Complete the same appointment once. A reminder to visit is separate from the actual visit. |
-| Quotes | quote_versions identifies event, version, estimate, options, GST treatment, promises, inclusions, extras, refundable deposit terms and sent time. quote_items holds priced components. Preserve sent terms immutably. |
 | Decisions | outcomes appends event, relevant quote version, decision, reason, note, staff and timestamp. Keep previous decisions through reopening. |
 | Paper intake | source_photos links reviewed front and back private object keys to an event with upload attribution. Restrict storage and metadata to approved staff. No processing here. |
 | WhatsApp | Mock only. Future authorized messages carry conversation, provider ID, direction, instant and verified person ID where known. Flag shared numbers without attribution. Only verified outbound messages advance last contacted. Missing access differs from empty history. |
@@ -166,9 +167,8 @@ unknown, different from ₹0, zero guests or No.
 `pricing.ts` converts INR text to integer paise. An empty answer is null.
 Review, details and timeline read the working estimate through
 `effectiveEstimate`. Select only `estimate_paise` for list pricing. Never
-fall back to the customer’s budget. If a later quote option becomes the
-current offer, its selection must update that projection in the same
-transaction. Keep sent terms on the immutable version. Editing an estimate
+fall back to the customer’s budget. When staff choose an option, the event references
+its immutable version and amount through a same-event foreign key. Editing an estimate
 does not change the stage, book a date, take payment or schedule the promise.
 
 Staff intake uses `saveMatchedInquiry` for creates and confirmed updates.
@@ -186,6 +186,29 @@ Use `editPricing` for deliberate replacements. POST budget, estimate and next pr
 an answer. A changed edit increments the revision once and records the actor
 and changed keys. A stale editor must compare against the saved values
 before replacing them.
+
+### Quote options
+
+A plain estimate may stand alone. The first option becomes current unless
+there is an existing estimate. Later alternatives require an explicit choice.
+Intake and saved pricing submit `quotes` with the chosen option ID and
+the complete current terms of each package. The inquiry hook adds these
+before filling any unanswered pricing fields and skips replays. A matched
+inquiry preserves an existing offer. Saved edits lock the parent and check
+its revision before appending only changed terms. Selection alone reuses
+an existing version. A saved edit names the option continuing a plain estimate
+with `estimate_option_id`. Without that reference the old amount stays in its
+own package, regardless of option order. The editor starts each revision with
+a blank staff note and keeps the previous note on its original version.
+Extras are an ordered JSON array within each version
+because they have no independent lifecycle. Neither optional prices, GST
+nor a refundable deposit are added to the quoted amount.
+
+For external sharing, call `readCurrentOffer(db, eventId)` from
+`quotes.server.ts` inside the approved staff transaction after locking the
+event and checking its revision. Copy the result at send time. A plain
+estimate has no version ID. No offer returns null. Budget, staff notes,
+revision commentary and promises stay out of the snapshot.
 
 ### Authority and concurrency
 
@@ -264,6 +287,7 @@ presenter and its tests alongside new writers. Unknown fields stay private.
 | Kind | Details used in Progress updates |
 |---|---|
 | created, notes_edited, inquiry_edited, contact_edited, inquiry_added | Actor and time are on the history row. |
+| quote_edited | Changed version IDs, current and prior selections, amounts, changed pricing keys and event revision. Matched additions identify the incoming version IDs without private terms. |
 | contact_added, contact_unlinked, primary change | Name at the time of the change and count of moved follow-ups when applicable. Never display raw phone snapshots or transfer IDs. |
 | pricing_edited | Changed field names only. Keep amounts, promises and notes in their own sections. |
 | function_added, function_edited, function_deleted, function_restored | function_id, name |

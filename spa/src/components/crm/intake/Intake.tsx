@@ -10,16 +10,7 @@ import {
   type IntakeDraft,
 } from "../../../utils/lib/crm/intake";
 import { listActiveStaff } from "../../../utils/lib/crm/reads";
-import {
-  Button,
-  BottomSheet,
-  Header,
-  MobileLayout,
-  StepProgress,
-  TextAreaField,
-  FormHint,
-  TextAction,
-} from "../ui";
+import { dismissQuoteDialog } from "../quotes/QuoteOptionForm";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
 import type { PhotoSelection } from "../../../utils/lib/crm/photos";
@@ -246,7 +237,7 @@ export function Intake({
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       history.forward();
-      if (!dismissContactScreen() && !dismissFunctionDialog()) back();
+      if (!dismissContactScreen() && !dismissQuoteDialog() && !dismissFunctionDialog()) back();
       return false;
     });
     return () => {

@@ -70,6 +70,8 @@ const functions = [
   },
 ];
 const event: EventRecord = {
+  packages: [],
+  current_quote_version_id: null,
   ...created,
   updated_by: staff.id,
   updated_at: created.created_at,
