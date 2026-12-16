@@ -1,14 +1,22 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { FixtureSession, Race } from "./crm-integration";
+import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
+import { changeFunction } from "../src/utils/lib/crm/functions.server";
+import { functionDraft, functionInput } from "../src/utils/lib/crm/functions";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { createEvent } from "../src/utils/lib/crm/events.server";
 import { functionChoices, type FunctionChoices } from "../src/utils/lib/crm/functionChoices";
 import { getEvent } from "../src/utils/lib/crm/reads";
 
-type Login = { client: SupabaseClient; token: string };
-
-export async function testFunctionChoices(input: CreateEvent, writer: Login, reader: Login, outsider: Login) {
+export async function testFunctionChoices(
+  input: CreateEvent,
+  writer: FixtureSession,
+  reader: FixtureSession,
+  outsider: FixtureSession,
+  race: Race,
+) {
+  assert(writer.staff);
   const haldi: FunctionChoices = {
     ...functionChoices(),
     venues: ["Blue House", "Annex"],
@@ -46,11 +54,17 @@ export async function testFunctionChoices(input: CreateEvent, writer: Login, rea
   const attempts = await Promise.all([request, reversed].map((event) => createEvent(writer.token, event)));
   const saved = attempts.find((attempt) => !attempt.replayed);
   assert(saved);
-  assert.deepEqual(attempts.find((attempt) => attempt.replayed), { ...saved, replayed: true });
+  assert.deepEqual(
+    attempts.find((attempt) => attempt.replayed),
+    { ...saved, replayed: true },
+  );
   await assert.rejects(
     createEvent(writer.token, {
       ...request,
-      functions: [{ ...request.functions[0], choices: { ...haldi, dj: "yes" } }, ...request.functions.slice(1)],
+      functions: [
+        { ...request.functions[0], choices: { ...haldi, dj: "yes" } },
+        ...request.functions.slice(1),
+      ],
     }),
     { code: "CR002" },
   );
@@ -70,5 +84,90 @@ export async function testFunctionChoices(input: CreateEvent, writer: Login, rea
     const write = await client.from("crm_function_choices").update({ dj: "yes" }).eq("function_id", first.id);
     assert.equal(write.error?.code, "42501");
   }
-  console.log("Function choices, independent notes, legacy rows, replay and staff access passed");
+  const match = await checkInquiry(writer.token, request.contacts);
+  assert.deepEqual(
+    match.events[0].functions.map((f) => f.venues),
+    [haldi.venues, sangeet.venues, []],
+  );
+  const append = {
+    ...request,
+    request_id: randomUUID(),
+    functions: [{ name: "Haldi", choices: sangeet }],
+    match: {
+      snapshot: match.snapshot,
+      people: [{ key: "a", kind: "existing", personId: match.people[0].id }],
+      event: { kind: "update", eventId: record.id, revision: record.revision },
+    },
+  };
+  assert.deepEqual(await saveInquiry(writer.token, append), saved);
+  assert.deepEqual(await saveInquiry(writer.token, append), { ...saved, replayed: true });
+  const updated = await getEvent(reader.client, record.id);
+  assert(updated);
+  assert.deepEqual(updated.functions.slice(0, 3), record.functions);
+  assert.deepEqual(functionChoices(updated.functions[3].choices), sangeet);
+
+  const target = { eventId: record.id, functionId: second.id };
+  const change = {
+    ...target,
+    action: "edit",
+    revision: updated.revision,
+    value: functionInput({
+      ...functionDraft(second),
+      choices: { ...sangeet, venues: ["Annex"], valet: "no" },
+    }),
+  };
+  await assert.rejects(changeFunction(outsider.token, change), { code: "42501" });
+  const revision = await changeFunction(reader.token, change);
+  const edited = await getEvent(writer.client, record.id);
+  assert(edited);
+  assert.deepEqual(edited.functions[0], first);
+  assert.deepEqual(edited.functions[1].choices, { ...second.choices, venues: ["Annex"], valet: "no" });
+  assert.equal(edited.functions[1].notes, second.notes);
+  assert.deepEqual(edited.functions.slice(2), updated.functions.slice(2));
+  assert.equal(edited.history.at(-1)?.kind, "function_edited");
+  const removed = await changeFunction(writer.token, { ...target, revision, action: "delete" });
+  const undo = { ...target, revision: removed, action: "restore" };
+  await assert.rejects(changeFunction(reader.token, undo), { code: "CR003" });
+  const restored = await changeFunction(writer.token, undo);
+  assert.deepEqual((await getEvent(reader.client, record.id))?.functions, edited.functions);
+  const params = [record.id, restored, second.id];
+  const [, conflict] = await race(
+    writer.staff.auth_user_id,
+    "select crm_private.change_function_with_choices($1,$2,'edit',$3,$4) as result",
+    [...params, JSON.stringify(change.value)],
+    [...params, JSON.stringify(functionInput(functionDraft(second)))],
+  );
+  assert.equal(conflict, "CR003");
+  assert.deepEqual((await getEvent(reader.client, record.id))?.functions, edited.functions);
+  const afterRace = await getEvent(reader.client, record.id);
+  assert(afterRace);
+  const added = await changeFunction(writer.token, {
+    action: "add",
+    eventId: record.id,
+    revision: afterRace.revision,
+    value: { name: "Dinner", choices: haldi },
+  });
+  const dinner = (await getEvent(reader.client, record.id))?.functions.at(-1);
+  assert(dinner);
+  assert.deepEqual(functionChoices(dinner.choices), haldi);
+  // Older clients can still edit the schedule without overwriting newer choices.
+  await changeFunction(writer.token, {
+    action: "edit",
+    eventId: record.id,
+    revision: added,
+    functionId: dinner.id,
+    value: {
+      name: "Dinner",
+      notes: "Late start",
+      start_time: null,
+      end_time: null,
+      event_date: null,
+      guest_count: null,
+    },
+  });
+  assert.deepEqual((await getEvent(reader.client, record.id))?.functions.at(-1), {
+    ...dinner,
+    notes: "Late start",
+  });
+  console.log("Function choices, matching, notes, replay, access, Undo and competing edits passed");
 }

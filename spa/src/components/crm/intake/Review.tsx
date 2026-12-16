@@ -1,5 +1,6 @@
 import { DraftFunctions, FunctionList } from "../functions";
-import { functionDraft } from "../../../utils/lib/crm/functions";
+import { ServicesSummary } from "../functions/FunctionChoices";
+import { functionDraft, orderFunctions } from "../../../utils/lib/crm/functions";
 import { RecordSections } from "../events/RecordSections";
 import React from "react";
 import moment from "moment-timezone";
@@ -37,6 +38,7 @@ export function EventReview({
   return (
     <RecordSections
       actions={editActions(onEdit)}
+      services={<ServicesSummary items={orderFunctions(value.functions)} />}
       functions={
         onFunctionsChange ? (
           <DraftFunctions
@@ -80,6 +82,7 @@ export function eventStaff(event: EventRecord) {
 export function SavedEventSummary({ event, ...sections }: SavedProps) {
   const outstanding = event.follow_ups.filter((f) => !f.completed_at);
   const label = eventStaff(event);
+  const functions = event.functions.map(functionDraft);
   return (
     <RecordSections
       nextSteps={
@@ -105,7 +108,8 @@ export function SavedEventSummary({ event, ...sections }: SavedProps) {
           })}
         </ReviewSection>
       }
-      functions={<FunctionList value={event.functions.map(functionDraft)} />}
+      functions={<FunctionList value={functions} />}
+      services={<ServicesSummary items={orderFunctions(functions)} />}
       {...sections}
       value={{
         ...event,

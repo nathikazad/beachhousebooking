@@ -16,7 +16,7 @@ import { stubDialog } from "../ui/stubDialog";
 import { DraftFunctions, SavedFunctions, type FunctionItem } from "./index";
 
 const wedding = { ...functionDraft(), name: "Wedding", guest_count: "120", event_date: "2027-02-14" };
-const sangeet = {
+const sangeet: FunctionItem = {
   ...functionDraft(),
   name: "Sangeet",
   guest_count: "100",
@@ -24,8 +24,7 @@ const sangeet = {
   event_date: "2027-02-13",
   start_time: "18:00",
   end_time: "22:00",
-  venueNames: ["Meadow Lane"],
-  serviceSummary: "DJ, kitchen and valet",
+  choices: { ...wedding.choices, venues: ["Meadow Lane"], dj: "yes", kitchen: "yes", valet: "yes" },
 };
 const haldi = { ...functionDraft(), name: "Haldi", guest_count: "0", event_date: "2027-02-12" };
 const initial = [wedding, sangeet, haldi];
@@ -392,7 +391,7 @@ it("posts complete replacements including clears, and adds without a client-gene
     revision: 6,
     eventId: event.id,
     functionId: sangeet.key,
-    value: { name: "Sangeet", ...cleared },
+    value: { name: "Sangeet", ...cleared, choices: sangeet.choices },
   });
   rerender(saved({ ...event, revision: 7 }));
   click("Add function");
@@ -405,7 +404,7 @@ it("posts complete replacements including clears, and adds without a client-gene
     action: "add",
     revision: 7,
     eventId: event.id,
-    value: { ...cleared, name: "Dinner", guest_count: 0 },
+    value: { ...cleared, name: "Dinner", guest_count: 0, choices: functionDraft().choices },
   });
 });
 
@@ -588,3 +587,45 @@ it.each(["timeout", "staff change"])(
     expect(fetch).not.toHaveBeenCalled();
   },
 );
+
+it("cancels unsaved choices and keeps notes and sibling functions through Done and Undo", async () => {
+  const changed = vi.fn();
+  render(<Draft onChange={changed} />);
+  edit();
+  fireEvent.click(screen.getByLabelText("Annex"));
+  change("Service notes · Optional", "Sound check");
+  await act(async () => {
+    click("Done");
+  });
+  const updated = changed.mock.lastCall?.[0][1];
+  expect(changed).toHaveBeenCalledWith([
+    wedding,
+    {
+      ...sangeet,
+      choices: { ...sangeet.choices, venues: ["Annex", "Meadow Lane"], service_notes: "Sound check" },
+    },
+    haldi,
+  ]);
+  expect(cards()[1]).toContain("Sound check");
+  edit();
+  fireEvent.click(screen.getByLabelText("Annex"));
+  change("Service notes · Optional", "Discard");
+  click("Back");
+  expect(cards()[1]).toContain("Annex, Meadow Lane");
+  edit();
+  fireEvent.click(within(screen.getByRole("group", { name: "DJ" })).getByRole("radio", { name: "Unsure" }));
+  await act(async () => {
+    click("Done");
+  });
+  const expected = [wedding, { ...updated, choices: { ...updated.choices, dj: "unsure" } }, haldi];
+  expect(changed.mock.lastCall?.[0]).toEqual(expected);
+  edit();
+  click("Delete");
+  await act(async () => {
+    confirm();
+  });
+  await act(async () => {
+    click("Undo");
+  });
+  expect(changed.mock.lastCall?.[0]).toEqual(expected);
+});

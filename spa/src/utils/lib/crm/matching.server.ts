@@ -1,6 +1,6 @@
 import type { QueryExecutor } from "../helper";
 import { CrmInputError, parseEvent, type CreateEvent, type SaveResult } from "./contracts";
-import { asStaff } from "./events.server";
+import { asStaff, insertFunctionChoices } from "./events.server";
 import {
   canUpdate,
   matchContacts,
@@ -135,6 +135,7 @@ export async function saveMatchedInquiry(
     saved = (await db.query("select crm_private.create_event($1) as result", [JSON.stringify(payload)]))
       .rows[0].result;
   }
+  await insertFunctionChoices(db, saved, event.functions);
   // Additional intake writes belong here, inside the transaction and after replay recovery.
   await db.query(
     `insert into crm_private.inquiry_submissions(actor_id,request_id,fingerprint,event_id)

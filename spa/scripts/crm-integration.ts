@@ -419,7 +419,7 @@ export async function integration(db: Client) {
 
   await testFollowUps(db, race, a, b, outsider, input);
   await verifyMatches(a, b, outsider, a.staff.auth_user_id, input);
-  await testFunctionChoices(input, a, b, outsider);
+  await testFunctionChoices(input, a, b, outsider, race);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
     await db.query(

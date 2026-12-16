@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(12);
+select plan(14);
 
 select set_config('request.jwt.claims', jsonb_build_object('sub',
   (select auth_user_id from public.crm_staff order by id limit 1))::text,true);
@@ -39,6 +39,11 @@ select throws_ok($$select crm_private.write_function_choices(gen_random_uuid(),f
 select throws_ok($$select crm_private.write_function_choices((select id from inquiry),function_id,
   to_jsonb(c)-'function_id'-'service_notes') from public.crm_function_choices c$$,'22023',null,'Reject partial replacement');
 select throws_ok($$update public.crm_function_choices set dj='maybe'$$,'23514',null,'Constrained answers');
+select throws_ok($$select crm_private.change_function_with_choices(event_id,1,'edit',function_id,
+  jsonb_build_object('name','bad','choices',(to_jsonb(c)-'function_id')||'{"dj":"maybe"}'))
+  from public.crm_function_choices c join public.crm_functions f on f.id=c.function_id$$,
+  '23514',null,'Bad choice rolls back an edit');
+select is((select revision from public.crm_events),1,'Revision rolled back with the choice');
 set local role authenticated;
 select is((select count(*) from public.crm_function_choices where kitchen='no' and valet is null
   and beach_setup='unsure'),1::bigint,'Staff can distinguish no, unanswered and unsure');

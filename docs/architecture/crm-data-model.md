@@ -192,8 +192,9 @@ A saved row's position is its insertion order and may have gaps.
 
 For a saved event, POST one change to `/api/crm/functions` with the staff
 bearer token, eventId, revision and action. Add takes a value. Edit takes a
-functionId and all six fields in value, including explicit nulls for cleared
-answers. Delete and restore take only the functionId alongside the event
+functionId and the six schedule fields, including nulls for cleared answers.
+The editor also sends a complete `choices` object. An older client can omit
+that object to keep the saved choices unchanged. Delete and restore take only the functionId alongside the event
 target and action. Use the returned revision for Undo. A stale revision
 requires reloading the event, including after an ambiguous network failure.
 Never retry an add with a newer revision without checking the saved list.
@@ -205,8 +206,10 @@ seconds after confirmation and restores the original UUID and position from
 a private snapshot. Only the deleting actor at that revision can restore it.
 The server allows a minute for delivery and refresh. Expired snapshots are
 ineligible and cleared on subsequent removals. History keeps the function
-ID, name and revision. When adding dependent choices, include their removal
-and restoration in this same transaction. A Booking reference is not a
+ID, name and revision. The private `change_function_with_choices` operation
+locks the event before saving choices into the same private Undo record.
+It reads that snapshot before restore consumes it. It writes choices back
+only if the actor, revision, ID and deadline checks succeed. A Booking reference is not a
 dependent choice and must never be removed by this command.
 
 The snapshot stores the composite row type of `crm_functions`. Keep

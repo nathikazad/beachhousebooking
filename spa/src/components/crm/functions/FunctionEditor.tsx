@@ -1,3 +1,4 @@
+import { FunctionChoices } from "./FunctionChoices";
 import { ModalVisibility } from "../ui/feedback";
 import React, { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FiTrash2 } from "react-icons/fi";
@@ -54,7 +55,7 @@ function DeleteFunctionSheet({
       }
     >
       <p>{scheduleLabel(item)}</p>
-      <p>{item.venueNames?.join(", ") || "Venue pending"}</p>
+      <p>{item.choices.venues.join(", ") || "Venue pending"}</p>
       <p className={s.context}>
         This removes the function and its services. Other functions and contacts won’t change.
       </p>
@@ -243,6 +244,7 @@ export function FunctionEditor({
               />
             </div>
             <TextAreaField label="Schedule notes · Optional" rows={2} {...field("notes")} />
+            <FunctionChoices value={value.choices} onChange={(choices) => onChange({ ...value, choices })} />
             {children}
           </fieldset>
         </form>
