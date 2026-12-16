@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { presentActivity } from "../src/utils/lib/crm/activity";
 import { changeFunction } from "../src/utils/lib/crm/functions.server";
-import { getEvent, type EventRecord } from "../src/utils/lib/crm/reads";
+import { getEventWithHistory as getEvent } from "./crm-record";
+import type { EventRecord } from "../src/utils/lib/crm/reads";
 import type { FixtureSession, Race } from "./crm-integration";
 
 export async function testFunctions(
@@ -76,6 +78,18 @@ export async function testFunctions(
   restored.history.slice(1).forEach((entry, index) => {
     assert.deepEqual(entry.details, { revision: index + 2, function_id: functionId, name: value.name });
   });
+  const actors = new Map([[a.staff.id, a.staff.display_name], [b.staff.id, b.staff.display_name]]);
+  const activities = presentActivity(restored, restored.history.slice(1), actors);
+  assert.deepEqual(
+    activities.map(({ content, actor }) => [content.type === "change" && content.title, actor]),
+    [
+      ["Function added", a.staff.display_name],
+      ["Function edited", b.staff.display_name],
+      ["Function deleted", a.staff.display_name],
+      ["Function restored", a.staff.display_name],
+    ],
+  );
+  assert(!JSON.stringify(activities).includes(value.notes));
   assert.deepEqual(restored.contacts, shared.contacts);
   assert.deepEqual(restored.follow_ups, shared.follow_ups);
   assert.deepEqual(
