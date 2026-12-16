@@ -1,11 +1,11 @@
 import { channelLabels } from "../../../utils/lib/crm/labels";
 import React, { useRef, useState } from "react";
-import { CrmInputError, parseSectionEdit, type SectionEdit } from "../../../utils/lib/crm/contracts";
+import { parseSectionEdit, type SectionEdit } from "../../../utils/lib/crm/contracts";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
-import { BottomSheet, Button, FormHint, SelectField, TextAction, TextField } from "../ui";
+import { BottomSheet, Button, SelectField, TextAction, TextField } from "../ui";
 import s from "./events.module.css";
 
-export type Section = Exclude<SectionEdit["section"], "function">;
+export type Section = "inquiry";
 type Props = {
   event: EventRecord;
   section: Section;
@@ -14,12 +14,11 @@ type Props = {
   onReload: () => void;
 };
 
-const titles = { contact: "Edit contact", inquiry: "Edit inquiry details" };
+const titles = { inquiry: "Edit inquiry details" };
 
 export function SectionEditor({ event: initial, section, save, onDismiss, onReload }: Props) {
   // Validate against the revision the user actually started editing.
   const [event] = useState(initial);
-  const contact = event.contacts[0];
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [stale, setStale] = useState(false);
@@ -30,7 +29,6 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
     return parseSectionEdit({
       ...target,
       ...Object.fromEntries(new FormData(form)),
-      ...(section === "contact" && { child_id: contact.id }),
     });
   }
 
@@ -41,12 +39,8 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
     let input: SectionEdit;
     try {
       input = edit(e.currentTarget);
-    } catch (err) {
-      setError(
-        err instanceof CrmInputError && err.path === "phone"
-          ? "Enter a valid mobile number."
-          : "Check your entries. Names can’t be blank.",
-      );
+    } catch {
+      setError("Check your inquiry details.");
       return;
     }
     saving.current = true;
@@ -72,36 +66,6 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
     <BottomSheet title={titles[section]} open pending={pending} onDismiss={onDismiss}>
       <form onSubmit={submit} className={s.editor}>
         <fieldset disabled={pending}>
-          {section === "contact" && (
-            <>
-              <FormHint>Changes apply to this event only.</FormHint>
-              <TextField
-                label="Full name"
-                name="full_name"
-                defaultValue={contact.person.full_name}
-                autoComplete="off"
-                required
-              />
-              <TextField
-                label="Mobile number"
-                type="tel"
-                name="phone"
-                defaultValue={contact.person.phone_e164}
-                autoComplete="off"
-                required
-              />
-              <TextField
-                label="Relationship or role"
-                name="relationship"
-                defaultValue={contact.relationship ?? ""}
-              />
-              <TextField
-                label="What are they handling?"
-                name="responsibilities"
-                defaultValue={contact.responsibilities ?? ""}
-              />
-            </>
-          )}
           {section === "inquiry" && (
             <>
               <TextField

@@ -279,7 +279,8 @@ it("requires new decisions on a late match and retains the follow-up through an 
   expect(screen.queryByLabelText("Event owner")).toBeNull();
   expect(screen.getByText("Owner · Tejas")).toBeTruthy();
   expect(screen.queryByText(/only fill empty fields/)).toBeNull();
-  expect(field("Who should we contact?").textContent).toBe("Other");
+  expect(screen.queryByText(/will not be saved on update/)).toBeNull();
+  expect(screen.getAllByRole("button", { name: /^Who should we contact/ })[0].textContent).toBe("Other");
   post
     .mockRejectedValueOnce(new Error("lost"))
     .mockResolvedValueOnce(Response.json({ event_id: id, replayed: true }));
@@ -580,7 +581,9 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
   expect(selected.getByText("Primary contact · Ravi")).toBeTruthy();
   expect(selected.queryByText(/Wedding/)).toBeNull();
   expect(screen.queryByText(/2 May 2027/)).toBeNull();
-  expect(field("Who should we contact?").textContent).toBe("Maya · aaaaaa2");
+  expect(screen.getAllByRole("button", { name: /^Who should we contact/ })[0].textContent).toBe(
+    "Maya · aaaaaa2",
+  );
   await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
   post.mockResolvedValueOnce(Response.json({ kind: "invalid" }, { status: 400 }));
   await click("Save event");
@@ -612,7 +615,9 @@ it("uses the saved name but keeps the incoming budget when creating a separate e
   expect(screen.getByText(/We’ll use Maya · aaaaaa1/)).toBeTruthy();
   expect(screen.queryByText(/only fill empty fields/)).toBeNull();
   expect(screen.queryByText(/Existing event/)).toBeNull();
-  expect(field("Who should we contact?").textContent).toBe("Maya · aaaaaa1 · Primary");
+  expect(screen.getAllByRole("button", { name: /^Who should we contact/ })[0].textContent).toBe(
+    "Maya · aaaaaa1 · Primary",
+  );
   expect(field("Event owner").value).toBe(staff.id);
   post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
   await click("Save event");
@@ -622,12 +627,73 @@ it("uses the saved name but keeps the incoming budget when creating a separate e
   });
 });
 
+it("keeps keyed roles, a shared phone and independent recipients through review and matching", async () => {
+  const { click, post, lookup } = start();
+  await toReview(click);
+  await click("Edit contact");
+  await click("+ Add contact");
+  change("Full name", "Discarded", 1);
+  change("Mobile number", "9888811111", 1);
+  await click("Save");
+  await click("Back");
+  expect(screen.queryByText("Discarded")).toBeNull();
+  await click("Edit contact");
+  await click("+ Add contact");
+  change("Full name", "Planner", 1);
+  change("Mobile number", "123", 1);
+  await click("Save");
+  expect(screen.getByText(/Indian mobile/)).toBeTruthy();
+  change("Mobile number", "09876543210", 1);
+  change("Relationship or role", "Family", 1);
+  change("What are they handling?", "Flowers", 1);
+  await click("Save");
+  await click("Edit Planner");
+  await click("Make primary");
+  await click("Save");
+  await click("Done");
+  expect(screen.getByText("Flowers")).toBeTruthy();
+  await click("Continue");
+  expect(screen.getAllByRole("button", { name: /^Who should we contact/ })[0].textContent).toBe(
+    "Demo Caller",
+  );
+  await click("Who should we contact? Demo Caller");
+  await click("+ Add contact");
+  change("Full name", "Brother");
+  change("Mobile number", "9888811615");
+  await click("Save");
+  await click("Done");
+  expect(screen.getByText(/check all numbers again/)).toBeTruthy();
+  await click("Continue");
+  expect(lookup).toHaveBeenCalledTimes(2);
+  expect(screen.getAllByRole("button", { name: /^Who should we contact/ })[0].textContent).toBe("Brother");
+  await click("Who should we contact? Brother");
+  await click("Choose Demo Caller");
+  await click("Done");
+  post.mockResolvedValue(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  const command = JSON.parse(post.mock.calls[0][1].body);
+  expect(command.contacts).toHaveLength(3);
+  expect(command.contacts[0]).toMatchObject({
+    is_primary: true,
+    full_name: "Planner",
+    phone: "+919876543210",
+    relationship: "Family",
+    responsibilities: "Flowers",
+  });
+  expect(command.contacts[1]).toMatchObject({
+    is_primary: false,
+    full_name: "Demo Caller",
+    phone: "+919876543210",
+  });
+  expect(command.follow_ups[0].recipient_key).toBe(command.contacts[1].key);
+});
+
 it("keeps manual edits, retries just the missing page and freezes the selection for save replay", async () => {
   vi.stubGlobal("URL", {
     createObjectURL: () => "blob:test",
     revokeObjectURL: vi.fn(),
   });
-  const { click, post, onSaved } = start();
+  const { click, post, lookup, onSaved } = start();
   const form = crypto.randomUUID();
   const choose = (label: string) =>
     fireEvent.change(screen.getByLabelText("Choose photo"), {
@@ -652,6 +718,11 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   await screen.findByText("Retry upload");
   await click("Enter details instead");
   expect(field("Full name").value).toBe("Demo Caller");
+  await click("+ Add contact");
+  change("Full name", "Paper planner", 1);
+  change("Mobile number", "09876543210", 1);
+  change("What are they handling?", "Flowers", 1);
+  await click("Save");
   await click("Next");
   for (const name of ["Wedding", "Reception"]) {
     await click("Add function");
@@ -683,6 +754,15 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
     next_promise: "Share menu",
     progress_note: "Check paper notes",
   });
+  const checked = JSON.parse(lookup.mock.calls[0][1].body);
+  expect(checked).toEqual(
+    ["Demo Caller", "Paper planner"].map((full_name) => ({
+      key: expect.any(String),
+      full_name,
+      phone: "+919876543210",
+    })),
+  );
+  expect(JSON.parse(submits[0][1].body).contacts[1].responsibilities).toBe("Flowers");
   expect(JSON.parse(submits[0][1].body).photos).toEqual({
     draft_id: form,
     front: 1,
