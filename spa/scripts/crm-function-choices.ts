@@ -35,6 +35,9 @@ export async function testFunctionChoices(
   };
   const request: CreateEvent = {
     ...input,
+    estimate_paise: 12500000,
+    next_promise: "Send menu",
+    notes: "Original inquiry",
     request_id: randomUUID(),
     contacts: [{ key: "a", full_name: "Choice fixture", phone: "9876543208", is_primary: true }],
     follow_ups: [input.follow_ups[0]],
@@ -91,6 +94,10 @@ export async function testFunctionChoices(
   );
   const append = {
     ...request,
+    estimate_paise: 30000000,
+    next_promise: "Send stage layout",
+    notes: "Reception inquiry",
+    budget_paise: 14000000,
     request_id: randomUUID(),
     functions: [{ name: "Haldi", choices: sangeet }],
     match: {
@@ -103,6 +110,10 @@ export async function testFunctionChoices(
   assert.deepEqual(await saveInquiry(writer.token, append), { ...saved, replayed: true });
   const updated = await getEvent(reader.client, record.id);
   assert(updated);
+  assert.equal(updated.budget_paise, append.budget_paise);
+  assert.equal(updated.estimate_paise, request.estimate_paise);
+  assert.equal(updated.next_promise, request.next_promise);
+  assert.equal(updated.notes, request.notes);
   assert.deepEqual(updated.functions.slice(0, 3), record.functions);
   assert.deepEqual(functionChoices(updated.functions[3].choices), sangeet);
 

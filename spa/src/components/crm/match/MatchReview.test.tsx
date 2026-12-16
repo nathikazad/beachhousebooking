@@ -40,7 +40,7 @@ const props = () => ({
   contacts: [meera, nisha],
   matches,
   functions: [{ name: "Reception" }],
-  budget: "",
+  pricing: { budget: "", estimate: "", next_promise: "", notes: "" },
   onBack: vi.fn(),
   onCorrect: vi.fn(),
   onContinue: vi.fn(),

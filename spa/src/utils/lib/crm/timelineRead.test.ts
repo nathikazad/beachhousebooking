@@ -6,6 +6,8 @@ function pagedClient(failAfterFirst = false) {
   const transport = vi.fn(async (url: URL | RequestInfo) => {
     const { pathname, searchParams } = new URL(String(url));
     if (pathname.endsWith("/crm_current_staff")) return Response.json({ id: "rep" });
+    expect(searchParams.get("select")).toContain("estimate_paise");
+    expect(searchParams.get("select")).not.toMatch(/budget|notes|promise/);
     const cursor = searchParams.get("id");
     expect(searchParams.get("order")).toBe("id.asc");
     if (cursor && failAfterFirst) return Response.json({ code: "network" }, { status: 503 });
@@ -14,6 +16,7 @@ function pagedClient(failAfterFirst = false) {
     return Response.json([
       {
         id: cursor ? "b" : "a",
+        estimate_paise: cursor ? 0 : null,
         stage: "new_inquiry",
         owner_staff_id: "rep",
         owner: { display_name: "Staff" },
@@ -33,6 +36,7 @@ it("pages through a low server cap and checks access at the end", async () => {
   const { client, transport } = pagedClient();
   const rows = await listTimeline(client, "rep");
   expect(rows.map((row) => row.id)).toEqual(["a", "b"]);
+  expect(rows.map((row) => row.estimatePaise)).toEqual([null, 0]);
   expect(transport).toHaveBeenCalledTimes(4);
 });
 it("rejects a partial timeline if a later page fails", async () => {

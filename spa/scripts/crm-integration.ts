@@ -1,4 +1,5 @@
 import { testFunctionChoices } from "./crm-function-choices";
+import { pricingIntegration } from "./crm-pricing";
 import { testFunctions } from "./crm-functions";
 import { testFollowUps, verifyIntakeFollowUps } from "./crm-follow-ups";
 import { saveInquiry } from "../src/utils/lib/crm/matching.server";
@@ -411,6 +412,7 @@ export async function integration(db: Client) {
   assert(final);
   assert.equal(final.follow_ups.filter((f) => !f.completed_at).length, 1);
   await contactRaces(a.staff.auth_user_id, a.client, final, record.contacts[0].person_id);
+  await pricingIntegration(a, b, outsider, race);
   // Keep the section and single-function races independent of one another's revisions.
   const separate = await createEvent(b.token, { ...reuse(record.contacts[0].person_id), notes: eventNotes });
   const functionEvent = await getEvent(a.client, separate.event_id);

@@ -34,6 +34,8 @@ export interface CrmRows {
     updated_at: string;
     request_id: string;
     request_hash: string;
+    estimate_paise: number | null;
+    next_promise: string | null;
   };
   crm_follow_ups: {
     id: string;

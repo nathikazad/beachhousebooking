@@ -116,6 +116,28 @@ export const replacementSchema = object({
   .required();
 export type Replacement = InferType<typeof replacementSchema>;
 
+const paise = number().integer().min(0).max(Number.MAX_SAFE_INTEGER).nullable();
+const pricing = {
+  budget_paise: paise,
+  estimate_paise: paise,
+  next_promise: optional,
+  notes: optional,
+};
+
+const pricingEdit = object({
+  eventId: id,
+  revision: number().integer().positive().max(2147483647).required(),
+  budget_paise: pricing.budget_paise.defined(),
+  estimate_paise: pricing.estimate_paise.defined(),
+  next_promise: pricing.next_promise.defined(),
+})
+  .noUnknown()
+  .required();
+
+export function parsePricingEdit(input: unknown) {
+  return validate(pricingEdit, input);
+}
+
 const functionFields = {
   name: label,
   event_date: date,
@@ -186,8 +208,7 @@ const createSchema = object({
   referral_source: optional,
   form_number: optional,
   bride_name: optional,
-  notes: optional,
-  budget_paise: number().integer().min(0).max(Number.MAX_SAFE_INTEGER).nullable(),
+  ...pricing,
   contacts: array().of(contact).min(1).required(),
   functions: array().of(functionSchema).min(1).required(),
   follow_ups: array()

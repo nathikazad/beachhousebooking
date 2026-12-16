@@ -4,16 +4,21 @@ import { functionDraft, orderFunctions } from "../../../utils/lib/crm/functions"
 import { RecordSections } from "../events/RecordSections";
 import React from "react";
 import moment from "moment-timezone";
-import { mobile, budgetPaise, type IntakeDraft } from "../../../utils/lib/crm/intake";
+import { pricingAnswers } from "../../../utils/lib/crm/pricing";
+import { mobile, type IntakeDraft } from "../../../utils/lib/crm/intake";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { ReviewRow, ReviewSection, TextAction } from "../ui";
 import { channelLabels, actionLabel, repLabels } from "../../../utils/lib/crm/labels";
 
 export type Section = "contact" | "budget";
-function editActions(onEdit?: (section: Section) => void) {
+function editActions(onEdit?: (section: Section) => void, budgetAction?: React.Ref<HTMLButtonElement>) {
   const edit = (section: Section, label: string = section) =>
     onEdit && (
-      <TextAction aria-label={"Edit " + label} onClick={() => onEdit(section)}>
+      <TextAction
+        ref={section === "budget" ? budgetAction : undefined}
+        aria-label={"Edit " + label}
+        onClick={() => onEdit(section)}
+      >
         Edit
       </TextAction>
     );
@@ -27,17 +32,19 @@ function editActions(onEdit?: (section: Section) => void) {
 export function EventReview({
   value,
   onEdit,
+  budgetAction,
   onFunctionsChange,
   editorHost,
 }: {
   value: IntakeDraft;
+  budgetAction?: React.Ref<HTMLButtonElement>;
   editorHost?: React.RefObject<HTMLDivElement>;
   onFunctionsChange?: (items: IntakeDraft["functions"]) => void;
   onEdit?: (section: Section) => void;
 }) {
   return (
     <RecordSections
-      actions={editActions(onEdit)}
+      actions={editActions(onEdit, budgetAction)}
       services={<ServicesSummary items={orderFunctions(value.functions)} />}
       functions={
         onFunctionsChange ? (
@@ -54,7 +61,7 @@ export function EventReview({
       value={{
         ...value,
         channel: channelLabels[value.channel],
-        budget_paise: budgetPaise(value.budget),
+        ...pricingAnswers(value),
         contacts: value.contacts.map((c) => ({
           ...c,
           name: c.full_name,

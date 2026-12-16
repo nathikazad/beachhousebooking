@@ -1,3 +1,4 @@
+import { applyInquiryPricing } from "./pricing.server";
 import type { QueryExecutor } from "../helper";
 import { CrmInputError, parseEvent, type CreateEvent, type SaveResult } from "./contracts";
 import { asStaff, insertFunctionChoices } from "./events.server";
@@ -135,8 +136,9 @@ export async function saveMatchedInquiry(
     saved = (await db.query("select crm_private.create_event($1) as result", [JSON.stringify(payload)]))
       .rows[0].result;
   }
+  // The parent owns the revision and history. Fill blanks before recording the receipt.
   await insertFunctionChoices(db, saved, event.functions);
-  // Additional intake writes belong here, inside the transaction and after replay recovery.
+  await applyInquiryPricing(db, event, saved);
   await db.query(
     `insert into crm_private.inquiry_submissions(actor_id,request_id,fingerprint,event_id)
     values($1,$2,$3,$4)`,
