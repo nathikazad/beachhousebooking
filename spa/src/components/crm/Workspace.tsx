@@ -1,6 +1,8 @@
-import React, { ReactNode, useCallback, useState } from "react";
+import { EventsTimeline } from "./events/EventsTimeline";
+import { listTimeline } from "../../utils/lib/crm/timeline";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
-import Link from "next/link";
+import { TodayList } from "./follow-ups/TodayList";
 import { FiCamera, FiUser } from "react-icons/fi";
 import {
   BottomNav,
@@ -10,25 +12,24 @@ import {
   Header,
   MobileLayout,
   TextAction,
-  Avatar,
   type Destination,
 } from "./ui";
-import { listEvents, staffLabel } from "../../utils/lib/crm/workspace";
-import { TodayList } from "./follow-ups/TodayList";
+import { indiaDate, staffLabel } from "../../utils/lib/crm/workspace";
 import { useCrmSession } from "./session";
 import { SaveConfirmation } from "./intake/SaveConfirmation";
 import { useRead } from "./useRead";
-import s from "./workspace.module.css";
 
 const paths = { today: "/crm", events: "/crm/events" };
 export function Workspace({ tab }: { tab: Destination }) {
   const session = useCrmSession();
   const { staff, signOut } = session;
   const router = useRouter();
+  const scroll = useRef<HTMLDivElement>(null);
   const [adding, setAdding] = useState(false);
   const [account, setAccount] = useState(false);
   return (
     <MobileLayout
+      ref={scroll}
       header={
         <Header
           title={tab === "today" ? "Today" : "Events"}
@@ -50,7 +51,7 @@ export function Workspace({ tab }: { tab: Destination }) {
       ) : (
         <>
           <SaveConfirmation staffId={staff.id} />
-          <Events />
+          <Events scroll={scroll} />
         </>
       )}
       <BottomSheet title="Staff account" open={account} onDismiss={() => setAccount(false)}>
@@ -88,74 +89,27 @@ function NewEvent({ tab, close }: { tab: Destination; close: () => void }) {
   );
 }
 
-function LoadStatus({ failed, reload }: { failed: boolean; reload: () => void }) {
-  return failed ? (
-    <>
-      <p role="alert">Couldn’t load this list. Check your connection.</p>
-      <Button onClick={reload}>Try again</Button>
-    </>
-  ) : (
-    <p role="status">Loading…</p>
-  );
+function useIndiaDate() {
+  const [today, setToday] = useState(() => indiaDate(new Date()));
+  useEffect(() => {
+    const timer = setInterval(() => setToday(indiaDate(new Date())), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  return today;
 }
-function Empty({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className={s.empty}>
-      <h2>{title}</h2>
-      <p className={s.muted}>{children}</p>
-    </section>
-  );
-}
-
-const dateLabel = (value: string, options: Intl.DateTimeFormatOptions) =>
-  new Date(value).toLocaleDateString("en-IN", { ...options, timeZone: "Asia/Kolkata" });
-const initials = (name: string) =>
-  name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join("")
-    .toUpperCase();
-function Events() {
-  const { client, listVersion } = useCrmSession();
-  const load = useCallback(() => listEvents(client), [client]);
+function Events({ scroll }: { scroll: React.RefObject<HTMLDivElement> }) {
+  const { client, staff, listVersion } = useCrmSession();
+  const today = useIndiaDate();
+  const load = useCallback(() => listTimeline(client, staff.id), [client, staff.id]);
   const { result, reload } = useRead(load, listVersion);
-  if (!result || "failed" in result) return <LoadStatus failed={!!result} reload={reload} />;
-  if (!result.data.length)
-    return (
-      <Empty title="No events yet">
-        Inquiries saved by anyone on your team will appear here. Tap + to add an event.
-      </Empty>
-    );
-  let previous = "";
   return (
-    <section className={s.group}>
-      {result.data.map((event) => {
-        const date = event.functions[0]?.event_date;
-        const month = date ? dateLabel(date, { month: "long", year: "numeric" }) : "Date pending";
-        const heading = month !== previous;
-        previous = month;
-        return (
-          <React.Fragment key={event.id}>
-            {heading && <h2>{month}</h2>}
-            <Link className={s.row} href={"/crm/event?id=" + event.id + "&from=events"}>
-              <span className={s.date}>
-                {date ? date.slice(-2) : "–"}
-                <small>{date && dateLabel(date, { weekday: "short" })}</small>
-              </span>
-              <span>
-                <strong>{event.contacts[0]?.person.full_name}</strong>
-                <small>{event.functions.map((f) => f.name).join(", ")}</small>
-                <small>
-                  {event.stage.replace("_", " ")} · {staffLabel(event.owner.display_name)}
-                </small>
-              </span>
-              <Avatar initials={initials(staffLabel(event.owner.display_name))} />
-            </Link>
-          </React.Fragment>
-        );
-      })}
-    </section>
+    <EventsTimeline
+      scroll={scroll}
+      staffId={staff.id}
+      today={today}
+      events={result && "data" in result ? result.data : undefined}
+      failed={!!result && "failed" in result}
+      retry={reload}
+    />
   );
 }

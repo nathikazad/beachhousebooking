@@ -3,50 +3,23 @@ import { ReviewSection, TextAction } from "../ui";
 import { type EventRecord } from "../../../utils/lib/crm/reads";
 import { isOpenStage } from "../../../utils/lib/crm/contracts";
 import { india } from "../../../utils/lib/crm/today";
-import { repLabels } from "../../../utils/lib/crm/labels";
+import { eventStaff } from "../intake/Review";
 import { actionName, type Session } from "./model";
 import { Editor } from "./Editor";
 import s from "./work.module.css";
 
-export type StepsProps = { event: EventRecord; disabled?: boolean; onChanged: () => void | Promise<void> };
+export type StepsProps = { event: EventRecord; disabled?: boolean; onChanged: (saved: boolean) => void };
 export function EventSteps(props: StepsProps & { session: Session }) {
   return <Steps key={props.session.staff.id + props.event.id} {...props} />;
 }
 function Steps({ event, session, onChanged, disabled }: StepsProps & { session: Session }) {
   const [editing, setEditing] = useState<{ workId?: string; revision: number }>();
-  const [refresh, setRefresh] = useState<"ready" | "loading" | "failed">("ready");
-  const [saved, setSaved] = useState(false);
-  async function refreshSteps(afterSave: boolean) {
-    setSaved(afterSave);
+  function refreshSteps(saved: boolean) {
     setEditing(undefined);
-    setRefresh("loading");
-    try {
-      await onChanged();
-      setRefresh("ready");
-    } catch {
-      setRefresh("failed");
-    }
+    onChanged(saved);
   }
   const outstanding = event.follow_ups.filter((f) => !f.completed_at);
-  const label = repLabels([
-    { id: event.owner_staff_id, ...event.owner },
-    ...outstanding.map((f) => ({ id: f.assignee_staff_id, ...f.assignee })),
-  ]);
-  if (refresh !== "ready")
-    return (
-      <ReviewSection title="Next steps">
-        {refresh === "loading" ? (
-          <p role="status">{saved && "Saved. "}Refreshing next steps…</p>
-        ) : (
-          <>
-            <p role="alert">
-              {saved ? "Saved, but couldn’t refresh the event." : "Couldn’t refresh the event."}
-            </p>
-            <TextAction onClick={() => refreshSteps(saved)}>Retry refresh</TextAction>
-          </>
-        )}
-      </ReviewSection>
-    );
+  const label = eventStaff(event);
   const open = isOpenStage(event.stage);
   return (
     <ReviewSection

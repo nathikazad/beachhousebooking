@@ -245,6 +245,7 @@ export async function testFollowUps(
         [JSON.stringify(one)],
         [JSON.stringify(two)],
         sql,
+        undefined,
         b.staff.auth_user_id,
       ),
       [2, "CR003"],

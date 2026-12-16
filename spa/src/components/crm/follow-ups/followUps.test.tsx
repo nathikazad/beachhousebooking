@@ -295,8 +295,8 @@ it("asks for a replacement if the server reports this is the last step", async (
   expect(post).toHaveBeenCalledTimes(1);
 });
 
-it("retries just the read after a saved edit when refresh fails", async () => {
-  const onChanged = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(undefined);
+it("hands a confirmed write to the event page for a single refresh", async () => {
+  const onChanged = vi.fn();
   post.mockResolvedValue(ok());
   render(
     <CrmRoot>
@@ -306,9 +306,8 @@ it("retries just the read after a saved edit when refresh fails", async () => {
   fireEvent.click(screen.getByText("Add follow-up"));
   const dialog = await screen.findByRole("dialog", { name: "Add follow-up" });
   fireEvent.click(await within(dialog).findByRole("button", { name: "Add follow-up" }));
-  fireEvent.click(await screen.findByText("Retry refresh"));
-  await screen.findByText("Add follow-up");
-  expect(onChanged).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(onChanged).toHaveBeenCalledWith(true));
+  expect(onChanged).toHaveBeenCalledOnce();
   expect(post).toHaveBeenCalledTimes(1);
 });
 
@@ -359,6 +358,7 @@ it.each([
   fireEvent.click(refresh);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(onChanged).toHaveBeenCalledTimes(1);
+  expect(onChanged).toHaveBeenCalledWith(false);
   expect(getEvent).toHaveBeenCalledTimes(1);
   expect(post).not.toHaveBeenCalled();
 });
