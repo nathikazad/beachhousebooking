@@ -11,7 +11,7 @@ import { initialDraft, reminder, type Session } from "../follow-ups/model";
 import { BottomSheet, Button, CheckboxTile, FormHint, TextAction, TextField } from "../ui";
 import { useRead } from "../useRead";
 import { BookingCard, bookingRows, Details, functionLabel, invalidFunctions } from "./BookingCard";
-import { ReopenFields } from "./ReopenFields";
+import { ReopenFields } from "../follow-ups/FollowUpFields";
 import { request, RequestProblem, type Problem } from "./request";
 import s from "./bookings.module.css";
 
@@ -290,6 +290,8 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
               </>
             ) : (
               <ReopenFields
+                staffId={session.staff.id}
+                assigneeLabel="Assigned to"
                 event={event}
                 team={team}
                 owner={owner}

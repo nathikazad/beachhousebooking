@@ -138,6 +138,9 @@ export function presentActivity(
       case "follow_up_completed": {
         const next = reminder(d.next_id, d.next);
         const assigned = names.get(text(d.assignee_staff_id));
+        const previous = text(fields(d.before).assignee_staff_id);
+        const current = text(fields(d.after).assignee_staff_id);
+        const priorRep = previous && current && previous !== current && names.get(previous);
         const task = reminder(d.follow_up_id, d.work ?? d.after);
         return change(
           "Follow-up " + row.kind.slice(10),
@@ -145,6 +148,7 @@ export function presentActivity(
             actor,
             assigned && !d.work && !d.after ? "Assigned to " + assigned : "",
             task,
+            priorRep ? "Previously assigned to " + priorRep : "",
             next ? "Next — " + next : "",
           ),
         );

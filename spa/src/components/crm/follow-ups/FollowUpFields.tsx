@@ -1,5 +1,8 @@
 import React, { useRef, useState } from "react";
-import { contactLabels, repLabels } from "../../../utils/lib/crm/labels";
+import { eventStaff } from "../intake/Review";
+import { recipientLabels } from "./Assignment";
+import { isOpenStage } from "../../../utils/lib/crm/contracts";
+import { repLabels } from "../../../utils/lib/crm/labels";
 import { india } from "../../../utils/lib/crm/today";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { SegmentedControl, SelectField, TextAreaField, TextField } from "../ui";
@@ -11,6 +14,7 @@ type Props = {
   team: Staff[];
   staffId: string;
   showCallLink: boolean;
+  assigneeLabel?: string;
   draft: Draft;
   onDraft: (draft: Draft) => void;
   disabled: boolean;
@@ -31,9 +35,11 @@ export function ReopenFields({
         value={owner}
         onChange={(e) => onOwner(e.target.value)}
       >
-        <option value="" disabled>
-          Choose an owner
-        </option>
+        {!props.team.some((m) => m.id === owner) && (
+          <option value={owner} disabled>
+            Choose an owner
+          </option>
+        )}
         {props.team.map((m) => (
           <option key={m.id} value={m.id}>
             {label(m.id)}
@@ -50,6 +56,7 @@ export function FollowUpFields({
   team,
   staffId,
   showCallLink,
+  assigneeLabel = "Who will follow up?",
   draft,
   onDraft: setDraft,
   disabled,
@@ -58,14 +65,8 @@ export function FollowUpFields({
   const today = india(new Date());
   const dates = [today.format("YYYY-MM-DD"), today.clone().add(1, "day").format("YYYY-MM-DD")];
   const [pick, setPick] = useState(!!draft.date && !dates.includes(draft.date));
-  const contactLabel = contactLabels(
-    event.contacts.map((c) => ({
-      key: c.id,
-      full_name: c.person.full_name,
-      phone: c.person.phone_e164,
-    })),
-  );
-  const repLabel = repLabels(team);
+  const contactLabel = recipientLabels(event);
+  const repLabel = isOpenStage(event.stage) ? eventStaff(event, team) : repLabels(team);
   const recipient = event.contacts.find((c) => c.id === draft.recipient_contact_id);
   return (
     <fieldset disabled={disabled} className={s.fields}>
@@ -75,6 +76,11 @@ export function FollowUpFields({
         value={draft.recipient_contact_id}
         onChange={(e) => setDraft({ ...draft, recipient_contact_id: e.target.value })}
       >
+        {!recipient && (
+          <option disabled value={draft.recipient_contact_id}>
+            Contact removed · Choose another
+          </option>
+        )}
         {event.contacts.map((c) => (
           <option key={c.id} value={c.id}>
             {[contactLabel(c.id), c.relationship, c.is_primary ? "Primary" : null]
@@ -90,13 +96,13 @@ export function FollowUpFields({
       )}
       <SelectField
         required
-        label="Who will follow up?"
+        label={assigneeLabel}
         value={draft.assignee_staff_id}
         onChange={(e) => setDraft({ ...draft, assignee_staff_id: e.target.value })}
       >
-        {!draft.assignee_staff_id && (
-          <option value="" disabled>
-            Choose an assignee
+        {!team.some((m) => m.id === draft.assignee_staff_id) && (
+          <option disabled value={draft.assignee_staff_id}>
+            {draft.assignee_staff_id ? "Unavailable rep · Choose another" : "Choose an assignee"}
           </option>
         )}
         {team.map((member) => (

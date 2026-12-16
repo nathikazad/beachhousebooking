@@ -7,6 +7,20 @@ import type { CrmRows } from "./database.types";
 export const india = (instant: Date | string) => moment.tz(instant, "Asia/Kolkata");
 export const dayEnd = (now: Date) => india(now).startOf("day").add(1, "day").valueOf();
 
+// Only reminders use the assignee and include overdue days. Scheduled visits follow the event owner.
+export function belongsOnToday(
+  reminder: { assignee_staff_id: string; due_at: string; completed_at?: string | null } | undefined,
+  staffId: string,
+  now: Date,
+) {
+  return (
+    !!reminder &&
+    !reminder.completed_at &&
+    reminder.assignee_staff_id === staffId &&
+    Date.parse(reminder.due_at) < dayEnd(now)
+  );
+}
+
 export type Reminder = Pick<CrmRows["crm_follow_ups"], "id" | "event_id" | "action" | "due_at" | "note"> & {
   recipient: { person: { full_name: string } };
   event: {
