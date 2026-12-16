@@ -11,6 +11,7 @@ import {
 } from "../src/utils/lib/crm/reads";
 import { createEvent, editNotes, completeFollowUp } from "../src/utils/lib/crm/events.server";
 import { CreateEvent, parseEvent } from "../src/utils/lib/crm/contracts";
+import { listEvents, listReminders } from "../src/utils/lib/crm/workspace";
 import { localPassword, staffFixtures } from "./crm-fixtures";
 
 const browser = () =>
@@ -115,6 +116,21 @@ export async function integration(db: Client) {
   assert.equal(await findSubmission(a.client, input.request_id), id);
   assert.equal(await findSubmission(b.client, input.request_id), null);
   assert.equal(await findSubmission(outsider.client, input.request_id), null);
+  for (const rep of [a, b]) {
+    const events = await listEvents(rep.client);
+    assert.equal(events[0].contacts[0].person.full_name, "Demo Bride");
+    assert.equal(events[0].owner.display_name, a.staff.display_name);
+    assert.equal(events[0].functions[0].event_date, "2027-02-12");
+  }
+  assert.deepEqual(await listReminders(a.client, a.staff.id, "2026-12-17"), []);
+  const today = await listReminders(a.client, a.staff.id, "2026-12-18");
+  assert.equal(today[0].recipient.person.full_name, "Demo Bride");
+  assert.equal(today[0].event.functions.length, 2);
+  assert.deepEqual(await listEvents(outsider.client), []);
+  assert.deepEqual(await listReminders(outsider.client, a.staff.id, "2026-12-19"), []);
+  await assert.rejects(listEvents(browser()), { code: "42501" });
+  await assert.rejects(editNotes("", id, 1, "Denied"), { code: "42501" });
+  await assert.rejects(editNotes(outsider.token, id, 1, "Denied"), { code: "42501" });
   const record = await getEvent(b.client, id);
   assert(record);
   assert.equal(record.contacts.length, 2);
@@ -187,6 +203,13 @@ export async function integration(db: Client) {
   assert.equal(shared?.contacts[0].person_id, record.contacts[0].person_id);
   assert.equal(shared?.contacts[0].relationship, "Planner");
   assert.equal((await findPeopleByPhone(b.client, "9876543210")).length, 2);
+
+  const other = await createEvent(b.token, { ...reuse(record.contacts[0].person_id), owner_staff_id: b.staff.id });
+  assert.equal(await editNotes(a.token, other.event_id, 1, "Confirmed"), 2);
+  const reopened = await getEvent(b.client, other.event_id);
+  assert.equal(reopened?.owner_staff_id, b.staff.id);
+  assert.equal(reopened?.updated_by, a.staff.id);
+  assert.equal(reopened?.notes, "Confirmed");
 
   // The second connection starts first but must appear last in the activity feed.
   await race(

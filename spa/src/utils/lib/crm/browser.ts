@@ -25,12 +25,12 @@ export async function crmBrowser() {
   if (process.env.NODE_ENV === "production" && navigator.serviceWorker) {
     await ensureCrmWorker(navigator.serviceWorker);
   }
-  return client ??= createClient(
+  return (client ??= createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       auth: { storageKey, detectSessionInUrl: false },
       global: { fetch: (url, init) => fetch(url, { ...init, cache: "no-store" }) },
-    }
-  );
+    },
+  ));
 }

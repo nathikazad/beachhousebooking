@@ -73,4 +73,3 @@ function BookingApp({ Component, pageProps }: AppProps) {
 }
 
 export default BookingApp;
-

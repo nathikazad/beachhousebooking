@@ -61,6 +61,14 @@ async function launchDev() {
     reservation.close();
   }
 
+  const preview = option === "--pwa";
+  if (preview) {
+    const build = spawnSync(process.execPath, ["node_modules/next/dist/bin/next", "build"], {
+      cwd: "spa", stdio: "inherit", env,
+    });
+    if (build.status !== 0) throw Error("Local PWA build failed.");
+  }
+
   // A relative Unix socket is exclusive to this checkout, even on long paths.
   // Only the parent that started Next can stop it. Never kill a PID by port.
   const control = createServer();
@@ -68,8 +76,8 @@ async function launchDev() {
   await once(control, "listening");
   try {
     const child = spawn(process.execPath, [
-      "node_modules/next/dist/bin/next", "dev", "-H", host, "-p", String(port),
-    ], { cwd: "spa", stdio: "inherit", env: { ...env, T3_WORKTREE_DEV: "1" } });
+      "node_modules/next/dist/bin/next", preview ? "start" : "dev", "-H", host, "-p", String(port),
+    ], { cwd: "spa", stdio: "inherit", env: preview ? env : { ...env, T3_WORKTREE_DEV: "1" } });
     const stop = () => child.kill("SIGTERM");
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, stop);
     control.on("connection", client => {
@@ -164,7 +172,7 @@ async function main() {
       run("npm", "run", "build");
       break;
     default:
-      throw Error("Usage: node scripts/worktree.mjs setup|dev [--offline]|check|build|stop|archive");
+      throw Error("Usage: node scripts/worktree.mjs setup|dev [--offline|--pwa]|check|build|stop|archive");
   }
 }
 
