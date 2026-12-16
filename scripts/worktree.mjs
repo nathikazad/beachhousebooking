@@ -4,7 +4,8 @@ import { once } from "node:events";
 import { existsSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { resolve } from "node:path";
-import { localDatabase, prepareDatabase } from "./worktree-db.mjs";
+import { database } from "./worktree-db.mjs";
+import { monitor, watchArchive } from "./worktree-archive.mjs";
 
 process.chdir(resolve(import.meta.dirname, ".."));
 const id = createHash("sha256").update(process.cwd()).digest("hex").slice(0, 12);
@@ -13,6 +14,7 @@ const host = "127.0.0.1";
 const origin = `http://${host}:${port}`;
 const socket = ".worktree/dev.sock";
 const [action, option] = process.argv.slice(2);
+const db = database(id, origin);
 
 // Next loads dotenv files itself. Refuse mixed configurations and pass only
 // the tools' environment, never inherited app, Calendar, GPT or PG credentials.
@@ -46,8 +48,10 @@ async function dev() {
   if (existsSync(socket)) throw Error("A server already owns this checkout. Run Stop first.");
   if (!existsSync("spa/node_modules/next/dist/bin/next")) throw Error("Run Setup first.");
   const env = appEnvironment();
-  if (option === "--db") Object.assign(env, localDatabase(id));
-  else console.log("Database and sign-in disabled. See README.md for local Supabase.");
+  if (option !== "--offline") {
+    Object.assign(env, db.start());
+    watchArchive(db);
+  } else console.log("Database and sign-in disabled.");
 
   // A relative Unix socket is exclusive to this checkout, even on long paths.
   // Only the parent that started Next can stop it. Never kill a PID by port.
@@ -79,24 +83,39 @@ async function dev() {
 async function stop() {
   if (!existsSync(socket)) return console.log("No worktree server running.");
   const client = connect(socket);
-  client.write("stop");
-  await once(client, "close");
+  try {
+    client.write("stop");
+    await once(client, "close");
+  } catch (error) {
+    if (!["ECONNREFUSED", "ENOENT"].includes(error.code)) throw error;
+  }
   console.log("Worktree server stopped.");
 }
 
 async function main() {
+  const archive = async () => {
+    await stop();
+    db.archive();
+  };
+  if (action === "watch-archive") return monitor(db, archive);
   for (const path of [".worktree", "spa/node_modules", "spa/.next", "spa/.next-dev"]) {
     if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
       throw Error(`Refusing shared output or dependencies at ${path}.`);
     }
   }
   if (action === "stop") return stop();
+  if (action === "archive") return archive();
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid WORKTREE_PORT");
   mkdirSync(".worktree", { recursive: true, mode: 0o700 });
   switch (action) {
     case "setup":
       if (existsSync(socket)) throw Error("Stop this worktree's server before reinstalling.");
       run("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund");
+      if (!process.exitCode) {
+        db.start();
+        watchArchive(db);
+        console.log("Local database ready. Run Dev to start the app.");
+      }
       break;
     case "dev":
       return dev();
@@ -108,11 +127,8 @@ async function main() {
     case "build":
       run("npm", "run", "build");
       break;
-    case "db-config":
-      prepareDatabase(id, origin);
-      break;
     default:
-      throw Error("Usage: node scripts/worktree.mjs setup|dev [--db]|check|build|stop|db-config");
+      throw Error("Usage: node scripts/worktree.mjs setup|dev [--offline]|check|build|stop|archive");
   }
 }
 

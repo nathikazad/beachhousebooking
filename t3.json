@@ -33,6 +33,12 @@
       "command": "if [ -f scripts/worktree.mjs ]; then node scripts/worktree.mjs stop; else echo 'Worktree tools missing on this branch. Use the latest main.'; fi",
       "runOnWorktreeCreate": false,
       "runOnSettle": true
+    },
+    {
+      "name": "Archive DB",
+      "icon": "configure",
+      "command": "if [ -f scripts/worktree-archive.mjs ]; then node scripts/worktree.mjs archive; else echo 'No managed database on this branch.'; fi",
+      "runOnWorktreeCreate": false
     }
   ]
 }
