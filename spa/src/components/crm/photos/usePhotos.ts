@@ -83,7 +83,7 @@ export function usePhotos(session: PhotoSession) {
     }
   }
 
-  async function discard() {
+  async function discard(keep?: Side) {
     if (deleting.current) return false;
     deleting.current = true;
     setDiscarding(true);
@@ -96,6 +96,11 @@ export function usePhotos(session: PhotoSession) {
       draft.current = undefined;
       setDraftId(undefined);
       setPages({});
+      // A failed response may hide a completed PUT. Retire the entire ID so
+      // a delayed upload cannot add the rejected page back to the selection.
+      if (keep && pages[keep]) {
+        void upload(keep, { image: pages[keep].image, version: ++sequence.current, state: "uploading" });
+      }
       return true;
     } catch {
       setDiscardError(true);

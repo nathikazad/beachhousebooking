@@ -158,7 +158,18 @@ export function IntakeCamera({ draft, onManual, onExit }: Props) {
         pending={draft.discarding}
         onDismiss={() => setConfirm(false)}
       >
-        <p>This removes the photos. Details you entered by hand will stay.</p>
+        <p>Details you entered by hand will stay.</p>
+        {draft.ready.length === 1 && draft.present.some((p) => draft.pages[p]?.state === "failed") && (
+          <Button
+            tone="secondary"
+            disabled={draft.discarding}
+            onClick={async () => {
+              if (await draft.discard(draft.ready[0])) onManual();
+            }}
+          >
+            Keep {draft.ready[0]} only
+          </Button>
+        )}
         {draft.discardError && (
           <p className={s.error} role="alert">
             Couldn’t confirm deletion. Check your connection and retry.

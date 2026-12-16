@@ -189,3 +189,25 @@ it("stops camera permission requests that finish after leaving", async () => {
   await act(async () => resolve({ getTracks: () => [{ stop }] }));
   expect(stop).toHaveBeenCalledTimes(1);
 });
+
+it("can finish manually with just the good page after an ambiguous second upload", async () => {
+  mockFetch
+    .mockResolvedValueOnce(allocation())
+    .mockResolvedValueOnce(success())
+    .mockRejectedValueOnce(Error())
+    .mockResolvedValueOnce(success())
+    .mockResolvedValueOnce(Response.json({ draft_id: "fresh" }))
+    .mockResolvedValueOnce(success());
+  render(<Session />);
+  const original = page("front");
+  put(original);
+  await screen.findByText("Front uploaded");
+  click("Add back page");
+  put(page("bad"));
+  await screen.findByText("Retry upload");
+  click("Discard");
+  click("Keep front only");
+  await screen.findByText(JSON.stringify({ draft_id: "fresh", front: 3 }));
+  expect(mockFetch.mock.calls[3][1]?.method).toBe("DELETE");
+  expect(mockFetch.mock.calls[5][1]?.body).toBe(original);
+});

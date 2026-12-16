@@ -263,3 +263,21 @@ describe("follow-up completion", () => {
     expectInvalid(() => parseCompletion(id, workId, { ...next, due_at: "2026-12-18T09:30" }), "next.due_at");
   });
 });
+
+describe("intake photo selection", () => {
+  it("keeps the exact reviewed versions and leaves manual requests unchanged", () => {
+    const photos = { draft_id: id, front: 2, back: 1 };
+    expect(parseEvent({ ...input, photos }).photos).toEqual(photos);
+    expect(parseEvent(input)).not.toHaveProperty("photos");
+  });
+  it.each([
+    {},
+    { front: 0 },
+    { front: 1.5 },
+    { back: "1" },
+    { front: 1, extra: 2 },
+    { front: 1, draft_id: "bad" },
+  ])("rejects empty or invalid photo selections", (selection) => {
+    expect(() => parseEvent({ ...input, photos: { draft_id: id, ...selection } })).toThrow(CrmInputError);
+  });
+});

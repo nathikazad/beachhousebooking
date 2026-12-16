@@ -50,7 +50,6 @@ export function Camera({ onPhoto }: { onPhoto: (image: Blob) => string | undefin
     void open();
     return () => {
       current = false;
-
       close();
     };
   }, [facing, attempt]);
