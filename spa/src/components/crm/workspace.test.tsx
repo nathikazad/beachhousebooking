@@ -10,7 +10,7 @@ import { Workspace } from "./Workspace";
 import { getEvent, listActiveStaff, type EventRecord } from "../../utils/lib/crm/reads";
 import { listSearchContacts } from "../../utils/lib/crm/searchContacts";
 import { readProgress } from "../../utils/lib/crm/progress";
-import { readVisits } from "../../utils/lib/crm/visits";
+import { readVisits, visitIndicator } from "../../utils/lib/crm/visits";
 import { listTimeline } from "../../utils/lib/crm/timeline";
 import { rememberPosition } from "./events/returnPosition";
 import { requestPhotos } from "./photos/requests";
@@ -962,7 +962,7 @@ it("filters search hits before grouping, returns once and clears filters indepen
     owner_staff_id: owner,
     estimatePaise: null,
     ownerPhotoUrl: null,
-    visit: { completed, scheduled },
+    visit: visitIndicator(completed, scheduled),
     functions: [{ name: "Wedding", position: 1, event_date: date }],
   }));
   vi.mocked(listTimeline).mockResolvedValue(rows);
@@ -987,11 +987,17 @@ it("filters search hits before grouping, returns once and clears filters indepen
   expect(screen.queryByText("Date pending")).toBeNull();
   expect(listSearchContacts).toHaveBeenCalledOnce();
   const row = screen.getByRole("link", { name: /Relative past/ });
+  within(row).getByText("2 visits");
   row.addEventListener("click", (event) => event.preventDefault());
   await userEvent.click(row);
   view.rerender(<EventsView>Detail</EventsView>);
+  vi.mocked(listTimeline).mockResolvedValue(
+    rows.map((event) => (event.id === "past" ? { ...event, visit: visitIndicator(3) } : event)),
+  );
   view.rerender(<EventsView>{list}</EventsView>);
   expect(await screen.findByRole("link", { name: /Relative past/ })).toBe(document.activeElement);
+  within(screen.getByRole("link", { name: /Relative past/ })).getByText("3 visits");
+  screen.getByText("2 matching events");
   screen.getByDisplayValue("Rel");
   await click("Filters, 4 selected");
   await click("Clear inquiry stage");
