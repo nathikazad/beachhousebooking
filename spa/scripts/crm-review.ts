@@ -4,8 +4,9 @@ import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { changeOwner, createEvent } from "../src/utils/lib/crm/events.server";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
-import { listOwnerAppointments } from "../src/utils/lib/crm/appointments";
+import { listOwnerAppointments, readAppointments } from "../src/utils/lib/crm/appointments";
 import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
+import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
 import { listToday } from "../src/utils/lib/crm/today";
 import { readProgress } from "../src/utils/lib/crm/progress";
 import { presentActivity } from "../src/utils/lib/crm/activity";
@@ -176,6 +177,7 @@ export async function verifyReview(
   );
   assert.deepEqual(transferred?.follow_ups, sent.follow_ups);
   await verifyVisitTransfer(a, b, input);
+  await verifyOwnerChangeAfterLoss(a, b, input);
   console.log(
     "Owner and task races, receipts, history, quotes and both Today lists with a scheduled visit passed",
   );
@@ -230,6 +232,89 @@ async function verifyVisitTransfer(a: FixtureSession, b: FixtureSession, input: 
   assert.equal(after.history.length, before.history.length + 1);
   assert.equal(after.history.at(-1)?.kind, "owner_changed");
   assert.equal(after.history.at(-1)?.actor_staff_id, b.staff.id);
+}
+
+async function verifyOwnerChangeAfterLoss(a: FixtureSession, b: FixtureSession, input: CreateEvent) {
+  assert(a.staff && b.staff);
+  const { event_id } = await createEvent(a.token, {
+    ...input,
+    request_id: randomUUID(),
+    follow_ups: input.follow_ups.map((item, index) => ({
+      ...item,
+      due_at: index ? "2099-03-10T12:00:00+05:30" : "2099-03-10T10:00:00+05:30",
+    })),
+  });
+  const visit = await changeAppointment(a.token, {
+    operation: "schedule",
+    event_id,
+    request_id: randomUUID(),
+    scheduled_at: "2099-03-10T11:00:00+05:30",
+  });
+  const today = async (user: FixtureSession) => {
+    assert(user.staff);
+    const now = new Date("2099-03-10T09:00:00+05:30");
+    const ids = (rows: { event_id: string; id: string }[]) =>
+      rows.filter((row) => row.event_id === event_id).map((row) => row.id);
+    return {
+      visits: ids(await listOwnerAppointments(user.client, user.staff.id, now)),
+      reminders: ids(await listToday(user.client, user.staff.id, now)),
+    };
+  };
+  const open = await getEventWithHistory(b.client, event_id);
+  assert(open);
+  assert.equal(open.history.at(-1)?.kind, "visit_scheduled");
+  const [first, second] = open.follow_ups;
+  assert.deepEqual(await today(a), { visits: [visit.appointment_id], reminders: [first.id] });
+  assert.deepEqual(await today(b), { visits: [], reminders: [second.id] });
+  const transfer = { event_id, revision: open.revision, owner_staff_id: b.staff.id, request_id: randomUUID() };
+
+  const decision = await markEventLost(a.token, {
+    event_id,
+    revision: open.revision,
+    request_id: randomUUID(),
+    quote_id: null,
+    decision: "declined",
+    reason: "Chose another venue",
+  });
+  const closed = await getEventWithHistory(a.client, event_id);
+  assert(closed);
+  assert.equal(closed.stage, "lost");
+  assert.equal(closed.revision, open.revision + 1);
+  assert.equal(closed.owner_staff_id, a.staff.id);
+  assert.equal(closed.loss?.reason, "Chose another venue");
+  assert.deepEqual(closed.history.slice(0, open.history.length), open.history);
+  const changes = closed.history.slice(open.history.length);
+  assert.equal(changes.length, 3);
+  assert(changes.every((row) => row.actor_staff_id === a.staff!.id));
+  assert.equal(changes.find((row) => row.kind === "inquiry_declined")?.id, decision.id);
+  assert.deepEqual(changes.find((row) => row.kind === "visits_closed")?.details, {
+    appointment_ids: [visit.appointment_id],
+    stage: "lost",
+    revision: closed.revision,
+  });
+  assert.deepEqual(changes.find((row) => row.kind === "follow_ups_closed")?.details, {
+    follow_up_ids: [first.id, second.id].sort(),
+    stage: "lost",
+    revision: closed.revision,
+  });
+  assert.deepEqual(closed.follow_ups.map((row) => row.id), [first.id, second.id]);
+  assert(closed.follow_ups.every((row) => row.closed_by_event && row.completed_at));
+  assert.deepEqual(await readAppointments(a.client, event_id), []);
+
+  await assert.rejects(changeOwner(b.token, transfer), { code: "CR003" });
+  const refreshed = await getEventWithHistory(b.client, event_id);
+  assert(refreshed);
+  assert.deepEqual(refreshed, closed);
+  // A fresh request at the current revision must still fail because the inquiry is closed.
+  await assert.rejects(
+    changeOwner(b.token, { ...transfer, revision: refreshed.revision, request_id: randomUUID() }),
+    { code: "CR003" },
+  );
+  for (const user of [a, b]) {
+    assert.deepEqual(await getEventWithHistory(user.client, event_id), closed);
+    assert.deepEqual(await readAppointments(user.client, event_id), []);
+    assert.deepEqual(await today(user), { visits: [], reminders: [] });
+  }
 }
 
 // Use an otherwise unassigned fixture so the only reason to reject revocation
