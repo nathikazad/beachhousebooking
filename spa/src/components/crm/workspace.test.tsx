@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import EventPage from "../../pages/crm/event";
+import { EventsView } from "./events/EventsView";
 import { Workspace } from "./Workspace";
 import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
 import { listEvents } from "../../utils/lib/crm/workspace";
@@ -91,7 +92,7 @@ it("checks approval on empty, refreshes on return and shows undated events and b
     .mockResolvedValueOnce([
       { ...record, stage: "new_inquiry", functions: [{ name: "Wedding", event_date: null }] },
     ]);
-  const { rerender } = render(<Workspace tab="events" />);
+  const { rerender } = render(<Workspace tab="events" />, { wrapper: EventsView });
   await screen.findByText("No events yet");
   expect(session.recheck).toHaveBeenCalledOnce();
   session.listVersion++;

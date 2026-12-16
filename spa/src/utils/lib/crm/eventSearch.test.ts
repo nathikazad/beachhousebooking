@@ -12,19 +12,29 @@ const contacts = [
   { id: "b", event_id: "two", is_primary: true, person: relative },
   { id: "a", event_id: "one", is_primary: true, person: bride },
   { id: "c", event_id: "one", is_primary: false, person: relative },
-  { id: "d", event_id: "three", is_primary: true, person: { full_name: "Alice", phone_e164: "+14155550123" } },
+  {
+    id: "d",
+    event_id: "three",
+    is_primary: true,
+    person: { full_name: "Alice", phone_e164: "+14155550123" },
+  },
 ];
 const find = (query: string) => searchEvents(events, contacts, query);
 
-it.each(["9123456780", "+91 (91234) 56-780", "919123456780", "0091 91234.56780", "09123456780", "34 56", "91"])(
-  "finds one row per inquiry for shared phone %s in timeline order",
-  (query) => {
-    const result = find(query);
-    expect(result.events).toEqual(events.slice(0, 2));
-    expect(result.matchedNames.get("one")).toEqual(["விஜய் Kumar"]);
-    expect(result.matchedNames.get("two")).toEqual([]);
-  },
-);
+it.each([
+  "9123456780",
+  "+91 (91234) 56-780",
+  "919123456780",
+  "0091 91234.56780",
+  "09123456780",
+  "34 56",
+  "91",
+])("finds one row per inquiry for shared phone %s in timeline order", (query) => {
+  const result = find(query);
+  expect(result.events).toEqual(events.slice(0, 2));
+  expect(result.matchedNames.get("one")).toEqual(["விஜய் Kumar"]);
+  expect(result.matchedNames.get("two")).toEqual([]);
+});
 it("matches name fragments on one person, including a secondary contact on another event", () => {
   expect(find("  விஜய்   uMa ").events).toEqual(events.slice(0, 2));
   expect(find("iyA   RAM").events).toEqual([events[0]]);

@@ -24,7 +24,12 @@ export async function checkEventSearch(
       contacts,
       functions: [{ name, event_date }],
       follow_ups: [
-        { assignee_staff_id: ownerId, recipient_key: "a", action: "call", due_at: "2026-12-18T12:00:00+05:30" },
+        {
+          assignee_staff_id: ownerId,
+          recipient_key: "a",
+          action: "call",
+          due_at: "2026-12-18T12:00:00+05:30",
+        },
       ],
     });
 
@@ -51,9 +56,15 @@ export async function checkEventSearch(
   const links = await listSearchContacts(reader, staffId);
   for (const query of ["nAvY", "+91 (91234) 56780", "9123456780", "456-780"]) {
     const { events: found, matchedNames } = searchEvents(events, links, query);
-    assert.deepEqual(found.map((event) => event.id), [first.event_id, second.event_id]);
+    assert.deepEqual(
+      found.map((event) => event.id),
+      [first.event_id, second.event_id],
+    );
     assert.deepEqual(matchedNames.get(first.event_id), ["Example Navya"]);
-    assert.deepEqual(found.map((event) => event.functions[0].name), ["Engagement", "Wedding"]);
+    assert.deepEqual(
+      found.map((event) => event.functions[0].name),
+      ["Engagement", "Wedding"],
+    );
   }
   assert.deepEqual(searchEvents(events, links, "Asha").events, [engagement]);
   assert.deepEqual(searchEvents(events, links, "No such person").events, []);

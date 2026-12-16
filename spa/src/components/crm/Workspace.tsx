@@ -21,6 +21,7 @@ import {
   groupReminders,
 } from "../../utils/lib/crm/workspace";
 import { useCrmSession } from "./session";
+import { useEventSearch } from "./events/EventSearch";
 import { useRead } from "./useRead";
 import s from "./workspace.module.css";
 
@@ -177,8 +178,25 @@ function Events() {
   const { client, listVersion } = useCrmSession();
   const load = useCallback(() => listEvents(client), [client]);
   const { result, reload } = useRead(load, listVersion);
-  if (!result || "failed" in result) return <LoadStatus failed={!!result} reload={reload} />;
-  if (!result.data.length)
+  const search = useEventSearch(result && "data" in result ? result.data : undefined);
+  const failed = !!result && "failed" in result;
+  return (
+    <>
+      {search.controls}
+      {failed || search.failed || !search.events ? (
+        <LoadStatus failed={failed || search.failed} reload={failed ? reload : search.retry} />
+      ) : (
+        search.empty ?? <EventRows events={search.events} matchedNames={search.matchedNames} />
+      )}
+    </>
+  );
+}
+
+function EventRows({ events, matchedNames }: {
+  events: Awaited<ReturnType<typeof listEvents>>;
+  matchedNames?: Map<string, string[]>;
+}) {
+  if (!events.length)
     return (
       <Empty title="No events yet">
         Inquiries saved by anyone on your team will appear here. Tap + for the inquiry checklist.
@@ -187,7 +205,8 @@ function Events() {
   let previous = "";
   return (
     <section className={s.group}>
-      {result.data.map((event) => {
+      {events.map((event) => {
+        const matches = matchedNames?.get(event.id);
         const date = event.functions[0]?.event_date;
         const month = date ? dateLabel(date, { month: "long", year: "numeric" }) : "Date pending";
         const heading = month !== previous;
@@ -202,6 +221,7 @@ function Events() {
               </span>
               <span>
                 <strong>{event.contacts[0]?.person.full_name}</strong>
+                {matches && matches.length > 0 && <small>Matched contact · {matches.join(", ")}</small>}
                 <small>{event.functions.map((f) => f.name).join(", ")}</small>
                 <small>
                   {event.stage.replace("_", " ")} · {staffLabel(event.owner.display_name)}

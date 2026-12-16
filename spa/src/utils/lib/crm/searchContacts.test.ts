@@ -8,19 +8,22 @@ function pagedClient(failure?: "network" | "hidden" | "revoked") {
     global: {
       fetch: async (input) => {
         const { pathname, searchParams } = new URL(String(input));
-        if (pathname.endsWith("/crm_current_staff")) return Response.json({ id: failure === "revoked" ? "b" : "a" });
+        if (pathname.endsWith("/crm_current_staff"))
+          return Response.json({ id: failure === "revoked" ? "b" : "a" });
         expect(pathname).toBe("/rest/v1/crm_event_contacts");
         expect(searchParams.get("order")).toBe("id.asc");
         const after = searchParams.get("id");
         if (after && failure === "network") return Response.json({ code: "failed" }, { status: 500 });
         const start = after ? Number(after.slice(3)) + 1 : 0;
         // The server may cap responses below the requested page size.
-        return Response.json(Array.from({ length: Math.min(400, 1001 - start) }, (_, i) => ({
-          id: String(start + i),
-          event_id: "event",
-          is_primary: i === 0,
-          person: failure === "hidden" ? null : { full_name: "Example", phone_e164: "+919123456780" },
-        })));
+        return Response.json(
+          Array.from({ length: Math.min(400, 1001 - start) }, (_, i) => ({
+            id: String(start + i),
+            event_id: "event",
+            is_primary: i === 0,
+            person: failure === "hidden" ? null : { full_name: "Example", phone_e164: "+919123456780" },
+          })),
+        );
       },
     },
   });

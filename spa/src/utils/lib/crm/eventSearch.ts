@@ -30,7 +30,11 @@ function contactMatcher(query: string) {
   };
 }
 
-export function searchEvents<T extends { id: string }>(events: T[], contacts: SearchContact[], query: string) {
+export function searchEvents<T extends { id: string }>(
+  events: T[],
+  contacts: SearchContact[],
+  query: string,
+) {
   const matchedNames = new Map<string, string[]>();
   const text = query.trim();
   if (!text) return { events, matchedNames };
