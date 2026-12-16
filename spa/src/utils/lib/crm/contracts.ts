@@ -430,7 +430,18 @@ const reopen = object({
 
 export function parseReopen(input: unknown) {
   const command = validate(reopen, input);
-  return { ...command, request_id: command.request_id.toLowerCase() };
+  return {
+    ...command,
+    event_id: command.event_id.toLowerCase(),
+    request_id: command.request_id.toLowerCase(),
+    loss_id: command.loss_id.toLowerCase(),
+    owner_staff_id: command.owner_staff_id.toLowerCase(),
+    item: {
+      ...command.item,
+      recipient_contact_id: command.item.recipient_contact_id.toLowerCase(),
+      assignee_staff_id: command.item.assignee_staff_id.toLowerCase(),
+    },
+  };
 }
 export type ReopenCommand = ReturnType<typeof parseReopen>;
 

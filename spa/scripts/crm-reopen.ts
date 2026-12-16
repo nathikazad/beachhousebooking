@@ -3,7 +3,12 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { FixtureSession } from "./crm-integration";
 import { getEventWithHistory as getEvent } from "./crm-record";
-import { createEvent, asStaff, editPricing, editNotes } from "../src/utils/lib/crm/events.server";
+import {
+  createEvent,
+  asStaff,
+  editPricing,
+  editNotes,
+} from "../src/utils/lib/crm/events.server";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
 import { reopenInquiry } from "../src/utils/lib/crm/reopen.server";
@@ -28,7 +33,13 @@ export async function testReopen(
   const owner = a.staff.id;
   const rep = b.staff.id;
   const create = async (estimate_paise: number) =>
-    (await createEvent(a.token, { ...input, request_id: randomUUID(), estimate_paise })).event_id;
+    (
+      await createEvent(a.token, {
+        ...input,
+        request_id: randomUUID(),
+        estimate_paise,
+      })
+    ).event_id;
   const other = await getEvent(a.client, await create(0));
   assert(other);
   for (const quoted of [true, false]) {
@@ -38,7 +49,11 @@ export async function testReopen(
       assert(event);
       return event;
     };
-    const matches = async (query: string, staff: string, stage: "lost" | "quote_sent" | "new_inquiry") => {
+    const matches = async (
+      query: string,
+      staff: string,
+      stage: "lost" | "quote_sent" | "new_inquiry",
+    ) => {
       const rows = await listTimeline(b.client, rep);
       const contacts = await listSearchContacts(b.client, rep);
       return filterEvents(searchEvents(rows, contacts, query).events, {
@@ -55,7 +70,11 @@ export async function testReopen(
     });
     let quote_id: string | null = null;
     if (quoted) {
-      const preview = { mode: "preview", eventId: event_id, revision: (await read()).revision };
+      const preview = {
+        mode: "preview",
+        eventId: event_id,
+        revision: (await read()).revision,
+      };
       const offer = await recordSentQuote(a.token, preview);
       assert(offer.kind === "preview");
       const saved = await recordSentQuote(a.token, {
@@ -96,11 +115,20 @@ export async function testReopen(
     assert.equal(closed.loss?.owner_staff_id, owner);
     assert.equal(closed.loss?.amount_paise, quoted ? 32500000 : null);
     assert.equal(closed.loss?.reason, "Price too high");
-    assert(closed.follow_ups.length && closed.follow_ups.every((f) => f.closed_by_event && f.completed_at));
+    assert(
+      closed.follow_ups.length &&
+        closed.follow_ups.every((f) => f.closed_by_event && f.completed_at),
+    );
     assert.equal((await matches("Demo Bride", owner, "lost")).length, 1);
+    assert.equal((await matches("9876543210", owner, "lost")).length, 1);
     assert.equal((await matches("9876543210", rep, "lost")).length, 0);
     const appointments = async () =>
-      (await db.query("select * from crm_visit_appointments where event_id=$1", [event_id])).rows;
+      (
+        await db.query(
+          "select * from crm_visit_appointments where event_id=$1",
+          [event_id],
+        )
+      ).rows;
     const retired = await appointments();
     assert.equal(retired[0].closed_by_event, true);
     const item = {
@@ -118,8 +146,11 @@ export async function testReopen(
       owner_staff_id: rep,
       item,
     };
-    const reopen = (patch: object = {}) => reopenInquiry(b.token, { ...command, ...patch });
-    await assert.rejects(reopenInquiry(outsider.token, command), { code: "42501" });
+    const reopen = (patch: object = {}) =>
+      reopenInquiry(b.token, { ...command, ...patch });
+    await assert.rejects(reopenInquiry(outsider.token, command), {
+      code: "42501",
+    });
     await assert.rejects(reopen({ loss_id: randomUUID() }), { code: "CR003" });
     const {
       data: { user },
@@ -132,29 +163,59 @@ export async function testReopen(
       )
     ).rows;
     try {
-      await assert.rejects(reopen({ owner_staff_id: inactive }), { code: "CR004" });
-      await assert.rejects(reopen({ item: { ...item, assignee_staff_id: inactive } }), { code: "CR004" });
-      await assert.rejects(reopenInquiry(outsider.token, command), { code: "42501" });
+      await assert.rejects(reopen({ owner_staff_id: inactive }), {
+        code: "CR004",
+      });
+      await assert.rejects(
+        reopen({ item: { ...item, assignee_staff_id: inactive } }),
+        { code: "CR004" },
+      );
+      await assert.rejects(reopenInquiry(outsider.token, command), {
+        code: "42501",
+      });
     } finally {
       await db.query("delete from crm_staff where id=$1", [inactive]);
     }
-    await assert.rejects(reopen({ item: { ...item, assignee_staff_id: randomUUID() } }), { code: "CR004" });
-    await assert.rejects(reopen({ item: { ...item, recipient_contact_id: other.contacts[0].id } }), {
-      code: "23503",
-    });
+    await assert.rejects(
+      reopen({ item: { ...item, assignee_staff_id: randomUUID() } }),
+      { code: "CR004" },
+    );
+    await assert.rejects(
+      reopen({ item: { ...item, recipient_contact_id: other.contacts[0].id } }),
+      {
+        code: "23503",
+      },
+    );
     await db.query(
       `alter table crm_event_history add constraint reject_test_reopen check (kind <> 'inquiry_reopened' or event_id <> '${event_id}'::uuid) not valid`,
     );
     try {
       await assert.rejects(reopen(), { code: "23514" });
     } finally {
-      await db.query("alter table crm_event_history drop constraint reject_test_reopen");
+      await db.query(
+        "alter table crm_event_history drop constraint reject_test_reopen",
+      );
     }
     assert.deepEqual(await read(), closed);
-    const results = await Promise.all([reopen(), reopen()]);
+    const results = await Promise.all([
+      reopen({
+        event_id: event_id.toUpperCase(),
+        loss_id: loss.id.toUpperCase(),
+        owner_staff_id: rep.toUpperCase(),
+        request_id: command.request_id.toUpperCase(),
+        item: {
+          ...item,
+          recipient_contact_id: item.recipient_contact_id.toUpperCase(),
+          assignee_staff_id: owner.toUpperCase(),
+        },
+      }),
+      reopen(),
+    ]);
     assert.equal(results[0].id, results[1].id);
     assert.notEqual(results[0].replayed, results[1].replayed);
-    await assert.rejects(reopen({ item: { ...item, note: "Changed" } }), { code: "CR002" });
+    await assert.rejects(reopen({ item: { ...item, note: "Changed" } }), {
+      code: "CR002",
+    });
     const active = await read();
     const stage = quoted ? "quote_sent" : "new_inquiry";
     assert.equal(active.stage, stage);
@@ -169,10 +230,54 @@ export async function testReopen(
     const entry = active.history.at(-1)!;
     assert.equal(entry.kind, "inquiry_reopened");
     assert.equal(entry.actor_staff_id, rep);
+    const receipt = entry.details as {
+      owner_staff_id: string;
+      work: {
+        assignee_staff_id: string;
+        recipient_name: string;
+        action: string;
+        due_at: string;
+      };
+    };
+    assert.equal(receipt.owner_staff_id, rep);
+    assert.equal(receipt.work.assignee_staff_id, owner);
+    assert.equal(
+      receipt.work.recipient_name,
+      closed.contacts[1].person.full_name,
+    );
+    assert.equal(receipt.work.action, item.action);
+    assert.equal(Date.parse(receipt.work.due_at), Date.parse(item.due_at));
+    await assert.rejects(
+      db.query("update crm_event_history set details='{}' where id=$1", [
+        entry.id,
+      ]),
+      { code: "23514" },
+    );
+    await assert.rejects(
+      db.query("delete from crm_event_history where id=$1", [entry.id]),
+      { code: "23514" },
+    );
+    await assert.rejects(
+      db.query(
+        `insert into crm_event_history(event_id,actor_staff_id,kind,details)
+         select event_id,actor_staff_id,kind,details from crm_event_history where id=$1`,
+        [entry.id],
+      ),
+      { code: "23505" },
+    );
     assert.equal(active.estimate_paise, quoted ? 123400 : 0);
-    assert.equal((entry.details as { amount_paise: number | null }).amount_paise, quoted ? 32500000 : null);
-    assert.equal((entry.details as { quote_id: string | null }).quote_id, quote_id);
-    assert(Date.parse(entry.occurred_at) >= Date.parse(closed.history.at(-1)!.occurred_at));
+    assert.equal(
+      (entry.details as { amount_paise: number | null }).amount_paise,
+      quoted ? 32500000 : null,
+    );
+    assert.equal(
+      (entry.details as { quote_id: string | null }).quote_id,
+      quote_id,
+    );
+    assert(
+      Date.parse(entry.occurred_at) >=
+        Date.parse(closed.history.at(-1)!.occurred_at),
+    );
     assert.equal((entry.details as { loss_id: string }).loss_id, loss.id);
     assert.deepEqual(
       active.follow_ups.filter((f) => f.closed_by_event),
@@ -184,6 +289,19 @@ export async function testReopen(
     assert.equal(work.length, 1);
     assert.equal(work[0].recipient_contact_id, item.recipient_contact_id);
     const today = await listReminders(a.client, owner, new Date(item.due_at));
+    const otherToday = await listReminders(
+      b.client,
+      rep,
+      new Date(item.due_at),
+    );
+    assert.equal(
+      otherToday.some((w) => w.event_id === event_id),
+      false,
+    );
+    assert.equal(
+      today.find((w) => w.id === work[0].id)?.recipient.person.full_name,
+      closed.contacts[1].person.full_name,
+    );
     assert.deepEqual(
       today.filter((w) => w.event_id === event_id).map((w) => w.id),
       [work[0].id],
@@ -198,18 +316,34 @@ export async function testReopen(
     assert.equal(latest.loss?.id, again.id);
     assert.equal(latest.loss?.kind, "no_response");
     assert.equal(latest.loss?.previous_stage, stage);
+    assert.equal(
+      (await matches("9876543210", rep, "lost"))[0]?.lossReason,
+      "No response",
+    );
     assert.equal((await reopen()).replayed, true);
     assert.deepEqual(await read(), latest);
-    const next = { ...command, revision: latest.revision, request_id: randomUUID() };
+    const next = {
+      ...command,
+      revision: latest.revision,
+      request_id: randomUUID(),
+    };
     await assert.rejects(reopenInquiry(a.token, next), { code: "CR003" });
     const race = await Promise.allSettled(
-      [a, b].map(({ token }) => reopenInquiry(token, { ...next, loss_id: again.id })),
+      [a, b].map(({ token }) =>
+        reopenInquiry(token, { ...next, loss_id: again.id }),
+      ),
     );
     assert.equal(race.filter((r) => r.status === "fulfilled").length, 1);
-    assert.equal(race.find((r) => r.status === "rejected")?.reason.code, "CR003");
+    assert.equal(
+      race.find((r) => r.status === "rejected")?.reason.code,
+      "CR003",
+    );
     const final = await read();
     assert.equal(final.stage, stage);
-    assert.equal(final.history.filter((e) => e.kind === "inquiry_reopened").length, 2);
+    assert.equal(
+      final.history.filter((e) => e.kind === "inquiry_reopened").length,
+      2,
+    );
     assert.equal(final.follow_ups.filter((f) => !f.completed_at).length, 1);
   }
   // A raw stage change has no decision to restore. A conversion belongs to Booking.
@@ -240,5 +374,7 @@ export async function testReopen(
     );
     assert.deepEqual(await getEvent(a.client, other.id), row);
   }
-  console.log("Reopening preserved decisions and retired work across repeated losses, retries and races");
+  console.log(
+    "Reopening preserved decisions and retired work across repeated losses, retries and races",
+  );
 }

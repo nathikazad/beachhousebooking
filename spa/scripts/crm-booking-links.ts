@@ -5,6 +5,7 @@ import { mutateBookingState } from "../src/utils/lib/booking";
 import { fetchLatestBooking } from "../src/utils/lib/db";
 import { defaultForm, Property } from "../src/utils/lib/bookingType";
 import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
+import { reopenInquiry } from "../src/utils/lib/crm/reopen.server";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
 import { plainOption, putOption } from "../src/utils/lib/crm/quotes";
 import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
@@ -37,7 +38,14 @@ export async function verifyBookingLinks(
       end = day + "T14:30:00Z";
     const entry = {
       bookingType: "Event",
-      events: [{ eventName: "Celebration", startDateTime: start, endDateTime: end, properties: [property] }],
+      events: [
+        {
+          eventName: "Celebration",
+          startDateTime: start,
+          endDateTime: end,
+          properties: [property],
+        },
+      ],
     };
     const {
       rows: [row],
@@ -52,20 +60,45 @@ export async function verifyBookingLinks(
   const state = async (id: string, status: string) =>
     db.query("update public.bookings set status=$2 where id=$1", [id, status]);
   const snapshot = async () =>
-    (await db.query("select * from public.bookings where id=any($1) order by id", [fixtureIds])).rows;
+    (
+      await db.query(
+        "select * from public.bookings where id=any($1) order by id",
+        [fixtureIds],
+      )
+    ).rows;
   const functions = [
     {
       name: "Reception",
       event_date: "2027-02-12",
-      choices: { ...functionChoices(), venues: ["Blue House" as const], stay_requested: "yes" as const },
-      stays: [{ property: "Glass House", guest_count: 14, notes: "Private family arrangement" }],
+      choices: {
+        ...functionChoices(),
+        venues: ["Blue House" as const],
+        stay_requested: "yes" as const,
+      },
+      stays: [
+        {
+          property: "Glass House",
+          guest_count: 14,
+          notes: "Private family arrangement",
+        },
+      ],
     },
     { name: "Wedding", event_date: "2027-02-14" },
   ];
   const make = async () =>
-    (await createEvent(a.token, { ...input, functions, request_id: randomUUID() })).event_id;
+    (
+      await createEvent(a.token, {
+        ...input,
+        functions,
+        request_id: randomUUID(),
+      })
+    ).event_id;
   try {
-    const reception = await reservation("2027-02-12", "preconfirmed", "bluehouse");
+    const reception = await reservation(
+      "2027-02-12",
+      "preconfirmed",
+      "bluehouse",
+    );
     const wedding = await reservation("2027-02-14", "confirmed", "glasshouse");
     const other = await reservation("2027-02-12", "quotation", "bluehouse");
     const id = await make();
@@ -84,26 +117,52 @@ export async function verifyBookingLinks(
       functions: [fn],
     });
     const list = async (revision: number) => {
-      const data = await bookingLinks(a.token, { action: "list", event_id: id, revision });
+      const data = await bookingLinks(a.token, {
+        action: "list",
+        event_id: id,
+        revision,
+      });
       assert("links" in data);
       return data;
     };
-    const prepare = async (booking: string, fn: string, revision: number, token = a.token) => {
+    const prepare = async (
+      booking: string,
+      fn: string,
+      revision: number,
+      token = a.token,
+    ) => {
       const command = preview(booking, fn, revision);
       const result = await bookingLinks(token, command);
       assert("proof" in result && !("paid" in result.booking));
-      return { ...command, action: "link", proof: result.proof, request_id: randomUUID() };
+      return {
+        ...command,
+        action: "link",
+        proof: result.proof,
+        request_id: randomUUID(),
+      };
     };
-    await assert.rejects(bookingLinks(outsider.token, preview(reception, r)), { code: "42501" });
-    await assert.rejects(bookingLinks(a.token, preview(wedding, r)), { kind: "schedule" });
-    await assert.rejects(bookingLinks(a.token, preview(other, r)), { kind: "ineligible" });
-    await assert.rejects(bookingLinks(a.token, preview("9223372036854775807", r)), { kind: "missing" });
+    await assert.rejects(bookingLinks(outsider.token, preview(reception, r)), {
+      code: "42501",
+    });
+    await assert.rejects(bookingLinks(a.token, preview(wedding, r)), {
+      kind: "schedule",
+    });
+    await assert.rejects(bookingLinks(a.token, preview(other, r)), {
+      kind: "ineligible",
+    });
+    await assert.rejects(
+      bookingLinks(a.token, preview("9223372036854775807", r)),
+      { kind: "missing" },
+    );
     const secondId = await make();
     const second = await getEvent(b.client, secondId);
     assert(second);
-    await assert.rejects(bookingLinks(a.token, preview(reception, second.functions[0].id)), {
-      kind: "invalid",
-    });
+    await assert.rejects(
+      bookingLinks(a.token, preview(reception, second.functions[0].id)),
+      {
+        kind: "invalid",
+      },
+    );
     const stale = await prepare(reception, r, 1);
     await state(reception, "cancelled");
     await assert.rejects(bookingLinks(a.token, stale), { kind: "changed" });
@@ -114,28 +173,50 @@ export async function verifyBookingLinks(
     const rotated = await login(staffFixtures[0].phone);
     assert.notEqual(rotated.token, a.token);
     await assert.rejects(bookingLinks(b.token, command), { kind: "changed" });
-    await assert.rejects(bookingLinks(a.token, { ...command, proof: "0".repeat(64) }), { kind: "changed" });
-    await assert.rejects(bookingLinks(outsider.token, command), { code: "42501" });
+    await assert.rejects(
+      bookingLinks(a.token, { ...command, proof: "0".repeat(64) }),
+      { kind: "changed" },
+    );
+    await assert.rejects(bookingLinks(outsider.token, command), {
+      code: "42501",
+    });
     const saved = await Promise.all([
       bookingLinks(rotated.token, command),
       bookingLinks(rotated.token, command),
     ]);
     assert.equal(saved.filter((x) => "replayed" in x && x.replayed).length, 1);
-    await assert.rejects(bookingLinks(a.token, { ...command, functions: [w] }), { kind: "stale" });
     await assert.rejects(
-      bookingLinks(a.token, { ...preview(reception, second.functions[0].id), event_id: secondId }),
+      bookingLinks(a.token, { ...command, functions: [w] }),
+      { kind: "stale" },
+    );
+    await assert.rejects(
+      bookingLinks(a.token, {
+        ...preview(reception, second.functions[0].id),
+        event_id: secondId,
+      }),
       { kind: "duplicate" },
     );
     const partial = await read();
     assert.equal(partial.stage, "new_inquiry");
     assert.deepEqual(partial.follow_ups, first.follow_ups);
     assert.deepEqual(partial.functions, first.functions);
-    assert.equal(partial.functions[0].stays[0].notes, "Private family arrangement");
-    assert(!JSON.stringify(await list(2)).includes("Private family arrangement"));
-    for (const operation of ["change_function", "change_function_with_choices"]) {
+    assert.equal(
+      partial.functions[0].stays[0].notes,
+      "Private family arrangement",
+    );
+    assert(
+      !JSON.stringify(await list(2)).includes("Private family arrangement"),
+    );
+    for (const operation of [
+      "change_function",
+      "change_function_with_choices",
+    ]) {
       await assert.rejects(
         asStaff(a.token, (db) =>
-          db.query("select crm_private." + operation + "($1,2,'delete',$2,null)", [id, r]),
+          db.query(
+            "select crm_private." + operation + "($1,2,'delete',$2,null)",
+            [id, r],
+          ),
         ),
         { code: "23514" },
       );
@@ -159,7 +240,12 @@ export async function verifyBookingLinks(
     );
     assert.deepEqual((await list(2)).covered, [r]);
     await assert.rejects(
-      changeFunction(a.token, { eventId: id, revision: 2, action: "delete", functionId: r }),
+      changeFunction(a.token, {
+        eventId: id,
+        revision: 2,
+        action: "delete",
+        functionId: r,
+      }),
       { code: "23514" },
     );
     // The last unresolved function may be dropped. This must leave the
@@ -191,13 +277,19 @@ export async function verifyBookingLinks(
     const converted = await read();
     assert.equal(converted.stage, "converted");
     assert.deepEqual(converted.functions, first.functions);
-    assert(converted.follow_ups.every((f) => f.completed_at && f.closed_by_event));
-    const decisions = converted.history.filter((h) => h.kind === "stage_changed");
+    assert(
+      converted.follow_ups.every((f) => f.completed_at && f.closed_by_event),
+    );
+    const decisions = converted.history.filter(
+      (h) => h.kind === "stage_changed",
+    );
     assert.equal(decisions.length, 1);
     assert.equal(decisions[0].actor_staff_id, converted.updated_by);
     assert(decisions[0].occurred_at);
     assert.deepEqual(
-      (decisions[0].details as { bookings: { status: string }[] }).bookings.map((row) => row.status),
+      (decisions[0].details as { bookings: { status: string }[] }).bookings.map(
+        (row) => row.status,
+      ),
       ["preconfirmed", "confirmed"],
     );
     const visible = async (owner: string, stage: "converted" | "new_inquiry") =>
@@ -234,7 +326,9 @@ export async function verifyBookingLinks(
     await assert.rejects(bookingLinks(a.token, reopen), { kind: "changed" });
     await state(wedding, "confirmed");
     await state(reception, "cancelled");
-    await assert.rejects(bookingLinks(outsider.token, reopen), { code: "42501" });
+    await assert.rejects(bookingLinks(outsider.token, reopen), {
+      code: "42501",
+    });
     assert.deepEqual(review.covered, [w]);
     assert.deepEqual(
       review.links.map((l) => l.functions),
@@ -249,7 +343,10 @@ export async function verifyBookingLinks(
     );
     assert.equal((await read()).stage, "converted");
     await bookingLinks(a.token, reopen);
-    assert.deepEqual(await bookingLinks(a.token, reopen), { revision: 4, replayed: true });
+    assert.deepEqual(await bookingLinks(a.token, reopen), {
+      revision: 4,
+      replayed: true,
+    });
     const reopened = await read();
     assert.equal(reopened.stage, "new_inquiry");
     assert.equal(reopened.owner_staff_id, b.staff.id);
@@ -266,10 +363,24 @@ export async function verifyBookingLinks(
     assert.deepEqual((await list(5)).covered, [w, r]);
     await db.query("delete from public.bookings where id=$1", [other]);
     assert.deepEqual((await list(5)).covered, [w]);
-    await verifyQuotedConversion({ ...input, functions }, a, b, make, reservation, (id) =>
-      state(id, "cancelled"),
+    await verifyQuotedConversion(
+      { ...input, functions },
+      a,
+      b,
+      make,
+      reservation,
+      (id) => state(id, "cancelled"),
     );
-    await verifyRecovery(db, input, a, b, outsider, fixtureIds, functions, reservation);
+    await verifyRecovery(
+      db,
+      input,
+      a,
+      b,
+      outsider,
+      fixtureIds,
+      functions,
+      reservation,
+    );
     // An earlier partial link survives a separate loss decision. Neither
     // worker may silently carry its reviewed choice into a new revision.
     const event_id = await make();
@@ -277,13 +388,22 @@ export async function verifyBookingLinks(
     assert(inquiry);
     const [receptionId, weddingId] = inquiry.functions.map((row) => row.id);
     const held = await reservation("2027-02-12", "preconfirmed", "bluehouse");
-    const confirmed = await reservation("2027-02-14", "confirmed", "glasshouse");
+    const confirmed = await reservation(
+      "2027-02-14",
+      "confirmed",
+      "glasshouse",
+    );
     const unchanged = await snapshot();
     const reviewed = async (booking: string, fn: string, revision: number) => {
       const input = { ...preview(booking, fn, revision), event_id };
       const checked = await bookingLinks(a.token, input);
       assert("proof" in checked);
-      return { ...input, action: "link", proof: checked.proof, request_id: randomUUID() };
+      return {
+        ...input,
+        action: "link",
+        proof: checked.proof,
+        request_id: randomUUID(),
+      };
     };
     const hold = await reviewed(held, receptionId, 1);
     const loss = {
@@ -320,11 +440,29 @@ export async function verifyBookingLinks(
     assert.equal(lost.revision, 3);
     assert.equal(lost.loss?.kind, "no_response");
     assert(lost.follow_ups.every((item) => item.closed_by_event));
-    assert.equal(lost.history.filter((row) => row.kind === "booking_linked").length, 1);
-    assert.equal(lost.history.filter((row) => row.kind === "no_response").length, 1);
-    assert(!lost.history.some((row) => row.kind === "stage_changed" || row.kind === "booking_released"));
-    assert.deepEqual(await bookingLinks(a.token, hold), { revision: 2, replayed: true });
-    const retained = await bookingLinks(a.token, { action: "list", event_id, revision: 3 });
+    assert.equal(
+      lost.history.filter((row) => row.kind === "booking_linked").length,
+      1,
+    );
+    assert.equal(
+      lost.history.filter((row) => row.kind === "no_response").length,
+      1,
+    );
+    assert(
+      !lost.history.some(
+        (row) =>
+          row.kind === "stage_changed" || row.kind === "booking_released",
+      ),
+    );
+    assert.deepEqual(await bookingLinks(a.token, hold), {
+      revision: 2,
+      replayed: true,
+    });
+    const retained = await bookingLinks(a.token, {
+      action: "list",
+      event_id,
+      revision: 3,
+    });
     assert("links" in retained);
     assert.deepEqual(retained.covered, [receptionId]);
     assert.equal(retained.links.length, 1);
@@ -342,6 +480,40 @@ export async function verifyBookingLinks(
     );
     await assert.rejects(reviewed(confirmed, weddingId, 3), { kind: "stale" });
     assert.deepEqual(await snapshot(), unchanged);
+    // A partial hold stays linked. Only the loss decision can reopen this inquiry.
+    await reopenInquiry(a.token, {
+      event_id,
+      revision: lost.revision,
+      loss_id: lost.loss.id,
+      request_id: randomUUID(),
+      owner_staff_id: b.staff.id,
+      item: {
+        ...reopen.item,
+        recipient_contact_id: inquiry.contacts[0].id,
+        note: "Check Wedding plans",
+      },
+    });
+    const restored = await getEvent(a.client, event_id);
+    assert.equal(restored?.stage, "new_inquiry");
+    assert.deepEqual(restored.history.slice(0, -1), lost.history);
+    assert.equal(restored.history.at(-1)?.kind, "inquiry_reopened");
+    assert.deepEqual(
+      restored.follow_ups.filter((f) => f.closed_by_event),
+      lost.follow_ups,
+    );
+    assert.deepEqual(
+      restored.follow_ups.filter((f) => !f.completed_at).map((f) => f.note),
+      ["Check Wedding plans"],
+    );
+    const afterReopen = await bookingLinks(a.token, {
+      action: "list",
+      event_id,
+      revision: restored.revision,
+    });
+    assert("links" in afterReopen);
+    assert.deepEqual(afterReopen.covered, retained.covered);
+    assert.deepEqual(afterReopen.links, retained.links);
+    assert.deepEqual(await snapshot(), unchanged);
     console.log(
       "Verified partial link and loss contention in both orders with intact Booking rows and coverage",
     );
@@ -349,7 +521,9 @@ export async function verifyBookingLinks(
       "Verified Booking holds, confirmation, conversion races, cancellation, reopen, replacement and deletion passed",
     );
   } finally {
-    await db.query("delete from public.bookings where id=any($1)", [fixtureIds]);
+    await db.query("delete from public.bookings where id=any($1)", [
+      fixtureIds,
+    ]);
   }
 }
 
@@ -361,11 +535,19 @@ async function verifyRecovery(
   outsider: FixtureSession,
   fixtureIds: string[],
   functions: CreateEvent["functions"],
-  reservation: (day: string, status: string, property: string) => Promise<string>,
+  reservation: (
+    day: string,
+    status: string,
+    property: string,
+  ) => Promise<string>,
 ) {
   assert(a.staff);
   async function make() {
-    const { event_id } = await createEvent(a.token, { ...input, functions, request_id: randomUUID() });
+    const { event_id } = await createEvent(a.token, {
+      ...input,
+      functions,
+      request_id: randomUUID(),
+    });
     const record = await getEvent(a.client, event_id);
     assert(record);
     return record;
@@ -374,15 +556,36 @@ async function verifyRecovery(
   const event_id = original.id;
   const [r, w] = original.functions.map((f) => f.id);
   async function list(revision: number) {
-    const data = await bookingLinks(a.token, { event_id, revision, action: "list" });
+    const data = await bookingLinks(a.token, {
+      event_id,
+      revision,
+      action: "list",
+    });
     assert("links" in data);
     return data;
   }
-  async function prepare(booking_id: string, fn: string, revision: number, id = event_id, token = a.token) {
-    const command = { action: "preview", booking_id, functions: [fn], event_id: id, revision };
+  async function prepare(
+    booking_id: string,
+    fn: string,
+    revision: number,
+    id = event_id,
+    token = a.token,
+  ) {
+    const command = {
+      action: "preview",
+      booking_id,
+      functions: [fn],
+      event_id: id,
+      revision,
+    };
     const result = await bookingLinks(token, command);
     assert("proof" in result);
-    return { ...command, action: "link", proof: result.proof, request_id: randomUUID() };
+    return {
+      ...command,
+      action: "link",
+      proof: result.proof,
+      request_id: randomUUID(),
+    };
   }
   const first = await reservation("2027-02-12", "preconfirmed", "bluehouse");
   const second = await reservation("2027-02-14", "confirmed", "glasshouse");
@@ -401,7 +604,10 @@ async function verifyRecovery(
     });
   await rename(2, "Demo Renamed");
   assert.deepEqual((await list(3)).covered, []);
-  await db.query("update public.bookings set client_name='Demo Relative' where id=$1", [second]);
+  await db.query(
+    "update public.bookings set client_name='Demo Relative' where id=$1",
+    [second],
+  );
   await bookingLinks(a.token, await prepare(second, w, 3));
   const partial = await list(4);
   assert.deepEqual(partial.covered, [w]);
@@ -415,22 +621,37 @@ async function verifyRecovery(
     booking_id: first,
     request_id: randomUUID(),
   };
-  await assert.rejects(bookingLinks(outsider.token, release), { code: "42501" });
-  await db.query("update public.bookings set client_name='DEMO RENAMED' where id=$1", [first]);
+  await assert.rejects(bookingLinks(outsider.token, release), {
+    code: "42501",
+  });
+  await db.query(
+    "update public.bookings set client_name='DEMO RENAMED' where id=$1",
+    [first],
+  );
   await assert.rejects(bookingLinks(a.token, release), { kind: "changed" });
   assert.deepEqual((await list(4)).covered, [r, w]);
-  await db.query("update public.bookings set status='cancelled' where id=$1", [first]);
+  await db.query("update public.bookings set status='cancelled' where id=$1", [
+    first,
+  ]);
   release.review = (await list(4)).review;
   await bookingLinks(a.token, release);
-  assert.deepEqual(await bookingLinks(a.token, release), { revision: 5, replayed: true });
+  assert.deepEqual(await bookingLinks(a.token, release), {
+    revision: 5,
+    replayed: true,
+  });
   const target = { eventId: event_id, functionId: r };
   await changeFunction(a.token, { ...target, action: "delete", revision: 5 });
   assert.equal((await list(6)).links[0].names[r], "Reception");
   assert.equal((await getEvent(a.client, event_id))?.stage, "new_inquiry");
   await changeFunction(a.token, { ...target, action: "restore", revision: 6 });
-  assert.deepEqual((await getEvent(a.client, event_id))?.functions, original.functions);
+  assert.deepEqual(
+    (await getEvent(a.client, event_id))?.functions,
+    original.functions,
+  );
   assert.deepEqual((await list(7)).covered, [w]);
-  await db.query("update public.bookings set status='confirmed' where id=$1", [first]);
+  await db.query("update public.bookings set status='confirmed' where id=$1", [
+    first,
+  ]);
   await bookingLinks(a.token, await prepare(first, r, 7));
   assert.equal((await list(8)).links.length, 2);
   assert.equal((await getEvent(a.client, event_id))?.stage, "converted");
@@ -465,11 +686,23 @@ async function verifyRecovery(
     const fn = event.functions[0];
     const edit = { eventId: event.id, action: "edit", functionId: fn.id };
     const draft = { ...functionDraft(fn), event_date: day };
-    await changeFunction(a.token, { ...edit, revision: 1, value: functionInput(draft) });
-    await assert.rejects(prepare(stay, fn.id, 2, event.id), { kind: "schedule" });
+    await changeFunction(a.token, {
+      ...edit,
+      revision: 1,
+      value: functionInput(draft),
+    });
+    await assert.rejects(prepare(stay, fn.id, 2, event.id), {
+      kind: "schedule",
+    });
     draft.choices.venues = ["Glass House"];
-    await changeFunction(a.token, { ...edit, revision: 2, value: functionInput(draft) });
-    commands.push(await prepare(stay, fn.id, 3, event.id, index === 0 ? a.token : b.token));
+    await changeFunction(a.token, {
+      ...edit,
+      revision: 2,
+      value: functionInput(draft),
+    });
+    commands.push(
+      await prepare(stay, fn.id, 3, event.id, index === 0 ? a.token : b.token),
+    );
   }
   const race = await Promise.allSettled([
     bookingLinks(a.token, commands[0]),
@@ -489,7 +722,11 @@ async function verifyRecovery(
   assert.equal(pending?.stage, "new_inquiry");
   assert(pending.follow_ups.some((f) => !f.completed_at));
   const read = async (revision: number) => {
-    const data = await bookingLinks(a.token, { action: "list", event_id: winner.id, revision });
+    const data = await bookingLinks(a.token, {
+      action: "list",
+      event_id: winner.id,
+      revision,
+    });
     assert("links" in data);
     return data;
   };
@@ -500,11 +737,16 @@ async function verifyRecovery(
     action: "convert",
     request_id: randomUUID(),
   };
-  await assert.rejects(bookingLinks(outsider.token, convert), { code: "42501" });
+  await assert.rejects(bookingLinks(outsider.token, convert), {
+    code: "42501",
+  });
   await bookingLinks(a.token, convert);
   const history = (await getEvent(a.client, winner.id))?.history;
   const { history: versions } = await fetchLatestBooking(bookingId);
-  await mutateBookingState({ ...versions[versions.length - 1], bookingId, status: "Confirmed" }, user);
+  await mutateBookingState(
+    { ...versions[versions.length - 1], bookingId, status: "Confirmed" },
+    user,
+  );
   const promoted = await read(6);
   assert.equal(promoted.links[0].booking?.status, "confirmed");
   assert.deepEqual(promoted.covered, [winner.functions[0].id]);
@@ -518,7 +760,11 @@ async function verifyQuotedConversion(
   a: FixtureSession,
   b: FixtureSession,
   make: () => Promise<string>,
-  reservation: (day: string, status: string, property: string) => Promise<string>,
+  reservation: (
+    day: string,
+    status: string,
+    property: string,
+  ) => Promise<string>,
   cancel: (id: string) => Promise<unknown>,
 ) {
   assert(a.staff && b.staff);
@@ -551,10 +797,19 @@ async function verifyQuotedConversion(
   const other = await schedule(unrelated);
   const plans = (id = event_id) => readAppointments(a.client, id);
   const initial = await read();
-  const preview = { mode: "preview", eventId: event_id, revision: initial.revision };
+  const preview = {
+    mode: "preview",
+    eventId: event_id,
+    revision: initial.revision,
+  };
   const offer = await recordSentQuote(a.token, preview);
   assert(offer.kind === "preview");
-  const sent = { ...preview, mode: "confirm", fingerprint: offer.fingerprint, request_id: randomUUID() };
+  const sent = {
+    ...preview,
+    mode: "confirm",
+    fingerprint: offer.fingerprint,
+    request_id: randomUUID(),
+  };
   await recordSentQuote(a.token, sent);
   const quoted = await read();
   const evidence = quoted.history.filter((row) => row.kind === "quote_sent");
@@ -564,10 +819,21 @@ async function verifyQuotedConversion(
   const hold = await reservation("2027-02-12", "preconfirmed", "bluehouse");
   const wedding = await reservation("2027-02-14", "confirmed", "glasshouse");
   const link = async (booking_id: string, fn: string, revision: number) => {
-    const command = { event_id, booking_id, functions: [fn], revision, action: "preview" };
+    const command = {
+      event_id,
+      booking_id,
+      functions: [fn],
+      revision,
+      action: "preview",
+    };
     const result = await bookingLinks(a.token, command);
     assert("proof" in result);
-    const save = { ...command, action: "link", request_id: randomUUID(), proof: result.proof };
+    const save = {
+      ...command,
+      action: "link",
+      request_id: randomUUID(),
+      proof: result.proof,
+    };
     await bookingLinks(a.token, save);
     return save;
   };
@@ -584,14 +850,25 @@ async function verifyQuotedConversion(
   assert.equal(converted.revision, partial.revision + 1);
   assert.equal(converted.stage, "converted");
   assert.deepEqual(await plans(), []);
-  assert(converted.follow_ups.every((f) => f.closed_by_event && f.completed_at));
+  assert(
+    converted.follow_ups.every((f) => f.closed_by_event && f.completed_at),
+  );
   for (const kind of ["visits_closed", "follow_ups_closed", "stage_changed"]) {
     const rows = converted.history.filter((row) => row.kind === kind);
     assert.equal(rows.length, 1);
-    assert.equal((rows[0].details as { revision: number }).revision, converted.revision);
+    assert.equal(
+      (rows[0].details as { revision: number }).revision,
+      converted.revision,
+    );
   }
-  assert.deepEqual(await bookingLinks(a.token, first), { revision: partial.revision, replayed: true });
-  assert.deepEqual(await bookingLinks(a.token, final), { revision: converted.revision, replayed: true });
+  assert.deepEqual(await bookingLinks(a.token, first), {
+    revision: partial.revision,
+    replayed: true,
+  });
+  assert.deepEqual(await bookingLinks(a.token, final), {
+    revision: converted.revision,
+    replayed: true,
+  });
   const quoteRetry = await recordSentQuote(a.token, sent);
   assert(quoteRetry.kind === "saved" && quoteRetry.replayed);
   assert.deepEqual((await read()).history, converted.history);
@@ -624,7 +901,10 @@ async function verifyQuotedConversion(
     reopened.follow_ups.filter((f) => !f.completed_at).map((f) => f.note),
     ["Replace the Reception hold"],
   );
-  assert.equal(reopened.follow_ups.filter((f) => f.closed_by_event).length, initial.follow_ups.length);
+  assert.equal(
+    reopened.follow_ups.filter((f) => f.closed_by_event).length,
+    initial.follow_ups.length,
+  );
   assert.deepEqual(await plans(), []);
   assert.deepEqual(
     (await plans(unrelated)).map((p) => p.id),
@@ -632,7 +912,9 @@ async function verifyQuotedConversion(
   );
   const unaffected = await getEvent(b.client, unrelated);
   assert(unaffected?.follow_ups.every((f) => !f.completed_at));
-  console.log("Quote sent, partial hold, visit retirement, interrupted retries and scoped reopening passed");
+  console.log(
+    "Quote sent, partial hold, visit retirement, interrupted retries and scoped reopening passed",
+  );
 }
 
 // Queue both real writers behind the same event lock in a known order.
@@ -661,15 +943,24 @@ async function contend(
   const attempts: Promise<unknown>[] = [];
   await db.query("begin");
   try {
-    await db.query("select id from crm_events where id=$1 for update", [eventId]);
+    await db.query("select id from crm_events where id=$1 for update", [
+      eventId,
+    ]);
     for (const run of [winner, stale]) {
-      attempts.push(run().catch((error) => error.kind ?? error.code ?? "unexpected"));
+      attempts.push(
+        run().catch((error) => error.kind ?? error.code ?? "unexpected"),
+      );
       await queued(attempts.length);
     }
   } finally {
     await db.query("rollback");
   }
   const [saved, rejected] = await Promise.all(attempts);
-  assert(saved && typeof saved === "object" && "replayed" in saved && saved.replayed === false);
+  assert(
+    saved &&
+      typeof saved === "object" &&
+      "replayed" in saved &&
+      saved.replayed === false,
+  );
   assert.equal(rejected, rejection);
 }

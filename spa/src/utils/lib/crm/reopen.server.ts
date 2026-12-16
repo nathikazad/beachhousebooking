@@ -1,5 +1,10 @@
 import { parseReopen } from "./contracts";
 import { asStaff } from "./events.server";
+import {
+  isConsistentSentQuote,
+  latestSentQuote,
+  type SentQuote,
+} from "./latestSentQuote.server";
 
 function stale(): never {
   throw Object.assign(new Error("Reload the event"), { code: "CR003" });
@@ -7,15 +12,16 @@ function stale(): never {
 
 type Loss = {
   kind: string;
-  details: { previous_stage: string; quote_id: string | null; amount_paise: number | null; revision: number };
-};
-type Sent = {
-  id: string;
-  details: { revision: number; amount_paise: number; quote_id: string; snapshot: { amount_paise: number } };
+  details: {
+    previous_stage: string;
+    quote_id: string | null;
+    amount_paise: number | null;
+    revision: number;
+  };
 };
 
 // No response can close either stage. The working estimate is never evidence of a sent quote.
-export function restoredStage(loss: Loss, sent?: Sent) {
+export function restoredStage(loss: Loss, sent?: SentQuote) {
   const { previous_stage, quote_id, amount_paise, revision } = loss.details;
   if (
     previous_stage === "new_inquiry" &&
@@ -30,22 +36,17 @@ export function restoredStage(loss: Loss, sent?: Sent) {
     (loss.kind === "quote_declined" || loss.kind === "no_response") &&
     sent &&
     sent.id === quote_id &&
-    sent.details.quote_id === quote_id &&
-    Number.isInteger(sent.details.revision) &&
-    sent.details.revision < revision &&
-    amount_paise !== null &&
-    Number.isSafeInteger(amount_paise) &&
-    amount_paise >= 0 &&
-    amount_paise === sent.details.snapshot?.amount_paise &&
+    isConsistentSentQuote(sent, revision - 1) &&
     amount_paise === sent.details.amount_paise
   )
     return previous_stage;
   stale();
 }
 
-export function reopenInquiry(token: string, input: unknown) {
+export async function reopenInquiry(token: string, input: unknown) {
   const command = parseReopen(input);
-  const { event_id, revision, request_id, loss_id, owner_staff_id, item } = command;
+  const { event_id, revision, request_id, loss_id, owner_staff_id, item } =
+    command;
   return asStaff(token, async (db) => {
     const [event] = (
       await db.query(
@@ -66,7 +67,8 @@ export function reopenInquiry(token: string, input: unknown) {
       )
     ).rows;
     if (receipt) {
-      if (!receipt.matches) throw Object.assign(new Error("Changed retry"), { code: "CR002" });
+      if (!receipt.matches)
+        throw Object.assign(new Error("Changed retry"), { code: "CR002" });
       return { id: receipt.id, replayed: true };
     }
     if (event.stage !== "lost" || event.revision !== revision) stale();
@@ -89,13 +91,7 @@ export function reopenInquiry(token: string, input: unknown) {
       loss.details.revision > revision
     )
       stale();
-    const [sent] = (
-      await db.query(
-        `select id, details from public.crm_event_history where event_id=$1 and kind='quote_sent'
-       order by (details->>'revision')::int desc limit 1`,
-        [event_id],
-      )
-    ).rows;
+    const sent = await latestSentQuote(db, event_id);
     const stage = restoredStage(loss, sent);
 
     await db.query(
@@ -114,14 +110,9 @@ export function reopenInquiry(token: string, input: unknown) {
     const [entry] = (
       await db.query(
         `insert into public.crm_event_history(event_id,actor_staff_id,kind,details)
-       select $1,$2,'inquiry_reopened',$3::jsonb || jsonb_build_object(
-         'fingerprint',encode(sha256(convert_to($4::jsonb::text,'UTF8')),'hex'),
-         'work',jsonb_build_object('recipient_name',p.full_name,'due_at',f.due_at,
-           'action',f.action,'assignee_staff_id',f.assignee_staff_id))
-       from public.crm_follow_ups f
-       join public.crm_event_contacts c on c.id=f.recipient_contact_id and c.event_id=f.event_id
-       join public.crm_people p on p.id=c.person_id
-       where f.event_id=$1 and f.id=$5 returning id`,
+       values ($1,$2,'inquiry_reopened',$3::jsonb || jsonb_build_object(
+         'fingerprint',encode(sha256(convert_to($4::jsonb::text,'UTF8')),'hex')))
+       returning id, details ? 'work' as has_work`,
         [
           event_id,
           event.actor,
@@ -139,11 +130,10 @@ export function reopenInquiry(token: string, input: unknown) {
             assignee_staff_id: item.assignee_staff_id,
           },
           command,
-          work,
         ],
       )
     ).rows;
-    if (!entry) stale();
+    if (!entry?.has_work) stale();
     return { id: entry.id, replayed: false };
   });
 }

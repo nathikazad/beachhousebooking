@@ -194,7 +194,10 @@ Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
   and new reminder commit together. Previously closed work stays closed.
   Retry the identical command after an uncertain response. The
   `inquiry_reopened` history row doubles as a receipt scoped to the event,
-  actor and request UUID, even after another loss.
+  actor and request UUID, even after another loss. The database enforces
+  receipt uniqueness and immutability and snapshots the new reminder.
+  Any partial Booking coverage stays linked. Reopening a cancelled conversion
+  is a separate operation with its own coverage review.
 - Map failures with `classifyCrmError`. Return only its safe category and
   optional field path. Distinguish invalid input, denied access, changed retry,
   stale revision, missing next step, retryable outage and unexpected failure.
