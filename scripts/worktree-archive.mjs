@@ -1,66 +1,157 @@
-// T3 has a settle action, but a direct Archive closes terminals without
-// running it. Use the public CLI to watch only this worktree's owning thread.
+// T3 has no archive hook. Keep the registrations outside the checkouts and
+// run one watcher per repository. Any later action can restart it after reboot.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, openSync, closeSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  closeSync, existsSync, openSync, readFileSync, readdirSync, renameSync, writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const checkout = process.cwd();
 const cli = process.env.T3CODE_CLI_PATH || join(homedir(), ".t3/bin/t3");
+const checkout = resolve(import.meta.dirname, "..");
+const read = file => readFileSync(file, "utf8");
+export const checkoutId = path => createHash("sha256").update(path).digest("hex").slice(0, 12);
+
 function thread(...args) {
   return JSON.parse(execFileSync(cli, ["thread", ...args, "--json"], {
     encoding: "utf8", timeout: 15000, stdio: ["ignore", "pipe", "pipe"],
   }));
 }
-const show = id => thread("show", id, "--messages", "0").thread;
 
-export function watchArchive(db) {
-  // Agent commands can have only a thread ID. Project actions also supply paths.
+export function watchArchive(db, origin) {
   const { T3CODE_THREAD_ID, T3CODE_WORKTREE_PATH, T3CODE_PROJECT_ROOT } = process.env;
-  let owner = T3CODE_THREAD_ID && show(T3CODE_THREAD_ID);
-  if (!owner || owner.archived || owner.worktreePath !== checkout) {
-    if (!T3CODE_WORKTREE_PATH || !T3CODE_PROJECT_ROOT) return;
-    owner = thread("list", "--project", T3CODE_PROJECT_ROOT)
-      .find(t => show(t.threadId)?.worktreePath === checkout);
+  if (T3CODE_WORKTREE_PATH !== checkout && !T3CODE_THREAD_ID) return;
+  const root = db.root;
+  const project = T3CODE_PROJECT_ROOT || dirname(dirname(root));
+  if (project === checkout) return;
+  const record = {
+    checkout, origin, project, generation: randomUUID(),
+    instance: JSON.parse(read(db.state)).instance,
+  };
+  const file = join(db.dir, "watch");
+  writeFileSync(file + ".tmp", JSON.stringify(record), { mode: 0o600 });
+  renameSync(file + ".tmp", file);
+  try {
+    const view = snapshot(project);
+    if (view.active.has(checkout)) remember(record, db.dir, view.projectId);
+    else console.warn("Waiting for this checkout to appear in T3 before enabling automatic cleanup.");
+  } catch {
+    console.warn("T3 unavailable. Automatic cleanup will retry when the CLI reconnects.");
   }
-  if (!owner) throw Error("Cannot identify this T3 worktree for automatic database cleanup.");
-  const generation = randomUUID();
-  const log = openSync(join(db.dir, "archive.log"), "a", 0o600);
-  writeFileSync(join(db.dir, "watch"), generation);
-  const child = spawn(process.execPath, [process.argv[1], "watch-archive", owner.threadId, generation], {
-    detached: true, stdio: ["ignore", log, log],
-    env: { HOME: homedir(), PATH: process.env.PATH, T3CODE_CLI_PATH: cli, T3CODE_HOME: process.env.T3CODE_HOME },
-  });
-  child.unref();
-  closeSync(log);
+  resumeWatcher(root);
 }
 
-export async function monitor(db, cleanup, id, generation, pause = sleep) {
-  process.chdir(db.dir);
-  const current = () => existsSync(db.state) && readFileSync(join(db.dir, "watch"), "utf8") === generation;
-  function canRemove() {
-    if (!current()) return false;
-    const owner = show(id);
-    if (!owner.archived || (owner.worktreePath && owner.worktreePath !== checkout)) return false;
-    // Another thread may have adopted the same checkout.
-    const active = thread("list", "--project", owner.projectId);
-    return !active.some(t => show(t.threadId)?.worktreePath === checkout);
+function remember({ generation }, dir, projectId) {
+  const seen = join(dir, "seen");
+  const proof = JSON.stringify({ generation, projectId });
+  if (!existsSync(seen) || read(seen) !== proof) {
+    const tmp = join(dir, "seen-" + randomUUID());
+    writeFileSync(tmp, proof);
+    renameSync(tmp, seen);
   }
-  console.log("Watching", checkout, "for archive");
+}
+
+function registrations(root) {
+  const records = [];
+  for (const id of readdirSync(root)) {
+    if (!/^[a-f0-9]{12}$/.test(id)) continue;
+    const dir = join(root, id);
+    const file = join(dir, "watch");
+    const state = join(dir, "state.json");
+    if (!existsSync(file) || !existsSync(state)) continue;
+    try {
+      const raw = read(file);
+      if (!raw.startsWith("{")) continue; // Legacy watcher token
+      const record = JSON.parse(raw);
+      if (checkoutId(record.checkout) !== id || !/^http:\/\/127\.0\.0\.1:\d+$/.test(record.origin)) continue;
+      const current = () => existsSync(state) && read(file) === raw &&
+        JSON.parse(read(state)).instance === record.instance;
+      if (current()) records.push({ ...record, id, dir, current });
+    } catch (error) {
+      if (error.code !== "ENOENT") console.warn("Skipping unreadable worktree registration", id);
+    }
+  }
+  return records;
+}
+
+export function resumeWatcher(root) {
+  if (!existsSync(root) || !registrations(root).length) return;
+  const log = openSync(join(root, "archive.log"), "a", 0o600);
+  try {
+    const child = spawn(process.execPath, [join(import.meta.dirname, "worktree.mjs"), "watch-archive"], {
+      detached: true, stdio: ["ignore", log, log],
+      env: { HOME: homedir(), PATH: process.env.PATH, T3CODE_CLI_PATH: cli, T3CODE_HOME: process.env.T3CODE_HOME },
+    });
+    child.unref();
+  } finally {
+    closeSync(log);
+  }
+}
+
+function snapshot(project) {
+  const active = new Set();
+  let projectId;
+  const rows = thread("list", "--project", project);
+  if (!Array.isArray(rows)) throw Error("Invalid T3 thread list");
+  for (const row of rows) {
+    const t = thread("show", row.threadId, "--messages", "0").thread;
+    if (!t?.projectId || t.projectId !== row.projectId || t.threadId !== row.threadId ||
+        (projectId && t.projectId !== projectId) || t.archived !== false ||
+        !(t.worktreePath === null || typeof t.worktreePath === "string")) {
+      throw Error("Incomplete T3 thread list");
+    }
+    projectId = t.projectId;
+    if (t.worktreePath) active.add(t.worktreePath);
+  }
+  return { active, projectId };
+}
+
+export async function monitor(root, cleanup, pause = sleep, inspect = snapshot) {
+  const missing = new Set();
+  process.chdir(root);
   for (;;) {
     try {
-      if (!current()) return;
-      if (show(id).archived) {
-        if (existsSync(checkout)) process.chdir(checkout);
-        if (await cleanup(canRemove)) return;
+      const records = registrations(root);
+      if (!records.length) return;
+      const projects = new Map();
+      for (const record of records) {
+        const { generation, checkout, project, dir, current } = record;
+        if (!projects.has(project)) projects.set(project, inspect(project));
+        const { active, projectId } = projects.get(project);
+        const seen = join(dir, "seen");
+        if (active.has(checkout)) {
+          missing.delete(generation);
+          if (current()) remember(record, dir, projectId);
+          continue;
+        }
+        // Never infer deletion for a manual checkout or one T3 hasn't listed yet.
+        if (!existsSync(seen)) continue;
+        const owner = JSON.parse(read(seen));
+        if (generation !== owner.generation || !owner.projectId) continue;
+        const unused = view => (!view.projectId || view.projectId === owner.projectId) &&
+          !view.active.has(checkout);
+        if (!unused({ active, projectId })) {
+          missing.delete(generation);
+          continue;
+        }
+        if (!missing.has(generation)) {
+          missing.add(generation);
+          continue;
+        }
+        try {
+          await cleanup(record, () => current() && unused(inspect(project)));
+        } catch (error) {
+          missing.delete(generation);
+          console.error(new Date().toISOString(), record.id, error.message.split("\n")[0]);
+        } finally {
+          process.chdir(root);
+        }
       }
     } catch (error) {
-      // A T3 or Docker outage must never be interpreted as an archive.
+      missing.clear();
       console.error(new Date().toISOString(), error.message.split("\n")[0]);
-    } finally {
-      process.chdir(db.dir);
     }
     await pause(30000);
   }

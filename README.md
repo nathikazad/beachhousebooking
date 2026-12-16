@@ -40,10 +40,11 @@ deleted samples. Run **Check** and **Build** before merging.
 
 ## Finish a thread
 
-**Settle** stops the app and keeps your data. **Archive** starts cleanup once
-no active thread shares the checkout. A watcher checks every 30 seconds,
-stops the app, verifies a Postgres backup, then removes the containers,
-network and volume. Failed backups leave the volume intact for a retry.
+**Settle** stops the app and keeps your data. **Archive** or delete the last
+thread using a worktree to clean up. A watcher checks T3 every 30 seconds.
+After two checks find no active thread, it stops the app, verifies a Postgres
+backup and checks again before removing the containers, network and volume.
+Failed backups leave the volume intact for a retry.
 
 Use **Archive DB** before deleting a worktree outside T3. After cleanup,
 Dev starts with fresh samples. Backups include local sign-in data. Keep them
@@ -57,7 +58,8 @@ ls "$(git rev-parse --path-format=absolute --git-common-dir)/booking-local/archi
 
 - **Port busy** — Pick a free port with `WORKTREE_PORT=18234 node scripts/worktree.mjs dev`.
 - **Setup or cleanup in progress** — Retry after the running action finishes.
-- **After reboot** — Run Setup or Dev in T3 to restart the archive watcher.
+- **After reboot** — The next project action in any worktree resumes cleanup
+  for all registered worktrees. Run **Check** to resume it immediately.
 - **UI only** — Use `node scripts/worktree.mjs dev --offline` after installation. Sign-in is disabled.
 
 ## Code map

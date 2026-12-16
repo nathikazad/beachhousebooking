@@ -1,14 +1,14 @@
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, lstatSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { resolve } from "node:path";
 import { database, withLifecycleLock } from "./worktree-db.mjs";
-import { monitor, watchArchive } from "./worktree-archive.mjs";
+import { checkoutId, monitor, resumeWatcher, watchArchive } from "./worktree-archive.mjs";
 
 process.chdir(resolve(import.meta.dirname, ".."));
-const id = createHash("sha256").update(process.cwd()).digest("hex").slice(0, 12);
+const id = checkoutId(process.cwd());
 const port = Number(process.env.WORKTREE_PORT ?? 12000 + parseInt(id, 16) % 15000);
 const host = "127.0.0.1";
 const origin = `http://${host}:${port}`;
@@ -106,23 +106,36 @@ async function stop() {
 
 function startDatabase() {
   // Arm cleanup before launching Docker, even when a migration fails.
-  return db.start(() => watchArchive(db));
+  return db.start(() => watchArchive(db, origin));
+}
+
+function archive(target, checkout, canRemove) {
+  return withLifecycleLock(target.dir, async () => {
+    if (canRemove && !canRemove()) return false;
+    if (existsSync(checkout)) {
+      process.chdir(checkout);
+      if (process.cwd() !== checkout) throw Error("Checkout path changed during archive.");
+      await stop();
+    }
+    return target.archive(canRemove);
+  });
 }
 
 async function main() {
-  const archive = canRemove => withLifecycleLock(db.dir, async () => {
-    if (canRemove && !canRemove()) return false;
-    await stop();
-    return db.archive(canRemove);
-  });
-  if (action === "watch-archive") return monitor(db, archive, option, process.argv[4]);
+  if (action === "watch-archive") {
+    // The OS releases the repository-wide watcher lock after a crash or reboot.
+    return withLifecycleLock(db.root, () => monitor(db.root, (record, canRemove) =>
+      archive(database(record.id, record.origin, db.root), record.checkout, canRemove)
+    ), { skipBusy: true });
+  }
+  resumeWatcher(db.root);
   for (const path of [".worktree", "spa/node_modules", "spa/.next", "spa/.next-dev"]) {
     if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
       throw Error(`Refusing shared output or dependencies at ${path}.`);
     }
   }
   if (action === "stop") return withLifecycleLock(db.dir, stop);
-  if (action === "archive") return archive();
+  if (action === "archive") return archive(db, process.cwd());
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid WORKTREE_PORT");
   mkdirSync(".worktree", { recursive: true, mode: 0o700 });
   switch (action) {

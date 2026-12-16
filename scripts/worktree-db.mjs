@@ -9,13 +9,14 @@ import { DatabaseSync } from "node:sqlite";
 
 // Use a local file lock that the OS releases even after a crash. The SQLite
 // file holds no data. Only this worktree's lifecycle operations contend.
-export async function withLifecycleLock(dir, operation) {
+export async function withLifecycleLock(dir, operation, { skipBusy = false } = {}) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const lock = new DatabaseSync(join(dir, "lifecycle.sqlite"));
   try {
     try {
       lock.exec("BEGIN IMMEDIATE");
     } catch (error) {
+      if (error.errcode === 5 && skipBusy) return;
       if (error.errcode === 5) throw Error("Worktree setup or cleanup in progress. Retry shortly.");
       throw error;
     }
@@ -27,11 +28,15 @@ export async function withLifecycleLock(dir, operation) {
 
 // Keep private runtime state outside the checkout. T3 can remove the folder
 // before an archive finishes. Never use credentials from a checked-out .env.
-export function database(id, origin) {
+function databaseRoot() {
   const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" }).trim();
-  const root = join(common, "booking-local");
+  return join(common, "booking-local");
+}
+
+export function database(id, origin, root = databaseRoot()) {
   const dir = join(root, id);
   const state = join(dir, "state.json");
+  const pending = join(dir, "initializing");
   const env = { HOME: process.env.HOME, PATH: process.env.PATH };
   const docker = (args, options = {}) => execFileSync("docker", args, {
     cwd: dir, encoding: "utf8", env, stdio: ["pipe", "pipe", "inherit"], ...options,
@@ -72,11 +77,13 @@ export function database(id, origin) {
     writeFileSync(join(dir, "kong.yml"), kong.replaceAll("APP_PORT", new URL(origin).port));
     if (!existsSync(state)) {
       const hex = n => randomBytes(n).toString("hex");
-      writeFileSync(state, JSON.stringify({ instance: hex(6), password: hex(32), jwt: hex(32) }),
+      const instance = hex(6);
+      writeFileSync(state, JSON.stringify({ instance, password: hex(32), jwt: hex(32) }),
         { flag: "wx", mode: 0o600 });
+      writeFileSync(pending, instance);
     }
-    connect();
     onPrepared();
+    connect();
     try {
       docker(["info", "--format", "{{.ServerVersion}}"], { stdio: "ignore" });
     } catch (error) {
@@ -84,6 +91,7 @@ export function database(id, origin) {
       docker(["desktop", "start", "--timeout", "100"]);
     }
     compose(["up", "-d", "--wait", "--wait-timeout", "120", "db"]);
+    if (existsSync(pending)) unlinkSync(pending);
     psql("CREATE SCHEMA IF NOT EXISTS worktree; CREATE TABLE IF NOT EXISTS worktree.applied (name text PRIMARY KEY);");
     const applied = new Set(psql("SELECT name FROM worktree.applied").split("\n"));
     for (const name of readdirSync("supabase/migrations").sort()) {
@@ -111,11 +119,24 @@ export function database(id, origin) {
     if (!existsSync(state)) return;
     connect();
     const volume = project + "_data";
+    const volumes = docker(["volume", "ls", "--format", "{{.Name}}"]).split("\n");
+    if (!volumes.includes(volume)) {
+      // A failed initial image pull can leave only a registration. Never
+      // interpret a Docker outage as proof of an empty project.
+      if (!existsSync(pending) || readFileSync(pending, "utf8") !== JSON.parse(readFileSync(state, "utf8")).instance ||
+          docker(["ps", "-aq", "--filter", "label=com.docker.compose.project=" + project]).trim()) {
+        throw Error("Missing data volume for an existing database. Check Docker before retrying.");
+      }
+      if (canRemove && !canRemove()) return false;
+      unlinkSync(state);
+      unlinkSync(pending);
+      return true;
+    }
     if (docker(["volume", "inspect", "--format", '{{index .Labels "com.docker.compose.project"}}', volume]).trim() !== project) {
       throw Error("Refusing to archive an unrecognized volume.");
     }
     compose(["stop", "api", "rest", "auth"]);
-    compose(["start", "--wait", "db"]);
+    compose(["up", "-d", "--no-recreate", "--wait", "db"]);
     const archives = join(root, "archives");
     mkdirSync(archives, { recursive: true, mode: 0o700 });
     const path = join(archives, project + "-" + Date.now() + ".dump");
@@ -143,7 +164,7 @@ export function database(id, origin) {
     unlinkSync(state);
     return true;
   }
-  return { start, archive, dir, state };
+  return { start, archive, dir, state, root };
 }
 
 function createJwt(secret) {

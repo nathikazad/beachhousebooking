@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { checkoutId, monitor } from "./worktree-archive.mjs";
 import { withLifecycleLock } from "./worktree-db.mjs";
 
 function scratch(t) {
@@ -16,50 +17,101 @@ test("a busy worktree blocks cleanup only for itself and releases the lock on fa
   const other = scratch(t);
   await assert.rejects(withLifecycleLock(dir, async () => {
     await assert.rejects(withLifecycleLock(dir, () => assert.fail()), /in progress/);
+    await withLifecycleLock(dir, () => assert.fail("duplicate watcher"), { skipBusy: true });
     assert.equal(await withLifecycleLock(other, () => true), true);
     throw Error("interrupted setup");
   }), /interrupted setup/);
   assert.equal(await withLifecycleLock(dir, () => true), true);
 });
 
-test("archive retries after a transient failure and stops if a new setup takes over", async t => {
-  t.mock.method(console, "log", () => {});
-  const errors = t.mock.method(console, "error", () => {});
-  const checkout = process.cwd();
-  const dir = scratch(t);
+function fixture(t) {
+  const root = scratch(t);
+  const checkout = join(root, "feature");
+  const dir = join(root, checkoutId(checkout));
+  mkdirSync(dir);
+  const record = { checkout, project: "test", generation: "first", origin: "http://127.0.0.1:12345", instance: "example" };
   const state = join(dir, "state.json");
-  const watch = join(dir, "watch");
-  writeFileSync(state, "{}");
-  writeFileSync(watch, "first");
-  const cli = join(dir, "t3");
-  writeFileSync(cli, `#!/bin/sh
-if [ "$2" = show ]; then
-  echo '{"thread":{"archived":true,"projectId":"test"}}'
-else
-  echo '[]'
-fi
-`, { mode: 0o700 });
-  const previous = process.env.T3CODE_CLI_PATH;
-  process.env.T3CODE_CLI_PATH = cli;
-  const { monitor } = await import("./worktree-archive.mjs");
-  if (previous) process.env.T3CODE_CLI_PATH = previous;
-  else delete process.env.T3CODE_CLI_PATH;
-
-  let attempts = 0;
-  let pauses = 0;
-  const checks = [];
-  try {
-    await monitor({ dir, state }, canRemove => {
-      checks.push(canRemove());
-      if (++attempts === 1) throw Error("Docker unavailable");
-      writeFileSync(watch, "second");
-      checks.push(canRemove());
-      return false;
-    }, "owner", "first", () => assert.ok(++pauses <= 2));
-  } finally {
-    process.chdir(checkout);
+  writeFileSync(state, JSON.stringify({ instance: record.instance }));
+  const register = () => writeFileSync(join(dir, "watch"), JSON.stringify(record));
+  register();
+  const before = process.cwd();
+  const active = { active: new Set([checkout]), projectId: "test" };
+  const absent = { active: new Set(), projectId: "test" };
+  async function run(inspect, cleanup, until = 10) {
+    let tick = 0;
+    try {
+      await monitor(root, cleanup, () => {
+        if (++tick === until) throw Error("end of test");
+      }, () => inspect(tick));
+    } finally {
+      process.chdir(before);
+    }
   }
-  assert.equal(attempts, 2);
-  assert.deepEqual(errors.mock.calls.map(call => call.arguments[1]), ["Docker unavailable"]);
+  return { root, record, active, absent, state, run, register };
+}
+
+test("restart remembers previously observed checkouts and ignores an unregistered replacement", async t => {
+  const { run, active, absent, state } = fixture(t);
+  let calls = 0;
+  const cleanup = () => { calls++; unlinkSync(state); };
+  await assert.rejects(run(() => active, cleanup, 1), /end of test/);
+  await run(() => absent, cleanup);
+  assert.equal(calls, 1);
+  writeFileSync(state, JSON.stringify({ instance: "replacement" }));
+  await run(() => absent, cleanup);
+  assert.equal(calls, 1);
+});
+
+test("a shared checkout, missing CLI, or one absent snapshot cannot trigger cleanup", async t => {
+  const { run, active, absent, state } = fixture(t);
+  const errors = t.mock.method(console, "error", () => {});
+  const snapshots = [absent, absent, active, absent, null, absent, active, absent, absent];
+  let tick;
+  const attempts = [];
+  await run(i => {
+    tick = i;
+    if (!snapshots[i]) throw Error("CLI unavailable");
+    return snapshots[i];
+  }, (_, canRemove) => {
+    attempts.push([tick, canRemove()]);
+    unlinkSync(state);
+  });
+  assert.deepEqual(attempts, [[8, true]]);
+  assert.equal(errors.mock.callCount(), 1);
+});
+
+test("a failed backup retries and a new registration vetoes removal", async t => {
+  const { root, run, active, absent, record, register, state } = fixture(t);
+  const errors = t.mock.method(console, "error", () => {});
+  const checks = [];
+  await run(i => i ? absent : active, (_, canRemove) => {
+    checks.push(canRemove());
+    if (checks.length === 1) {
+      process.chdir(dirname(root));
+      throw Error("Docker unavailable");
+    }
+    record.generation = "second";
+    register();
+    checks.push(canRemove());
+    unlinkSync(state);
+  });
+  assert.deepEqual(errors.mock.calls.map(call => call.arguments.at(-1)), ["Docker unavailable"]);
   assert.deepEqual(checks, [true, true, false]);
+});
+
+test("one checkout can disappear while another stays active in the same project", async t => {
+  const { root, run, record, active, state } = fixture(t);
+  const other = join(root, "other");
+  const dir = join(root, checkoutId(other));
+  mkdirSync(dir);
+  writeFileSync(join(dir, "state.json"), JSON.stringify({ instance: "example" }));
+  writeFileSync(join(dir, "watch"), JSON.stringify({ ...record, checkout: other, generation: "other" }));
+  const both = { ...active, active: new Set([record.checkout, other]) };
+  const archived = [];
+  await assert.rejects(run(i => i ? active : both, (target, canRemove) => {
+    if (canRemove()) archived.push(target.checkout);
+    unlinkSync(join(target.dir, "state.json"));
+  }, 4), /end of test/);
+  assert.deepEqual(archived, [other]);
+  assert.ok(existsSync(state));
 });
