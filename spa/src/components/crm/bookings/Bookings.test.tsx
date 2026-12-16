@@ -334,3 +334,66 @@ it.each(["invalid", "unexpected"])("allows correction after a definite %s respon
   click("Close");
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+it.each(["link", "reopen"])(
+  "pins the %s to the reviewed revision while a late Undo refresh overtakes authentication",
+  async (action) => {
+    stubDialog();
+    const fetch = vi.fn();
+    const saving = Promise.withResolvers<typeof auth>();
+    const onChanged = vi.fn();
+    const linking = action === "link";
+    const original = linking ? event : { ...event, stage: "converted" as const };
+    const data = linking ? { ...list, links: [] } : list;
+    vi.stubGlobal("fetch", fetch);
+    const { rerender } = render(
+      <Bookings session={session} event={original} data={data} onChanged={onChanged} disabled={false} />,
+    );
+    if (linking) {
+      fetch.mockResolvedValueOnce(Response.json(preview));
+      click("Link existing booking");
+      fireEvent.change(screen.getByLabelText("Booking number"), { target: { value: "51" } });
+      click("Check booking");
+      await screen.findByText("Confirmed");
+    } else {
+      click("Reopen event");
+      const owner = await screen.findByRole("combobox", { name: /Event owner/ });
+      fireEvent.change(owner, { target: { value: "b" } });
+      fireEvent.change(screen.getByLabelText(/Note/), { target: { value: "Replace Wedding" } });
+    }
+    getSession.mockReturnValueOnce(saving.promise);
+    fetch.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }));
+    acknowledge();
+    click(linking ? "Confirm link and convert" : "Reopen with follow-up");
+    const refreshed = {
+      ...original,
+      revision: 5,
+      functions: [{ ...original.functions[1], id: "restored" }, ...original.functions],
+    };
+    rerender(
+      <Bookings
+        session={{ ...session, staff: { ...session.staff }, listVersion: 2 }}
+        event={refreshed}
+        data={{ ...data, review: "after-undo" }}
+        disabled={false}
+        onChanged={onChanged}
+      />,
+    );
+    expect(fetch).toHaveBeenCalledTimes(linking ? 1 : 0);
+    await act(async () => saving.resolve(auth));
+    const submissions = fetch.mock.calls.map(([, options]) => JSON.parse(options.body));
+    expect(submissions.filter((command) => command.action === action)).toEqual([
+      expect.objectContaining({
+        event_id: event.id,
+        revision: 4,
+        ...(linking
+          ? { proof: "preview", functions: ["w"], booking_id: "51" }
+          : { review: "first", owner: "b", item: expect.objectContaining({ note: "Replace Wedding" }) }),
+      }),
+    ]);
+    expect(onChanged).not.toHaveBeenCalled();
+    screen.getByText(/This event changed/);
+    fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
+    expect(fetch).toHaveBeenCalledTimes(linking ? 2 : 1);
+  },
+);
