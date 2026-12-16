@@ -9,6 +9,8 @@ import { EventsView } from "./events/EventsView";
 import { Workspace } from "./Workspace";
 import { getEvent, listActiveStaff, type EventRecord } from "../../utils/lib/crm/reads";
 import { listSearchContacts } from "../../utils/lib/crm/searchContacts";
+import { readProgress } from "../../utils/lib/crm/progress";
+import { readVisits, visitIndicator } from "../../utils/lib/crm/visits";
 import { listTimeline } from "../../utils/lib/crm/timeline";
 import { rememberPosition } from "./events/returnPosition";
 import { requestPhotos } from "./photos/requests";
@@ -34,11 +36,16 @@ const { router, session } = vi.hoisted(() => ({
     listVersion: 0,
   },
 }));
+vi.mock("../../utils/lib/crm/progress", () => ({ readProgress: vi.fn() }));
 vi.mock("../../utils/lib/crm/searchContacts", () => ({ listSearchContacts: vi.fn() }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
 vi.mock("./photos/requests", () => ({ requestPhotos: vi.fn(async () => Response.json([])) }));
 vi.mock("./session", () => ({ useCrmSession: () => session }));
-vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn() }));
+vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn(), assertCurrentStaff: async () => {} }));
+vi.mock("../../utils/lib/crm/visits", async (original) => ({
+  ...(await original<typeof import("../../utils/lib/crm/visits")>()),
+  readVisits: vi.fn(async () => []),
+}));
 vi.mock("../../utils/lib/crm/timeline", async (original) => ({
   ...(await original<typeof import("../../utils/lib/crm/timeline")>()),
   listTimeline: vi.fn(),
@@ -420,7 +427,7 @@ it("moves completed days into Past across midnight in India without another list
 
 it("restores a searched row once, without refocusing it when search clears", async () => {
   stubDialog();
-  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const event = { ...record, estimatePaise: null, visit: { completed: 2, scheduled: false }, ownerPhotoUrl: null };
   vi.mocked(listTimeline).mockResolvedValue([event, { ...event, id: "another" }]);
   vi.mocked(listSearchContacts).mockResolvedValue([
     {
@@ -435,6 +442,7 @@ it("restores a searched row once, without refocusing it when search clears", asy
   await userEvent.type(await screen.findByRole("searchbox"), "FAmi");
   const row = await screen.findByRole("link", { name: /Family Contact/ });
   expect(screen.getAllByRole("link")).toHaveLength(1);
+  expect(within(row).getByText("2 visits")).toBeTruthy();
   expect(row.getAttribute("href")).toBe("/crm/event?id=" + record.id + "&from=events");
   row.addEventListener("click", (event) => event.preventDefault());
   await userEvent.click(row);
@@ -744,6 +752,105 @@ it("retries only a failed read and preserves Undo across saved details refreshes
   expect(screen.getByLabelText("Edit Haldi, function 1")).toBeTruthy();
 });
 
+it("refreshes the overview and visit history from the same read while leaving the reminder intact", async () => {
+  stubDialog();
+  const user = userEvent.setup();
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValueOnce({ ...record, revision: 2 });
+  const visit = {
+    id: crypto.randomUUID(),
+    number: 1,
+    recorder: { display_name: "Rep" },
+    recorded_by: "rep",
+    request_id: crypto.randomUUID(),
+    visited_at: "2025-12-12T10:30:00Z",
+    recorded_at: "2026-01-01T20:00:00Z",
+    note: "Discussed seating",
+  };
+  vi.mocked(readVisits).mockResolvedValueOnce([]).mockResolvedValueOnce([visit]);
+  const request = vi.fn().mockResolvedValue(Response.json({visit_id: visit.id}));
+  vi.stubGlobal("fetch", request);
+  render(<EventPage />);
+  await screen.findByText("No visits");
+  await user.click(screen.getByText("Log a visit"));
+  const form = within(screen.getByRole("dialog"));
+  fireEvent.change(form.getByLabelText("Visit date"), {target:{value:"2025-12-12"}});
+  fireEvent.change(form.getByLabelText("Visit time"), {target:{value:"16:00"}});
+  await user.type(form.getByRole("textbox"), visit.note);
+  await user.click(form.getByRole("button", { name: "Log a visit" }));
+  await screen.findByText("1 visit");
+  expect(screen.getByText("Site visits · 1 completed")).toBeTruthy();
+  expect(screen.getByText(visit.note)).toBeTruthy();
+  expect(screen.getByText("Demo One", {exact:false})).toBeTruthy();
+  expect(readVisits).toHaveBeenCalledTimes(2);
+  expect(getEvent).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({
+    visited_at:"2025-12-12T16:00:00+05:30", note:visit.note, event_id: record.id,
+  });
+});
+
+it("reads another rep’s visit on returning from Progress without a focus change", async () => {
+  const visit = {
+    id: crypto.randomUUID(), number: 1, recorded_by: "other", request_id: crypto.randomUUID(),
+    recorder: { display_name: "Demo One" }, visited_at: "2025-01-01T12:00:00Z",
+    recorded_at: "2025-01-02T12:00:00Z", note: "Backdated",
+  };
+  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(readVisits).mockResolvedValueOnce([]).mockResolvedValue([visit]);
+  vi.mocked(readProgress).mockResolvedValue({
+    names: new Map([["other", "Demo One"]]),
+    history: [{
+      id: crypto.randomUUID(), actor_staff_id: "other", event_id: record.id,
+      occurred_at: visit.recorded_at, kind: "visit_logged",
+      details: { number: 1, visited_at: visit.visited_at, note: visit.note, visit_id: visit.id },
+    }],
+  });
+  render(<EventPage />);
+  await screen.findByText("No visits");
+  await userEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  await screen.findByText("Site visit 1");
+  expect(screen.getByText(/Demo One logged a visit/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  await screen.findByText("1 visit");
+  expect(screen.getByText("Site visits · 1 completed")).toBeTruthy();
+  expect(readVisits).toHaveBeenCalledTimes(2);
+});
+
+it("protects pending Back, keeps uncertain retries and locks editors through failed refresh", async () => {
+  stubDialog();
+  const user = userEvent.setup();
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValueOnce(record)
+    .mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce({ ...record, revision: 2 });
+  vi.mocked(readVisits).mockResolvedValue([]);
+  let reject!: () => void;
+  const post = vi.fn().mockImplementationOnce(() => new Promise((_, fail) => {
+    reject = () => fail(Error("timeout"));
+  })).mockResolvedValueOnce(Response.json({ visit_id: crypto.randomUUID(), replayed: true }));
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  await user.click(await screen.findByText("Log a visit"));
+  const form = within(screen.getByRole("dialog"));
+  await user.click(form.getByRole("button", { name: "Log a visit" }));
+  const back = () => act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+  });
+  back();
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  reject();
+  await form.findByRole("alert");
+  back();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect((screen.getByText("Retry visit") as HTMLButtonElement).disabled).toBe(false));
+  await user.click(screen.getByText("Retry visit"));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Retry visit" }));
+  await screen.findByText(/Changes saved. Couldn’t refresh/);
+  expect((screen.getByLabelText("Edit contacts") as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByText("Edit notes") as HTMLButtonElement).disabled).toBe(true);
+  await user.click(screen.getByText("Try again"));
+  await waitFor(() => expect((screen.getByLabelText("Edit contacts") as HTMLButtonElement).disabled).toBe(false));
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[0][1].body).toBe(post.mock.calls[1][1].body);
+});
+
 it("prepares a hold without a quote or write, retries reads and handles Back on the event", async () => {
   stubDialog();
   const fetch = vi.fn();
@@ -838,4 +945,161 @@ it("keeps both originals separate from a handoff and never copies a draft refere
   expect(requestPhotos).toHaveBeenCalledTimes(before);
   await userEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.getByText("View both")).toBeTruthy();
+});
+
+it("filters search hits before grouping, returns once and clears filters independently", async () => {
+  stubDialog();
+  const rows = [
+    { id: "both", stage: "quote_sent", owner: "Tejas", date: "2099-01-04", completed: 1, scheduled: true },
+    { id: "past", stage: "quote_sent", owner: "Yasmin", date: "2099-02-04", completed: 2, scheduled: false },
+    { id: "planned", stage: "lost", owner: "Yasmin", date: "2099-02-05", completed: 0, scheduled: true },
+    { id: "other", stage: "quote_sent", owner: "Tejas", date: null, completed: 1, scheduled: false },
+  ].map(({ id, stage, owner, date, completed, scheduled }) => ({
+    ...record,
+    id,
+    stage,
+    owner: { display_name: owner },
+    owner_staff_id: owner,
+    estimatePaise: null,
+    ownerPhotoUrl: null,
+    visit: visitIndicator(completed, scheduled),
+    functions: [{ name: "Wedding", position: 1, event_date: date }],
+  }));
+  vi.mocked(listTimeline).mockResolvedValue(rows);
+  vi.mocked(listSearchContacts).mockResolvedValue(
+    rows.slice(0, 3).map(({ id }) => ({
+      id,
+      event_id: id,
+      is_primary: false,
+      person: { full_name: "Relative " + id, phone_e164: "+919123456780" },
+    })),
+  );
+  const list = <Workspace tab="events" />;
+  const view = render(<EventsView>{list}</EventsView>);
+  const click = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+  await userEvent.type(screen.getByRole("searchbox"), "Rel");
+  await screen.findByText("3 matching events");
+  await click("Filters");
+  for (const choice of ["Tejas", "Yasmin", "Quote sent", "Visited"]) await click(choice);
+  await click("Show 2 events");
+  screen.getByText("2 matching events");
+  expect(screen.getAllByText("1 event")).toHaveLength(2);
+  expect(screen.queryByText("Date pending")).toBeNull();
+  expect(listSearchContacts).toHaveBeenCalledOnce();
+  const row = screen.getByRole("link", { name: /Relative past/ });
+  within(row).getByText("2 visits");
+  row.addEventListener("click", (event) => event.preventDefault());
+  await userEvent.click(row);
+  view.rerender(<EventsView>Detail</EventsView>);
+  vi.mocked(listTimeline).mockResolvedValue(
+    rows.map((event) => (event.id === "past" ? { ...event, visit: visitIndicator(3) } : event)),
+  );
+  view.rerender(<EventsView>{list}</EventsView>);
+  expect(await screen.findByRole("link", { name: /Relative past/ })).toBe(document.activeElement);
+  within(screen.getByRole("link", { name: /Relative past/ })).getByText("3 visits");
+  screen.getByText("2 matching events");
+  screen.getByDisplayValue("Rel");
+  await click("Filters, 4 selected");
+  await click("Clear inquiry stage");
+  await click("Lost");
+  await click("Show 0 events");
+  screen.getByText("0 matching events");
+  await click("Reset filters");
+  screen.getByText("3 matching events");
+  screen.getByDisplayValue("Rel");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Filters" }));
+  await click("Filters");
+  await click("Scheduled");
+  await click("Show 2 events");
+  await click("Clear search");
+  await screen.findByText("2 matching events");
+  screen.getByRole("button", { name: "Filters, 1 selected" });
+  view.rerender(
+    <EventsView key="another">
+      <Workspace tab="events" />
+    </EventsView>,
+  );
+  await screen.findByText("Date pending");
+  screen.getByRole("button", { name: "Filters" });
+  expect(screen.getAllByRole("link")).toHaveLength(4);
+});
+
+it("preserves filter edits through a failed focus refresh and returns focus on clearing", async () => {
+  stubDialog();
+  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  vi.mocked(listTimeline)
+    .mockResolvedValueOnce([event])
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce([event]);
+  const view = render(<Workspace tab="events" />, { wrapper: EventsView });
+  await screen.findByText("Date pending");
+  const trigger = screen.getByRole("button", { name: "Filters" });
+  await userEvent.click(trigger);
+  const sheet = within(screen.getByRole("dialog"));
+  await userEvent.click(sheet.getByRole("button", { name: "Tejas" }));
+  await userEvent.click(sheet.getByRole("button", { name: "New inquiry" }));
+  session.listVersion++;
+  view.rerender(<Workspace tab="events" />);
+  await userEvent.click(await sheet.findByRole("button", { name: /retry|try again/i }));
+  const show = await sheet.findByRole("button", { name: "Show 1 event" });
+  expect(sheet.getByRole("button", { name: "Tejas" }).getAttribute("aria-pressed")).toBe("true");
+  await userEvent.click(show);
+  screen.getByRole("button", { name: "Filters, 2 selected" });
+  await userEvent.click(screen.getByRole("button", { name: "Clear all" }));
+  expect(document.activeElement).toBe(trigger);
+  expect(listTimeline).toHaveBeenCalledTimes(3);
+});
+
+it("does not restore a late row behind a newly opened filter sheet", async () => {
+  stubDialog();
+  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  let finish!: (events: (typeof event)[]) => void;
+  vi.mocked(listTimeline).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  rememberPosition({ staffId: session.staff.id, id: event.id, month: "pending", top: 500, offset: 40 });
+  render(<Workspace tab="events" />, { wrapper: EventsView });
+  await userEvent.click(screen.getByRole("button", { name: "Filters" }));
+  await act(async () => finish([event]));
+  expect(document.activeElement).not.toBe(screen.getByRole("link"));
+  expect(sessionStorage.getItem("crm-events-position")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Filters" }));
+});
+
+it("returns from a Booking handoff to the filtered search and its selected event", async () => {
+  stubDialog();
+  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  vi.mocked(listTimeline).mockResolvedValue([event, { ...event, id: "other", stage: "lost" }]);
+  vi.mocked(listSearchContacts).mockResolvedValue(
+    [record.id, "other"].map((event_id) => ({
+      id: event_id,
+      event_id,
+      is_primary: true,
+      person: record.contacts[0].person,
+    })),
+  );
+  vi.mocked(getEvent).mockResolvedValue(record);
+  const list = <Workspace tab="events" />;
+  const view = render(list, { wrapper: EventsView });
+  await userEvent.type(screen.getByRole("searchbox"), "Sam");
+  await screen.findByText("2 matching events");
+  await userEvent.click(screen.getByRole("button", { name: "Filters" }));
+  await userEvent.click(screen.getByRole("button", { name: "New inquiry" }));
+  await userEvent.click(screen.getByRole("button", { name: "Show 1 event" }));
+  const row = screen.getByRole("link");
+  row.addEventListener("click", (event) => event.preventDefault());
+  await userEvent.click(row);
+  router.query.from = "events";
+  view.rerender(<EventPage />);
+  await userEvent.click(await screen.findByText("Prepare a hold in Booking"));
+  await screen.findByRole("link", { name: /Open Booking/ });
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  view.rerender(list);
+  expect(await screen.findByRole("link")).toBe(document.activeElement);
+  screen.getByDisplayValue("Sam");
+  screen.getByText("1 matching event");
+  screen.getByRole("button", { name: "Filters, 1 selected" });
 });

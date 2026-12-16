@@ -119,4 +119,15 @@ export interface CrmRows {
     departure_time: string | null;
     notes: string | null;
   };
+  crm_visits: {
+    id: string;
+    event_id: string;
+    number: number;
+    visited_at: string;
+    note: string | null;
+    recorded_by: string;
+    recorded_at: string;
+    request_id: string;
+    kind: string;
+  };
 }

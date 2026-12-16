@@ -24,7 +24,10 @@ erDiagram
   EVENTS ||--|{ EVENT_HISTORY : records
   FUNCTIONS ||--o| FUNCTION_CHOICES : requests
   FUNCTIONS ||--o{ STAYS : includes
-  EVENTS ||..o{ VISITS : arranges
+  EVENTS ||--o{ VISITS : records
+  STAFF ||--o{ VISITS : logs
+  EVENTS ||..o{ VISIT_APPOINTMENTS : arranges
+  VISIT_APPOINTMENTS o|..o| VISITS : completes
   EVENTS ||--o{ QUOTE_OPTIONS : compares
   QUOTE_OPTIONS ||--|{ QUOTE_VERSIONS : revises
   EVENTS ||..o{ OUTCOMES : decides
@@ -52,6 +55,7 @@ their own activity.
 | crm_functions | At least one per event. Stable ID, display position, name, optional date, local times, guests and notes. Derive date range from known dates. Group by earliest date or show date pending if none. |
 | crm_stays | Ordered overnight requirements keyed by function ID and position. A property name, guest count, local arrival and departure dates and times, and notes can each be unknown. |
 | crm_follow_ups | One assignee, recipient contact ID, action, due instant and optional note per row. The generated linked_recipient_id enforces the same-event contact while work is open. Completion records actor and time together. Outstanding means completed_at is null. |
+| crm_visits | Each completed visit has a permanent number within its event. Actual time, recording staff, recorded time and optional note. A staff member’s request UUID makes a retry safe. |
 | crm_event_history | Append-only for app callers. Event, kind, actor, server time and details such as revision or affected reminder IDs. |
 | crm_quote_options | One stable ID and display position per package within the event. |
 | crm_quote_versions | Immutable versions ordered within an option, including name, amount, GST, inclusions, priced extras, deposit terms, private revision note, actor and time. |
@@ -93,7 +97,7 @@ are known, without supplying a default time.
 
 | Later feature | Dictionary |
 |---|---|
-| Visits | visits stores scheduled and actual instants plus notes and staff. Complete the same appointment once. A reminder to visit is separate from the actual visit. |
+| Visit appointments | Store plans separately. Link each appointment to at most one completed visit. Open appointments and reminders never count as completed visits. |
 | Decisions | outcomes appends event, relevant quote version, decision, reason, note, staff and timestamp. Keep previous decisions through reopening. |
 | Paper intake | source_photos links reviewed front and back private object keys to an event with upload attribution. Restrict storage and metadata to approved staff. No processing here. |
 | WhatsApp | Mock only. Future authorized messages carry conversation, provider ID, direction, instant and verified person ID where known. Flag shared numbers without attribution. Only verified outbound messages advance last contacted. Missing access differs from empty history. |
@@ -249,6 +253,38 @@ future change affecting this invariant must lock the same parent first.
 Deferred constraint triggers check final membership, primary, function and
 work counts. No external effects occur during save.
 
+### Completed site visits
+
+A row in `crm_visits` records one actual visit. `visited_at` is the actual
+instant selected by staff in India time. `recorded_at` is the database time
+of the write, also used for activity ordering. Each event’s visit numbers
+are permanent in recording order. The history section sorts by actual time,
+then number, newest first. Logging an older visit leaves existing numbers
+unchanged. A follow-up with action Visit does not count as an actual visit.
+
+Pass the signed-in CRM bearer and `{event_id, request_id, visited_at, note}`
+to POST `/api/crm/visits`. Each new log gets a random request UUID. Retry
+that exact command on an uncertain result. Keep the command in the staff
+screen and only the opaque request ID in tab storage scoped to staff and
+event. Use the same ID after reload if the write is still unresolved.
+Optional notes accept up to 2,000 characters, matching Progress.
+The server derives the actor and
+locks the event. A replay returns the original visit ID and number without
+changing the revision or history. A changed replay fails with CR002.
+Two independent visits can have identical notes and times.
+
+Scheduling can call `crm_private.record_visit(target, submission, visited,
+notes, 'visit_completed')` in its completion transaction. Lock the parent
+event first and guard the appointment against a second completion. Link it
+to the returned `visit_id`. The function already appends history and
+increments the revision. Keep upcoming appointments out of this table.
+
+Use `readVisits` for the detail section. The timeline embeds
+`crm_visits(count)` on each page. For separate projections,
+`loadVisitIndicators` takes event IDs and returns a map of counts via RLS-protected
+parent reads. A missing key indicates unavailable data. A visible event
+with no visits has a count of zero. Scheduling supplies the separate
+scheduled flag when appointments are available.
 
 ### Contact changes
 
