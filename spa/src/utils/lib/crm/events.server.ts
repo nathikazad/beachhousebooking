@@ -48,7 +48,7 @@ function denied() {
 
 // Get the subject from Auth, never the request body. All queries use the same
 // checked-out connection and COMMIT/ROLLBACK clears the transaction-local claim.
-async function asStaff<T>(token: string, operation: (db: QueryExecutor) => Promise<T>) {
+export async function asStaff<T>(token: string, operation: (db: QueryExecutor) => Promise<T>) {
   if (!token) throw denied();
   const auth = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

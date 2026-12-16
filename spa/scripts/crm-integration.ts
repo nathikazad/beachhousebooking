@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
+import { listTimeline } from "../src/utils/lib/crm/timeline";
+import { editSection } from "../src/utils/lib/crm/section.server";
 import { createClient } from "@supabase/supabase-js";
 import {
   findSubmission,
@@ -11,7 +13,6 @@ import {
 } from "../src/utils/lib/crm/reads";
 import { createEvent, editNotes, completeFollowUp } from "../src/utils/lib/crm/events.server";
 import { CreateEvent, parseEvent } from "../src/utils/lib/crm/contracts";
-import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { localPassword, staffFixtures } from "./crm-fixtures";
 
 const browser = () =>
@@ -118,6 +119,20 @@ export async function integration(db: Client) {
   assert.equal(await findSubmission(outsider.client, input.request_id), null);
   const record = await getEvent(b.client, id);
   assert(record);
+  await assert.rejects(
+    editSection(outsider.token, {
+      section: "inquiry",
+      eventId: id,
+      revision: 1,
+      received_on: "2026-12-20",
+      channel: "call",
+      notes: null,
+      bride_name: null,
+      form_number: null,
+      referral_source: null,
+    }),
+    { code: "42501" },
+  );
   const timeline = await listTimeline(b.client, b.staff.id);
   assert.equal(timeline.length, 1);
   assert.deepEqual(timeline[0].contacts, [{ person: { full_name: "Demo Bride" } }]);
@@ -257,6 +272,79 @@ export async function integration(db: Client) {
     "update crm_staff set active=false where id=$1 returning active as result",
   );
   assert.equal(revocation, "23514");
+  const linked = await createEvent(a.token, {
+    ...input,
+    request_id: randomUUID(),
+    contacts: [{ key: "a", existing_person_id: record.contacts[0].person_id, is_primary: true }],
+    follow_ups: [input.follow_ups[0]],
+  });
+  const other = await getEvent(a.client, linked.event_id);
+  assert(other);
+  const contact = {
+    eventId: other.id,
+    section: "contact",
+    revision: 1,
+    child_id: other.contacts[0].id,
+    full_name: "Corrected Name",
+    phone: "9876543211",
+    relationship: "Planner",
+    responsibilities: null,
+  };
+  await assert.rejects(editSection(b.token, { ...contact, child_id: record.contacts[0].id }), {
+    code: "CR003",
+  });
+  assert.equal(await editSection(b.token, contact), 2);
+  await assert.rejects(editSection(b.token, contact), { code: "CR003" });
+  const first = other.functions[0];
+  const change = {
+    eventId: other.id,
+    section: "function",
+    revision: 2,
+    child_id: first.id,
+    name: "Reception",
+    event_date: "2027-03-01",
+    start_time: "12:00",
+    end_time: null,
+    guest_count: 0,
+    notes: null,
+  };
+  for (const child_id of [other.functions[1].id, record.functions[0].id])
+    await assert.rejects(editSection(a.token, { ...change, child_id }), { code: "CR003" });
+  assert.equal(await editSection(a.token, change), 3);
+  const inquiry = {
+    section: "inquiry",
+    received_on: "2026-12-20",
+    channel: "walk_in",
+    referral_source: "Friend",
+    form_number: null,
+    bride_name: null,
+    notes: "Bring flowers",
+  };
+  const [edited, stale] = await race(
+    a.staff.auth_user_id,
+    "select crm_private.edit_event_section($1,$2,$3) as result",
+    [other.id, 3, JSON.stringify(inquiry)],
+    [other.id, 3, JSON.stringify(inquiry)],
+  );
+  assert.deepEqual([edited, stale], [4, "CR003"]);
+  const reopened = await getEvent(b.client, other.id);
+  assert(reopened);
+  assert.equal(reopened.revision, 4);
+  assert.equal(reopened.contacts[0].person.phone_e164, "+919876543211");
+  assert.equal(reopened.follow_ups[0].recipient_contact_id, other.contacts[0].id);
+  assert.deepEqual((await getEvent(a.client, id))?.contacts, record.contacts);
+  assert.deepEqual(reopened.functions[1], other.functions[1]);
+  assert.equal(reopened.functions[0].guest_count, 0);
+  assert.equal(reopened.notes, inquiry.notes);
+  assert.equal(reopened.history[1].actor_staff_id, b.staff.id);
+  assert.deepEqual(
+    reopened.history.map((h) => h.kind),
+    ["created", "contact_edited", "function_edited", "inquiry_edited"],
+  );
+  const refreshed = (await listTimeline(a.client, a.staff.id)).find((row) => row.id === other.id);
+  assert.equal(refreshed?.contacts[0].person.full_name, "Corrected Name");
+  assert.equal(refreshed.functions.find((f) => f.position === 1)?.event_date, change.event_date);
+  console.log("Scoped section edits, stale writers, shared identity and timeline refresh passed");
   assert.deepEqual(await bookings(), before);
   console.log("Overlapping saves, last two completions and unchanged Booking rows passed");
 }

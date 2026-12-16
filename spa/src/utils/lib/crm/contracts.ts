@@ -112,6 +112,15 @@ export const replacementSchema = object({
   .required();
 export type Replacement = InferType<typeof replacementSchema>;
 
+const functionFields = {
+  name: label,
+  event_date: date,
+  start_time: time,
+  end_time: time,
+  guest_count: number().integer().min(0).max(2147483647).nullable(),
+  notes: optional,
+};
+
 const createSchema = object({
   request_id: id,
   owner_staff_id: id,
@@ -123,21 +132,7 @@ const createSchema = object({
   notes: optional,
   budget_paise: number().integer().min(0).max(Number.MAX_SAFE_INTEGER).nullable(),
   contacts: array().of(contact).min(1).required(),
-  functions: array()
-    .of(
-      object({
-        name: label,
-        event_date: date,
-        start_time: time,
-        end_time: time,
-        guest_count: number().integer().min(0).max(2147483647).nullable(),
-        notes: optional,
-      })
-        .noUnknown()
-        .required(),
-    )
-    .min(1)
-    .required(),
+  functions: array().of(object(functionFields).noUnknown().required()).min(1).required(),
   follow_ups: array()
     .of(
       object({ ...reminder, recipient_key: key })
@@ -200,3 +195,60 @@ const completionSchema = object({
 export function parseCompletion(eventId: unknown, workId: unknown, next?: unknown) {
   return validate(completionSchema, { eventId, workId, next: next ?? null });
 }
+
+// Edits replace one complete section. Missing keys cannot silently erase data.
+const editTarget = { eventId: id, revision: notesSchema.fields.revision };
+const contactEdit = object({
+  ...editTarget,
+  section: mixed<"contact">().oneOf(["contact"]).required(),
+  child_id: id,
+  full_name: label,
+  phone: string().required(),
+  relationship: optional.defined(),
+  responsibilities: optional.defined(),
+})
+  .noUnknown()
+  .required();
+const inquiryEdit = object({
+  ...editTarget,
+  section: mixed<"inquiry">().oneOf(["inquiry"]).required(),
+  received_on: createSchema.fields.received_on,
+  channel: createSchema.fields.channel,
+  referral_source: optional.defined(),
+  form_number: optional.defined(),
+  bride_name: optional.defined(),
+  notes: optional.defined(),
+})
+  .noUnknown()
+  .required();
+const functionEdit = object({
+  ...editTarget,
+  section: mixed<"function">().oneOf(["function"]).required(),
+  child_id: id,
+  name: functionFields.name,
+  event_date: functionFields.event_date.defined(),
+  start_time: functionFields.start_time.defined(),
+  end_time: functionFields.end_time.defined(),
+  guest_count: functionFields.guest_count.defined(),
+  notes: functionFields.notes.defined(),
+})
+  .noUnknown()
+  .required();
+
+export function parseSectionEdit(input: unknown) {
+  if (!input || typeof input !== "object" || !("section" in input)) throw new CrmInputError("section");
+  switch (input.section) {
+    case "contact": {
+      const edit = validate(contactEdit, input);
+      return { ...edit, phone: normalizePhone(edit.phone) };
+    }
+    case "function":
+      return validate(functionEdit, input);
+    case "inquiry":
+      return validate(inquiryEdit, input);
+    default:
+      throw new CrmInputError("section");
+  }
+}
+
+export type SectionEdit = ReturnType<typeof parseSectionEdit>;
