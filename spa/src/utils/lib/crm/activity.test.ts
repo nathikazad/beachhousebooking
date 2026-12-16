@@ -101,6 +101,7 @@ it("uses the same format for decisions, distinguishing zero from unknown", () =>
       entry("quote_declined", { reason: "Price too high" }),
       entry("stage_changed", { stage: "lost" }),
       entry("quote_sent", { amount_paise: 32500001 }),
+      entry("quote_sent", { amount_paise: Number.MAX_SAFE_INTEGER, terms: "Tax · GST included" }),
     ],
     names,
   );
@@ -111,6 +112,7 @@ it("uses the same format for decisions, distinguishing zero from unknown", () =>
     "Yasmin · Price too high",
     "Yasmin · Lost",
     "Yasmin · ₹3,25,000.01",
+    "Yasmin · ₹9,00,71,99,25,47,409.91 · Tax · GST included",
   ]);
 });
 
@@ -266,4 +268,38 @@ it("attributes contact changes without displaying phone snapshots, roles or tran
     { title: "Contact removed", description: "Yasmin · Riya · 1 follow-up moved" },
   ]);
   expect(JSON.stringify(rows)).not.toContain("private");
+});
+
+it("keeps the verified hold distinct from a release of its CRM coverage", () => {
+  const entries = presentActivity(event, [
+    entry("booking_linked", { booking_id: "37", status: "preconfirmed" }),
+    entry("booking_released", { booking_id: "37" }),
+  ], names);
+  expect(entries[0].content).toMatchObject({
+    title: "Booking linked", description: expect.stringMatching(/Yasmin.*#37.*Preconfirmed.*Hold/),
+  });
+  expect(entries[1].content).toMatchObject({
+    title: "Booking coverage released", description: expect.stringMatching(/Yasmin.*#37/),
+  });
+});
+
+it("credits an appointment note edit without reporting a time change", () => {
+  const at = "2026-12-17T18:35:00Z";
+  const edited = entry("visit_rescheduled", { scheduled_at: at, previous_scheduled_at: at, note: "East gate" });
+  expect(presentActivity(event, [edited], names)[0].content).toMatchObject({
+    title: "Visit plan edited", description: "Yasmin · 18 Dec 2026, 12:05 am · East gate", visit: true,
+  });
+});
+
+it("describes silence separately from a pre-quote decline and shows the sent tax treatment", () => {
+  const entries = presentActivity(event, [
+    entry("inquiry_declined", { reason: "Date unavailable", amount_paise: null }),
+    entry("no_response", { amount_paise: 32500001, gst: "extra_18", note: "Two calls" }),
+    entry("quote_declined", { amount_paise: 0, gst: "included", reason: "Other", note: "Travel" }),
+  ], names);
+  expect(entries.map(e => e.content)).toMatchObject([
+    { title: "Inquiry declined", description: "Yasmin · Date unavailable" },
+    { title: "No response", description: "Yasmin · ₹3,25,000.01 · 18% GST extra · Two calls" },
+    { title: "Quote declined", description: "Yasmin · ₹0 · GST included · Other · Travel" },
+  ]);
 });

@@ -1,3 +1,7 @@
+import { bookingStatus } from "./bookingLinks";
+import { LOSS_TITLES } from "./outcomes";
+import { GST_LABELS, gstLabel, type Gst } from "./quotes";
+import { formatRupees } from "./pricing";
 import moment from "moment-timezone";
 import { actionLabel, stageLabel } from "./labels";
 import type { EventRecord } from "./reads";
@@ -27,6 +31,10 @@ const local = (time: string) => moment.parseZone(time, moment.ISO_8601, true).tz
 const fields = (input: unknown): Detail =>
   input && typeof input === "object" && !Array.isArray(input) ? (input as Detail) : {};
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+function tax(value: unknown) {
+  const code = text(value);
+  return Object.prototype.hasOwnProperty.call(GST_LABELS, code) ? gstLabel(code as Gst) : "";
+}
 const join = (...parts: string[]) => parts.filter(Boolean).join(" · ");
 function pricingChanges(value: unknown) {
   const changed = Array.isArray(value) ? value : [];
@@ -40,12 +48,6 @@ const when = (value: unknown) => {
   const date = local(text(value));
   return date.isValid() ? date.format("D MMM YYYY, h:mm a") : "";
 };
-const money = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  minimumFractionDigits: 0,
-});
-
 // Rows arrive in database order (occurred_at, id). Keep microsecond precision
 // by using that order directly, even if displayed times share a minute.
 export function presentActivity(
@@ -161,6 +163,8 @@ export function presentActivity(
       case "visit_scheduled":
       case "visit_rescheduled": {
         const previous = when(d.previous_scheduled_at);
+        if (previous && d.previous_scheduled_at === d.scheduled_at)
+          return change("Visit plan edited", join(actor, previous, text(d.note)), true);
         return change(
           row.kind === "visit_scheduled" ? "Visit scheduled" : "Visit rescheduled",
           join(actor, previous ? "From " + previous : "", when(d.scheduled_at), text(d.note)),
@@ -189,16 +193,22 @@ export function presentActivity(
         );
       }
       case "quote_sent":
+      case "no_response":
+      case "inquiry_declined":
       case "quote_declined": {
         const amount =
           typeof d.amount_paise === "number" && Number.isSafeInteger(d.amount_paise)
-            ? money.format(d.amount_paise / 100)
+            ? formatRupees(d.amount_paise)
             : "";
         return change(
-          row.kind === "quote_sent" ? "Quote sent" : "Quote declined",
-          join(actor, amount, text(d.terms), decision),
+          row.kind === "quote_sent" ? "Quote sent" : LOSS_TITLES[row.kind],
+          join(actor, amount, tax(d.gst), text(d.terms), decision),
         );
       }
+      case "booking_released":
+        return change("Booking coverage released", join(actor, "#" + text(d.booking_id)));
+      case "booking_linked":
+        return change("Booking linked", join(actor, "#" + text(d.booking_id), bookingStatus(text(d.status))));
       case "stage_changed":
         return change("Stage changed", join(actor, stageLabel(text(d.stage)), decision));
       default:

@@ -1,0 +1,18 @@
+.offer {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.offer p {
+  color: var(--crm-muted);
+}
+.offer > strong {
+  display: block;
+  margin-block: 16px 6px;
+  font-size: var(--crm-title);
+  font-variant-numeric: tabular-nums;
+}
+.work {
+  border-top: 1px solid var(--crm-border);
+  margin-top: var(--crm-sm);
+  padding-top: var(--crm-sm);
+}

@@ -1,3 +1,6 @@
+import { Bookings, dismissBookingDialog, useBookingLinks } from "../../components/crm/bookings/Bookings";
+import { QuoteOutcomeSheet, LostDecision, LossToast, dismissOutcome } from "../../components/crm/outcomes";
+import { MarkQuoteSent, dismissSentQuote } from "../../components/crm/quote-sent";
 import { SiteVisits, dismissVisitDialog, useVisitHistory } from "../../components/crm/visits";
 import { ModalVisibility } from "../../components/crm/ui/feedback";
 import { BookingHandoff } from "../../components/crm/events/BookingHandoff";
@@ -77,6 +80,8 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const session = useCrmSession();
   const { client, staff, recheck, listVersion } = session;
   const [record, setRecord] = useState(initial);
+  const [bookingVersion, setBookingVersion] = useState(0);
+  const bookings = useBookingLinks(session, record, bookingVersion);
   const visits = useVisitHistory(record);
   const [unresolvedVisit, setUnresolvedVisit] = useState(false);
   const [draft, setDraft] = useState<{ text: string; baseline: string | null } | null>(null);
@@ -89,7 +94,8 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const [handoff, setHandoff] = useState<"open" | "suspended">();
   const [contactDraft, setContactDraft] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
-  const [section, setSection] = useState<EditableSection>();
+  const [section, setSection] = useState<EditableSection | "loss">();
+  const [lost, setLost] = useState(false);
   const [refresh, setRefresh] = useState<"ready" | "loading" | "failed">("ready");
   const [confirmed, setConfirmed] = useState(false);
   const pricingDirty = useRef(false);
@@ -128,6 +134,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           void recheck();
           throw Error("Missing event");
         }
+        setBookingVersion(version => version + 1);
         setRecord((current) => (latest.revision >= current.revision ? latest : current));
         return latest;
       } catch (cause) {
@@ -238,7 +245,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         history.forward();
         return false;
       }
-      if (dismissContactScreen()) {
+      if (dismissBookingDialog() || dismissOutcome() || dismissSentQuote() || dismissContactScreen()) {
         history.forward();
         return false;
       }
@@ -332,6 +339,14 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   return (
     <EventDetailsScreen
       titleRef={heading}
+      outcomeDisabled={draft !== null || refresh !== "ready"}
+      onOutcome={isOpenStage(record.stage) ? (e) => {
+        trigger.current = e.currentTarget;
+        setLost(false);
+        setConfirmed(false);
+        setSaved(false);
+        setSection("loss");
+      } : undefined}
       event={record}
       owner={eventStaff(record)(record.owner_staff_id)}
       indicators={{
@@ -359,6 +374,21 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           <Button onClick={reloadSection}>Try again</Button>
         </div>
       )}
+      <LossToast saved={lost} />
+      {record.stage === "lost" && record.loss && <LostDecision loss={record.loss} />}
+      {section === "loss" && (
+        <QuoteOutcomeSheet
+          event={record}
+          onDismiss={() => setSection(undefined)}
+          onPending={(value) => {
+            editing.current = value;
+          }}
+          onChanged={(committed) => {
+            setLost(committed);
+            refreshAfterEdit(committed);
+          }}
+        />
+      )}
       <SavedEventSummary
         event={record}
         contacts={
@@ -384,12 +414,22 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           />
         }
         pricing={
-          <PricingSummary
-            title="Budget and quotes"
-            value={record}
-            action={edit("pricing")}
-            showNotes={false}
-          />
+          <>
+            <PricingSummary
+              title="Budget and quotes"
+              value={record}
+              action={edit("pricing")}
+              showNotes={false}
+            />
+            <MarkQuoteSent
+              event={record}
+              disabled={draft !== null || refresh !== "ready"}
+              onChanged={(committed, button) => {
+                trigger.current = button;
+                refreshAfterEdit(committed);
+              }}
+            />
+          </>
         }
         actions={{ inquiry: edit("inquiry") }}
         functions={
@@ -400,7 +440,8 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
               authUserId={staff.auth_user_id}
               recheck={recheck}
               onChanged={onChanged}
-              disabled={refresh !== "ready"}
+              disabled={refresh !== "ready" || !bookings}
+              linked={bookings?.links.flatMap(link => link.current)}
             />
             {isOpenStage(record.stage) && (
               <Button
@@ -416,6 +457,13 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
                 Prepare a hold in Booking
               </Button>
             )}
+            <Bookings
+              event={record}
+              session={session}
+              data={bookings}
+              disabled={draft !== null || refresh !== "ready"}
+              onChanged={refreshAfterEdit}
+            />
           </>
         }
         nextSteps={
@@ -429,9 +477,11 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       {handoff && (
         <BookingHandoff
           event={record}
-          // BH-22 will supply active verified IDs with the same refresh and retry as the event.
-          coveredFunctionIds={[]}
-          refresh={handoff === "suspended" ? "loading" : refresh}
+          coveredFunctionIds={bookings?.covered ?? []}
+          refresh={
+            handoff === "suspended" || refresh === "loading" ? "loading" :
+              refresh === "failed" || bookings === null ? "failed" : bookings ? "ready" : "loading"
+          }
           onRetry={reloadSection}
           onDismiss={() => setHandoff(undefined)}
         />
@@ -460,7 +510,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           }}
         />
       )}
-      {section && section !== "pricing" && (
+      {section && section !== "pricing" && section !== "loss" && (
         <SectionEditor
           key={section}
           section={section}

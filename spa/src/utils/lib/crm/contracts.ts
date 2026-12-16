@@ -459,3 +459,27 @@ export function parseFollowUpChange(input: unknown) {
   }
 }
 export type FollowUpChange = ReturnType<typeof parseFollowUpChange>;
+
+const previewQuote = object({
+  ...editTarget,
+  retry_id: id.optional(),
+  mode: mixed<"preview">().oneOf(["preview"]).required(),
+}).noUnknown().required();
+const confirmQuote = object({
+  ...editTarget,
+  mode: mixed<"confirm">().oneOf(["confirm"]).required(),
+  request_id: id,
+  fingerprint: string().length(64).matches(/^[a-f0-9]+$/).required(),
+}).noUnknown().required();
+
+export function parseQuoteSent(input: unknown) {
+  return input && typeof input === "object" && "mode" in input && input.mode === "confirm"
+    ? validate(confirmQuote, input)
+    : validate(previewQuote, input);
+}
+export type QuoteSentCommand = ReturnType<typeof parseQuoteSent>;
+
+export type QuoteSentResult =
+  | { kind: "missing" }
+  | { kind: "preview"; amount: string; terms: { label: string; value: string }[]; fingerprint: string }
+  | { kind: "saved"; id: string; replayed: boolean };

@@ -93,15 +93,41 @@ can recover the details. Never infer the answer from the number of rows.
 Compare dates when known. On the same day compare India-local times when both
 are known, without supplying a default time.
 
+### Verified Booking coverage
+
+The CRM server reads Booking as the signed-in staff member. A numeric Booking
+ID identifies the reservation. Match the normalized name and phone on one
+event contact. Each function needs a date. Its requested times and selected
+venues must fit one actual reservation period in India time. If no venue
+was requested, staff check the displayed property. A Stay uses its own
+properties. The combined property list can include unrelated events.
+
+The CRM-private `booking_references` table records the Booking number, event,
+verified status, staff member and time. `booking_coverage` maps each reference
+to its functions. A current mapping has a restrictive same-event foreign key.
+It protects the schedule and venues while allowing service or stay edits.
+Retiring a mapping preserves the function ID and name even after removal.
+
+On confirmation, lock the event and relevant Booking rows, then compare
+the signed review with current facts. Recheck all links, including their
+customers. A partial link leaves work open. Full coverage converts the event
+and retires outstanding reminders and appointments. `booking_receipts` makes a
+retry with the same staff, event, request ID and contents safe.
+
+Staff can release invalid coverage on an open inquiry or reopen a converted
+one with a new owner and follow-up. Both actions require review of the
+affected functions. Other mappings stay intact. A restored reservation
+can be verified again on its original event. Removing an uncovered function
+or restoring a hold can leave an open event fully covered. Staff review
+and confirm conversion separately in that case.
+
 ## Planned tables and decisions
 
 | Later feature | Dictionary |
 |---|---|
 | Visit appointments | Store plans separately. Link each appointment to at most one completed visit. Open appointments and reminders never count as completed visits. |
-| Decisions | outcomes appends event, relevant quote version, decision, reason, note, staff and timestamp. Keep previous decisions through reopening. |
 | Paper intake | source_photos links reviewed front and back private object keys to an event with upload attribution. Restrict storage and metadata to approved staff. No processing here. |
 | WhatsApp | Mock only. Future authorized messages carry conversation, provider ID, direction, instant and verified person ID where known. Flag shared numbers without attribution. Only verified outbound messages advance last contacted. Missing access differs from empty history. |
-| Handoff | booking_references links event to verified Booking bigint ID, status snapshot, staff and verification time. booking_coverage pairs the reference with one or more stable function IDs, using same-event composite keys. |
 
 New inquiry and Quote sent remain open with one owner and at least one
 outstanding reminder. Budget or estimate alone leaves the stage unchanged.
@@ -348,7 +374,8 @@ presenter and its tests alongside new writers. Unknown fields stay private.
 | visit_scheduled, visit_rescheduled | appointment_id, scheduled_at, previous_scheduled_at, note |
 | visits_closed | appointment_ids, stage |
 | visit_logged, visit_completed | visit_id, number, visited_at, note |
-| quote_sent, quote_declined | quote_id, amount_paise, terms as display text, reason, note |
+| quote_sent | quote_id, amount_paise, terms as display text |
+| quote_declined, inquiry_declined, no_response | quote_id, amount_paise, gst, reason and note |
 | stage_changed | stage, reason, note |
 | progress_note | body, request_id for standalone submissions |
 
@@ -405,3 +432,42 @@ per-function choices in child tables keyed by the function UUID. If changing
 the parent column types, migrate the private snapshot representation first.
 The early last-function check gives direct callers an immediate error. The
 deferred event constraint remains the final safeguard for all writers.
+
+### Recording an external quote
+
+`recordSentQuote` previews and confirms an existing offer. Both requests
+use the saved event revision and read the current offer under the event
+lock. The server signs the preview with a purpose-specific key derived from its
+existing signing secret. The fingerprint covers the actor, event, revision and complete
+customer-facing snapshot. A change to GST alone requires a new preview.
+The browser supplies a request UUID on confirmation. Keep that UUID for
+retries of the same confirmation, including after an uncertain response.
+On reopening, preview may include that UUID as `retry_id`. Check the
+actor’s receipt first, returning the original result without another write.
+
+The stage, edit revision and one immutable `quote_sent` activity commit
+together. Ownership and reminders remain unchanged. Each activity carries
+its own ID as `details.quote_id`, `previous_stage`, `stage`, `revision`,
+`amount_paise`, display `terms` and the structured `snapshot`. Its timestamp
+is when staff recorded the send. Later outcomes should use the latest
+sent revision for that event, even if staff have since edited the estimate.
+
+## Record a loss
+
+Only **Mark as lost** submits to `POST /api/crm/outcomes`. The staff transaction
+in [markEventLost](../../spa/src/utils/lib/crm/outcomes.server.ts) locks the event
+and checks the expected revision. It verifies the displayed quote ID against
+the latest sent revision and takes the amount and GST from that offer.
+A New inquiry has null quote ID, amount and GST even with a working estimate.
+
+The immutable history entry is also the receipt for this event, staff member
+and request UUID. A matching retry returns the original decision. A changed
+retry fails. The entry, stage, revision and retirement of outstanding work
+commit together. Existing contacts, offers and completed work stay in place.
+
+For reopening a Lost event, read the latest of `quote_declined`,
+`inquiry_declined` and `no_response` under the event lock by descending
+numeric `details.revision`. Use `previous_stage` for all three. No response can
+occur before or after a quote and has a null reason. The loss preserves
+`owner_staff_id`. Verify the selected owner is active and install new work
+when reopening. Retain all prior decisions and their original quote references.

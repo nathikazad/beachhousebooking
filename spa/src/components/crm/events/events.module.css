@@ -192,3 +192,19 @@
 .editor [role="alert"] {
   color: var(--crm-danger);
 }
+.outcome {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--crm-target);
+  padding: 0 9px;
+  border-radius: 8px;
+  background: var(--crm-subtle);
+}
+.outcome .stage {
+  padding: 0;
+  background: transparent;
+}
+.outcome:disabled {
+  opacity: 0.65;
+}

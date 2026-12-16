@@ -110,3 +110,8 @@ it("shows only visible rows after filtering a shared-phone search", () => {
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.getByText("Reset")).toBeTruthy();
 });
+
+it.each(["Price too high", "No response"])("shows %s on the Lost link", (lossReason) => {
+  render(<EventsTimeline {...props} events={[{ ...row, stage: "lost", lossReason }]} />);
+  expect(screen.getByRole("link").textContent).toContain("Wedding · 2 functions · " + lossReason);
+});

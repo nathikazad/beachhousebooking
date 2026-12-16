@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import EventPage from "../../pages/crm/event";
+import { QuoteOutcomeSheet } from "./outcomes";
 import { confirmSave } from "./intake/SaveConfirmation";
 import { EventsView } from "./events/EventsView";
 import { Workspace } from "./Workspace";
@@ -36,15 +37,18 @@ const { router, session } = vi.hoisted(() => ({
     listVersion: 0,
   },
 }));
+vi.mock("../../utils/lib/crm/appointments", () => ({ readAppointments:vi.fn(async()=>[]), listOwnerAppointments:vi.fn(async()=>[]) }));
 vi.mock("../../utils/lib/crm/progress", () => ({ readProgress: vi.fn() }));
 vi.mock("../../utils/lib/crm/searchContacts", () => ({ listSearchContacts: vi.fn() }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
+vi.mock("./bookings/request", () => ({ readLinks: async () => ({ links: [], covered: [], review: "fixture" }) }));
 vi.mock("./photos/requests", () => ({ requestPhotos: vi.fn(async () => Response.json([])) }));
 vi.mock("./session", () => ({ useCrmSession: () => session }));
 vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn(), assertCurrentStaff: async () => {} }));
 vi.mock("../../utils/lib/crm/visits", async (original) => ({
   ...(await original<typeof import("../../utils/lib/crm/visits")>()),
   readVisits: vi.fn(async () => []),
+  changedVisitRevision: vi.fn(async () => null),
 }));
 vi.mock("../../utils/lib/crm/timeline", async (original) => ({
   ...(await original<typeof import("../../utils/lib/crm/timeline")>()),
@@ -1102,4 +1106,216 @@ it("returns from a Booking handoff to the filtered search and its selected event
   screen.getByDisplayValue("Sam");
   screen.getByText("1 matching event");
   screen.getByRole("button", { name: "Filters, 1 selected" });
+});
+
+it("keeps a negotiation open, retries the exact loss once and refreshes without another write", async () => {
+  stubDialog();
+  const user = userEvent.setup();
+  const sent = { ...record, stage: "quote_sent", estimate_paise: 818100,
+    sentPrice: { id: crypto.randomUUID(), amount_paise: 0, gst: "extra" as const } };
+  vi.mocked(getEvent).mockResolvedValueOnce(sent).mockRejectedValueOnce(Error("offline")).mockResolvedValue({
+    ...sent, stage: "lost", revision: 2, follow_ups: [],
+    loss: { kind: "quote_declined", reason: "Other", note: "Plans changed",
+      occurred_at: "2026-12-17T11:15Z", actor: { display_name: "Rep" }, amount_paise: 0, gst: "extra" },
+  });
+  const fetch = vi.fn().mockRejectedValueOnce(Error("timeout")).mockResolvedValueOnce(Response.json({ id: "saved" }));
+  vi.stubGlobal("fetch", fetch);
+  render(<EventPage />);
+  const stage = await screen.findByRole("button", { name: "Quote sent" });
+  await user.click(stage);
+  expect(screen.getByText("Sample · ₹0 · Plus GST")).toBeTruthy();
+  await user.click(screen.getByText("Cancel"));
+  expect(document.activeElement).toBe(stage);
+  await user.click(stage);
+  await user.click(screen.getByText("No response"));
+  expect(screen.queryByRole("radio")).toBeNull();
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+
+  await user.click(stage);
+  await user.click(screen.getByText("Quote declined"));
+  const submit = screen.getByRole("button", { name: "Mark as lost" }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  expect(screen.getAllByRole("radio")).toHaveLength(5);
+  await user.click(screen.getByRole("radio", { name: "Other" }));
+  const note = screen.getByLabelText("Reason · Required");
+  await user.type(note, "   ");
+  expect(submit.disabled).toBe(true);
+  await user.type(note, "Plans changed");
+  await user.dblClick(submit);
+  const retry = await screen.findByText("Retry save");
+  expect(fetch).toHaveBeenCalledOnce();
+  expect((note as HTMLTextAreaElement).disabled).toBe(true);
+  await user.click(retry);
+  await screen.findByText(/Changes saved.*Couldn’t refresh/);
+  await user.click(screen.getByText("Try again"));
+  const card = within(await screen.findByRole("region", { name: "Loss details" }));
+  expect(card.getByText("Plans changed")).toBeTruthy();
+  expect(card.getByText("Offered · ₹0 · Plus GST")).toBeTruthy();
+  expect(card.getByText(/Rep · 17 Dec 2026 · 4:45 pm/)).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch.mock.calls[0][1].body).toBe(fetch.mock.calls[1][1].body);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+    event_id: sent.id, revision: 1, request_id: expect.any(String), quote_id: sent.sentPrice.id,
+    decision: "declined", reason: "Other", note: "Plans changed",
+  });
+});
+
+it("uses inquiry wording, discards the draft on Back and blocks duplicate taps on No response", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValue({ ...record, estimate_paise: 500000 });
+  let finish!: (result: Response) => void;
+  const fetch = vi.fn().mockImplementation(() => new Promise<Response>((resolve) => { finish = resolve; }));
+  vi.stubGlobal("fetch", fetch);
+  render(<EventPage />);
+  const stage = await screen.findByRole("button", { name: "New" });
+  fireEvent.click(stage);
+  expect(screen.queryByText("Quote declined")).toBeNull();
+  fireEvent.click(screen.getByText("Inquiry declined"));
+  fireEvent.click(screen.getByRole("radio", { name: "Date unavailable" }));
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  act(() => { router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm" }); });
+  expect(forward).toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(getEvent).toHaveBeenCalledOnce();
+  await waitFor(() => expect(stage.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(stage);
+  fireEvent.click(screen.getByText("No response"));
+  const submit = screen.getByText("Mark as lost");
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm" })).toBe(false);
+  });
+  expect(forward).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("dialog", { name: "No response" })).toBeTruthy();
+  expect(getEvent).toHaveBeenCalledOnce();
+  expect(JSON.parse(vi.mocked(fetch).mock.calls[0][1].body)).toMatchObject({
+    quote_id: null, decision: "no_response", reason: null, note: null,
+  });
+  await act(async () => finish(Response.json({ kind: "stale" }, { status: 409 })));
+  await screen.findByText("Reload event");
+  expect(screen.queryByText("Mark as lost")).toBeNull();
+  expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toMatch(/reloading discards/i);
+  await act(async () => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm" })).toBe(false);
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(getEvent).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the opening decision and a copyable note when an Undo read changes the event", async () => {
+  stubDialog();
+  const haldi = { ...record.functions[0], id: crypto.randomUUID(), name: "Haldi", position: 2 };
+  const initial = {
+    ...record,
+    functions: [
+      { ...record.functions[0], event_date: "2027-02-14", position: 1 },
+      { ...haldi, event_date: "2027-02-12" },
+    ],
+  };
+  const restored = Promise.withResolvers<EventRecord>();
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(initial)
+    .mockResolvedValueOnce({ ...initial, revision: 2, functions: initial.functions.slice(0, 1) })
+    .mockReturnValueOnce(restored.promise);
+  const post = vi.fn()
+    .mockResolvedValueOnce(Response.json({ revision: 2 }))
+    .mockResolvedValueOnce(Response.json({ revision: 3 }));
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  await userEvent.click(await screen.findByLabelText("Edit Haldi, function 1"));
+  await userEvent.click(screen.getByText("Delete"));
+  await userEvent.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!);
+  await userEvent.click(await screen.findByText("Undo"));
+  await waitFor(() => expect(getEvent).toHaveBeenCalledTimes(3));
+  fireEvent.click(screen.getByRole("button", { name: "New" }));
+  fireEvent.click(screen.getByText("Inquiry declined"));
+  fireEvent.click(screen.getByRole("radio", { name: "Other" }));
+  fireEvent.change(screen.getByLabelText("Reason · Required"), { target: { value: "Changed plans" } });
+  await act(async () => restored.resolve({
+    ...initial,
+    revision: 4,
+    contacts: initial.contacts.map((contact) => ({
+      ...contact, person: { ...contact.person, full_name: "Updated" },
+    })),
+    stage: "quote_sent",
+    sentPrice: { id: crypto.randomUUID(), amount_paise: 500000, gst: null },
+  }));
+  const sheet = within(screen.getByRole("dialog", { name: "Inquiry declined" }));
+  expect(sheet.getByText("Sample")).toBeTruthy();
+  expect(sheet.getByRole("alert").textContent).toMatch(/reloading discards your changes/i);
+  const note = sheet.getByDisplayValue("Changed plans") as HTMLTextAreaElement;
+  expect(note.readOnly).toBe(true);
+  expect(note.disabled).toBe(false);
+  expect(sheet.queryByText("Mark as lost")).toBeNull();
+  expect(sheet.getByText("Reload event")).toBeTruthy();
+  expect(post).toHaveBeenCalledTimes(2);
+});
+
+it.each(["timeout", "unmount", "revision change"])("never posts when session lookup completes after %s", async (exit) => {
+  stubDialog();
+  const valid = await session.client.auth.getSession();
+  const lookup = Promise.withResolvers<typeof valid>();
+  const auth = vi.spyOn(session.client.auth, "getSession").mockReturnValueOnce(lookup.promise);
+  const post = vi.fn();
+  vi.stubGlobal("fetch", post);
+  vi.useFakeTimers();
+  const onPending = vi.fn();
+  const sheet = (event: EventRecord) => (
+    <QuoteOutcomeSheet event={event} onPending={onPending} onChanged={vi.fn()} onDismiss={vi.fn()} />
+  );
+  const view = render(sheet(record));
+  fireEvent.click(screen.getByText("No response"));
+  const save = screen.getByRole("button", { name: "Mark as lost" }) as HTMLButtonElement;
+  fireEvent.click(save);
+  expect(auth).toHaveBeenCalledOnce();
+  expect(save.disabled).toBe(true);
+  if (exit === "timeout") {
+    await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+    expect(onPending).toHaveBeenLastCalledWith(false);
+    expect(screen.getByRole("alert").textContent).toMatch(/sign-in/);
+    expect(save.disabled).toBe(false);
+  } else if (exit === "revision change") {
+    view.rerender(sheet({ ...record, revision: 2 }));
+  } else {
+    view.unmount();
+  }
+  await act(async () => lookup.resolve(valid));
+  expect(post).not.toHaveBeenCalled();
+  if (exit === "revision change") expect(screen.getByText("Reload event")).toBeTruthy();
+});
+
+it("retries the exact timed-out POST even after a replacement quote arrives", async () => {
+  stubDialog();
+  vi.useFakeTimers();
+  const sent = {
+    ...record,
+    stage: "quote_sent",
+    sentPrice: { id: crypto.randomUUID(), amount_paise: 0, gst: "extra" as const },
+  };
+  const post = vi.fn()
+    .mockReturnValueOnce(new Promise<Response>(() => {}))
+    .mockResolvedValueOnce(Response.json({ id: "saved" }));
+  vi.stubGlobal("fetch", post);
+  const onChanged = vi.fn();
+  const sheet = (event: EventRecord) => (
+    <QuoteOutcomeSheet event={event} onPending={vi.fn()} onChanged={onChanged} onDismiss={vi.fn()} />
+  );
+  const view = render(sheet(sent));
+  fireEvent.click(screen.getByText("No response"));
+  await act(async () => { fireEvent.click(screen.getByText("Mark as lost")); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+  expect(post.mock.calls[0][1].signal.aborted).toBe(true);
+  view.rerender(sheet({
+    ...sent, revision: 2, sentPrice: { id: crypto.randomUUID(), amount_paise: 10000, gst: null },
+  }));
+  expect(screen.getByText("Sample · ₹0 · Plus GST")).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByText("Retry save")); });
+  expect(onChanged).toHaveBeenCalledWith(true);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[1][1].body).toBe(post.mock.calls[0][1].body);
 });
