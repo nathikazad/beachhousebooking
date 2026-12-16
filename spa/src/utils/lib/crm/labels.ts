@@ -1,4 +1,16 @@
+import type { STAGES } from "./contracts";
 import { staffLabel } from "./workspace";
+
+const stages: Record<(typeof STAGES)[number], string> = {
+  new_inquiry: "New",
+  quote_sent: "Quote sent",
+  lost: "Lost",
+  converted: "Converted",
+};
+
+export function stageLabel(stage: string) {
+  return stages[stage as keyof typeof stages] ?? stage;
+}
 
 export const channelLabels = { call: "Call", whatsapp: "WhatsApp", walk_in: "Walk-in", other: "Other" };
 export const actionLabels = { call: "Call", send_quote: "Send quote", visit: "Visit", other: "Other" };
