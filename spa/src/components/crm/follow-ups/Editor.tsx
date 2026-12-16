@@ -1,21 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
-import { contactLabels, repLabels } from "../../../utils/lib/crm/labels";
+import { FollowUpFields } from "./FollowUpFields";
 import Link from "next/link";
-import {
-  BottomSheet,
-  Button,
-  FormHint,
-  SegmentedControl,
-  SelectField,
-  TextAreaField,
-  TextField,
-  TextAction,
-} from "../ui";
+import { BottomSheet, Button, FormHint, TextAction } from "../ui";
 import { getEvent, listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
-import { dayEnd, india } from "../../../utils/lib/crm/today";
+import { dayEnd } from "../../../utils/lib/crm/today";
 import { isOpenStage, type FollowUpChange } from "../../../utils/lib/crm/contracts";
 import {
-  actions,
   actionName,
   context,
   initialDraft,
@@ -154,29 +144,15 @@ function Form({
   const busy = useRef(false);
   const [retry, setRetry] = useState<FollowUpChange>();
   const [problem, setProblem] = useState<"invalid" | "stale" | "denied">();
-  const today = india(new Date());
-  const dates = [today.format("YYYY-MM-DD"), today.clone().add(1, "day").format("YYYY-MM-DD")];
-  const [pick, setPick] = useState(!dates.includes(initial.date));
   const frozen = pending || !!retry || (!!problem && problem !== "invalid");
-  const contactLabel = contactLabels(
-    event.contacts.map((c) => ({
-      key: c.id,
-      full_name: c.person.full_name,
-      phone: c.person.phone_e164,
-    })),
-  );
-  const repLabel = repLabels(team);
-  const recipient = event.contacts.find((c) => c.id === draft.recipient_contact_id);
   const last = event.follow_ups.filter((f) => !f.completed_at).length === 1;
   const changed = JSON.stringify(draft) !== JSON.stringify(initial);
   const dirty = changed || replacing;
   const canFinish = work && !dirty;
   const form = useRef<HTMLFormElement>(null);
-  const dateField = useRef<HTMLInputElement>(null);
 
   function planNext() {
     onReplace();
-    setPick(false);
     setDraft({ ...initial, date: "", note: "" });
     form.current?.closest("dialog")?.scrollTo?.(0, 0);
   }
@@ -246,104 +222,15 @@ function Form({
           </Link>
         )}
       </div>
-      <fieldset disabled={frozen} className={s.fields}>
-        <SelectField
-          required
-          label="Who should we contact?"
-          value={draft.recipient_contact_id}
-          onChange={(e) => setDraft({ ...draft, recipient_contact_id: e.target.value })}
-        >
-          {event.contacts.map((c) => (
-            <option key={c.id} value={c.id}>
-              {[contactLabel(c.id), c.relationship, c.is_primary ? "Primary" : null]
-                .filter(Boolean)
-                .join(" · ")}
-            </option>
-          ))}
-        </SelectField>
-        {recipient && (
-          <a className={s.link} href={"tel:" + recipient.person.phone_e164}>
-            Call {recipient.person.full_name} · {recipient.person.phone_e164}
-          </a>
-        )}
-        <SelectField
-          required
-          label="Who will follow up?"
-          value={draft.assignee_staff_id}
-          onChange={(e) => setDraft({ ...draft, assignee_staff_id: e.target.value })}
-        >
-          {team.map((member) => (
-            <option key={member.id} value={member.id}>
-              {repLabel(member.id)}
-              {member.id === session.staff.id ? " (you)" : ""}
-            </option>
-          ))}
-        </SelectField>
-        <SegmentedControl
-          label="What happens next?"
-          options={actions}
-          value={draft.action}
-          onChange={(action) => setDraft({ ...draft, action })}
-        />
-        <SegmentedControl
-          label="When?"
-          options={
-            [
-              { value: "today", label: "Today" },
-              { value: "tomorrow", label: "Tomorrow" },
-              { value: "pick", label: "Pick date" },
-            ] as const
-          }
-          value={
-            !draft.date && !pick
-              ? null
-              : pick || !dates.includes(draft.date)
-                ? "pick"
-                : draft.date === dates[0]
-                  ? "today"
-                  : "tomorrow"
-          }
-          onChange={(day) => {
-            setPick(day === "pick");
-            if (day === "pick") {
-              dateField.current?.focus();
-              dateField.current?.showPicker?.();
-            } else
-              setDraft({
-                ...draft,
-                date: india(new Date())
-                  .add(day === "today" ? 0 : 1, "day")
-                  .format("YYYY-MM-DD"),
-              });
-          }}
-        />
-        <div className={s.when}>
-          <TextField
-            required
-            ref={dateField}
-            type="date"
-            label="Reminder date"
-            value={draft.date}
-            onChange={(e) => {
-              setPick(true);
-              setDraft({ ...draft, date: e.target.value });
-            }}
-          />
-          <TextField
-            required
-            type="time"
-            label="Time (IST)"
-            value={draft.time}
-            onChange={(e) => setDraft({ ...draft, time: e.target.value })}
-          />
-        </div>
-        <TextAreaField
-          label="Note · Optional"
-          rows={2}
-          value={draft.note}
-          onChange={(e) => setDraft({ ...draft, note: e.target.value })}
-        />
-      </fieldset>
+      <FollowUpFields
+        key={replacing ? "replacement" : "current"}
+        event={event}
+        team={team}
+        staffId={session.staff.id}
+        draft={draft}
+        onDraft={setDraft}
+        disabled={frozen}
+      />
       <div className={s.footer}>
         {retry && (
           <p role="alert">Couldn’t confirm the save. Retry the same change or close and check the event.</p>
