@@ -1,12 +1,23 @@
 import { CHANNELS } from "./contracts";
 import { functionDraft } from "./functions";
 import type { IntakeDraft } from "./intake";
-import type { Reading, ScanDraftV1 } from "./scan";
+import { SERVICES, ANSWERS, functionChoices } from "./functionChoices";
+import { readVenues, type Reading, type ScanDraftV1 } from "./scan";
 
 // Apply once on Continue, never on arrival of a model response. After any
 // manual edit (including clearing a field), rereads are for comparison only.
 function answer(cell?: Reading) {
   return cell && !cell.uncertain ? cell.raw : "";
+}
+
+function choicesFromPaper(f: ScanDraftV1["functions"][number]) {
+  const choices = functionChoices();
+  choices.venues = readVenues(answer(f.venues)) ?? [];
+  choices.service_notes = answer(f.service_notes) || null;
+  for (const { key } of SERVICES) {
+    choices[key] = ANSWERS.find((a) => a.value === answer(f[key]))?.value ?? null;
+  }
+  return choices;
 }
 
 export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV1, primary: number): IntakeDraft {
@@ -37,6 +48,7 @@ export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV1, p
     functions: functions.map((f) => ({
       ...functionDraft(),
       name: answer(f.name),
+      choices: choicesFromPaper(f),
       event_date: answer(f.event_date),
       guest_count: answer(f.guest_count),
       start_time: answer(f.start_time),

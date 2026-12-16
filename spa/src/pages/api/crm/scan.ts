@@ -15,7 +15,8 @@ export default async function scan(req: NextApiRequest, res: NextApiResponse) {
   const token = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? "")?.[1];
   if (!token) return res.status(401).json({ kind: "denied" });
   try {
-    return res.status(200).json(await readForm(token, req.body));
+    const draft = await readForm(token, req.body);
+    return res.status(200).json(draft);
   } catch (error) {
     if (error instanceof VisionFailure) {
       const statuses = { unsupported: 415, invalid: 422, timeout: 504, unavailable: 503 };

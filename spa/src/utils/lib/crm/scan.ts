@@ -1,6 +1,7 @@
 import moment from "moment-timezone";
 import { array, boolean, mixed, number, object, string, type InferType } from "yup";
 import { CHANNELS, CrmInputError, normalizePhone } from "./contracts";
+import { SERVICES, ANSWERS, VENUES } from "./functionChoices";
 import { parseRupees } from "./pricing";
 import { sides } from "./photos";
 
@@ -139,7 +140,12 @@ const form = object({
 
 export type ScanDraftV1 = InferType<typeof form> & { version: 1; photos: ScanSelection };
 
-export const ticks = ["dj", "kitchen", "valet", "beach_setup", "stay_requested"];
+export const ticks: string[] = SERVICES.map((s) => s.key);
+export function readVenues(raw: string) {
+  const names = raw.split(",").map((name) => name.trim().toLowerCase());
+  const matches = VENUES.filter((venue) => names.includes(venue.toLowerCase()));
+  return names.length === matches.length ? matches : null;
+}
 const prices = ["budget", "estimate", "amount", "revision", "deposit"];
 const dateField = (key: string) => key === "received_on" || key === "date" || key.endsWith("_date");
 
@@ -151,7 +157,8 @@ export function validReading(key: string, text: string) {
     if (key.endsWith("_time")) return /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
     if (key === "guest_count") return /^\d+$/.test(text) && Number(text) <= 2147483647;
     if (key === "channel") return CHANNELS.some((c) => c === text);
-    if (ticks.includes(key)) return ["yes", "no", "unsure"].includes(text);
+    if (key === "venues") return !!readVenues(text);
+    if (ticks.includes(key)) return ANSWERS.some((a) => a.value === text);
     return true;
   } catch {
     return false;

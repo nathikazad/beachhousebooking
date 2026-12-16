@@ -847,7 +847,16 @@ it("imports only clear answers once, then compares without overwriting clears, i
         { full_name: cell("Sample Two"), phone: cell("9876502425"), relationship: cell("Planner") },
       ],
       functions: [
-        { name: cell("Lunch"), guest_count: cell("0"), stays: [] },
+        {
+          name: cell("Lunch"),
+          guest_count: cell("0"),
+          venues: cell("Blue House, Annex"),
+          dj: cell("no"),
+          kitchen: cell("yes"),
+          valet: cell("unsure"),
+          beach_setup: { ...cell("yes"), uncertain: true },
+          stays: [],
+        },
         { name: cell("Dinner"), stays: [] },
       ],
       quotes: [],
@@ -938,5 +947,14 @@ it("imports only clear answers once, then compares without overwriting clears, i
   ]);
   expect(saved.follow_ups[0].recipient_key).toBe(saved.contacts[1].key);
   expect(saved.functions.map((f: { name: string }) => f.name)).toEqual(["Lunch", "Dinner"]);
+  expect(saved.functions[0].choices).toMatchObject({
+    venues: ["Blue House", "Annex"],
+    dj: "no",
+    kitchen: "yes",
+    valet: "unsure",
+    beach_setup: null,
+    stay_requested: null,
+  });
+  expect(saved.functions[1].choices).toMatchObject({ venues: [], dj: null });
   expect(saved.estimate_paise).toBeNull();
 }, 15000);

@@ -28,8 +28,9 @@ backups. Keep those backups private.
 
 - Use `readOriginal(db, selection.draft_id, side)` for a selected page and
   compare the returned version with `selection[side]` before using the bytes.
-  Read both pages inside the same staff operation. Do not send photos to
-  other services. There is no handwriting processing in this feature.
+  Read both pages inside the same staff operation. Only the explicit
+  [form reading](SCAN.md) operation may pass transformed copies to a configured
+  reader. Keep the originals private.
 - Call `attachPhotos(db, event.photos, saved)` immediately after saving the
   event in the same transaction. The create or update operation owns the
   event lock, revision and request fingerprint. Attachment checks the exact

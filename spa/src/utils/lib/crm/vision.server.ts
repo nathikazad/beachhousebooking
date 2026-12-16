@@ -1,6 +1,7 @@
 import { request as http } from "node:http";
 import { request as https } from "node:https";
 import sharp from "sharp";
+import { VENUES } from "./functionChoices";
 import { fields, ticks } from "./scan";
 
 const prompt = `Transcribe this two-sided event intake form. First image front, second back.
@@ -15,6 +16,7 @@ Omit unanswered fields. Never invent, calculate, complete digits, infer the year
 Keep ambiguous fragments as written with uncertain true. Use YYYY-MM-DD and 24-hour HH:mm only
 when unambiguous. Channel is call, whatsapp, walk_in or other. Use INR rupees, never paise.
 For ${ticks.join(", ")} use yes, no or unsure only if explicitly marked. Blank means omit.
+Venues are comma-separated, known labels are ${VENUES.join(", ")}. Do not guess a match.
 Flag conflicting ticks, uncertain handwriting, dates, digits, amounts and alternative readings.
 Preserve handwritten text including progress notes separately from next steps.`;
 

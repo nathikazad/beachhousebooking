@@ -177,9 +177,9 @@ export function ScanReview({ reading, draft, backRef, onBack, onContinue, canImp
       >
         {canImport && (
           <p className={s.muted}>
-            Continue to edit contacts, inquiry, schedule and pricing. Unclear fields stay blank. Locations,
-            services, stays, quote options, actions and updates are for comparison only. The photos are saved
-            with the event. Set reminders yourself.
+            Continue to edit contacts, inquiry, functions, services and pricing. Unclear fields stay blank.
+            Stay details, quote options, written actions and updates are for comparison only.
+            The photos are saved with the event. Set reminders yourself.
           </p>
         )}
       </ReviewSection>
