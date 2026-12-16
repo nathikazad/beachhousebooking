@@ -1,17 +1,43 @@
 // Synthetic data for the opt-in loopback demo. The phone numbers are in
 // the North American fictional 555-0100–0199 range. Never place a call.
-import type { Conversation } from "../src/utils/lib/crm/whatsapp";
+import type { Conversation, Example } from "../src/utils/lib/crm/whatsapp";
 
 const at = (time: string) => "2026-12-" + time + ":00+05:30";
-const incoming = (time: string, body: string, line = "Events") =>
-  ({ id: time, direction: "incoming", at: at(time), body, line }) as const;
+let messageId = 0;
+export const incoming = (time: string, body: string, line = "Events") =>
+  ({ id: String(++messageId), direction: "incoming", at: at(time), body, line }) as const;
 const sent = (time: string, body: string, staff = "Tejas", line = "Events", verified = true) =>
-  ({ id: time, direction: "outgoing", at: at(time), staff, body, line, verified }) as const;
+  ({ id: String(++messageId), direction: "outgoing", at: at(time), staff, body, line, verified }) as const;
 
-type Participant = { name: string; role: string; phone: string; conversation: Conversation };
+type Participant = { key: string; name: string; role: string; phone: string; conversation: Conversation };
+
+// Original worktrees stored these exact strings as keys. Never look up
+// a saved identity by the current display name, role or phone number.
+const originalKeys = new Map([
+  ["Meera Iyer", "w1-p1"],
+  ["Rohan Iyer", "w1-p2"],
+  ["Nisha Shah", "w1-p3"],
+  ["Asha Rao", "w2-p1"],
+  ["Leela Rao", "w2-p2"],
+  ["Dev Anand", "w2-p3"],
+]);
+
+export type SavedParticipant = Pick<Example, "eventId" | "contactId" | "personId"> & { fixture: string };
+
+export function savedExamples(participants: Participant[], rows: SavedParticipant[]) {
+  const saved = new Map(rows.map(({ fixture, ...ids }) => [originalKeys.get(fixture) ?? fixture, ids]));
+  const examples: Example[] = [];
+  for (const { key, name, phone, conversation } of participants) {
+    const ids = saved.get(key);
+    if (ids) examples.push({ ...ids, name, phone, conversation });
+  }
+  return examples;
+}
+
 export const weddings: Participant[][] = [
   [
     {
+      key: "w1-p1",
       name: "Meera Iyer",
       role: "Bride",
       phone: "+12025550182",
@@ -36,6 +62,7 @@ export const weddings: Participant[][] = [
       },
     },
     {
+      key: "w1-p2",
       name: "Rohan Iyer",
       role: "Brother",
       phone: "+12025550115",
@@ -50,6 +77,7 @@ export const weddings: Participant[][] = [
       },
     },
     {
+      key: "w1-p3",
       name: "Nisha Shah",
       role: "Planner",
       phone: "+12025550193",
@@ -58,6 +86,7 @@ export const weddings: Participant[][] = [
   ],
   [
     {
+      key: "w2-p1",
       name: "Asha Rao",
       role: "Bride",
       phone: "+12025550150",
@@ -71,6 +100,7 @@ export const weddings: Participant[][] = [
       },
     },
     {
+      key: "w2-p2",
       name: "Leela Rao",
       role: "Mother",
       phone: "+12025550150",
@@ -84,6 +114,7 @@ export const weddings: Participant[][] = [
       },
     },
     {
+      key: "w2-p3",
       name: "Dev Anand",
       role: "Planner",
       phone: "+12025550151",

@@ -6,15 +6,14 @@ import { connect, createServer } from "node:net";
 import { resolve } from "node:path";
 import { database, withLifecycleLock } from "./worktree-db.mjs";
 import { checkoutId, monitor, resumeWatcher, watchArchive } from "./worktree-archive.mjs";
+import { prepareDemo, devOptions } from "./worktree-dev.mjs";
 
-process.chdir(resolve(import.meta.dirname, ".."));
-const id = checkoutId(process.cwd());
+const checkout = resolve(import.meta.dirname, "..");
+const id = checkoutId(checkout);
 const port = Number(process.env.WORKTREE_PORT ?? 12000 + parseInt(id, 16) % 15000);
 const host = "127.0.0.1";
 const origin = `http://${host}:${port}`;
 const socket = ".worktree/dev.sock";
-const [action, option] = process.argv.slice(2);
-const db = database(id, origin);
 
 // Next loads dotenv files itself. Refuse mixed configurations and pass only
 // the tools' environment, never inherited app, Calendar, GPT or PG credentials.
@@ -44,25 +43,17 @@ function run(command, ...args) {
   if (result.status !== 0) process.exitCode = result.status ?? 1;
 }
 
-async function launchDev() {
+async function launchDev(db, { offline, preview, whatsapp }) {
   if (existsSync(socket)) throw Error("A server already owns this checkout. Run Stop first.");
   if (!existsSync("spa/node_modules/next/dist/bin/next")) throw Error("Run Setup first.");
   const env = appEnvironment();
-  const preview = option === "--pwa";
   const reservation = createServer(client => client.destroy());
   try {
     reservation.listen(port, host);
     await once(reservation, "listening");
-    if (option !== "--offline") Object.assign(env, startDatabase());
+    if (!offline) Object.assign(env, startDatabase(db));
     else console.log("Database and sign-in disabled.");
-    if (process.argv.slice(3).includes("--whatsapp") && option !== "--offline") {
-      const demo = spawnSync(process.execPath, ["--import", "tsx", "scripts/seed-chat-demo.ts"], {
-        cwd: "spa", env: { HOME: env.HOME, PATH: env.PATH, DATABASE_URL: env.DATABASE_URL },
-        stdio: ["ignore", "pipe", "inherit"], encoding: "utf8",
-      });
-      if (demo.status !== 0) throw Error("Local CRM chat demo unavailable.");
-      env.NEXT_PUBLIC_CRM_CHAT_DEMO = demo.stdout;
-    }
+    if (whatsapp) env.NEXT_PUBLIC_CRM_CHAT_DEMO = prepareDemo(env, id);
     if (preview) {
       const build = spawnSync(process.execPath, ["node_modules/next/dist/bin/next", "build"], {
         cwd: "spa", stdio: "inherit", env,
@@ -119,7 +110,7 @@ async function stop() {
   console.log("Worktree server stopped.");
 }
 
-function startDatabase() {
+function startDatabase(db) {
   // Arm cleanup before launching Docker, even when a migration fails.
   return db.start(() => watchArchive(db, origin));
 }
@@ -137,6 +128,10 @@ function archive(target, checkout, canRemove) {
 }
 
 async function main() {
+  const [action, ...flags] = process.argv.slice(2);
+  const options = action === "dev" ? devOptions(flags) : undefined;
+  process.chdir(checkout);
+  const db = database(id, origin);
   if (action === "watch-archive") {
     // The OS releases the repository-wide watcher lock after a crash or reboot.
     return withLifecycleLock(db.root, () => monitor(db.root, (record, canRemove) =>
@@ -159,12 +154,12 @@ async function main() {
         if (existsSync(socket)) throw Error("Stop this worktree's server before reinstalling.");
         run("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund");
         if (!process.exitCode) {
-          startDatabase();
+          startDatabase(db);
           console.log("Local database ready. Run Dev to start the app.");
         }
       });
     case "dev": {
-      const { exited } = await withLifecycleLock(db.dir, launchDev);
+      const { exited } = await withLifecycleLock(db.dir, () => launchDev(db, options));
       const [code] = await exited;
       process.exitCode = code ?? 1;
       break;
@@ -180,7 +175,7 @@ async function main() {
       if (!process.exitCode) run(process.execPath, "scripts/check-crm-pwa.mjs");
       break;
     default:
-      throw Error("Usage: node scripts/worktree.mjs setup|dev [--offline|--pwa] [--whatsapp]|check|build|stop|archive");
+      throw Error("Usage: node scripts/worktree.mjs setup|dev [--offline | [--pwa] [--whatsapp]]|check|build|stop|archive");
   }
 }
 
