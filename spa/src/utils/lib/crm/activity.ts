@@ -98,8 +98,23 @@ export function presentActivity(
       }
       case "pricing_edited":
         return change("Pricing updated", join(actor, pricingChanges(d.fields)));
+      case "contact_added":
+        return change("Contact added", join(actor, text(d.full_name)));
       case "contact_edited":
+        if (text(d.former_primary_id))
+          return change("Primary contact changed", join(actor, text(d.full_name)));
         return change("Contact edited", actor + " updated the contact details.");
+      case "contact_unlinked": {
+        const count = Array.isArray(d.moves) ? d.moves.length : 0;
+        return change(
+          "Contact removed",
+          join(
+            actor,
+            text(d.name),
+            count ? count + (count === 1 ? " follow-up moved" : " follow-ups moved") : "",
+          ),
+        );
+      }
       case "inquiry_edited":
         return change("Inquiry edited", actor + " updated the inquiry details.");
       case "photos_attached":

@@ -44,6 +44,7 @@ const work = {
   ...created,
   completed_by: null,
   closed_by_event: false,
+  linked_recipient_id: brideId,
   id: crypto.randomUUID(),
   event_id: eventId,
   recipient_contact_id: brideId,
@@ -99,7 +100,7 @@ const event: EventRecord = {
       person_id: personId,
       relationship: full_name,
       responsibilities: null,
-      person: { ...created, id: personId, full_name, phone_e164: "+919876543210" },
+      person: { ...created, id: personId, full_name, phone_e164: i ? "+919876543211" : "+919876543210" },
     };
   }),
   follow_ups: [
@@ -110,6 +111,7 @@ const event: EventRecord = {
       assignee: { display_name: "Other rep" },
       action: "send_quote",
       recipient_contact_id: plannerId,
+      linked_recipient_id: plannerId,
       assignee_staff_id: otherRepId,
     },
   ],
@@ -212,6 +214,7 @@ it("requires the last replacement and updates only the chosen contact and assign
   fireEvent.click(screen.getByText("Mark complete"));
   expect(post).not.toHaveBeenCalled();
   fireEvent.change(screen.getByRole("combobox", { name: /Who should/ }), { target: { value: plannerId } });
+  expect(screen.getByRole("link", { name: /Call Planner/ }).getAttribute("href")).toBe("tel:+919876543211");
   fireEvent.change(screen.getByRole("combobox", { name: /Who will/ }), { target: { value: otherRepId } });
   fireEvent.click(screen.getByRole("radio", { name: "Send quote" }));
   fireEvent.click(screen.getByText("Complete and schedule"));

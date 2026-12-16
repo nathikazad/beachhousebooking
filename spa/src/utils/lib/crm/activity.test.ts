@@ -186,11 +186,13 @@ it("retains both historical recipients even before the details panel has the rep
 it("names only the pricing fields changed, never their values or a quote decision", () => {
   const [item] = presentActivity(
     event,
-    [entry("pricing_edited", {
-      fields: ["estimate_paise", "next_promise", "unexpected"],
-      next_promise: "Discuss options",
-      estimate_paise: 4100000,
-    })],
+    [
+      entry("pricing_edited", {
+        fields: ["estimate_paise", "next_promise", "unexpected"],
+        next_promise: "Discuss options",
+        estimate_paise: 4100000,
+      }),
+    ],
     names,
   );
   expect(item.content).toEqual({
@@ -237,4 +239,31 @@ it("distinguishes quote revisions, selections and matched additions without show
     "Yasmin · 2 options added from inquiry",
     "Yasmin updated the event pricing.",
   ]);
+});
+
+it("attributes contact changes without displaying phone snapshots, roles or transfer IDs", () => {
+  const details = {
+    full_name: "Riya",
+    phone_e164: "private phone",
+    after: { responsibilities: "private role" },
+  };
+  const rows = presentActivity(
+    event,
+    [
+      entry("contact_added", details),
+      entry("contact_edited", { ...details, former_primary_id: "private id" }),
+      entry("contact_unlinked", {
+        name: "Riya",
+        before_phone_e164: "private phone",
+        moves: [{ work_id: "private id" }],
+      }),
+    ],
+    names,
+  );
+  expect(rows.map((r) => r.content)).toMatchObject([
+    { title: "Contact added", description: "Yasmin · Riya" },
+    { title: "Primary contact changed", description: "Yasmin · Riya" },
+    { title: "Contact removed", description: "Yasmin · Riya · 1 follow-up moved" },
+  ]);
+  expect(JSON.stringify(rows)).not.toContain("private");
 });

@@ -338,14 +338,17 @@ export function parseCompletion(eventId: unknown, workId: unknown, next?: unknow
 }
 
 // Edits replace one complete section. Missing keys cannot silently erase data.
-const contactEdit = object({
-  ...editTarget,
-  section: mixed<"contact">().oneOf(["contact"]).required(),
-  child_id: id,
+export const contactFields = {
   full_name: label,
   phone: string().required(),
   relationship: optional.defined(),
   responsibilities: optional.defined(),
+};
+const contactEdit = object({
+  ...editTarget,
+  section: mixed<"contact">().oneOf(["contact"]).required(),
+  child_id: id,
+  ...contactFields,
 })
   .noUnknown()
   .required();

@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { parseRupees, formatRupees } from "../../../utils/lib/crm/pricing";
 import { GST_LABELS, type Gst, type QuoteOption } from "../../../utils/lib/crm/quotes";
-import { ModalVisibility } from "../ui/feedback";
+import { Modal } from "../ui/feedback";
 import {
   Button,
   FormHint,
@@ -45,8 +45,6 @@ type Props = {
 // Keep the budget and any surrounding edit sheet mounted and inert. Only
 // Done can replace this one option in the working draft.
 export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
-  const visible = React.useContext(ModalVisibility);
-  const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [name, setName] = useState(option?.name ?? "");
   const [price, setPrice] = useState(inputAmount(option?.amount_paise ?? null));
@@ -64,34 +62,6 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
   const [note, setNote] = useState(option?.revision_note ?? "");
   const [submitted, setSubmitted] = useState(false);
 
-  useEffect(() => {
-    const el = dialog.current!;
-    const trigger = el.isConnected ? document.activeElement : null;
-    return () => {
-      el.close();
-      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
-    };
-  }, []);
-
-  useEffect(() => {
-    const el = dialog.current!;
-    if (!visible || !el.isConnected) return;
-    const sheet = el.parentElement?.closest("dialog");
-    let cancelled = false;
-    function show() {
-      if (cancelled || !el.isConnected || el.open || (sheet && !sheet.open)) return;
-      el.showModal();
-      heading.current?.focus({ preventScroll: true });
-    }
-    // After a staff check, child effects run first. Let the sheet reopen
-    // before putting the editor back on top.
-    if (sheet && !sheet.open) queueMicrotask(show);
-    else show();
-    return () => {
-      cancelled = true;
-    };
-  }, [visible]);
-
   function done() {
     setSubmitted(true);
     const amount_paise = amount(price);
@@ -102,7 +72,7 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
       extras.some((extra) => !extra.name.trim() || amount(extra.price) === undefined)
     ) {
       requestAnimationFrame(() =>
-        dialog.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+        heading.current?.closest("dialog")?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
       );
       return;
     }
@@ -120,9 +90,9 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
   }
 
   return (
-    <dialog
+    <Modal
       data-quote-editor=""
-      ref={dialog}
+      initialFocus={heading}
       className={styles.editor}
       aria-label="Quote option"
       onCancel={(event) => {
@@ -241,6 +211,6 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
         />
         <FormHint>Record payments in the booking app.</FormHint>
       </MobileLayout>
-    </dialog>
+    </Modal>
   );
 }

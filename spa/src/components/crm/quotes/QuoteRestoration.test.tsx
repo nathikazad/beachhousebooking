@@ -95,7 +95,7 @@ it("restores the draft above the budget sheet and handles browser Back only in t
   expect(openSheet).toHaveBeenCalledBefore(openEditor);
   expect(sheet.open).toBe(true);
   expect(editor.open).toBe(true);
-  expect(document.activeElement).toBe(within(editor).getByRole("heading", { name: "Quote option" }));
+  expect(document.activeElement).toBe(within(editor).getByLabelText("Option name"));
   expect(within(editor).getByDisplayValue("Lawn")).toBeTruthy();
   expect(reloadBlocked()).toBe(true);
 

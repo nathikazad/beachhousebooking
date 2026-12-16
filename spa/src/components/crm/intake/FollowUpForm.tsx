@@ -17,7 +17,7 @@ import {
   TextAreaField,
   TextField,
 } from "../ui";
-import { actionLabels, repLabels } from "../../../utils/lib/crm/labels";
+import { actionLabels, contactLabels, repLabels } from "../../../utils/lib/crm/labels";
 import {
   EventDetails,
   IncomingFunctions,
@@ -25,6 +25,7 @@ import {
   SavedNames,
   UpdateEffects,
 } from "../match/MatchSummary";
+import { RecipientPicker } from "../contacts";
 import s from "./intake.module.css";
 
 export type Staff = CrmRows["crm_staff"];
@@ -57,7 +58,8 @@ export function FollowUpForm({
   staff: Staff;
   team: Staff[];
 }) {
-  function recipient(contact: IntakeDraft["contacts"][number]) {
+  const [picking, setPicking] = useState<string>();
+  function matchedName(contact: IntakeDraft["contacts"][number]) {
     const choice = confirmed?.decision.people.find((p) => p.key === contact.key);
     if (confirmed && choice?.kind === "existing") {
       const { people } = confirmed.matches;
@@ -65,6 +67,9 @@ export function FollowUpForm({
     }
     return contact.full_name;
   }
+  const displayName = contactLabels(value.contacts.map((c) => ({ ...c, full_name: matchedName(c) })));
+  // The picker can add a new person before the parent draft is committed.
+  const recipient = (c: IntakeDraft["contacts"][number]) => displayName(c.key) ?? matchedName(c);
   const target = confirmed?.decision.event;
   const primary = recipient(value.contacts.find((c) => c.is_primary)!);
   const today = useIndiaDay();
@@ -122,20 +127,44 @@ export function FollowUpForm({
       {value.follow_ups.map((item, index) => (
         <section className={s.group} key={item.key} aria-label={`Follow-up ${index + 1}`}>
           {value.follow_ups.length > 1 && <strong>Follow-up {index + 1}</strong>}
-          <SelectField
-            label="Who should we contact?"
-            value={item.recipient_key}
-            onChange={(e) =>
-              change(value.follow_ups.map((f) => (f === item ? { ...f, recipient_key: e.target.value } : f)))
-            }
-          >
-            {value.contacts.map((c) => (
-              <option key={c.key} value={c.key}>
-                {recipient(c)}
-                {target?.kind !== "update" && c.is_primary ? " · Primary" : ""}
-              </option>
-            ))}
-          </SelectField>
+          <div className={s.recipient}>
+            <span id={"prompt-" + item.key}>Who should we contact?</span>
+            <Button
+              tone="secondary"
+              aria-labelledby={`prompt-${item.key} recipient-${item.key}`}
+              onClick={() => setPicking(item.key)}
+            >
+              <span id={"recipient-" + item.key}>
+                {recipient(value.contacts.find((c) => c.key === item.recipient_key)!)}
+                {target?.kind !== "update" &&
+                value.contacts.find((c) => c.key === item.recipient_key)?.is_primary
+                  ? " · Primary"
+                  : ""}
+              </span>
+            </Button>
+          </div>
+          {picking === item.key && (
+            <RecipientPicker
+              contacts={value.contacts}
+              value={item.recipient_key}
+              display={(c) => ({
+                ...c,
+                full_name: matchedName(c),
+                is_primary: target?.kind !== "update" && c.is_primary,
+              })}
+              onBack={() => setPicking(undefined)}
+              onDone={(contacts, key) => {
+                setPicking(undefined);
+                onChange({
+                  ...value,
+                  contacts,
+                  follow_ups: value.follow_ups.map((f) =>
+                    f.key === item.key ? { ...f, recipient_key: key } : f,
+                  ),
+                });
+              }}
+            />
+          )}
           <Reminder
             today={today}
             item={item}
