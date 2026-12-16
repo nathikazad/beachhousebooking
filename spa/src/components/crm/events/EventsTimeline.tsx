@@ -118,9 +118,15 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
       const id = query.get("id");
       if (!screen || location.pathname !== "/crm/event" || query.get("from") !== "events" || !id) return;
       const links = Array.from(screen.querySelectorAll<HTMLAnchorElement>("a[data-event]"));
-      const top = screen.getBoundingClientRect().top;
-      const link = links.find((item) => item.dataset.event === id)
-        ?? links.find((item) => item.getBoundingClientRect().bottom > top);
+      const bounds = screen.getBoundingClientRect();
+      const visible = (item: HTMLAnchorElement) => {
+        const box = item.getBoundingClientRect();
+        return box.top >= bounds.top && box.bottom <= bounds.bottom;
+      };
+      const link =
+        links.find((item) => item.dataset.event === id) ??
+        links.find((item) => item === document.activeElement && visible(item)) ??
+        links.find(visible);
       if (link) remember(link, entry, id);
       else rememberPosition({ staffId, id, month: "", top: screen.scrollTop, offset: 0 }, entry);
     }
