@@ -425,3 +425,9 @@ export function parseFollowUpChange(input: unknown) {
   }
 }
 export type FollowUpChange = ReturnType<typeof parseFollowUpChange>;
+
+const ownerChange = object({ ...change, owner_staff_id: id }).noUnknown().required();
+export type OwnerChange = InferType<typeof ownerChange>;
+export function parseOwnerChange(input: unknown): OwnerChange {
+  return validate(ownerChange, input);
+}
