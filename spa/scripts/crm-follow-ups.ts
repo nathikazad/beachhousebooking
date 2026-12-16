@@ -36,7 +36,7 @@ export async function testFollowUps(
   const start = new Date("2026-12-17T18:30Z");
   const mine = async (user: Account, now = start) =>
     (await listToday(user.client, user.staff?.id ?? bride, now)).filter((row) => row.event_id === event_id);
-  assert.deepEqual(await mine(outsider), []);
+  await assert.rejects(mine(outsider), { code: "42501" });
   assert.deepEqual(await mine(a, new Date(+start - 1)), []);
   assert.equal((await mine(a))[0].recipient.person.full_name, "Demo Bride");
   const item = {

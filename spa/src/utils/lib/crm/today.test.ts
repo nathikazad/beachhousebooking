@@ -1,5 +1,6 @@
+import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
-import { dayEnd, groupToday, india, type Reminder } from "./today";
+import { dayEnd, groupToday, india, listToday, type Reminder } from "./today";
 import { parseFollowUpChange } from "./contracts";
 
 const midnight = new Date("2026-12-17T18:30:00Z");
@@ -63,4 +64,29 @@ it("validates the operation without trusting the caller for identity or time zon
   ])
     expect(() => parseFollowUpChange({ ...command, ...change })).toThrow("invalid_input");
   expect(parseFollowUpChange({ ...command, operation: "complete", item: null }).item).toBeNull();
+});
+
+it("continues past a smaller REST cap with stable order and a strict midnight boundary", async () => {
+  const requests: URL[] = [];
+  const client = createClient("http://127.0.0.1:1", "fixture", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (input) => {
+        const url = new URL(String(input));
+        requests.push(url);
+        const offset = Number(url.searchParams.get("offset"));
+        const data = Array.from({ length: Math.min(3 - offset, 2) }, (_, i) => ({ id: String(offset + i) }));
+        return new Response(JSON.stringify(data), {
+          headers: {
+            "Content-Type": "application/json",
+            "Content-Range": offset + "-" + (offset + data.length - 1) + "/3",
+          },
+        });
+      },
+    },
+  });
+  expect((await listToday(client, "staff", midnight)).map((item) => item.id)).toEqual(["0", "1", "2"]);
+  expect(requests.map((r) => r.searchParams.get("offset"))).toEqual(["0", "2"]);
+  expect(requests[0].searchParams.get("order")).toBe("due_at.asc,id.asc");
+  expect(requests[0].searchParams.get("due_at")).toBe("lt.2026-12-18T18:30:00.000Z");
 });
