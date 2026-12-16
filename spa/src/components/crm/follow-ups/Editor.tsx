@@ -34,7 +34,7 @@ type Props = {
   workId?: string;
   fromToday?: boolean;
   onDismiss: () => void;
-  onSaved: () => void;
+  onSaved: (command: FollowUpChange) => void;
   onStale: () => void;
 };
 
@@ -180,7 +180,7 @@ function Form({
     setProblem(undefined);
     const result = await save(session, command);
     if (result === "saved") {
-      onSaved();
+      onSaved(command);
       return;
     }
     busy.current = false;

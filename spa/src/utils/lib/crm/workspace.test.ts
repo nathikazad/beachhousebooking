@@ -53,10 +53,15 @@ it("fetches all event and reminder pages before sorting, including an early wedd
         requests.push(url);
         const cursor = url.searchParams.get("id");
         const last = url.searchParams.get("or")?.match(/id\.gt\.([0-9]+)/)?.[1];
-        const offset = last ? Number(last) + 1 : cursor ? Number(cursor.slice(3)) + 1 : Number(url.searchParams.get("offset"));
+        const offset = last
+          ? Number(last) + 1
+          : cursor
+            ? Number(cursor.slice(3)) + 1
+            : Number(url.searchParams.get("offset"));
         const limit = Number(url.searchParams.get("limit"));
         const data = Array.from({ length: Math.min(1001 - offset, limit) }, (_, i) => ({
-          id: String(offset + i), due_at:"2026-12-17T10:00:00Z",
+          id: String(offset + i),
+          due_at: "2026-12-17T10:00:00Z",
           contacts: [{ person: { full_name: "Customer" } }],
           owner: { display_name: "Owner" },
           functions: [

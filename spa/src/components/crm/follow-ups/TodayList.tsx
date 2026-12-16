@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Avatar, Button } from "../ui";
 import { dayEnd, groupToday, india, listToday, type Reminder } from "../../../utils/lib/crm/today";
+import type { FollowUpChange } from "../../../utils/lib/crm/contracts";
 import { Editor } from "./Editor";
 import { actionName, context, type Session } from "./model";
 import s from "./work.module.css";
@@ -71,7 +72,21 @@ function useToday({ client, staff, recheck, listVersion }: Session) {
     groups,
     failed,
     loaded: !!items,
-    reload: () => {
+    reload: (command?: FollowUpChange) => {
+      // A confirmed move or completion must disappear even if the next
+      // read fails. Preserve siblings and verify an empty day on the server.
+      if (
+        command &&
+        command.operation !== "add" &&
+        (command.operation === "complete" ||
+          command.item.assignee_staff_id !== staff.id ||
+          Date.parse(command.item.due_at) >= dayEnd(new Date()))
+      ) {
+        setItems((rows) => {
+          const remaining = rows?.filter((row) => row.id !== command.work_id);
+          return remaining?.length ? remaining : undefined;
+        });
+      }
       setFailed(false);
       setVersion((v) => v + 1);
     },
@@ -88,9 +103,9 @@ function Day({ session }: { session: Session }) {
     { title: "Overdue", rows: groups.overdue, urgent: true },
     { title: "Follow up today", rows: groups.today, urgent: false },
   ];
-  function refreshSelection() {
+  function refreshSelection(command?: FollowUpChange) {
     setSelected(undefined);
-    reload();
+    reload(command);
   }
   return (
     <>
@@ -98,7 +113,7 @@ function Day({ session }: { session: Session }) {
       {failed ? (
         <>
           <p role="alert">Couldn’t refresh Today. Check your connection.</p>
-          <Button onClick={reload}>Try again</Button>
+          <Button onClick={() => reload()}>Try again</Button>
         </>
       ) : !loaded ? (
         <p role="status">Loading follow-ups…</p>
@@ -163,7 +178,7 @@ function Day({ session }: { session: Session }) {
           revision={selected.event.revision}
           onDismiss={() => setSelected(undefined)}
           onSaved={refreshSelection}
-          onStale={refreshSelection}
+          onStale={() => refreshSelection()}
         />
       )}
     </>

@@ -351,7 +351,7 @@ it.each([
       <EventSteps session={session} event={event} onChanged={onChanged} />
     </CrmRoot>,
   );
-  fireEvent.click(screen.getByRole("button", { name: /Confirm details/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Call.*Bride.*Confirm details/ }));
   const refresh = await screen.findByRole("button", { name: "Refresh event" });
   if (!latest) expect(session.recheck).toHaveBeenCalledTimes(1);
   expect(screen.queryByText("Try again")).toBeNull();
@@ -527,4 +527,18 @@ it("refetches at India midnight while Today stays open", async () => {
   });
   expect(screen.getByText("Follow up today")).toBeTruthy();
   expect(listToday).toHaveBeenCalledTimes(2);
+});
+
+it("retains unrelated work when a confirmed move is followed by a failed read", async () => {
+  const sibling = { ...row, id: crypto.randomUUID(), recipient: event.contacts[1] };
+  vi.mocked(listToday).mockResolvedValueOnce([row, sibling]).mockRejectedValueOnce(Error("offline"));
+  post.mockResolvedValueOnce(ok());
+  await openToday();
+  const other = screen.getByRole("button", { name: /Planner/ });
+  fireEvent.click(screen.getByRole("radio", { name: "Tomorrow" }));
+  fireEvent.click(screen.getByText("Save changes"));
+  await screen.findByText(/Couldn’t refresh Today/);
+  expect(screen.queryByRole("button", { name: /Bride/ })).toBeNull();
+  expect(other.isConnected).toBe(true);
+  expect(post).toHaveBeenCalledOnce();
 });
