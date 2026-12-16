@@ -12,6 +12,7 @@ import {
 import { createEvent, editNotes, completeFollowUp } from "../src/utils/lib/crm/events.server";
 import { CreateEvent, parseEvent } from "../src/utils/lib/crm/contracts";
 import { listEvents, listReminders } from "../src/utils/lib/crm/workspace";
+import { checkEventSearch } from "./crm-search-integration";
 import { localPassword, staffFixtures } from "./crm-fixtures";
 
 const browser = () =>
@@ -255,6 +256,7 @@ export async function integration(db: Client) {
   assert.equal(code, "CR001");
   const final = await getEvent(a.client, wedding.id);
   assert.equal(final?.follow_ups.filter((f) => !f.completed_at).length, 1);
+  await checkEventSearch(a.token, a.staff.id, b.client, b.staff.id, outsider.client, browser());
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
     await db.query(
