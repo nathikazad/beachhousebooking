@@ -8,7 +8,8 @@ export type SearchContact = Pick<CrmRows["crm_event_contacts"], "id" | "event_id
 function contactMatcher(query: string) {
   const digits = query.replace(/\D/g, "");
   if (digits && /^[+\d\s().,\-/–—]+$/.test(query)) {
-    if (query.includes("+") || (digits.startsWith("00") && digits.length > 2)) {
+    // Short strings like 0000 can be the last digits of a local number.
+    if (query.includes("+") || (digits.startsWith("00") && digits.length > 10)) {
       const prefix = query.includes("+") ? digits : digits.slice(2);
       return ({ person }: SearchContact) => person.phone_e164.startsWith("+" + prefix);
     }
@@ -19,7 +20,7 @@ function contactMatcher(query: string) {
       const phone = person.phone_e164;
       if (!phone.startsWith("+91")) return phone.slice(1).includes(digits);
       return digits.length > 10 && digits.startsWith("91")
-        ? phone === "+" + digits
+        ? phone.startsWith("+" + digits)
         : phone.slice(3).includes(local);
     };
   }

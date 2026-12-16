@@ -51,3 +51,10 @@ it("clears on whitespace and treats punctuation literally", () => {
   expect(find("  ").events).toBe(events);
   for (const text of ["+", "()", "*", "\\", "[", "."]) expect(find(text).events).toEqual([]);
 });
+
+it("keeps leading zeros in local fragments and supports an unfinished country-prefixed number", () => {
+  const linked = [{ ...contacts[0], person: { full_name: "Demo", phone_e164: "+919123450000" } }];
+  for (const text of ["0000", "91 91234 5000", "00 91 91234 50000"]) {
+    expect(searchEvents(events, linked, text).events).toEqual([events[1]]);
+  }
+});
