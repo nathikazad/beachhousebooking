@@ -145,7 +145,9 @@ diff alongside the handwritten input schema. Test checks drift, repeats setup,
 runs every SQL suite under `supabase/tests/database` (including Booking),
 then exercises Auth, HTTP reads, server commands and two-connection races.
 
-Apply core before operations. Dependent features start after both migrations,
+Before merging any CRM schema or interface change run the separate database
+test command as well as Check and Build. Check alone skips the database.
+Apply core, operations, then session and history in filename order. Dependent features start after both migrations,
 choose unique later UTC timestamp prefixes and resolve ordering collisions
 before integration. Coordinate changes to shared functions with their owner.
 Append a new migration for changes already applied anywhere. The worktree

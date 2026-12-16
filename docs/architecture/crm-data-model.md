@@ -91,7 +91,8 @@ Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
 
 - BH-1 checks the Supabase session then calls `getCurrentStaff(client)`. Null
   means no approval. Read errors are distinct from empty results. Clear private
-  state at sign-out. Use `listActiveStaff(client)` for owner and assignee choices.
+  state at sign-out and discard requests started under any previous session.
+  Recheck approval on focus or a permission failure. Use `listActiveStaff(client)` for owner and assignee choices.
 - BH-2 calls `findPeopleByPhone(client, phone)` for each contact. Review matches
   before saving. Confirm a person by existing_person_id or explicitly create
   a new person. Updating an existing event is a separate future command.
@@ -104,21 +105,34 @@ Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
   `createEvent(token, input)`. Keep the draft on failure. Retry the identical
   payload and UUID after a timeout. On success use `event_id` to reload with
   `getEvent(client, id)`, including history and completed work. A retry returns
-  the same ID and replayed=true. Never reuse a key for another inquiry.
+  the same ID and replayed=true. Keep one key per staff member and draft,
+  including across retries. Retain the submitted payload exactly until resolved.
+  Never reuse a key for another inquiry. On a changed retry use
+  `findSubmission(client, requestId)` to open the caller's committed event.
+  Preserve any new edits separately until reviewed.
 - `editNotes(token, eventId, revision, notes)` rejects stale edits and returns
   the next revision. `completeFollowUp(token, eventId, workId, replacement?)`
-  returns a replacement ID or null. A replacement uses recipient_contact_id.
-  Re-read after a conflict. Do not expose raw validation or database errors.
+  returns { next_id, revision }. Pass null or omit replacement for none.
+  A replacement uses recipient_contact_id. The revision covers the whole event,
+  including completions. Keep the notes draft across conflicts and reload the
+  event before reconciling edits. An omitted notes edit is invalid. Use explicit
+  null to clear notes. Contact order is primary first then stable ID.
+- Map failures with `classifyCrmError`. Return only its safe category and
+  optional field path. Distinguish invalid input, denied access, changed retry,
+  stale revision, missing next step, retryable outage and unexpected failure.
+  Never send raw validation or database errors to the client.
 - CR001 means schedule another reminder or close. CR002 means input changed
-  under a previously committed key. Recover the original submission before
-  editing. CR003 means reload stale or missing work. Access denial or 42501
-  requires checking membership and eligible assignments.
+  under a previously committed key. CR003 means reload stale or missing work.
+  CR004 means select an active assignee or owner. 42501 means check access.
 
 Normalize Indian mobile input with region IN, including local ten digits,
 leading 0 or 91. Use + or 00 for international input. Validate with phone
-metadata and store canonical E.164. SQL enforces canonical shape. A number
+metadata and store canonical E.164. Accept mobile and fixed-line-or-mobile
+types where the numbering plan cannot tell them apart. Reject known landlines
+and toll-free numbers. Trim names and optional text. Blank optional intake
+answers become null. SQL enforces canonical shape. A number
 does not prove identity or reachability. Dates are YYYY-MM-DD calendar values,
-times are India-local HH:mm. Send reminder instants with an explicit offset
+times are India-local HH:mm. The parser accepts PostgREST HH:mm:00 too. Send reminder instants with an explicit offset
 and display all timestamptz values in Asia/Kolkata regardless of device zone.
 For example 18 Dec 00:05 IST falls on 17 Dec UTC. Store exact INR amounts in
 integer paise within JavaScript's safe range. ₹1.05 is 105 paise. Null means
@@ -127,12 +141,16 @@ unknown, different from ₹0, zero guests or No.
 ### Authority and concurrency
 
 All approved staff can read all CRM rows through RLS. Browser roles cannot
-mutate them. The only public helper returns the caller's active staff ID.
+mutate them. Public helpers resolve the caller's active staff ID or row and recover the
+caller's submission ID under RLS.
 Server code verifies the token with Auth, sets the subject transaction-locally
 and rechecks membership in private SQL operations. The server connection can
 bypass RLS, so every new operation must check its actor. Reassign open work
 before deactivating staff. The existing Booking policy allows authenticated
-accounts to read Booking. Provision only trusted identities. CRM approval
+accounts to read Booking. Existing Booking API routes also allow authenticated
+users with an Auth record to create, edit and delete bookings. Only provision
+identities trusted with that authority. Revoking CRM alone leaves Booking access
+intact. CRM approval
 does not narrow or extend that existing policy.
 
 The unique creator/request key serializes duplicate submissions. The hash

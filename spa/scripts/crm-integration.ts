@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { createClient } from "@supabase/supabase-js";
-import { getCurrentStaff, listActiveStaff, findPeopleByPhone, getEvent } from "../src/utils/lib/crm/reads";
+import {
+  findSubmission,
+  getCurrentStaff,
+  listActiveStaff,
+  findPeopleByPhone,
+  getEvent,
+} from "../src/utils/lib/crm/reads";
 import { createEvent, editNotes, completeFollowUp } from "../src/utils/lib/crm/events.server";
 import { CreateEvent, parseEvent } from "../src/utils/lib/crm/contracts";
 import { localPassword, staffFixtures } from "./crm-fixtures";
@@ -21,10 +27,10 @@ async function login(phone: string) {
 
 // Hold the first transaction open until Postgres confirms the second is blocked.
 // This distinguishes a real race from two calls that happened to run in order.
-async function race(subject: string, sql: string, first: unknown[], second: unknown[]) {
+async function race(subject: string, sql: string, first: unknown[], second: unknown[], secondSql = sql) {
   const [a, b] = [0, 1].map(() => new Client({ connectionString: process.env.DATABASE_URL }));
   try {
-    for (const db of [a, b]) {
+    for (const db of [b, a]) {
       await db.connect();
       await db.query("begin");
       await db.query("set local statement_timeout='8s'");
@@ -33,7 +39,7 @@ async function race(subject: string, sql: string, first: unknown[], second: unkn
     const pid = (await b.query("select pg_backend_pid() as pid")).rows[0].pid;
     const one = await a.query(sql, first);
     const pending = b
-      .query(sql, second)
+      .query(secondSql, second)
       .then(async (result) => {
         await b.query("commit");
         return result.rows[0].result;
@@ -80,7 +86,10 @@ export async function integration(db: Client) {
         responsibilities: "Vendors",
       },
     ],
-    functions: [{ name: "Haldi", event_date: "2027-02-12" }, { name: "Wedding" }],
+    functions: [
+      { name: "Haldi", event_date: "2027-02-12", start_time: "18:30", end_time: "23:00" },
+      { name: "Wedding" },
+    ],
     follow_ups: [
       {
         recipient_key: "a",
@@ -103,9 +112,19 @@ export async function integration(db: Client) {
   assert.deepEqual(await createEvent(a.token, input), { ...saved, replayed: true });
   await assert.rejects(createEvent(a.token, { ...input, notes: "Changed" }), { code: "CR002" });
   const id = saved.event_id;
+  assert.equal(await findSubmission(a.client, input.request_id), id);
+  assert.equal(await findSubmission(b.client, input.request_id), null);
+  assert.equal(await findSubmission(outsider.client, input.request_id), null);
   const record = await getEvent(b.client, id);
   assert(record);
   assert.equal(record.contacts.length, 2);
+  assert(record.contacts[0].is_primary);
+  assert.equal(record.functions[0].start_time, "18:30:00");
+  assert.equal(
+    parseEvent({ ...input, functions: [{ name: "Haldi", start_time: record.functions[0].start_time }] })
+      .functions[0].start_time,
+    "18:30",
+  );
   assert.equal(record.functions[1].name, "Wedding");
   assert.equal(record.functions[1].event_date, null);
   assert.equal(record.history.length, 1);
@@ -124,20 +143,73 @@ export async function integration(db: Client) {
     else assert.equal(read.error?.code, "42501");
     const write = await client.from("crm_events").update({ notes: "Forbidden" }).eq("id", id);
     assert.equal(write.error?.code, "42501");
-    assert((await client.rpc("create_event", { payload: input })).error);
+    assert.equal((await client.rpc("create_event", { payload: input })).error?.code, "PGRST202");
   }
   assert.equal(await editNotes(b.token, id, 1, "Planner called"), 2);
   await assert.rejects(editNotes(a.token, id, 1, "Stale"), { code: "CR003" });
   assert.equal(await editNotes(a.token, id, 2, "Checked"), 3);
-  await completeFollowUp(b.token, id, record.follow_ups[0].id);
+  await assert.rejects(editNotes(b.token, id, 3, undefined as unknown as string), { code: "invalid_input" });
+  const completed = await completeFollowUp(b.token, id, record.follow_ups[0].id, null);
+  assert.deepEqual(completed, { next_id: null, revision: 4 });
   const updated = await getEvent(a.client, id);
   assert(updated);
+  assert.equal(updated.notes, "Checked");
+  assert.equal(updated.revision, 4);
+  assert.deepEqual(
+    updated.history.map((h) => [h.kind, h.actor_staff_id]),
+    [
+      ["created", a.staff.id],
+      ["notes_edited", b.staff.id],
+      ["notes_edited", a.staff.id],
+      ["follow_up_completed", b.staff.id],
+    ],
+  );
+  assert(updated.history.every((h) => Number.isFinite(Date.parse(h.occurred_at))));
+  await assert.rejects(editNotes(a.token, id, 3, "Stale"), { code: "CR003" });
+  assert.equal(await editNotes(b.token, id, completed.revision, null), 5);
+  assert.equal((await getEvent(a.client, id))?.notes, null);
   assert.equal(updated.owner_staff_id, a.staff.id);
   assert.equal(updated.updated_by, b.staff.id);
   assert.equal(updated.follow_ups[0].completed_by, b.staff.id);
   assert.deepEqual(updated.follow_ups[1], record.follow_ups[1]);
   await assert.rejects(completeFollowUp(b.token, id, record.follow_ups[1].id), { code: "CR001" });
   console.log("Auth, REST access, retry, cross-owner edits and reload passed");
+
+  const reuse = (person: string) => ({
+    ...input,
+    request_id: randomUUID(),
+    contacts: [{ key: "a", is_primary: true, existing_person_id: person, relationship: "Planner" }],
+    follow_ups: [input.follow_ups[0]],
+  });
+  await assert.rejects(createEvent(b.token, reuse(randomUUID())), { code: "23503" });
+  const another = await createEvent(b.token, reuse(record.contacts[0].person_id));
+  const shared = await getEvent(a.client, another.event_id);
+  assert.equal(shared?.contacts[0].person_id, record.contacts[0].person_id);
+  assert.equal(shared?.contacts[0].relationship, "Planner");
+  assert.equal((await findPeopleByPhone(b.client, "9876543210")).length, 2);
+
+  // The second connection starts first but must appear last in the activity feed.
+  await race(
+    a.staff.auth_user_id,
+    "select crm_private.edit_notes($1,$2,$3) as result",
+    [id, 5, "First"],
+    [
+      id,
+      record.follow_ups[1].id,
+      JSON.stringify({
+        recipient_contact_id: record.contacts[0].id,
+        action: "visit",
+        assignee_staff_id: a.staff.id,
+        due_at: "2027-01-01T10:00+05:30",
+      }),
+    ],
+    "select crm_private.complete_follow_up($1,$2,$3) as result",
+  );
+  const ordered = await getEvent(a.client, id);
+  assert.deepEqual(
+    ordered?.history.slice(-2).map((h) => h.kind),
+    ["notes_edited", "follow_up_completed"],
+  );
 
   const payload = [JSON.stringify(parseEvent({ ...input, request_id: randomUUID() }))];
   const [created, replay] = await race(
@@ -158,6 +230,25 @@ export async function integration(db: Client) {
   assert.equal(code, "CR001");
   const final = await getEvent(a.client, wedding.id);
   assert.equal(final?.follow_ups.filter((f) => !f.completed_at).length, 1);
+  // Assign to a third fixture without any prior work, then try to revoke concurrently.
+  const staff = (
+    await db.query(
+      "insert into crm_staff(auth_user_id,display_name,active) select id,'Temporary',true from auth.users where id not in (select auth_user_id from crm_staff) returning id",
+    )
+  ).rows[0];
+  const assign = parseEvent({
+    ...input,
+    request_id: randomUUID(),
+    follow_ups: [{ ...input.follow_ups[0], assignee_staff_id: staff.id }],
+  });
+  const [, revocation] = await race(
+    a.staff.auth_user_id,
+    "select crm_private.create_event($1) as result",
+    [JSON.stringify(assign)],
+    [staff.id],
+    "update crm_staff set active=false where id=$1 returning active as result",
+  );
+  assert.equal(revocation, "23514");
   assert.deepEqual(await bookings(), before);
   console.log("Overlapping saves, last two completions and unchanged Booking rows passed");
 }
