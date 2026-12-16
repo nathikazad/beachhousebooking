@@ -149,3 +149,8 @@ it("keeps the next event in place when the reviewed event leaves the owner filte
   rerender(list([row, next]));
   expect(scroll.current!.scrollTop).toBe(0);
 });
+
+it.each(["Price too high", "No response"])("shows %s on the Lost link", (lossReason) => {
+  render(<EventsTimeline {...props} events={[{ ...row, stage: "lost", lossReason }]} />);
+  expect(screen.getByRole("link").textContent).toContain("Wedding · 2 functions · " + lossReason);
+});

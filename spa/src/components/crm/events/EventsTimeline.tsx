@@ -54,6 +54,7 @@ function EventTimelineRow({
         <span className={s.summary}>
           {row.name}
           {row.count > 1 && " · " + row.count + " functions"}
+          {row.lossReason && " · " + row.lossReason}
           {row.partial && " · Dates pending"}
         </span>
         {matches && matches.length > 0 && (

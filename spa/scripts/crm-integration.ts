@@ -1,4 +1,5 @@
 import { verifyReview, verifyOwnerDeactivation } from "./crm-review";
+import { testOutcomes } from "./crm-outcomes";
 import { verifyAppointments } from "./crm-appointments";
 import { testSentQuotes } from "./crm-quote-sent";
 import { verifyStays } from "./crm-stays";
@@ -445,6 +446,7 @@ export async function integration(db: Client) {
   await checkEventSearch(a.token, a.staff.id, b.client, b.staff.id, outsider.client, browser());
   await photoIntegration(db, input, a.token, b.token, outsider.token);
   await testSentQuotes(db, input, a, b, outsider);
+  await testOutcomes(db, input, a, b, outsider);
   await verifyVisits(db, a, b, outsider, browser(), input, race);
   await verifyReview(a, b, outsider, input, race);
   await verifyAppointments(db, a, b, outsider, browser(), input, race);

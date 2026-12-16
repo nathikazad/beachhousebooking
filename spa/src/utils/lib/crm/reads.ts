@@ -1,3 +1,5 @@
+import { repLabels } from "./labels";
+import { LOSS_KINDS, type Loss, type SentPrice } from "./outcomes";
 import { quoteBook, type SavedPackage } from "./quoteHistory";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
@@ -40,6 +42,28 @@ export async function listActiveStaff(client: SupabaseClient): Promise<Staff[]> 
   }
 }
 
+export async function readStaffNames(client: SupabaseClient, signal?: AbortSignal) {
+  // Include inactive colleagues. Their entries still belong to them.
+  const team: Pick<Staff, "id" | "display_name">[] = [];
+  for (let offset = 0; ; ) {
+    signal?.throwIfAborted();
+    const query = client
+      .from("crm_staff")
+      .select("id, display_name", { count: "exact" })
+      .order("id")
+      .range(offset, offset + 99);
+    if (signal) query.abortSignal(signal);
+    const { data, count, error } = await query;
+    if (error) throw error;
+    team.push(...data);
+    offset += data.length;
+    if (!data.length || (count !== null && offset >= count)) break;
+  }
+  signal?.throwIfAborted();
+  const label = repLabels(team);
+  return new Map(team.map(({ id }) => [id, label(id)]));
+}
+
 export async function findPeopleByPhone(
   client: SupabaseClient,
   phone: string,
@@ -50,6 +74,8 @@ export async function findPeopleByPhone(
 }
 
 export type EventRecord = CrmRows["crm_events"] & {
+  sentPrice?: SentPrice;
+  loss?: Loss;
   owner: Pick<Staff, "display_name">;
   contacts: (CrmRows["crm_event_contacts"] & { person: CrmRows["crm_people"] })[];
   functions: (CrmRows["crm_functions"] & { choices: CrmRows["crm_function_choices"] | null; stays: CrmRows["crm_stays"][] })[];
@@ -65,6 +91,8 @@ type PackagePage = SavedPackage & { version_total: { count: number }[] };
 type FunctionPage = EventRecord["functions"][number] & { stay_total: { count: number }[] };
 
 type Counts = {
+  sent: SentPrice[];
+  losses: (Omit<Loss, "actor"> & { actor_staff_id: string })[];
   package_total: { count: number }[];
   contact_total: { count: number }[];
   work_total: { count: number }[];
@@ -76,6 +104,9 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     .select(
       `
     *, owner:crm_staff!owner_staff_id(display_name), contacts:crm_event_contacts(*,person:crm_people(*)),
+    sent:crm_event_history(id,amount_paise:details->amount_paise,gst:details->snapshot->>gst),
+    losses:crm_event_history(kind,reason:details->>reason,note:details->>note,
+      amount_paise:details->amount_paise,gst:details->>gst,occurred_at,actor_staff_id),
     functions:crm_functions(*,stays:crm_stays(*),stay_total:crm_stays(count),choices:crm_function_choices(function_id,venues,dj,kitchen,valet,beach_setup,stay_requested,service_notes)),
     ${packageFields}, package_total:crm_quote_options(count),
     follow_ups:crm_follow_ups(*,assignee:crm_staff!assignee_staff_id(display_name)),
@@ -83,6 +114,13 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
   `,
     )
     .eq("id", id)
+    // Keep both summaries on this event revision. JSON numbers order numerically with ->.
+    .eq("sent.kind", "quote_sent")
+    .order("details->revision", { referencedTable: "sent", ascending: false })
+    .limit(1, { referencedTable: "sent" })
+    .in("losses.kind", LOSS_KINDS)
+    .order("details->revision", { referencedTable: "losses", ascending: false })
+    .limit(1, { referencedTable: "losses" })
     .order("is_primary", { referencedTable: "contacts", ascending: false })
     .order("id", { referencedTable: "contacts" })
     .order("position", { referencedTable: "functions" })
@@ -97,7 +135,7 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
   const { data, error } = await query.maybeSingle<Omit<EventRecord, "packages" | "functions"> & Counts & { packages: PackagePage[]; functions: FunctionPage[] }>();
   if (error) throw error;
   if (!data) return null;
-  const { contact_total, work_total, package_total, packages, functions, ...record } = data;
+  const { sent, losses, contact_total, work_total, package_total, packages, functions, ...record } = data;
   // An embedded list can stop at the API row limit. Never show an incomplete
   // set of transfer choices or reminders, or splice two revisions together.
   while (record.contacts.length < contact_total[0].count || record.follow_ups.length < work_total[0].count) {
@@ -179,8 +217,17 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     }
   }
   const complete = packages.map(({ id, versions }) => ({ id, versions }));
+  let loss: Loss | undefined;
+  if (record.stage === "lost" && losses?.[0]) {
+    const { actor_staff_id, ...decision } = losses[0];
+    const display_name = (await readStaffNames(client, signal)).get(actor_staff_id);
+    if (!display_name) throw Error("Missing loss attribution");
+    loss = { ...decision, actor: { display_name } };
+  }
   return {
     ...record,
+    sentPrice: record.stage === "quote_sent" ? sent?.[0] : undefined,
+    loss,
     functions: functions.map(({ stay_total, ...fn }) => fn),
     packages: complete,
     quotes: quoteBook(complete, record.current_quote_version_id),
