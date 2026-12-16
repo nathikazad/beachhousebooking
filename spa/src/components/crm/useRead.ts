@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useCrmSession } from "./session";
 
-export function useRead<T>(load: (signal: AbortSignal) => Promise<T>, version = 0) {
+export function useRead<T>(load: (signal: AbortSignal) => Promise<T>, version: number | string = 0) {
   const { recheck } = useCrmSession();
   const mounted = useRef(false);
   useEffect(() => {
