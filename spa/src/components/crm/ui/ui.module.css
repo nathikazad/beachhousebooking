@@ -461,14 +461,19 @@
   container-type: inline-size;
 }
 .segment[data-inline="true"] {
-  --answer-width: 11.5em;
-  --choices: 3.2em 3.2em 4.55em;
+  /* The legend and grid share a font size so both resolve these widths alike. */
+  --short-answer: 3.2em;
+  --unsure: 4.55em;
+  --choices: var(--short-answer) var(--short-answer) var(--unsure);
+  --choices-width: calc(2 * var(--short-answer) + var(--unsure) + 2 * var(--crm-xs));
+  --answer-width: var(--choices-width);
   --answer-columns: var(--choices);
 }
 /* Reserve Clear even when unanswered so tapping a radio never moves the row. */
 .segment[data-inline="true"][data-clearable="true"] {
-  --answer-width: 14.7em;
-  --answer-columns: var(--choices) max(var(--crm-target), 2.7em);
+  --clear: max(var(--crm-target), 2.7em);
+  --answer-width: calc(var(--choices-width) + var(--clear) + var(--crm-xs));
+  --answer-columns: var(--choices) var(--clear);
 }
 .segment[data-inline="true"] legend {
   float: left;
@@ -477,7 +482,7 @@
   min-height: var(--crm-target);
   max-width: calc(100% - var(--answer-width));
   margin: 0;
-  font-size: var(--crm-body);
+  font-size: inherit;
   font-weight: 510;
 }
 .segment[data-inline="true"] > div {
@@ -499,13 +504,10 @@
   box-shadow: none;
   font-weight: 610;
 }
-@media (max-width: 360px) {
+@container (max-width: 320px) {
   .segment[data-inline="true"][data-clearable="true"] {
-    --answer-width: 14.3em;
-    --answer-columns: 2.94em 2.94em 3.75em max(var(--crm-target), 2.7em);
-  }
-  .segment[data-inline="true"] legend {
-    font-size: 14px;
+    --short-answer: max(var(--crm-target), 2.94em);
+    --unsure: 3.75em;
   }
 }
 /* Let the question take its own line when the compact answers no longer fit. */
@@ -522,12 +524,12 @@
     flex-basis: max-content;
     min-width: var(--crm-target);
   }
-  .segment[data-clearable="true"] > div:not(:has(button))::after {
+  .segment[data-inline="true"][data-clearable="true"] > div:not(:has(button))::after {
     content: "";
   }
-  .segment[data-clearable="true"] > div::after,
-  .segment[data-clearable="true"] button {
-    flex: 0 0 max(var(--crm-target), 2.7em);
+  .segment[data-inline="true"][data-clearable="true"] > div::after,
+  .segment[data-inline="true"][data-clearable="true"] button {
+    flex: 0 0 var(--clear);
     min-height: var(--crm-target);
   }
 }
