@@ -11,6 +11,8 @@ import { getEvent, listActiveStaff, type EventRecord } from "../../utils/lib/crm
 import { listSearchContacts } from "../../utils/lib/crm/searchContacts";
 import { listTimeline } from "../../utils/lib/crm/timeline";
 import { rememberPosition } from "./events/returnPosition";
+import { requestPhotos } from "./photos/requests";
+import { ModalVisibility } from "./ui/feedback";
 import { stubDialog } from "./ui/stubDialog";
 const { router, session } = vi.hoisted(() => ({
   router: {
@@ -34,7 +36,7 @@ const { router, session } = vi.hoisted(() => ({
 }));
 vi.mock("../../utils/lib/crm/searchContacts", () => ({ listSearchContacts: vi.fn() }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
-vi.mock("./photos/requests", () => ({ requestPhotos: async () => Response.json([]) }));
+vi.mock("./photos/requests", () => ({ requestPhotos: vi.fn(async () => Response.json([])) }));
 vi.mock("./session", () => ({ useCrmSession: () => session }));
 vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn() }));
 vi.mock("../../utils/lib/crm/timeline", async (original) => ({
@@ -740,4 +742,100 @@ it("retries only a failed read and preserves Undo across saved details refreshes
   await waitFor(() => expect(screen.getAllByText("₹0")).toHaveLength(3));
   expect(JSON.parse(post.mock.calls[2][1].body)).toMatchObject({ revision: 3, estimate_paise: 0 });
   expect(screen.getByLabelText("Edit Haldi, function 1")).toBeTruthy();
+});
+
+it("prepares a hold without a quote or write, retries reads and handles Back on the event", async () => {
+  stubDialog();
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockRejectedValueOnce(Error()).mockResolvedValue(record);
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  render(<EventPage />);
+  const trigger = await screen.findByText("Prepare a hold in Booking");
+  await userEvent.click(trigger);
+  await screen.findByText(/Couldn’t check the latest/);
+  expect(screen.queryByRole("link", { name: /Open Booking/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  const link = await screen.findByRole("link", { name: /Open Booking/ });
+  expect(link.getAttribute("href")).toBe("/protected/booking/create");
+  expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(screen.getByText(/Customer: Sample/).textContent).toContain(
+    "Agreed quote for selected functions: Unknown",
+  );
+  act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+  });
+  expect(forward).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(getEvent).toHaveBeenCalledTimes(3);
+});
+
+it.each(["lost", "converted"])("withdraws the handoff when an event becomes %s on return", async (stage) => {
+  stubDialog();
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(record)
+    .mockResolvedValueOnce(record)
+    .mockResolvedValue({ ...record, revision: 2, stage });
+  const { rerender } = render(<EventPage />);
+  await userEvent.click(await screen.findByText("Prepare a hold in Booking"));
+  await screen.findByRole("link", { name: /Open Booking/ });
+  session.listVersion++;
+  rerender(<EventPage />);
+  await screen.findByText(/no longer open/);
+  expect(screen.queryByRole("link", { name: /Open Booking/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.queryByText("Prepare a hold in Booking")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+});
+
+it("waits for a fresh event after access retry even when the list version is unchanged", async () => {
+  stubDialog();
+  const pending = Promise.withResolvers<EventRecord>();
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(record)
+    .mockResolvedValueOnce(record)
+    .mockReturnValueOnce(pending.promise);
+  const page = (visible: boolean) => (
+    <ModalVisibility.Provider value={visible}>
+      <EventPage />
+    </ModalVisibility.Provider>
+  );
+  const { rerender } = render(page(true));
+  await userEvent.click(await screen.findByText("Prepare a hold in Booking"));
+  await screen.findByRole("link", { name: /Open Booking/ });
+  rerender(page(false));
+  expect(getEvent).toHaveBeenCalledTimes(2);
+  rerender(page(true));
+  expect(screen.queryByRole("link", { name: /Open Booking/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Copy summary" })).toBeNull();
+  await act(async () => pending.resolve({ ...record, revision: 2, stage: "lost" }));
+  await screen.findByText(/no longer open/);
+  expect(getEvent).toHaveBeenCalledTimes(3);
+});
+
+it("keeps both originals separate from a handoff and never copies a draft reference", async () => {
+  stubDialog();
+  vi.stubGlobal("URL", { createObjectURL: () => "blob:private-photo", revokeObjectURL: vi.fn() });
+  vi.mocked(requestPhotos).mockImplementation(async (_, params) =>
+    params.event
+      ? Response.json([{ draft_id: "private-scan", sides: ["front", "back"] }])
+      : new Response("private photo"),
+  );
+  vi.mocked(getEvent).mockResolvedValue(record);
+  render(<EventPage />);
+  await userEvent.click(await screen.findByText("View both"));
+  await screen.findByRole("img", { name: "Front of form" });
+  await userEvent.click(screen.getByRole("button", { name: "View back page" }));
+  await screen.findByRole("img", { name: "Back of form" });
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  const before = vi.mocked(requestPhotos).mock.calls.length;
+  await userEvent.click(screen.getByText("Prepare a hold in Booking"));
+  await screen.findByRole("link", { name: /Open Booking/ });
+  expect(screen.getByText(/Customer: Sample/).textContent).not.toMatch(/private|scan|blob:|photo/i);
+  expect(requestPhotos).toHaveBeenCalledTimes(before);
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.getByText("View both")).toBeTruthy();
 });
