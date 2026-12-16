@@ -1,3 +1,4 @@
+import { bookingStatus } from "./bookingLinks";
 import { LOSS_TITLES } from "./outcomes";
 import { GST_LABELS, gstLabel, type Gst } from "./quotes";
 import { formatRupees } from "./pricing";
@@ -204,6 +205,10 @@ export function presentActivity(
           join(actor, amount, tax(d.gst), text(d.terms), decision),
         );
       }
+      case "booking_released":
+        return change("Booking coverage released", join(actor, "#" + text(d.booking_id)));
+      case "booking_linked":
+        return change("Booking linked", join(actor, "#" + text(d.booking_id), bookingStatus(text(d.status))));
       case "stage_changed":
         return change("Stage changed", join(actor, stageLabel(text(d.stage)), decision));
       default:

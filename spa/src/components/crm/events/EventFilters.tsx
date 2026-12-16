@@ -16,11 +16,8 @@ import s from "./filters.module.css";
 
 type Option<T extends string> = { value: T; label: string; icon?: ReactNode; unavailable?: boolean };
 const unavailableAssociate = "Unavailable associate";
-// Paper leaves conversion to the Booking handoff. Without a stage selection
-// every inquiry remains visible, including those already converted.
-const filterStages = STAGES.filter((stage) => stage !== "converted");
 
-const stages = filterStages.map((value) => ({
+const stages = STAGES.map((value) => ({
   value,
   label: value === "new_inquiry" ? "New inquiry" : stageLabel(value),
   icon: value === "lost" ? <FiSlash aria-hidden /> : undefined,

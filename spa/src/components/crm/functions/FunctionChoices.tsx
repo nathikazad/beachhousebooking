@@ -13,11 +13,13 @@ import s from "./choices.module.css";
 
 export function FunctionChoices({
   value,
+  venuesLocked,
   onChange,
   stayAnswerName,
   children,
 }: {
   value: Choices;
+  venuesLocked?: boolean;
   onChange: (next: Choices) => void;
   stayAnswerName?: string;
   children?: React.ReactNode;
@@ -27,13 +29,14 @@ export function FunctionChoices({
       <section aria-label="Venues">
         <div className={s.title}>
           <h3>Venues</h3>
-          <span>Select all that apply</span>
+          <span>{venuesLocked ? "Locked" : "Select all that apply"}</span>
         </div>
         <div className={s.venues}>
           {VENUES.map((venue) => (
             <CheckboxTile
               key={venue}
               label={venue}
+              disabled={venuesLocked}
               checked={value.venues.includes(venue)}
               onChange={(event) => {
                 const venues = VENUES.filter((name) =>
