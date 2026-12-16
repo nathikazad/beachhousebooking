@@ -4,6 +4,7 @@ import type { Client } from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { presentActivity } from "../src/utils/lib/crm/activity";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
+import { functionChoices } from "../src/utils/lib/crm/functionChoices";
 import { createEvent } from "../src/utils/lib/crm/events.server";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import { getCurrentStaff } from "../src/utils/lib/crm/reads";
@@ -28,6 +29,10 @@ export async function verifyVisits(
   const { event_id } = await createEvent(owner.token, {
     ...input,
     request_id: randomUUID(),
+    functions: [
+      { ...input.functions[0], choices: { ...functionChoices(), venues: ["Annex"], dj: "yes" } },
+      ...input.functions.slice(1),
+    ],
     contacts: [{ key: "v", is_primary: true, full_name: "Visit fixture", phone: "9876543291" }],
     follow_ups: [{ ...input.follow_ups[0], recipient_key: "v", action: "visit" }],
   });
@@ -72,6 +77,9 @@ export async function verifyVisits(
   assert.equal(event.revision, initial.revision + 2);
   assert.equal(event.stage, initial.stage);
   assert.deepEqual(event.contacts, initial.contacts);
+  assert.deepEqual(event.functions, initial.functions);
+  assert.deepEqual(event.functions[0].choices?.venues, ["Annex"]);
+  assert.equal(event.functions[0].choices?.dj, "yes");
   assert.deepEqual(event.follow_ups, initial.follow_ups);
   const history = event.history.filter((h) => h.kind === "visit_logged");
   assert.equal(history.length, 2);
