@@ -31,9 +31,11 @@ function DateColumn({ first, last }: Pick<TimelineRow, "first" | "last">) {
 
 function EventTimelineRow({
   row,
+  matches,
   remember,
 }: {
   row: TimelineRow;
+  matches?: string[];
   remember: (link: HTMLAnchorElement) => void;
 }) {
   return (
@@ -54,6 +56,9 @@ function EventTimelineRow({
           {row.count > 1 && " · " + row.count + " functions"}
           {row.partial && " · Dates pending"}
         </span>
+        {matches && matches.length > 0 && (
+          <span className={s.summary}>Matched contact · {matches.join(", ")}</span>
+        )}
         <Portrait name={staffLabel(row.owner.display_name)} url={row.ownerPhotoUrl} />
         <span className={s.status}>
           <Stage value={row.stage} />
@@ -74,11 +79,11 @@ type Props = {
   today: string;
   staffId: string;
   scroll: RefObject<HTMLDivElement>;
-  controls?: ReactNode;
+  matchedNames?: ReadonlyMap<string, string[]>;
   empty?: ReactNode;
 };
 
-export function EventsTimeline({ events, failed, retry, today, staffId, scroll, controls, empty }: Props) {
+export function EventsTimeline({ events, failed, retry, today, staffId, scroll, empty, matchedNames }: Props) {
   const remember = useCallback(
     (link: HTMLAnchorElement, entry?: string) => {
       const screen = scroll.current;
@@ -144,7 +149,6 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
   if (!events) return <p role="status">Loading events…</p>;
   return (
     <>
-      {controls}
       {!events.length &&
         (empty ?? (
           <div className={s.empty}>
@@ -164,7 +168,7 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
             </span>
           </div>
           {group.rows.map((row) => (
-            <EventTimelineRow key={row.id} row={row} remember={remember} />
+            <EventTimelineRow key={row.id} row={row} matches={matchedNames?.get(row.id)} remember={remember} />
           ))}
         </section>
       ))}
