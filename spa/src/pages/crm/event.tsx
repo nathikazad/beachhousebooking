@@ -385,7 +385,10 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
             <MarkQuoteSent
               event={record}
               disabled={draft !== null || refresh !== "ready"}
-              onChanged={refreshAfterEdit}
+              onChanged={(committed, button) => {
+                trigger.current = button;
+                refreshAfterEdit(committed);
+              }}
             />
           </>
         }

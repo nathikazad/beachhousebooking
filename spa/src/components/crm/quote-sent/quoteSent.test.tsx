@@ -47,6 +47,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
+  session.staff.id = "rep";
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
@@ -101,21 +103,87 @@ it("pins the preview revision across refreshes, and requires a new review on con
   await click("Refresh event");
   expect(changed).toHaveBeenCalledOnce();
 });
-it("blocks repeated taps and separates a failed refresh from a failed save", async () => {
+it("blocks repeated taps while recording the quote", async () => {
   await review();
-  let release!: (value: Response) => void;
-  fetchQuote.mockReturnValueOnce(
-    new Promise<Response>((resolve) => {
-      release = resolve;
-    }),
-  );
-  changed.mockRejectedValueOnce(new Error());
+  const save = Promise.withResolvers<Response>();
+  fetchQuote.mockReturnValueOnce(save.promise);
   await userEvent.dblClick(screen.getByRole("button", { name: "Mark as sent" }));
   expect(fetchQuote).toHaveBeenCalledTimes(2);
   expect(screen.getByRole("button", { name: "Cancel" }).hasAttribute("disabled")).toBe(true);
-  release(Response.json({ kind: "saved", id: "receipt" }));
-  await screen.findByText(/Quote recorded. Reload/);
+  save.resolve(Response.json({ kind: "saved", id: "receipt" }));
+  await screen.findByText(/Quote recorded in Progress updates/);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("checks a dismissed uncertain save before offering a revised quote and never resends a receipt", async () => {
+  const view = await review();
+  fetchQuote
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValueOnce(Response.json({ kind: "saved", id: "receipt", replayed: true }))
+    .mockResolvedValueOnce(Response.json(preview));
+  await click("Mark as sent");
+  await screen.findByRole("alert");
+  await click("Close review");
+  expect(changed).toHaveBeenCalledWith(false, expect.any(HTMLButtonElement));
+  const revised = { ...event, revision: 8, stage: "quote_sent" };
+  view.rerender(<MarkQuoteSent event={revised} onChanged={changed} />);
+  expect(screen.getByText(/may already be recorded/)).toBeTruthy();
+  await click("Check quote save");
+  expect(body(2)).toEqual({ mode: "preview", eventId: event.id, revision: 8, retry_id: body(1).request_id });
+  await screen.findByText(/Quote recorded in Progress updates/);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(changed).toHaveBeenLastCalledWith(true, expect.any(HTMLButtonElement));
+  expect(sessionStorage.length).toBe(0);
+  await click("Record revised quote");
+  expect(body(3)).toEqual({ mode: "preview", eventId: event.id, revision: 8 });
+  expect(fetchQuote).toHaveBeenCalledTimes(4);
+});
+
+it("retains only the staff and event scoped ID through reload, Back and a late confirmation", async () => {
+  const view = await review();
+  const original = Promise.withResolvers<Response>();
+  fetchQuote
+    .mockReturnValueOnce(original.promise)
+    .mockResolvedValueOnce(Response.json(preview))
+    .mockResolvedValueOnce(Response.json(preview))
+    .mockResolvedValueOnce(Response.json({ kind: "saved", id: "receipt", replayed: true }));
+  await click("Mark as sent");
+  const id = body(1).request_id;
+  expect(id).toMatch(/^[a-f\d-]{36}$/);
+  expect(Object.values(sessionStorage)).toEqual([id]);
+  view.unmount();
+
+  session.staff.id = "other";
+  const restored = render(<MarkQuoteSent event={event} onChanged={changed} />);
+  expect(screen.getByRole("button", { name: "Mark quote as sent" })).toBeTruthy();
+  session.staff.id = "rep";
+  restored.rerender(<MarkQuoteSent event={{ ...event, id: crypto.randomUUID() }} onChanged={changed} />);
+  expect(screen.getByRole("button", { name: "Mark quote as sent" })).toBeTruthy();
+  restored.rerender(<MarkQuoteSent event={event} onChanged={changed} />);
+  await click("Check quote save");
+  expect(body(2).retry_id).toBe(id);
+  await screen.findByText(preview.amount);
+  act(() => {
+    expect(dismissSentQuote()).toBe(true);
+  });
+  await click("Check quote save");
+  expect(body(3).retry_id).toBe(id);
+  await act(async () => original.resolve(Response.json({ kind: "saved", id: "receipt" })));
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(Object.values(sessionStorage)).toEqual([id]);
+  await click("Retry save");
+  expect(body(4)).toEqual(body(1));
+  expect(sessionStorage.length).toBe(0);
+});
+
+it("treats a rejected confirmation as definitive", async () => {
+  await review();
+  fetchQuote.mockResolvedValueOnce(new Response(null, { status: 400 }));
+  await click("Mark as sent");
+  expect((await screen.findByRole("alert")).textContent).toContain("Request rejected");
+  expect(screen.queryByRole("button", { name: "Retry save" })).toBeNull();
+  expect(sessionStorage.length).toBe(0);
+  expect(changed).not.toHaveBeenCalled();
 });
 it("distinguishes missing, failed and zero offers, and rechecks denied access", async () => {
   fetchQuote

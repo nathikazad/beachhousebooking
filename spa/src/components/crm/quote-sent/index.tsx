@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { actionLabel } from "../../../utils/lib/crm/labels";
-import { isOpenStage, type QuoteSentCommand } from "../../../utils/lib/crm/contracts";
-import type { QuoteSentResult } from "../../../utils/lib/crm/quoteSent.server";
+import { isOpenStage, type QuoteSentCommand, type QuoteSentResult } from "../../../utils/lib/crm/contracts";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { staffLabel } from "../../../utils/lib/crm/workspace";
 import { useCrmSession } from "../session";
@@ -11,10 +10,10 @@ import s from "./quoteSent.module.css";
 type Props = {
   event: Pick<EventRecord, "id" | "stage" | "revision" | "owner" | "follow_ups">;
   disabled?: boolean;
-  onChanged: (committed: boolean) => void | Promise<void>;
+  onChanged: (committed: boolean, trigger: HTMLButtonElement | null) => void;
 };
 type Session = ReturnType<typeof useCrmSession>;
-type ResponseState = QuoteSentResult | { kind: "stale" | "denied" | "uncertain" };
+type ResponseState = QuoteSentResult | { kind: "stale" | "denied" | "invalid" | "uncertain" };
 type Preview = Extract<QuoteSentResult, { kind: "preview" }>;
 
 async function request({ client, staff }: Session, command: QuoteSentCommand): Promise<ResponseState> {
@@ -29,12 +28,17 @@ async function request({ client, staff }: Session, command: QuoteSentCommand): P
       signal: AbortSignal.timeout(30000),
     });
     if (response.status === 401 || response.status === 403) return { kind: "denied" };
+    if (response.status === 400) return { kind: "invalid" };
     if (response.status === 409) return { kind: "stale" };
     if (response.ok) {
       const result = await response.json();
       if (command.mode === "preview" && (result?.kind === "preview" || result?.kind === "missing"))
         return result;
-      if (command.mode === "confirm" && result?.kind === "saved" && typeof result.id === "string")
+      if (
+        result?.kind === "saved" &&
+        typeof result.id === "string" &&
+        (command.mode === "confirm" || (command.retry_id && result.replayed === true))
+      )
         return result;
     }
   } catch {
@@ -81,19 +85,37 @@ function Offer({ event, preview }: Pick<Props, "event"> & { preview: Preview }) 
 }
 
 type Sheet =
-  | { kind: "loading" | "missing" | "stale" | "failed" | "denied" }
-  | { kind: "review"; preview: Preview; requestId: string; uncertain?: boolean };
+  | { kind: "loading" | "missing" | "stale" | "failed" | "denied" | "invalid" }
+  | { kind: "review"; preview: Preview };
+
+function restoreRetry(scope: string) {
+  try {
+    const id = sessionStorage.getItem(scope);
+    if (id && /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(id)) return id;
+  } catch {
+    // Tab storage can be disabled.
+  }
+}
 
 export function MarkQuoteSent(props: Props) {
   const session = useCrmSession();
   if (!isOpenStage(props.event.stage)) return null;
-  return <QuoteAction {...props} key={session.staff.id + props.event.id} session={session} />;
+  const scope = "crm-quote-sent:" + session.staff.id + ":" + props.event.id;
+  return <QuoteAction {...props} key={scope} scope={scope} session={session} />;
 }
 
-function QuoteAction({ event, onChanged, session, disabled }: Props & { session: Session }) {
+function QuoteAction({
+  event,
+  onChanged,
+  session,
+  disabled,
+  scope,
+}: Props & { session: Session; scope: string }) {
   const [sheet, setSheet] = useState<Sheet>();
   const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState("");
+  const [retryId, setRetryId] = useState(() => restoreRetry(scope));
+  const [saved, setSaved] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const attempt = useRef(0);
   const saving = useRef(false);
   // Pin the event revision and the displayed work to the opening review.
@@ -105,38 +127,52 @@ function QuoteAction({ event, onChanged, session, disabled }: Props & { session:
     [],
   );
 
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
+
+  function remember(id?: string) {
+    setRetryId(id);
+    try {
+      if (id) sessionStorage.setItem(scope, id);
+      else sessionStorage.removeItem(scope);
+    } catch {
+      // Keep the ID in memory across dismissal even without tab storage.
+    }
+  }
+
   function close() {
     if (saving.current) return;
     attempt.current++;
     setSheet(undefined);
-    if (sheet?.kind === "stale" || (sheet?.kind === "review" && sheet.uncertain)) void refresh(false);
+    if (sheet?.kind === "stale" || (sheet?.kind === "review" && retryId)) onChanged(false, trigger.current);
   }
 
-  async function refresh(saved: boolean) {
-    try {
-      await onChanged(saved);
-    } catch {
-      setMessage(
-        saved ? "Quote recorded. Reload to see the latest details." : "Reload to see the latest details.",
-      );
-    }
+  function recorded() {
+    remember();
+    setSheet(undefined);
+    setSaved(true);
+    onChanged(true, trigger.current);
   }
 
   async function open() {
     const current = ++attempt.current;
     original.current = event;
-    setMessage("");
+    setSaved(false);
     setSheet({ kind: "loading" });
-    const result = await request(session, { mode: "preview", eventId: event.id, revision: event.revision });
+    const result = await request(session, {
+      mode: "preview",
+      eventId: event.id,
+      revision: event.revision,
+      retry_id: retryId,
+    });
     if (attempt.current !== current) return;
-    if (result.kind === "preview") {
-      setSheet({ kind: "review", preview: result, requestId: crypto.randomUUID() });
-    } else if (result.kind === "denied") {
-      setSheet({ kind: "denied" });
-      void session.recheck();
-    } else {
-      setSheet({ kind: result.kind === "missing" || result.kind === "stale" ? result.kind : "failed" });
-    }
+    if (result.kind === "saved") return recorded();
+    if (result.kind === "preview") return setSheet({ kind: "review", preview: result });
+    setSheet({ kind: result.kind === "uncertain" ? "failed" : result.kind });
+    if (result.kind === "denied") void session.recheck();
   }
 
   async function confirm() {
@@ -144,37 +180,39 @@ function QuoteAction({ event, onChanged, session, disabled }: Props & { session:
     const current = attempt.current;
     saving.current = true;
     setPending(true);
+    // A reload can interrupt even the first response. Never persist the offer.
+    const requestId = retryId ?? crypto.randomUUID();
+    remember(requestId);
     const result = await request(session, {
       mode: "confirm",
       eventId: original.current.id,
       revision: original.current.revision,
-      request_id: sheet.requestId,
+      request_id: requestId,
       fingerprint: sheet.preview.fingerprint,
     });
     if (attempt.current !== current) return;
     saving.current = false;
     setPending(false);
-    if (result.kind === "saved") {
-      setSheet(undefined);
-      setMessage("Quote recorded in Progress updates.");
-      await refresh(true);
-    } else if (result.kind === "denied") {
+    if (result.kind === "saved") return recorded();
+    if (result.kind === "denied") {
+      // A denied retry says nothing about the original attempt.
+      if (!retryId) remember();
       setSheet({ kind: "denied" });
       void session.recheck();
-    } else if (result.kind === "stale") {
-      setSheet({ kind: "stale" });
-    } else {
-      setSheet({ ...sheet, uncertain: true });
+    } else if (result.kind === "stale" || result.kind === "invalid") {
+      remember();
+      setSheet({ kind: result.kind });
     }
   }
 
   const label = event.stage === "quote_sent" ? "Record revised quote" : "Mark quote as sent";
   return (
     <>
-      <TextAction disabled={disabled} onClick={open}>
-        {label}
+      {retryId && !sheet && <p role="status">The previous quote may already be recorded.</p>}
+      <TextAction ref={trigger} disabled={disabled} onClick={open}>
+        {retryId ? "Check quote save" : label}
       </TextAction>
-      {message && <p role="status">{message}</p>}
+      {saved && <p role="status">Quote recorded in Progress updates.</p>}
       <BottomSheet open={!!sheet} title={label} onDismiss={close} pending={pending}>
         {sheet?.kind === "loading" && <p role="status">Checking the current quote…</p>}
         {sheet?.kind === "failed" && (
@@ -185,23 +223,28 @@ function QuoteAction({ event, onChanged, session, disabled }: Props & { session:
         )}
         {sheet?.kind === "missing" && <p>Save an estimate or select a quote option first.</p>}
         {sheet?.kind === "denied" && <p role="alert">Check your staff access and try again.</p>}
+        {sheet?.kind === "invalid" && (
+          <p role="alert">Request rejected. Review the quote before trying again.</p>
+        )}
         {sheet?.kind === "stale" && (
           <p role="alert">This event changed. Review the latest quote before saving.</p>
         )}
         {sheet?.kind === "review" && (
           <>
             <Offer event={original.current} preview={sheet.preview} />
-            {sheet.uncertain && <p role="alert">Couldn’t confirm the save. Retry to check the same quote.</p>}
+            {retryId && !pending && (
+              <p role="alert">Couldn’t confirm the save. Review the quote above before retrying.</p>
+            )}
             <Button onClick={confirm} pending={pending}>
-              {pending ? "Saving…" : sheet.uncertain ? "Retry save" : "Mark as sent"}
+              {pending ? "Saving…" : retryId ? "Retry save" : "Mark as sent"}
             </Button>
           </>
         )}
         <Button tone="secondary" data-sent-quote disabled={pending} onClick={close}>
           {sheet?.kind === "stale"
             ? "Refresh event"
-            : sheet?.kind === "review" && sheet.uncertain
-              ? "Close"
+            : sheet?.kind === "review" && retryId && !pending
+              ? "Close review"
               : "Cancel"}
         </Button>
       </BottomSheet>
