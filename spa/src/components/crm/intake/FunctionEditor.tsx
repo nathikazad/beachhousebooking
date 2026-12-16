@@ -33,7 +33,7 @@ export function FunctionEditor({
           <option key={name}>{name}</option>
         ))}
       </datalist>
-      <TextField type="date" label="Date" {...field("event_date")} />
+      <TextField type="date" max="9999-12-31" label="Date" {...field("event_date")} />
       <div className={s.pair}>
         <TextField type="time" label="Start time (IST)" {...field("start_time")} />
         <TextField type="time" label="End time (IST)" {...field("end_time")} />

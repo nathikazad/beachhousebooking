@@ -32,12 +32,19 @@ export function FollowUpForm({
   team: Staff[];
 }) {
   const primary = value.contacts.find((c) => c.is_primary)!;
-  const options = team.map((rep) => (
-    <option key={rep.id} value={rep.id}>
-      {rep.display_name}
-      {rep.id === staff.id ? " (you)" : ""}
-    </option>
-  ));
+  const options = (
+    <>
+      <option value="" disabled>
+        Choose an active rep
+      </option>
+      {team.map((rep) => (
+        <option key={rep.id} value={rep.id}>
+          {rep.display_name}
+          {rep.id === staff.id ? " (you)" : ""}
+        </option>
+      ))}
+    </>
+  );
   const change = (follow_ups: FollowUpDraft[]) => onChange({ ...value, follow_ups });
   return (
     <>
@@ -54,7 +61,7 @@ export function FollowUpForm({
       />
       <SelectField
         label="Event owner"
-        value={value.owner_staff_id}
+        value={team.some((rep) => rep.id === value.owner_staff_id) ? value.owner_staff_id : ""}
         onChange={(e) => onChange({ ...value, owner_staff_id: e.target.value })}
       >
         {options}
@@ -80,6 +87,7 @@ export function FollowUpForm({
             item={item}
             update={(patch) => change(value.follow_ups.map((f) => (f === item ? { ...f, ...patch } : f)))}
             options={options}
+            active={team.some((rep) => rep.id === item.assignee_staff_id)}
           />
           {value.follow_ups.length > 1 && (
             <TextAction danger onClick={() => change(value.follow_ups.filter((f) => f !== item))}>
@@ -103,7 +111,9 @@ function Reminder({
   item,
   update,
   options,
+  active,
 }: {
+  active: boolean;
   item: FollowUpDraft;
   update: (patch: Partial<FollowUpDraft>) => void;
   options: React.ReactNode;
@@ -116,7 +126,7 @@ function Reminder({
     <>
       <SelectField
         label="Who will follow up?"
-        value={item.assignee_staff_id}
+        value={active ? item.assignee_staff_id : ""}
         onChange={(e) => update({ assignee_staff_id: e.target.value })}
       >
         {options}
@@ -149,6 +159,7 @@ function Reminder({
           ref={date}
           required
           type="date"
+          max="9999-12-31"
           label="Reminder date"
           value={item.due_date}
           onChange={(e) => update({ due_date: e.target.value })}

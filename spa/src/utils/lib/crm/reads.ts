@@ -16,9 +16,21 @@ export async function findSubmission(client: SupabaseClient, requestId: string):
 }
 
 export async function listActiveStaff(client: SupabaseClient): Promise<Staff[]> {
-  const { data, error } = await client.from("crm_staff").select("*").eq("active", true).order("display_name");
-  if (error) throw error;
-  return data;
+  const staff: Staff[] = [];
+  for (;;) {
+    // The server may cap a page below the requested size. Advance by the
+    // actual rows returned, with a stable tie-breaker for duplicate names.
+    const { data, count, error } = await client
+      .from("crm_staff")
+      .select("*", { count: "exact" })
+      .eq("active", true)
+      .order("display_name")
+      .order("id")
+      .range(staff.length, staff.length + 99);
+    if (error) throw error;
+    staff.push(...data);
+    if (!data.length || (count !== null && staff.length >= count)) return staff;
+  }
 }
 
 export async function findPeopleByPhone(

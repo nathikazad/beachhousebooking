@@ -8,7 +8,7 @@ import {
   validGuests,
   type IntakeDraft,
 } from "../../../utils/lib/crm/intake";
-import { findPeopleByPhone, listActiveStaff } from "../../../utils/lib/crm/reads";
+import { findPeopleByPhone, listActiveStaff, getCurrentStaff } from "../../../utils/lib/crm/reads";
 import {
   Button,
   BottomSheet,
@@ -91,6 +91,7 @@ export function Intake({ staff, client, recheck, onSaved, onCancel, onOpen }: Pr
         if (!current) return;
         if (!rows.some((row) => row.id === staff.id)) {
           setTeamError(true);
+          recheck();
           return;
         }
         setTeam(rows);
@@ -102,22 +103,31 @@ export function Intake({ staff, client, recheck, onSaved, onCancel, onOpen }: Pr
     return () => {
       current = false;
     };
-  }, [client, staff.id, refresh]);
+  }, [client, staff.id, refresh, recheck]);
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
     if (layout.current) layout.current.scrollTop = 0;
   }, [step]);
 
   const index = steps.indexOf(step);
+  let action = beforeEdit ? "Done" : nextLabels[step];
+  if (retry) action = "Retry save";
+  if (saved) action = "Open Events";
+  if (pending) action = step === "follow" ? "Saving…" : "Checking…";
   const primary = draft.contacts.find((c) => c.is_primary)!;
   const fn = draft.functions[0];
   const locked = pending || !!retry || !!conflict || saved;
+  const assigned = [draft.owner_staff_id, ...draft.follow_ups.map((f) => f.assignee_staff_id)].every((id) =>
+    team.some((rep) => rep.id === id),
+  );
   const valid = {
     contact: !!(primary.full_name.trim() && mobile(primary.phone) && draft.received_on),
     function: !!fn.name.trim() && validGuests(fn.guest_count),
     budget: !budgetError(draft.budget),
     review: true,
-    follow: draft.follow_ups.length > 0 && draft.follow_ups.every((f) => f.due_date && f.due_time),
+    follow:
+      !!retry ||
+      (assigned && draft.follow_ups.length > 0 && draft.follow_ups.every((f) => f.due_date && f.due_time)),
   };
 
   function go(next: Step) {
@@ -150,6 +160,15 @@ export function Intake({ staff, client, recheck, onSaved, onCancel, onOpen }: Pr
         const identity = JSON.stringify([primary.key, primary.full_name.trim(), phone]);
         if (identity !== acknowledged && identity !== confirmed) {
           const people = await findPeopleByPhone(client, phone);
+          if (!active.current) return;
+          // Revoked staff can receive an empty result under row-level security.
+          if (!people.length && (await getCurrentStaff(client))?.id !== staff.id) {
+            if (active.current) {
+              setError("Check your staff access before continuing.");
+              recheck();
+            }
+            return;
+          }
           if (!active.current) return;
           if (people.length) {
             setMatch(identity);
@@ -221,17 +240,7 @@ export function Intake({ staff, client, recheck, onSaved, onCancel, onOpen }: Pr
                 </p>
               )}
               <Button type="submit" form="intake" disabled={!valid[step]} pending={pending}>
-                {pending
-                  ? step === "follow"
-                    ? "Saving…"
-                    : "Checking…"
-                  : saved
-                    ? "Open Events"
-                    : retry
-                      ? "Retry save"
-                      : beforeEdit
-                        ? "Done"
-                        : nextLabels[step]}
+                {action}
               </Button>
             </>
           )}
@@ -283,6 +292,11 @@ export function Intake({ staff, client, recheck, onSaved, onCancel, onOpen }: Pr
                     Reload team
                   </Button>
                 </>
+              )}
+              {!assigned && (
+                <p role="alert" className={s.error}>
+                  Choose an active rep for each assignment.
+                </p>
               )}
               <FollowUpForm value={draft} onChange={setDraft} staff={staff} team={team} />
             </>

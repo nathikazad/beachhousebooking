@@ -88,6 +88,7 @@ export function ContactEditor({
       <TextField
         required
         type="date"
+        max="9999-12-31"
         label="Date received"
         value={value.received_on}
         onChange={(e) => onChange({ ...value, received_on: e.target.value })}

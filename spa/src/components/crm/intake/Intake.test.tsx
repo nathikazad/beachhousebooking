@@ -4,7 +4,12 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { findPeopleByPhone, listActiveStaff, findSubmission } from "../../../utils/lib/crm/reads";
+import {
+  findPeopleByPhone,
+  listActiveStaff,
+  getCurrentStaff,
+  findSubmission,
+} from "../../../utils/lib/crm/reads";
 import { stubDialog } from "../ui/stubDialog";
 import { Intake } from "./Intake";
 
@@ -12,6 +17,7 @@ vi.mock("../../../utils/lib/crm/reads", () => ({
   findPeopleByPhone: vi.fn(),
   listActiveStaff: vi.fn(),
   findSubmission: vi.fn(),
+  getCurrentStaff: vi.fn(),
 }));
 afterEach(() => {
   cleanup();
@@ -33,6 +39,7 @@ const button = (name: string) => screen.getByRole("button", { name });
 function start() {
   stubDialog();
   vi.mocked(listActiveStaff).mockResolvedValue([staff, other]);
+  vi.mocked(getCurrentStaff).mockResolvedValue(staff);
   vi.mocked(findPeopleByPhone).mockResolvedValue([]);
   const session = { user: { id: staff.auth_user_id }, access_token: "test" };
   const client = { auth: { getSession: async () => ({ data: { session } }) } } as unknown as SupabaseClient;
@@ -158,4 +165,35 @@ it("recovers a conflicting save without silently dropping new edits", async () =
   expect(onSaved).not.toHaveBeenCalled();
   await click("Open saved event");
   expect(onOpen).toHaveBeenCalledWith(id);
+});
+
+it("rechecks approval when a revoked account gets no phone matches", async () => {
+  const { click, recheck, post } = start();
+  change("Full name", "Demo");
+  change("Mobile number", "9876543210");
+  vi.mocked(getCurrentStaff).mockResolvedValueOnce(null);
+  await click("Next");
+  expect(recheck).toHaveBeenCalledOnce();
+  expect(field("Full name").value).toBe("Demo");
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("keeps input and makes an inactive assignee explicit after a rejected save", async () => {
+  const { click, post } = start();
+  await toReview(click);
+  await click("Continue");
+  change("Who will follow up?", other.id);
+  change("Note · Optional", "Keep my note");
+  vi.mocked(listActiveStaff).mockResolvedValueOnce([staff]);
+  post.mockResolvedValueOnce(Response.json({ kind: "invalid" }, { status: 400 }));
+  await click("Save event");
+  expect(field("Who will follow up?").value).toBe("");
+  expect((button("Save event") as HTMLButtonElement).disabled).toBe(true);
+  change("Who will follow up?", staff.id);
+  expect(field("Note · Optional").value).toBe("Keep my note");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  const commands = post.mock.calls.map(([, req]) => JSON.parse(req.body));
+  expect(commands[1].request_id).toBe(commands[0].request_id);
+  expect(commands[1].follow_ups[0].assignee_staff_id).toBe(staff.id);
 });
