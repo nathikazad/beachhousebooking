@@ -1,0 +1,141 @@
+// @vitest-environment jsdom
+import React from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MarkQuoteSent } from ".";
+import { stubDialog } from "../ui/stubDialog";
+
+const { session } = vi.hoisted(() => ({
+  session: {
+    staff: { id: "rep", auth_user_id: "user" },
+    recheck: vi.fn(),
+    client: {
+      auth: {
+        getSession: async () => ({ data: { session: { user: { id: "user" }, access_token: "fixture" } } }),
+      },
+    },
+  },
+}));
+vi.mock("../session", () => ({ useCrmSession: () => session }));
+const fetchQuote = vi.fn();
+const changed = vi.fn();
+const event = {
+  id: crypto.randomUUID(),
+  stage: "new_inquiry",
+  revision: 7,
+  owner: { display_name: "Yasmin" },
+  follow_ups: [
+    { action: "send_quote", due_at: "2026-12-15T11:30:00Z", completed_at: "2026-12-16T11:30:00Z" },
+    { action: "call", due_at: "2026-12-17T18:35:00Z", completed_at: null },
+  ],
+} as React.ComponentProps<typeof MarkQuoteSent>["event"];
+const preview = {
+  kind: "preview",
+  amount: "₹3,25,000.01",
+  fingerprint: "a".repeat(64),
+  terms: [
+    { label: "Option", value: "Wedding" },
+    { label: "Tax", value: "18% GST extra" },
+  ],
+};
+const click = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+const body = (index: number) => JSON.parse(fetchQuote.mock.calls[index][1].body);
+beforeEach(() => {
+  stubDialog();
+  vi.stubGlobal("fetch", fetchQuote);
+});
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function review() {
+  fetchQuote.mockResolvedValueOnce(Response.json(preview));
+  const view = render(<MarkQuoteSent event={event} onChanged={changed} />);
+  await click("Mark quote as sent");
+  await screen.findByText(preview.amount);
+  return view;
+}
+it("previews the option, tax, owner and first open reminder in India time before any write", async () => {
+  await review();
+  expect(screen.getByText("Wedding")).toBeTruthy();
+  expect(screen.getByText("18% GST extra")).toBeTruthy();
+  expect(screen.getByText("Yasmin")).toBeTruthy();
+  expect(screen.getByText(/Call · 18 Dec 2026.*12:05/i)).toBeTruthy();
+  await click("Cancel");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(fetchQuote).toHaveBeenCalledTimes(1);
+  expect(body(0)).toEqual({ mode: "preview", eventId: event.id, revision: 7 });
+  expect(changed).not.toHaveBeenCalled();
+});
+it("retries the same request after uncertainty and only refreshes on confirmation", async () => {
+  await review();
+  fetchQuote
+    .mockResolvedValueOnce(new Response(null, { status: 500 }))
+    .mockResolvedValueOnce(Response.json({ kind: "saved", id: "receipt", replayed: true }));
+  await click("Mark as sent");
+  await screen.findByRole("alert");
+  expect(changed).not.toHaveBeenCalled();
+  await click("Retry save");
+  expect(body(1)).toEqual({
+    mode: "confirm",
+    eventId: event.id,
+    revision: 7,
+    fingerprint: preview.fingerprint,
+    request_id: expect.any(String),
+  });
+  expect(body(2)).toEqual(body(1));
+  expect(fetchQuote.mock.calls.map(([url]) => url)).toEqual(Array(3).fill("/api/crm/quote-sent"));
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+it("pins the preview revision across refreshes, and requires a new review on conflict", async () => {
+  const view = await review();
+  view.rerender(<MarkQuoteSent event={{ ...event, revision: 8 }} onChanged={changed} />);
+  fetchQuote.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }));
+  await click("Mark as sent");
+  expect(body(1).revision).toBe(7);
+  expect(screen.queryByText("Mark as sent")).toBeNull();
+  await click("Refresh event");
+  expect(changed).toHaveBeenCalledOnce();
+});
+it("blocks repeated taps and separates a failed refresh from a failed save", async () => {
+  await review();
+  let release!: (value: Response) => void;
+  fetchQuote.mockReturnValueOnce(
+    new Promise<Response>((resolve) => {
+      release = resolve;
+    }),
+  );
+  changed.mockRejectedValueOnce(new Error());
+  await userEvent.dblClick(screen.getByRole("button", { name: "Mark as sent" }));
+  expect(fetchQuote).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("button", { name: "Cancel" }).hasAttribute("disabled")).toBe(true);
+  release(Response.json({ kind: "saved", id: "receipt" }));
+  await screen.findByText(/Quote recorded. Reload/);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+it("distinguishes missing, failed and zero offers, and rechecks denied access", async () => {
+  fetchQuote
+    .mockResolvedValueOnce(Response.json({ kind: "missing" }))
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValueOnce(Response.json({ ...preview, amount: "₹0", terms: [] }))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }));
+  render(<MarkQuoteSent event={{ ...event, stage: "quote_sent" }} onChanged={changed} />);
+  await click("Record revised quote");
+  await screen.findByText(/Save an estimate/);
+  expect(screen.queryByText("Mark as sent")).toBeNull();
+  await click("Cancel");
+  await click("Record revised quote");
+  await click("Try again");
+  await screen.findByText("₹0");
+  await click("Mark as sent");
+  await waitFor(() => expect(session.recheck).toHaveBeenCalledOnce());
+  expect(changed).not.toHaveBeenCalled();
+});
+it.each(["lost", "converted"])("has no action for %s", (stage) => {
+  render(<MarkQuoteSent event={{ ...event, stage }} onChanged={changed} />);
+  expect(screen.queryByRole("button")).toBeNull();
+});
