@@ -1,3 +1,4 @@
+import { EventsView } from "../components/crm/events/EventsView";
 import { isCrmPage } from "../../crm-path";
 import "@/styles/globals.css";
 import "@/styles/globalIcon.css";
@@ -25,6 +26,7 @@ export default function MyApp(props: AppProps) {
   const path = props.router.pathname;
   if (isCrmPage(path)) {
     const title = crmTitles[path];
+    const page = <props.Component {...props.pageProps} />;
     return (
       <>
         <Head>
@@ -32,7 +34,7 @@ export default function MyApp(props: AppProps) {
           <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         </Head>
         <CrmApp>
-          <props.Component {...props.pageProps} />
+          {path === "/crm/events" || path === "/crm/event" ? <EventsView>{page}</EventsView> : page}
         </CrmApp>
       </>
     );

@@ -1,9 +1,9 @@
+import { dismissContactScreen } from "../contacts/controls";
 import React, { useEffect, useRef, useState } from "react";
 import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CrmInputError, PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import {
-  mobile,
   newIntake,
   toInquiryCommand,
   type InquiryCommand,
@@ -22,6 +22,7 @@ import {
 } from "../ui";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
+import { validContact } from "../../../utils/lib/crm/contactDraft";
 import { ScanCamera } from "../photos/ScanCamera";
 import { sameSelection, type ScanDraftV1 } from "../../../utils/lib/crm/scan";
 import { startScannedIntake } from "../../../utils/lib/crm/scanIntake";
@@ -84,7 +85,6 @@ export function Intake({
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
   const initial = useRef(draft);
   const [reading, setReading] = useState<ScanDraftV1>();
-  const [contactKey, setContactKey] = useState<string>();
   const photos = usePhotos({ staff, client, recheck });
   const currentReading = reading && sameSelection(reading.photos, photos.selection) ? reading : undefined;
   useEffect(() => {
@@ -173,18 +173,15 @@ export function Intake({
   function updateFunctions(functions: IntakeDraft["functions"]) {
     setDraft((current) => ({ ...current, functions }));
   }
-  const editing =
-    draft.contacts.find((c) => c.key === (correction ?? contactKey)) ??
-    draft.contacts.find((c) => c.is_primary)!;
+  const editing = draft.contacts.find((c) => c.key === correction);
   const locked = pending || photos.discarding || submission.kind !== "editing";
   const pricing = pricingErrors(draft);
   const assigned = [
     ...(updating ? [] : [draft.owner_staff_id]),
     ...draft.follow_ups.map((f) => f.assignee_staff_id),
   ].every((id) => team.some((rep) => rep.id === id));
-  const completeContacts = draft.contacts.every((c) => c.full_name.trim() && mobile(c.phone));
   const valid = {
-    contact: !!(completeContacts && draft.received_on && draft.channel),
+    contact: !!(draft.contacts.every(validContact) && draft.received_on && draft.channel),
     function: hasFunctions && draft.functions.every((f) => f.name.trim()),
     budget: !pricing.budget && !pricing.estimate,
     review: hasFunctions,
@@ -204,7 +201,6 @@ export function Intake({
     else setConfirmed(undefined);
     setReview(undefined);
     setCorrection(undefined);
-    setContactKey(undefined);
     setStep(next);
     setError("");
   }
@@ -236,7 +232,7 @@ export function Intake({
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       history.forward();
-      if (!dismissFunctionDialog()) back();
+      if (!dismissContactScreen() && !dismissFunctionDialog()) back();
       return false;
     });
     return () => {
@@ -378,7 +374,13 @@ export function Intake({
       ref={layout}
       header={
         <Header
-          title={correction ? "Check phone number" : titles[step]}
+          title={
+            correction
+              ? "Check phone number"
+              : step === "contact" && draft.contacts.length > 1
+                ? "Event contacts"
+                : titles[step]
+          }
           titleRef={title}
           onBack={locked ? undefined : back}
         />
@@ -428,21 +430,7 @@ export function Intake({
             <TextAction onClick={() => setCamera("review")}>Scan a paper form</TextAction>
           )}
           {step === "contact" && (
-            <>
-              {draft.contacts.length > 1 && !correction && (
-                <section className={s.group} aria-label="Scanned contacts">
-                  {draft.contacts.map((c, i) => (
-                    <TextAction key={c.key} aria-pressed={editing === c} onClick={() => setContactKey(c.key)}>
-                      {i + 1} · {c.full_name || "Name needed"}
-                      {c.is_primary ? " · Primary" : ""}
-                      {!mobile(c.phone) ? " · Check mobile" : ""}
-                    </TextAction>
-                  ))}
-                  <h2>Editing contact {draft.contacts.indexOf(editing) + 1}</h2>
-                </section>
-              )}
-              <ContactEditor contact={editing} phoneRef={phone} value={draft} onChange={setDraft} />
-            </>
+            <ContactEditor contact={editing} phoneRef={phone} value={draft} onChange={setDraft} />
           )}
           {step === "function" && (
             <DraftFunctions
@@ -496,7 +484,20 @@ export function Intake({
               <FollowUpForm
                 confirmed={confirmed}
                 value={draft}
-                onChange={setDraft}
+                onChange={(next) => {
+                  setDraft(next);
+                  if (
+                    next.contacts !== draft.contacts &&
+                    (next.contacts.length !== draft.contacts.length ||
+                      next.contacts.some((c, i) => {
+                        const old = draft.contacts[i];
+                        return c.key !== old.key || c.phone !== old.phone || c.full_name !== old.full_name;
+                      }))
+                  ) {
+                    go("review");
+                    setError("Contact added. Continue to check all numbers again.");
+                  }
+                }}
                 staff={staff}
                 team={team}
               />

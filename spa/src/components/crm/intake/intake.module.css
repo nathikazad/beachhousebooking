@@ -31,3 +31,10 @@
   color: var(--crm-pressed);
   background: var(--crm-tint);
 }
+
+.recipient > span {
+  display: block;
+  color: var(--crm-muted);
+  font-size: var(--crm-caption);
+  margin-bottom: var(--crm-xs);
+}
