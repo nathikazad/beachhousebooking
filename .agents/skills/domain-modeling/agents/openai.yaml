@@ -1,0 +1,4 @@
+interface:
+  display_name: "Domain Modeling"
+  short_description: "Define booking rules, ownership and state transitions"
+  default_prompt: "Use $domain-modeling to trace when a quotation starts reserving dates."

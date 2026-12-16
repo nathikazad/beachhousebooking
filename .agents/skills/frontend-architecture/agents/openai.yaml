@@ -1,0 +1,4 @@
+interface:
+  display_name: "Frontend Architecture"
+  short_description: "Organize React state, data flow and component boundaries"
+  default_prompt: "Use $frontend-architecture to plan how phone and desktop filters share state."

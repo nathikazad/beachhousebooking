@@ -1,0 +1,4 @@
+interface:
+  display_name: "Frontend Quality"
+  short_description: "Check React behavior, accessibility and maintainability"
+  default_prompt: "Use $frontend-quality to review this booking form for accessibility and React issues."

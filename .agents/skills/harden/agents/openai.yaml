@@ -1,0 +1,4 @@
+interface:
+  display_name: "Harden"
+  short_description: "Review a feature with six or eight specialists"
+  default_prompt: "Use $harden to review this feature against its goals and report findings without editing."

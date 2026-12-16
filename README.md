@@ -48,6 +48,7 @@ thread, describe the task or invoke a skill directly.
 | `/mobile-native` | `$mobile-native` |
 | `/animate` | `$animate` |
 | `/verify-in-browser` | `$verify-in-browser` |
+| `/harden` | `$harden` |
 
 - [Developer workflow](.agents/skills/developer-workflow/SKILL.md) covers setup and isolation. [Verify in browser](.agents/skills/verify-in-browser/SKILL.md) checks a signed-in journey.
 - [Mobile native](.agents/skills/mobile-native/SKILL.md) handles touch and phone layouts. [Break UI](.agents/skills/break-ui/SKILL.md) tests difficult data and narrow screens.
@@ -56,6 +57,27 @@ thread, describe the task or invoke a skill directly.
 Add or edit skills once in [`.agents/skills/`](.agents/skills/). Git tracks
 `.claude/skills` as a relative symlink to that directory so each worktree
 uses its own branch's skills. Keep symlinks enabled when checking out the repo.
+
+## Design and review
+
+Use the [architecture principles](docs/architecture/principles.md) when building
+features. [Domain modeling](.agents/skills/domain-modeling/SKILL.md) covers booking
+rules and ownership. [Frontend architecture](.agents/skills/frontend-architecture/SKILL.md)
+covers how screens share state. [Frontend quality](.agents/skills/frontend-quality/SKILL.md)
+covers React behavior, accessibility and tests.
+
+In T3, [Harden](.agents/skills/harden/SKILL.md) reports findings without making
+edits. It requires both Astra 6.3 High and Opus 5.5 High. Ask separately for fixes.
+
+| Request | Reviewers | Coverage |
+| --- | --- | --- |
+| `harden plan` | 0 | Preview scope, goals and assignments |
+| `harden` | 6 | Frontend and backend each get a bug, architecture and code quality reviewer |
+| `harden deep` | 8 total | Also check permissions and data integrity, plus end-to-end test coverage |
+
+For example, “Harden this branch against the requirement that retrying a
+payment never changes the balance twice.” Use deep for changes that cross
+access boundaries or depend on several systems agreeing.
 
 ## Finish a thread
 
