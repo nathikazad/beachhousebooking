@@ -955,3 +955,38 @@ it("does not restore a late row behind a newly opened filter sheet", async () =>
   await userEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Filters" }));
 });
+
+it("returns from a Booking handoff to the filtered search and its selected event", async () => {
+  stubDialog();
+  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  vi.mocked(listTimeline).mockResolvedValue([event, { ...event, id: "other", stage: "lost" }]);
+  vi.mocked(listSearchContacts).mockResolvedValue(
+    [record.id, "other"].map((event_id) => ({
+      id: event_id,
+      event_id,
+      is_primary: true,
+      person: record.contacts[0].person,
+    })),
+  );
+  vi.mocked(getEvent).mockResolvedValue(record);
+  const list = <Workspace tab="events" />;
+  const view = render(list, { wrapper: EventsView });
+  await userEvent.type(screen.getByRole("searchbox"), "Sam");
+  await screen.findByText("2 matching events");
+  await userEvent.click(screen.getByRole("button", { name: "Filters" }));
+  await userEvent.click(screen.getByRole("button", { name: "New inquiry" }));
+  await userEvent.click(screen.getByRole("button", { name: "Show 1 event" }));
+  const row = screen.getByRole("link");
+  row.addEventListener("click", (event) => event.preventDefault());
+  await userEvent.click(row);
+  router.query.from = "events";
+  view.rerender(<EventPage />);
+  await userEvent.click(await screen.findByText("Prepare a hold in Booking"));
+  await screen.findByRole("link", { name: /Open Booking/ });
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  view.rerender(list);
+  expect(await screen.findByRole("link")).toBe(document.activeElement);
+  screen.getByDisplayValue("Sam");
+  screen.getByText("1 matching event");
+  screen.getByRole("button", { name: "Filters, 1 selected" });
+});
