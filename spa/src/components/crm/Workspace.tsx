@@ -1,6 +1,6 @@
+import { NoSearchMatches, useEventSearch } from "./events/EventSearch";
 import { EventsTimeline } from "./events/EventsTimeline";
-import { listTimeline } from "../../utils/lib/crm/timeline";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { TodayList } from "./follow-ups/TodayList";
 import { FiCamera, FiUser } from "react-icons/fi";
@@ -17,7 +17,6 @@ import {
 import { indiaDate, staffLabel } from "../../utils/lib/crm/workspace";
 import { useCrmSession } from "./session";
 import { SaveConfirmation } from "./intake/SaveConfirmation";
-import { useRead } from "./useRead";
 
 const paths = { today: "/crm", events: "/crm/events" };
 export function Workspace({ tab }: { tab: Destination }) {
@@ -94,18 +93,28 @@ function useIndiaDate() {
   return today;
 }
 function Events({ scroll }: { scroll: React.RefObject<HTMLDivElement> }) {
-  const { client, staff, listVersion } = useCrmSession();
+  const { staff } = useCrmSession();
   const today = useIndiaDate();
-  const load = useCallback(() => listTimeline(client, staff.id), [client, staff.id]);
-  const { result, reload } = useRead(load, listVersion);
+  const search = useEventSearch();
+  const narrowed = search.active;
+  const visible = search.events;
+  const count = visible?.length;
   return (
-    <EventsTimeline
-      scroll={scroll}
-      staffId={staff.id}
-      today={today}
-      events={result && "data" in result ? result.data : undefined}
-      failed={!!result && "failed" in result}
-      retry={reload}
-    />
+    <>
+      {search.controls}
+      <span className="sr-only" role="status">
+        {narrowed && count !== undefined && (count === 1 ? "1 matching event" : count + " matching events")}
+      </span>
+      <EventsTimeline
+        scroll={scroll}
+        staffId={staff.id}
+        today={today}
+        events={visible}
+        matchedNames={search.matchedNames}
+        empty={narrowed && search.allEvents?.length ? <NoSearchMatches clear={search.clear} /> : undefined}
+        failed={search.failed}
+        retry={search.retry}
+      />
+    </>
   );
 }
