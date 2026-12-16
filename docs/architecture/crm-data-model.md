@@ -64,10 +64,12 @@ unanswered question. Overnight details and verified booking coverage belong
 to the stable function ID, independent of the answer.
 
 The form and API use a complete `choices` value when supplied. Legacy creates
-omit it to preserve their retry hash. The owning save adds the choices inside
-its transaction after inserting the functions, skipping replays. Match venues
-use the same ordered names. Schedule notes stay on the function. Service notes
-belong to its choices and survive changes to individual answers.
+omit it to preserve their retry hash. Editing such a function in the new
+form can create a row with no selections and all answers unanswered. The owning
+save adds the choices after inserting the functions in the same transaction.
+Replays skip this step. Matching uses the same ordered names. Schedule notes
+stay on the function. Service notes belong to its choices and survive changes
+to individual answers.
 
 ## Planned tables and decisions
 
@@ -278,8 +280,10 @@ ineligible and cleared on subsequent removals. History keeps the function
 ID, name and revision. The private `change_function_with_choices` operation
 locks the event before saving choices into the same private Undo record.
 It reads that snapshot before restore consumes it. It writes choices back
-only if the actor, revision, ID and deadline checks succeed. A Booking reference is not a
-dependent choice and must never be removed by this command.
+only if the actor, revision, ID and deadline checks succeed. The original
+`change_function` signature routes through the same operation for older servers.
+`change_function_schedule` is internal to that operation. Preserve Booking
+references independently of any change to a function.
 
 The snapshot stores the composite row type of `crm_functions`. Keep
 per-function choices in child tables keyed by the function UUID. If changing

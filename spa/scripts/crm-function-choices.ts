@@ -6,7 +6,7 @@ import { changeFunction } from "../src/utils/lib/crm/functions.server";
 import { functionDraft, functionInput } from "../src/utils/lib/crm/functions";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { createEvent } from "../src/utils/lib/crm/events.server";
-import { functionChoices, type FunctionChoices } from "../src/utils/lib/crm/functionChoices";
+import { functionChoices, type FunctionChoices, VENUES } from "../src/utils/lib/crm/functionChoices";
 import { getEventWithHistory as getEvent } from "./crm-record";
 
 export async function testFunctionChoices(
@@ -97,6 +97,7 @@ export async function testFunctionChoices(
     estimate_paise: 30000000,
     next_promise: "Send stage layout",
     notes: "Reception inquiry",
+    progress_note: "Private update for staff",
     budget_paise: 14000000,
     request_id: randomUUID(),
     functions: [{ name: "Haldi", choices: sangeet }],
@@ -114,6 +115,11 @@ export async function testFunctionChoices(
   assert.equal(updated.estimate_paise, request.estimate_paise);
   assert.equal(updated.next_promise, request.next_promise);
   assert.equal(updated.notes, request.notes);
+  assert.deepEqual(
+    updated.history.filter((item) => item.kind === "progress_note").map((item) => item.details),
+    [{ body: append.progress_note }],
+  );
+  assert(!JSON.stringify(updated.functions).includes(append.progress_note));
   assert.deepEqual(updated.functions.slice(0, 3), record.functions);
   assert.deepEqual(functionChoices(updated.functions[3].choices), sangeet);
 
@@ -152,17 +158,18 @@ export async function testFunctionChoices(
   assert.deepEqual((await getEvent(reader.client, record.id))?.functions, edited.functions);
   const afterRace = await getEvent(reader.client, record.id);
   assert(afterRace);
+  const allVenues = { ...haldi, venues: [...VENUES] };
   const added = await changeFunction(writer.token, {
     action: "add",
     eventId: record.id,
     revision: afterRace.revision,
-    value: { name: "Dinner", choices: haldi },
+    value: { name: "Dinner", choices: allVenues },
   });
   const dinner = (await getEvent(reader.client, record.id))?.functions.at(-1);
   assert(dinner);
-  assert.deepEqual(functionChoices(dinner.choices), haldi);
+  assert.deepEqual(functionChoices(dinner.choices), allVenues);
   // Older clients can still edit the schedule without overwriting newer choices.
-  await changeFunction(writer.token, {
+  const scheduled = await changeFunction(writer.token, {
     action: "edit",
     eventId: record.id,
     revision: added,
@@ -180,5 +187,39 @@ export async function testFunctionChoices(
     ...dinner,
     notes: "Late start",
   });
+  // A gap in the middle must not shift a matched inquiry onto existing functions.
+  const next = await changeFunction(writer.token, {
+    ...target,
+    revision: scheduled,
+    action: "delete",
+  });
+  const beforeAppend = await getEvent(reader.client, record.id);
+  assert(beforeAppend);
+  const current = await checkInquiry(writer.token, request.contacts);
+  assert.deepEqual(current.events[0].functions.at(-1)?.venues, VENUES);
+  const afterGap = {
+    ...append,
+    request_id: randomUUID(),
+    progress_note: "After deletion",
+    functions: [
+      { name: "Dinner", choices: sangeet },
+      { name: "Dinner", choices: haldi },
+    ],
+    match: {
+      ...append.match,
+      snapshot: current.snapshot,
+      event: { ...append.match.event, revision: next },
+    },
+  };
+  assert.deepEqual(await saveInquiry(writer.token, afterGap), saved);
+  const final = await getEvent(reader.client, record.id);
+  assert(final);
+  assert.deepEqual(final.functions.slice(0, -2), beforeAppend.functions);
+  assert.deepEqual(
+    final.functions.slice(-2).map((item) => functionChoices(item.choices)),
+    [sangeet, haldi],
+  );
+  assert.equal(final.estimate_paise, request.estimate_paise);
+  assert.equal(final.notes, request.notes);
   console.log("Function choices, matching, notes, replay, access, Undo and competing edits passed");
 }

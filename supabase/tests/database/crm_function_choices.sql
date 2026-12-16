@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(18);
 
 select set_config('request.jwt.claims', jsonb_build_object('sub',
   (select auth_user_id from public.crm_staff order by id limit 1))::text,true);
@@ -34,7 +34,7 @@ select is(crm_private.function_venue_names(id),'["Blue House","Annex"]'::jsonb,'
   from public.crm_functions where position=1;
 select is(crm_private.function_venue_names(id),'[]'::jsonb,'No selection')
   from public.crm_functions where position=2;
-select throws_ok($$select crm_private.write_function_choices(gen_random_uuid(),function_id,to_jsonb(c)-'function_id')
+select throws_ok($$select crm_private.write_function_choices(pg_temp.save_choices('[]'),function_id,to_jsonb(c)-'function_id')
   from public.crm_function_choices c$$,'CR003',null,'Reject cross-event assignment');
 select throws_ok($$select crm_private.write_function_choices((select id from inquiry),function_id,
   to_jsonb(c)-'function_id'-'service_notes') from public.crm_function_choices c$$,'22023',null,'Reject partial replacement');
@@ -44,6 +44,17 @@ select throws_ok($$select crm_private.change_function_with_choices(event_id,1,'e
   from public.crm_function_choices c join public.crm_functions f on f.id=c.function_id$$,
   '23514',null,'Bad choice rolls back an edit');
 select is((select revision from public.crm_events),1,'Revision rolled back with the choice');
+-- A storage-only column must not become part of the wire value or the Undo snapshot.
+alter table public.crm_function_choices add column audit_stamp timestamptz;
+create temp table before_delete as select * from public.crm_function_choices;
+select throws_ok($$select crm_private.write_function_choices((select id from inquiry),function_id,to_jsonb(c))
+  from before_delete c$$,'22023',null,'Reject storage-only fields and client IDs');
+select is(crm_private.change_function((select id from inquiry),1,'delete',function_id,null),2,
+  'An older server can delete a function') from before_delete;
+select is(crm_private.change_function((select id from inquiry),2,'restore',function_id,null),3,
+  'An older server can undo the deletion') from before_delete;
+select results_eq('select * from public.crm_function_choices','select * from before_delete',
+  'Original signature restores the function choices, including notes');
 set local role authenticated;
 select is((select count(*) from public.crm_function_choices where kitchen='no' and valet is null
   and beach_setup='unsure'),1::bigint,'Staff can distinguish no, unanswered and unsure');

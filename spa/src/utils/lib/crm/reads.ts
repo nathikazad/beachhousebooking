@@ -54,7 +54,8 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     .from("crm_events")
     .select(
       `
-    *, owner:crm_staff!owner_staff_id(display_name), contacts:crm_event_contacts(*,person:crm_people(*)), functions:crm_functions(*,choices:crm_function_choices(*)),
+    *, owner:crm_staff!owner_staff_id(display_name), contacts:crm_event_contacts(*,person:crm_people(*)),
+    functions:crm_functions(*,choices:crm_function_choices(function_id,venues,dj,kitchen,valet,beach_setup,stay_requested,service_notes)),
     follow_ups:crm_follow_ups(*,assignee:crm_staff!assignee_staff_id(display_name))
   `,
     )
