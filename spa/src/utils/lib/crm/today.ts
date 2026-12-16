@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import moment from "moment-timezone";
+import { OPEN_STAGES } from "./contracts";
 import { getCurrentStaff } from "./reads";
 import type { CrmRows } from "./database.types";
 
@@ -16,11 +17,11 @@ export type Reminder = Pick<CrmRows["crm_follow_ups"], "id" | "event_id" | "acti
 
 // Keep the exact recipient association even when the event has several people
 // sharing a phone. The open-stage join filters the parent reminder as well.
-export async function listReminders(client: SupabaseClient, staffId: string, day: string | Date) {
-  const now = typeof day === "string" ? india(day).toDate() : day;
-  const rows: Reminder[] = [];
+export async function listReminders(client: SupabaseClient, staffId: string, now: Date) {
+  const rows = new Map<string, Reminder>();
+  let cursor: Reminder | undefined;
   for (;;) {
-    const { data, error, count } = await client
+    const query = client
       .from("crm_follow_ups")
       .select(
         `
@@ -32,17 +33,21 @@ export async function listReminders(client: SupabaseClient, staffId: string, day
       )
       .eq("assignee_staff_id", staffId)
       .is("completed_at", null)
-      .in("event.stage", ["new_inquiry", "quote_sent"])
+      .in("event.stage", OPEN_STAGES)
       .lt("due_at", new Date(dayEnd(now)).toISOString())
       .order("due_at")
       .order("id")
       .order("position", { referencedTable: "event.functions" })
-      .range(rows.length, rows.length + 499)
-      .returns<Reminder[]>();
+      .limit(500);
+    // Page by the stable (time, UUID) pair. Finishing a task on an earlier
+    // page must not move the first unseen item behind an offset.
+    if (cursor) query.or(`due_at.gt.${cursor.due_at},and(due_at.eq.${cursor.due_at},id.gt.${cursor.id})`);
+    const { data, error, count } = await query.returns<Reminder[]>();
     if (error) throw error;
-    if (count !== null && !data.length && count > rows.length) throw new Error("Incomplete Today list");
-    rows.push(...data);
-    if (count === null ? data.length < 500 : rows.length >= count) return rows;
+    if (count && !data.length) throw new Error("Incomplete Today list");
+    for (const row of data) rows.set(row.id, row);
+    if (count === null ? data.length < 500 : data.length >= count) return Array.from(rows.values());
+    cursor = data[data.length - 1];
   }
 }
 
@@ -70,17 +75,4 @@ export function groupToday(items: Reminder[], now: Date) {
     }
   }
   return { overdue, today, wakeAt };
-}
-
-export function groupReminders(items: Reminder[], today: string | Date) {
-  const groups = groupToday(items, typeof today === "string" ? india(today).toDate() : today);
-  return sections(groups);
-}
-
-export function sections(groups: ReturnType<typeof groupToday>) {
-  return {
-    Overdue: groups.overdue,
-    "Follow up today": groups.today.filter((item) => item.action !== "visit"),
-    "Site visit": groups.today.filter((item) => item.action === "visit"),
-  };
 }

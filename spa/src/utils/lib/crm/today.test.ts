@@ -74,19 +74,22 @@ it("continues past a smaller REST cap with stable order and a strict midnight bo
       fetch: async (input) => {
         const url = new URL(String(input));
         requests.push(url);
-        const offset = Number(url.searchParams.get("offset"));
-        const data = Array.from({ length: Math.min(3 - offset, 2) }, (_, i) => ({ id: String(offset + i) }));
+        const offset = url.searchParams.has("or") ? 2 : 0;
+        const data = Array.from({ length: Math.min(3 - offset, 2) }, (_, i) => ({
+          id: String(offset + i),
+          due_at: midnight.toISOString(),
+        }));
         return new Response(JSON.stringify(data), {
           headers: {
             "Content-Type": "application/json",
-            "Content-Range": offset + "-" + (offset + data.length - 1) + "/3",
+            "Content-Range": "0-" + (data.length - 1) + "/" + (3 - offset),
           },
         });
       },
     },
   });
   expect((await listToday(client, "staff", midnight)).map((item) => item.id)).toEqual(["0", "1", "2"]);
-  expect(requests.map((r) => r.searchParams.get("offset"))).toEqual(["0", "2"]);
+  expect(requests[1].searchParams.get("or")).toContain("id.gt.1");
   expect(requests[0].searchParams.get("order")).toBe("due_at.asc,id.asc");
   expect(requests[0].searchParams.get("due_at")).toBe("lt.2026-12-18T18:30:00.000Z");
 });

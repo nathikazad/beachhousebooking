@@ -64,12 +64,13 @@ export async function testFollowUps(
   );
   const [recipient] = await mine(b);
   assert.equal(recipient.id, quote.id);
+  assert.equal(recipient.event.revision, afterAdd.revision);
   assert.equal(recipient.recipient.person.full_name, initial.contacts[1].person.full_name);
   assert.equal(recipient.event.functions[0].name, "Haldi");
   const edit = {
     ...add,
     request_id: randomUUID(),
-    revision: 2,
+    revision: recipient.event.revision,
     operation: "edit",
     work_id: quote.id,
     item: { ...item, assignee_staff_id: bride, due_at: "2026-12-18T15:00+05:30" },
@@ -136,6 +137,10 @@ export async function testFollowUps(
   const tomorrow = new Date(+start + 86400000);
   assert.equal((await mine(b, tomorrow)).length, 1);
   // Stage transitions belong to other features. Exercise their SQL contract.
+  await assert.rejects(db.query("update crm_events set stage='lost' where id=$1", [event_id]), {
+    code: "42501",
+  });
+  assert.equal((await mine(b, tomorrow)).length, 1);
   await db.query("begin");
   try {
     await db.query("select set_config('request.jwt.claims',$1,true)", [
@@ -171,8 +176,95 @@ export async function testFollowUps(
     const reopened = await mine(b, tomorrow);
     assert.equal(reopened.length, 1);
     assert.notEqual(reopened[0].id, closed.follow_ups[2].id);
-  } finally {
+    const work_id = reopened[0].id;
+    let revision = reopened[0].event.revision;
+    const amend = (replacement: typeof item) =>
+      changeFollowUp(a.token, {
+        ...edit,
+        work_id,
+        revision,
+        item: replacement,
+        request_id: randomUUID(),
+      });
+    assert.deepEqual(await amend(item), { revision });
+    const reassigned = { ...item, assignee_staff_id: bride };
+    assert.deepEqual(await amend(reassigned), { revision: ++revision });
+    assert.deepEqual(await amend({ ...reassigned, note: "Revised" }), { revision: ++revision });
+    const amended = await reload();
+    assert.deepEqual(
+      amended.history.slice(-2).map((row) => row.kind),
+      ["follow_up_assigned", "follow_up_edited"],
+    );
+    assert.deepEqual(await mine(b, tomorrow), []);
+    assert.equal((await mine(a, tomorrow))[0].id, work_id);
+
+    await db.query("begin");
+    await db.query("select set_config('request.jwt.claims',$1,true)", [
+      JSON.stringify({ sub: b.staff.auth_user_id }),
+    ]);
+    await db.query("update crm_events set stage='converted',updated_by=$2,revision=revision+1 where id=$1", [
+      event_id,
+      planner,
+    ]);
+    await db.query("commit");
+    assert.deepEqual(await mine(a, tomorrow), []);
+    const converted = await reload();
+    assert.equal(converted.history.at(-1)?.actor_staff_id, planner);
+    assert.equal(converted.follow_ups.find((row) => row.id === work_id)?.completed_by, planner);
+    assert.equal(converted.follow_ups.find((row) => row.id === work_id)?.closed_by_event, true);
+  } catch (error) {
     await db.query("rollback");
+    throw error;
   }
-  console.log("Today, reassignment, replay, concurrent edits, replacement, closure and reopening passed");
+
+  // Contend on distinct tasks as two different staff. The event revision
+  // serializes even sibling changes, so the losing draft must be reconciled.
+  for (const operation of ["edit", "complete"]) {
+    const saved = await createEvent(a.token, { ...input, request_id: randomUUID() });
+    const record = await getEvent(a.client, saved.event_id);
+    assert(record);
+    const [first, second] = record.follow_ups;
+    const one = {
+      ...finish,
+      request_id: randomUUID(),
+      event_id: record.id,
+      revision: record.revision,
+      work_id: first.id,
+    };
+    const two = {
+      ...one,
+      request_id: randomUUID(),
+      operation,
+      work_id: second.id,
+      item: operation === "edit" ? { ...item, recipient_contact_id: second.recipient_contact_id } : null,
+    };
+    assert.deepEqual(
+      await raceWrites(
+        a.staff.auth_user_id,
+        sql,
+        [JSON.stringify(one)],
+        [JSON.stringify(two)],
+        sql,
+        b.staff.auth_user_id,
+      ),
+      [2, "CR003"],
+    );
+    const result = await getEvent(b.client, record.id);
+    assert(result);
+    assert.equal(result.follow_ups[0].completed_by, bride);
+    assert.deepEqual(
+      result.follow_ups.filter((task) => !task.completed_at),
+      [second],
+    );
+  }
+  const busy = await createEvent(a.token, {
+    ...input,
+    request_id: randomUUID(),
+    follow_ups: Array.from({ length: 501 }, () => input.follow_ups[0]),
+  });
+  const tasks = (await listToday(a.client, bride, start)).filter((task) => task.event_id === busy.event_id);
+  assert.equal(new Set(tasks.map((task) => task.id)).size, 501);
+  console.log(
+    "Today paging, reassignment, replay, two-rep races, replacement, both closures and reopening passed",
+  );
 }

@@ -27,6 +27,8 @@ it("allows only POST and requires a bearer before running the change", async () 
 });
 
 it.each([
+  ["CR002", 409, "changed_retry"],
+  ["auth_unavailable", 503, "retry"],
   ["CR003", 409, "stale"],
   ["CR001", 409, "needs_follow_up"],
   ["42501", 403, "denied"],

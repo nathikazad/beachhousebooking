@@ -30,7 +30,6 @@ export type Summary = {
   contacts: Person[];
   functions: FunctionSummary[];
 };
-export { listReminders, groupReminders, type Reminder } from "./today";
 
 // Fetch smaller pages than the PostgREST cap. Apply the date sort only
 // once all pages have arrived, so the first wedding cannot be hidden by UUID.

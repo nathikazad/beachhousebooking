@@ -11,9 +11,11 @@ import {
   findPeopleByPhone,
   getEvent,
 } from "../src/utils/lib/crm/reads";
-import { createEvent, editNotes, completeFollowUp } from "../src/utils/lib/crm/events.server";
+import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
+import { createEvent, editNotes } from "../src/utils/lib/crm/events.server";
 import { CreateEvent, parseEvent } from "../src/utils/lib/crm/contracts";
-import { listEvents, listReminders } from "../src/utils/lib/crm/workspace";
+import { listReminders } from "../src/utils/lib/crm/today";
+import { listEvents } from "../src/utils/lib/crm/workspace";
 import { localPassword, staffFixtures } from "./crm-fixtures";
 
 const browser = () =>
@@ -30,14 +32,23 @@ export async function login(phone: string) {
 
 // Hold the first transaction open until Postgres confirms the second is blocked.
 // This distinguishes a real race from two calls that happened to run in order.
-export async function race(subject: string, sql: string, first: unknown[], second: unknown[], secondSql = sql) {
+export async function race(
+  subject: string,
+  sql: string,
+  first: unknown[],
+  second: unknown[],
+  secondSql = sql,
+  secondSubject = subject,
+) {
   const [a, b] = [0, 1].map(() => new Client({ connectionString: process.env.DATABASE_URL }));
   try {
     for (const db of [b, a]) {
       await db.connect();
       await db.query("begin");
       await db.query("set local statement_timeout='8s'");
-      await db.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: subject })]);
+      await db.query("select set_config('request.jwt.claims',$1,true)", [
+        JSON.stringify({ sub: db === b ? secondSubject : subject }),
+      ]);
     }
     const pid = (await b.query("select pg_backend_pid() as pid")).rows[0].pid;
     const one = await a.query(sql, first);
@@ -125,18 +136,21 @@ export async function integration(db: Client) {
     assert.equal(events[0].owner.display_name, a.staff.display_name);
     assert.equal(events[0].functions[0].event_date, "2027-02-12");
   }
-  assert.deepEqual(await listReminders(a.client, a.staff.id, "2026-12-17"), []);
-  const today = await listReminders(a.client, a.staff.id, "2026-12-18");
+  assert.deepEqual(await listReminders(a.client, a.staff.id, new Date("2026-12-17T00:00:00+05:30")), []);
+  const today = await listReminders(a.client, a.staff.id, new Date("2026-12-18T00:00:00+05:30"));
   assert.equal(today[0].recipient.person.full_name, "Demo Bride");
   assert.equal(today[0].event.functions.length, 2);
   assert.deepEqual(await listEvents(outsider.client), []);
-  assert.deepEqual(await listReminders(outsider.client, a.staff.id, "2026-12-19"), []);
+  assert.deepEqual(
+    await listReminders(outsider.client, a.staff.id, new Date("2026-12-19T00:00:00+05:30")),
+    [],
+  );
   await assert.rejects(listEvents(browser()), { code: "42501" });
   await assert.rejects(editNotes("", id, 1, "Denied"), { code: "42501" });
   await assert.rejects(editNotes(outsider.token, id, 1, "Denied"), { code: "42501" });
   const record = await getEvent(b.client, id);
   assert(record);
-  assert.equal(record.owner.display_name,a.staff.display_name);
+  assert.equal(record.owner.display_name, a.staff.display_name);
   assert.equal(record.contacts.length, 2);
   assert(record.contacts[0].is_primary);
   assert.equal(record.functions[0].start_time, "18:30:00");
@@ -169,8 +183,17 @@ export async function integration(db: Client) {
   await assert.rejects(editNotes(a.token, id, 1, "Stale"), { code: "CR003" });
   assert.equal(await editNotes(a.token, id, 2, "Checked"), 3);
   await assert.rejects(editNotes(b.token, id, 3, undefined as unknown as string), { code: "invalid_input" });
-  const completed = await completeFollowUp(b.token, id, record.follow_ups[0].id, null);
-  assert.deepEqual(completed, { next_id: null, revision: 4 });
+  const complete = (work_id: string, revision: number) =>
+    changeFollowUp(b.token, {
+      event_id: id,
+      work_id,
+      revision,
+      operation: "complete",
+      item: null,
+      request_id: randomUUID(),
+    });
+  const completed = await complete(record.follow_ups[0].id, 3);
+  assert.deepEqual(completed, { revision: 4 });
   const updated = await getEvent(a.client, id);
   assert(updated);
   assert.equal(updated.notes, "Checked");
@@ -192,7 +215,7 @@ export async function integration(db: Client) {
   assert.equal(updated.updated_by, b.staff.id);
   assert.equal(updated.follow_ups[0].completed_by, b.staff.id);
   assert.deepEqual(updated.follow_ups[1], record.follow_ups[1]);
-  await assert.rejects(completeFollowUp(b.token, id, record.follow_ups[1].id), { code: "CR001" });
+  await assert.rejects(complete(record.follow_ups[1].id, 5), { code: "CR001" });
   console.log("Auth, REST access, retry, cross-owner edits and reload passed");
 
   const reuse = (person: string) => ({
@@ -208,7 +231,10 @@ export async function integration(db: Client) {
   assert.equal(shared?.contacts[0].relationship, "Planner");
   assert.equal((await findPeopleByPhone(b.client, "9876543210")).length, 2);
 
-  const other = await createEvent(b.token, { ...reuse(record.contacts[0].person_id), owner_staff_id: b.staff.id });
+  const other = await createEvent(b.token, {
+    ...reuse(record.contacts[0].person_id),
+    owner_staff_id: b.staff.id,
+  });
   assert.equal(await editNotes(a.token, other.event_id, 1, "Confirmed"), 2);
   const reopened = await getEvent(b.client, other.event_id);
   assert.equal(reopened?.owner_staff_id, b.staff.id);

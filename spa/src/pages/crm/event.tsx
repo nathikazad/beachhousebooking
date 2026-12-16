@@ -52,6 +52,7 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
   const { client, staff, recheck } = useCrmSession();
   const [record, setRecord] = useState(initial);
   const [draft, setDraft] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -79,12 +80,23 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
     };
   }, [dirty, pending, mayLeave, router]);
   async function refreshSteps() {
-    const latest = await getEvent(client, record.id);
-    if (!latest) {
-      void recheck();
-      throw Error("Event unavailable");
+    setRefreshing(true);
+    try {
+      const latest = await getEvent(client, record.id);
+      if (!latest) throw Object.assign(Error("Event unavailable"), { code: "42501" });
+      setRecord((current) => (current.revision > latest.revision ? current : latest));
+    } catch (error) {
+      if (
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        ["42501", "PGRST301", "PGRST303"].includes(String(error.code))
+      )
+        void recheck();
+      throw error;
+    } finally {
+      setRefreshing(false);
     }
-    setRecord((current) => (current.revision > latest.revision ? current : latest));
   }
   async function save() {
     if (pending || draft === null) return;
@@ -143,13 +155,14 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
     >
       <SavedEventSummary
         event={record}
-        nextSteps={draft === null ? <NextSteps event={record} onChanged={refreshSteps} /> : undefined}
+        nextSteps={<NextSteps event={record} disabled={draft !== null} onChanged={refreshSteps} />}
       />
       <ReviewSection
         title="Event notes"
         action={
           draft === null ? (
             <TextAction
+              disabled={refreshing}
               onClick={() => {
                 setDraft(record.notes ?? "");
                 setSaved(false);

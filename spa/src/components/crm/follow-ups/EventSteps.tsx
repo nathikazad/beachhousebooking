@@ -1,20 +1,23 @@
 import React, { useState } from "react";
 import { ReviewSection, TextAction } from "../ui";
 import { type EventRecord } from "../../../utils/lib/crm/reads";
+import { isOpenStage } from "../../../utils/lib/crm/contracts";
 import { india } from "../../../utils/lib/crm/today";
 import { repLabels } from "../../../utils/lib/crm/labels";
 import { actionName, type Session } from "./model";
 import { Editor } from "./Editor";
 import s from "./work.module.css";
 
-export type StepsProps = { event: EventRecord; onChanged: () => void | Promise<void> };
+export type StepsProps = { event: EventRecord; disabled?: boolean; onChanged: () => void | Promise<void> };
 export function EventSteps(props: StepsProps & { session: Session }) {
   return <Steps key={props.session.staff.id + props.event.id} {...props} />;
 }
-function Steps({ event, session, onChanged }: StepsProps & { session: Session }) {
+function Steps({ event, session, onChanged, disabled }: StepsProps & { session: Session }) {
   const [editing, setEditing] = useState<{ workId?: string; revision: number }>();
   const [refresh, setRefresh] = useState<"ready" | "loading" | "failed">("ready");
-  async function refreshSaved() {
+  const [saved, setSaved] = useState(false);
+  async function refreshSteps(afterSave: boolean) {
+    setSaved(afterSave);
     setEditing(undefined);
     setRefresh("loading");
     try {
@@ -33,21 +36,24 @@ function Steps({ event, session, onChanged }: StepsProps & { session: Session })
     return (
       <ReviewSection title="Next steps">
         {refresh === "loading" ? (
-          <p role="status">Saved. Refreshing next steps…</p>
+          <p role="status">{saved && "Saved. "}Refreshing next steps…</p>
         ) : (
           <>
-            <p role="alert">Saved, but couldn’t refresh the event.</p>
-            <TextAction onClick={refreshSaved}>Retry refresh</TextAction>
+            <p role="alert">
+              {saved ? "Saved, but couldn’t refresh the event." : "Couldn’t refresh the event."}
+            </p>
+            <TextAction onClick={() => refreshSteps(saved)}>Retry refresh</TextAction>
           </>
         )}
       </ReviewSection>
     );
-  const open = ["new_inquiry", "quote_sent"].includes(event.stage);
+  const open = isOpenStage(event.stage);
   return (
     <ReviewSection
       title="Next steps"
       action={
-        open && (
+        open &&
+        !disabled && (
           <TextAction onClick={() => setEditing({ revision: event.revision })}>Add follow-up</TextAction>
         )
       }
@@ -63,13 +69,14 @@ function Steps({ event, session, onChanged }: StepsProps & { session: Session })
               <button
                 key={work.id}
                 type="button"
+                disabled={disabled}
                 className={s.row}
                 aria-haspopup="dialog"
                 onClick={() => setEditing({ workId: work.id, revision: event.revision })}
               >
                 <span className={s.summary}>
                   <strong>{actionName(work.action)}</strong>
-                  <span className={s.edit}>Edit</span>
+                  {!disabled && <span className={s.edit}>Edit</span>}
                   <small>
                     {contact?.person.full_name} · {label(work.assignee_staff_id)}
                     <br />
@@ -88,7 +95,8 @@ function Steps({ event, session, onChanged }: StepsProps & { session: Session })
           session={session}
           eventId={event.id}
           onDismiss={() => setEditing(undefined)}
-          onSaved={refreshSaved}
+          onSaved={() => refreshSteps(true)}
+          onStale={() => refreshSteps(false)}
         />
       )}
     </ReviewSection>

@@ -1,13 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Avatar, Button } from "../ui";
-import {
-  dayEnd,
-  groupToday,
-  sections as splitSections,
-  india,
-  listToday,
-  type Reminder,
-} from "../../../utils/lib/crm/today";
+import { dayEnd, groupToday, india, listToday, type Reminder } from "../../../utils/lib/crm/today";
 import { Editor } from "./Editor";
 import { actionName, context, type Session } from "./model";
 import s from "./work.module.css";
@@ -79,7 +72,6 @@ function useToday({ client, staff, recheck, listVersion }: Session) {
     failed,
     loaded: !!items,
     reload: () => {
-      setItems(undefined);
       setFailed(false);
       setVersion((v) => v + 1);
     },
@@ -92,11 +84,14 @@ export function TodayList({ session }: { session: Session }) {
 function Day({ session }: { session: Session }) {
   const { groups, now, loaded, failed, reload } = useToday(session);
   const [selected, setSelected] = useState<Reminder>();
-  const sections = Object.entries(splitSections(groups)).map(([title, rows]) => ({
-    title,
-    rows,
-    urgent: title === "Overdue",
-  }));
+  const sections = [
+    { title: "Overdue", rows: groups.overdue, urgent: true },
+    { title: "Follow up today", rows: groups.today, urgent: false },
+  ];
+  function refreshSelection() {
+    setSelected(undefined);
+    reload();
+  }
   return (
     <>
       <p className={s.date}>{india(now).format("dddd, D MMMM")}</p>
@@ -167,10 +162,8 @@ function Day({ session }: { session: Session }) {
           workId={selected.id}
           revision={selected.event.revision}
           onDismiss={() => setSelected(undefined)}
-          onSaved={() => {
-            setSelected(undefined);
-            reload();
-          }}
+          onSaved={refreshSelection}
+          onStale={refreshSelection}
         />
       )}
     </>

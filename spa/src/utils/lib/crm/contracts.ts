@@ -16,7 +16,9 @@ import {
 
 export const CHANNELS = ["call", "whatsapp", "walk_in", "other"] as const;
 export const ACTIONS = ["call", "send_quote", "visit", "other"] as const;
-export const STAGES = ["new_inquiry", "quote_sent", "lost", "converted"] as const;
+export const OPEN_STAGES = ["new_inquiry", "quote_sent"] as const;
+export const STAGES = [...OPEN_STAGES, "lost", "converted"] as const;
+export const isOpenStage = (stage: string) => OPEN_STAGES.some((value) => value === stage);
 
 export class CrmInputError extends Error {
   readonly code = "invalid_input";
