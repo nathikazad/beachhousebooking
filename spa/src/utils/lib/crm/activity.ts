@@ -1,3 +1,5 @@
+import { LOSS_TITLES } from "./outcomes";
+import { GST_LABELS, type Gst } from "./quotes";
 import moment from "moment-timezone";
 import { actionLabel, stageLabel } from "./labels";
 import type { EventRecord } from "./reads";
@@ -189,14 +191,16 @@ export function presentActivity(
         );
       }
       case "quote_sent":
+      case "no_response":
+      case "inquiry_declined":
       case "quote_declined": {
         const amount =
           typeof d.amount_paise === "number" && Number.isSafeInteger(d.amount_paise)
             ? money.format(d.amount_paise / 100)
             : "";
         return change(
-          row.kind === "quote_sent" ? "Quote sent" : "Quote declined",
-          join(actor, amount, text(d.terms), decision),
+          row.kind === "quote_sent" ? "Quote sent" : LOSS_TITLES[row.kind],
+          join(actor, amount, text(GST_LABELS[text(d.gst) as Gst]), text(d.terms), decision),
         );
       }
       case "stage_changed":
