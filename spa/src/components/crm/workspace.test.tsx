@@ -67,6 +67,8 @@ const record = {
   ],
   owner_staff_id: "first",
   budget_paise: 0,
+  estimate_paise: null,
+  next_promise: null,
   received_on: "2026-12-17",
   channel: "call",
   owner: { display_name: "Thejas" },
@@ -140,6 +142,8 @@ it("checks approval on empty, refreshes on return and shows undated events and o
   session.listVersion++;
   rerender(<Workspace tab="events" />);
   await screen.findByText("Date pending");
+  expect(screen.getByText("No quote yet")).toBeTruthy();
+  expect(screen.queryByText(/₹/)).toBeNull();
   await userEvent.click(screen.getByLabelText("Add event"));
   await userEvent.click(screen.getByText("Scan a paper form"));
   await screen.findByText(/Keep both sides/);
@@ -300,6 +304,97 @@ it("moves completed days into Past across midnight in India without another list
   expect(listTimeline).toHaveBeenCalledOnce();
 });
 
+it("refreshes saved pricing in place, recovering a failed read without repeating the write", async () => {
+  stubDialog();
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(record)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ ...record, estimate_paise: 12500000, revision: 2 });
+  const post = vi.fn().mockResolvedValueOnce(Response.json({ revision: 2 }));
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  await userEvent.click(await screen.findByLabelText("Edit budget and quote"));
+  await userEvent.type(screen.getByLabelText("Quoted amount (₹)"), "125000");
+  await userEvent.click(screen.getByText("Done"));
+  const reload = await screen.findByText("Try again");
+  const trigger = screen.getByLabelText("Edit budget and quote");
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
+  await userEvent.click(trigger);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await userEvent.click(reload);
+  expect(await screen.findAllByText("₹1,25,000")).toHaveLength(2);
+  expect(document.activeElement).toBe(trigger);
+  expect(post).toHaveBeenCalledOnce();
+  expect(router.replace).not.toHaveBeenCalled();
+});
+
+it("refreshes estimates on verified return without replacing an open draft", async () => {
+  stubDialog();
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(record)
+    .mockResolvedValueOnce({ ...record, revision: 2, estimate_paise: 105 })
+    .mockResolvedValueOnce({ ...record, revision: 3, estimate_paise: 500 });
+  const view = render(<EventPage />);
+  await screen.findByText("No quote yet");
+  session.listVersion++;
+  view.rerender(<EventPage />);
+  expect(await screen.findAllByText("₹1.05")).toHaveLength(2);
+  await userEvent.click(screen.getByLabelText("Edit budget and quote"));
+  const input = screen.getByLabelText("Quoted amount (₹)");
+  await userEvent.clear(input);
+  await userEvent.type(input, "20");
+  session.listVersion++;
+  view.rerender(<EventPage />);
+  expect(screen.getByDisplayValue("20")).toBe(input);
+  expect(getEvent).toHaveBeenCalledTimes(2);
+  await userEvent.click(screen.getByText("Cancel"));
+  expect(await screen.findAllByText("₹5")).toHaveLength(2);
+});
+
+it("bounds a stalled details refresh and allows retry", async () => {
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(record)
+    .mockImplementationOnce(
+      (_, __, signal) =>
+        new Promise((_, reject) => signal!.addEventListener("abort", () => reject(Error("timeout")))),
+    )
+    .mockResolvedValueOnce({ ...record, revision: 2, estimate_paise: 100 });
+  const view = render(<EventPage />);
+  await screen.findByText("No quote yet");
+  vi.useFakeTimers();
+  session.listVersion++;
+  view.rerender(<EventPage />);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30000);
+  });
+  vi.useRealTimers();
+  await userEvent.click(screen.getByText("Try again"));
+  expect(await screen.findAllByText("₹1")).toHaveLength(2);
+});
+
+it("saves pricing against the refreshed follow-up revision without sending notes", async () => {
+  const post = await editFollowUp();
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(afterFollowUp)
+    .mockResolvedValueOnce({ ...afterFollowUp, estimate_paise: 105, revision: 4 });
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await screen.findByText("Call after lunch");
+  await userEvent.click(screen.getByLabelText("Edit budget and quote"));
+  await userEvent.type(screen.getByLabelText("Quoted amount (₹)"), "1.05");
+  post.mockResolvedValueOnce(Response.json({ revision: 4 }));
+  await userEvent.click(screen.getByText("Done"));
+  expect(await screen.findAllByText("₹1.05")).toHaveLength(2);
+  expect(JSON.parse(post.mock.calls[1][1].body)).toEqual({
+    eventId: record.id,
+    revision: afterFollowUp.revision,
+    estimate_paise: 105,
+    budget_paise: 0,
+    next_promise: null,
+  });
+  expect(screen.getByText(afterFollowUp.notes)).toBeTruthy();
+  expect(screen.getByText("Call after lunch")).toBeTruthy();
+});
+
 async function editReception() {
   await userEvent.click(await screen.findByLabelText("Edit Reception, function 1"));
   const guests = screen.getByLabelText("Guests");
@@ -385,6 +480,8 @@ it("retries only a failed read and preserves Undo across saved details refreshes
   };
   const initial = {
     ...record,
+    estimate_paise: 19500005,
+    next_promise: "Call on Friday",
     functions: [{ ...record.functions[0], event_date: "2027-02-14", position: 1 }, haldi],
   };
   vi.mocked(getEvent)
@@ -405,6 +502,7 @@ it("retries only a failed read and preserves Undo across saved details refreshes
   await userEvent.click(screen.getByText("Reload event"));
   await screen.findByText("Reception · 14 Feb 2027");
   expect(screen.queryByText("Haldi")).toBeNull();
+  expect(screen.getAllByText("₹1,95,000.05")).toHaveLength(2);
   expect(post).toHaveBeenCalledOnce();
   await userEvent.click(screen.getByText("Undo"));
   await screen.findByText("Haldi · 12–14 Feb 2027");
@@ -416,4 +514,15 @@ it("retries only a failed read and preserves Undo across saved details refreshes
     revision: 2,
   });
   expect(post).toHaveBeenCalledTimes(2);
+  expect(screen.getAllByText("₹1,95,000.05")).toHaveLength(2);
+  expect(screen.getByText("Call on Friday")).toBeTruthy();
+  await userEvent.click(screen.getByLabelText("Edit budget and quote"));
+  await userEvent.clear(screen.getByLabelText("Quoted amount (₹)"));
+  await userEvent.type(screen.getByLabelText("Quoted amount (₹)"), "0");
+  post.mockResolvedValueOnce(Response.json({ revision: 4 }));
+  vi.mocked(getEvent).mockResolvedValueOnce({ ...initial, revision: 4, estimate_paise: 0 });
+  await userEvent.click(screen.getByText("Done"));
+  await waitFor(() => expect(screen.getAllByText("₹0")).toHaveLength(3));
+  expect(JSON.parse(post.mock.calls[2][1].body)).toMatchObject({ revision: 3, estimate_paise: 0 });
+  expect(screen.getByLabelText("Edit Haldi, function 1")).toBeTruthy();
 });
