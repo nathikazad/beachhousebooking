@@ -1,4 +1,6 @@
 // Runs only against an isolated disposable Compose stack owned by this invocation.
+import assert from "node:assert/strict";
+import { prepareDemo } from "./worktree-dev.mjs";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, existsSync, lstatSync } from "node:fs";
 import { resolve } from "node:path";
@@ -22,6 +24,17 @@ try {
     env: { HOME: process.env.HOME, PATH: process.env.PATH, ...env },
     stdio: "inherit",
   });
+  if (action === "test") {
+    // Run last so the optional examples never change the baseline fixtures.
+    const preview = () => prepareDemo({ HOME: process.env.HOME, PATH: process.env.PATH, DATABASE_URL: env.DATABASE_URL }, checkoutId(root));
+    const first = preview();
+    const rows = JSON.parse(first);
+    assert(new Set(rows.map(row => row.eventId)).size >= 2);
+    assert.equal(new Set(rows.map(row => row.contactId)).size, rows.length);
+    assert.equal(new Set(rows.map(row => row.personId)).size, rows.length);
+    assert(first === preview(), "Demo identities or messages changed on repeat launch");
+    console.log("Local CRM demo seed and repeat launch preserved separate participants");
+  }
 } finally {
   if (existsSync(db.state)) db.archive();
   rmSync(root, { recursive: true });
