@@ -1,6 +1,6 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { QueryExecutor, withTransaction } from "../helper";
-import { parseCompletion, parseEvent, parseNotes, SaveResult } from "./contracts";
+import { type CreateEvent, parseCompletion, parseEvent, parseNotes, SaveResult } from "./contracts";
 
 type Failure =
   | { kind: "invalid"; path?: string }
@@ -68,10 +68,24 @@ async function asStaff<T>(token: string, operation: (db: QueryExecutor) => Promi
   });
 }
 
+// The owning save has already appended its functions and still holds the event lock.
+export async function insertFunctionChoices(
+  db: QueryExecutor,
+  saved: SaveResult,
+  items: CreateEvent["functions"],
+) {
+  if (saved.replayed || !items.some((item) => item.choices)) return;
+  await db.query("select crm_private.insert_function_choices($1,$2)", [
+    saved.event_id,
+    JSON.stringify(items),
+  ]);
+}
+
 export async function createEvent(token: string, input: unknown): Promise<SaveResult> {
   const event = parseEvent(input);
   return asStaff(token, async (db) => {
     const result = await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(event)]);
+    await insertFunctionChoices(db, result.rows[0].saved, event.functions);
     return result.rows[0].saved;
   });
 }

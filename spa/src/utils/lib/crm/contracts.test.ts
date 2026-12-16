@@ -263,3 +263,45 @@ describe("follow-up completion", () => {
     expectInvalid(() => parseCompletion(id, workId, { ...next, due_at: "2026-12-18T09:30" }), "next.due_at");
   });
 });
+
+describe("per-function choices", () => {
+  const choices = {
+    venues: ["Annex", "Blue House"],
+    dj: "yes",
+    kitchen: "no",
+    valet: null,
+    beach_setup: "unsure",
+    stay_requested: "yes",
+    service_notes: "  Side entrance  ",
+  };
+  const parse = (value: unknown) =>
+    parseEvent({
+      ...input,
+      functions: [{ name: "Sangeet", notes: "Schedule", choices: value }, { name: "Wedding" }],
+    }).functions;
+
+  it("canonicalizes venue order without changing legacy functions, answers or schedule notes", () => {
+    expect(parse(choices)).toEqual([
+      {
+        name: "Sangeet",
+        notes: "Schedule",
+        choices: { ...choices, venues: ["Blue House", "Annex"], service_notes: "Side entrance" },
+      },
+      { name: "Wedding" },
+    ]);
+  });
+
+  it.each([
+    null,
+    {},
+    { ...choices, venues: ["Annex", "Annex"] },
+    { ...choices, venues: ["Bluehouse"] },
+    { ...choices, venues: [null] },
+    { ...choices, dj: false },
+    { ...choices, valet: undefined },
+    { ...choices, service_notes: 123 },
+    { ...choices, function_id: id },
+  ])("rejects an invalid or incomplete set of choices", (value) => {
+    expect(() => parse(value)).toThrow(CrmInputError);
+  });
+});

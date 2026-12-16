@@ -48,6 +48,16 @@ export interface CrmRows {
     completed_by: string | null;
     completed_at: string | null;
   };
+  crm_function_choices: {
+    function_id: string;
+    venues: string[];
+    dj: string | null;
+    kitchen: string | null;
+    valet: string | null;
+    beach_setup: string | null;
+    stay_requested: string | null;
+    service_notes: string | null;
+  };
   crm_functions: {
     id: string;
     event_id: string;

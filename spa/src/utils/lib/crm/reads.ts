@@ -32,7 +32,7 @@ export async function findPeopleByPhone(
 
 export type EventRecord = CrmRows["crm_events"] & {
   contacts: (CrmRows["crm_event_contacts"] & { person: CrmRows["crm_people"] })[];
-  functions: CrmRows["crm_functions"][];
+  functions: (CrmRows["crm_functions"] & { choices: CrmRows["crm_function_choices"] | null })[];
   follow_ups: CrmRows["crm_follow_ups"][];
   history: CrmRows["crm_event_history"][];
 };
@@ -42,7 +42,7 @@ export async function getEvent(client: SupabaseClient, id: string) {
     .from("crm_events")
     .select(
       `
-    *, contacts:crm_event_contacts(*,person:crm_people(*)), functions:crm_functions(*),
+    *, contacts:crm_event_contacts(*,person:crm_people(*)), functions:crm_functions(*,choices:crm_function_choices(*)),
     follow_ups:crm_follow_ups(*), history:crm_event_history(*)
   `,
     )

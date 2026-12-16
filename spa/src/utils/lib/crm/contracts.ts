@@ -1,3 +1,4 @@
+import { optionalChoices } from "./functionChoices";
 import { parsePhoneNumberFromString } from "libphonenumber-js/core";
 import metadata from "libphonenumber-js/metadata.max.json";
 import moment from "moment-timezone";
@@ -132,6 +133,7 @@ const createSchema = object({
         end_time: time,
         guest_count: number().integer().min(0).max(2147483647).nullable(),
         notes: optional,
+        choices: optionalChoices,
       })
         .noUnknown()
         .required(),
