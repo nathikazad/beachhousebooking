@@ -666,8 +666,8 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   change("Private progress update · Optional", "Check paper notes");
   await click("Review photos");
   await click("Retry upload");
-  await screen.findByText("Continue to details");
-  await click("Continue to details");
+  await screen.findByText("Read both pages");
+  await click("Enter details instead");
   await click("Continue");
   await click("Save event");
   expect((button("Review photos").closest("fieldset") as HTMLFieldSetElement).disabled).toBe(true);

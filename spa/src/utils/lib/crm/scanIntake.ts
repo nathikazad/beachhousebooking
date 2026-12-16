@@ -1,0 +1,49 @@
+import { CHANNELS } from "./contracts";
+import { functionDraft } from "./functions";
+import type { IntakeDraft } from "./intake";
+import type { Reading, ScanDraftV1 } from "./scan";
+
+// Apply once on Continue, never on arrival of a model response. After any
+// manual edit (including clearing a field), rereads are for comparison only.
+function answer(cell?: Reading) {
+  return cell && !cell.uncertain ? cell.raw : "";
+}
+
+export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV1, primary: number): IntakeDraft {
+  const { inquiry, contacts, functions } = reading;
+  const primaryKey = initial.contacts[0].key;
+  if (contacts.length && !contacts[primary]) throw Error("Choose a primary contact");
+  return {
+    ...initial,
+    channel: CHANNELS.find((channel) => channel === answer(inquiry.channel)) ?? null,
+    received_on: answer(inquiry.received_on),
+    form_number: answer(inquiry.form_number),
+    bride_name: answer(inquiry.bride_name),
+    referral_source: answer(inquiry.referral_source),
+    budget: answer(inquiry.budget),
+    estimate: answer(inquiry.estimate),
+    next_promise: answer(inquiry.next_promise),
+    notes: answer(inquiry.notes),
+    contacts: contacts.length
+      ? contacts.map((c, i) => ({
+          key: i === primary ? primaryKey : crypto.randomUUID(),
+          is_primary: i === primary,
+          full_name: answer(c.full_name),
+          relationship: answer(c.relationship),
+          responsibilities: answer(c.responsibilities),
+          phone: answer(c.phone),
+        }))
+      : initial.contacts,
+    functions: functions.map((f) => ({
+      ...functionDraft(),
+      name: answer(f.name),
+      event_date: answer(f.event_date),
+      guest_count: answer(f.guest_count),
+      start_time: answer(f.start_time),
+      end_time: answer(f.end_time),
+      notes: answer(f.notes),
+    })),
+    // Paper promises and historical updates are not assigned work.
+    follow_ups: initial.follow_ups.map((f) => ({ ...f, due_date: "", due_time: "" })),
+  };
+}

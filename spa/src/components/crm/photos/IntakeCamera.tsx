@@ -31,8 +31,9 @@ type Props = {
   draft: PhotoDraft;
   onManual: () => void;
   onExit: () => void;
+  scan?: { read: () => void; pending: boolean; failure: string; cancel: () => void; view?: () => void };
 };
-export function IntakeCamera({ backRef, draft, onManual, onExit }: Props) {
+export function IntakeCamera({ backRef, draft, onManual, onExit, scan }: Props) {
   const [side, setSide] = useState<Side>(
     draft.present.find((p) => draft.pages[p]?.state === "failed") ?? draft.present[0] ?? "front",
   );
@@ -49,6 +50,7 @@ export function IntakeCamera({ backRef, draft, onManual, onExit }: Props) {
   }, [side, review]);
 
   function back() {
+    if (scan?.pending) return scan.cancel();
     if (confirm) {
       if (!draft.discarding) setConfirm(false);
     } else if (retake) setRetake(false);
@@ -78,7 +80,7 @@ export function IntakeCamera({ backRef, draft, onManual, onExit }: Props) {
           title={review ? "Check photo" : "Scan a paper form"}
           onBack={back}
           actions={
-            draft.present.length ? (
+            draft.present.length && !scan?.pending ? (
               <TextAction danger onClick={() => setConfirm(true)}>
                 Discard
               </TextAction>
@@ -87,10 +89,16 @@ export function IntakeCamera({ backRef, draft, onManual, onExit }: Props) {
         />
       }
       bottom={
-        review && (
-          <Button onClick={onManual}>
-            {draft.selection && draft.ready.length === 2 ? "Continue to details" : "Enter details instead"}
+        review && scan && draft.ready.length === 2 && draft.selection ? (
+          <Button pending={scan.pending} onClick={scan.read}>
+            {scan.pending ? "Reading both pages…" : scan.failure ? "Retry reading" : "Read both pages"}
           </Button>
+        ) : (
+          review && (
+            <Button onClick={onManual}>
+              {draft.selection && draft.ready.length === 2 ? "Continue to details" : "Enter details instead"}
+            </Button>
+          )
         )
       }
     >
@@ -99,7 +107,9 @@ export function IntakeCamera({ backRef, draft, onManual, onExit }: Props) {
           {label[side]}
           {review ? " · Photo " + (side === "front" ? 1 : 2) + " of 2" : " of form"}
         </h2>
-        {review ? (
+        {scan?.pending ? (
+          <TextAction onClick={scan.cancel}>Cancel reading</TextAction>
+        ) : review ? (
           <TextAction onClick={() => setRetake(true)}>Retake</TextAction>
         ) : (
           <TextAction onClick={onManual}>Enter details instead</TextAction>
@@ -110,7 +120,23 @@ export function IntakeCamera({ backRef, draft, onManual, onExit }: Props) {
           <div className={s.frame}>
             <Photo image={page.image} alt={label[side] + " of form"} />
           </div>
-          {switchPage}
+          {!scan?.pending && switchPage}
+          {scan?.pending && <p role="status">Reading the handwriting and checkboxes…</p>}
+          {scan && !scan.pending && draft.selection && draft.ready.length === 2 && (
+            <>
+              {scan.failure && (
+                <p className={s.error} role="alert">
+                  {scan.failure} Both photos are still here.
+                </p>
+              )}
+              <div className={s.row}>
+                {scan.view && <TextAction onClick={scan.view}>View reading</TextAction>}
+                <TextAction onClick={onManual}>
+                  {scan.view ? "Return to details" : "Enter details instead"}
+                </TextAction>
+              </div>
+            </>
+          )}
           {page.state === "failed" && (
             <>
               <p className={s.error} role="alert">

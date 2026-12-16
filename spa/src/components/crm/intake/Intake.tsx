@@ -10,10 +10,22 @@ import {
   type IntakeDraft,
 } from "../../../utils/lib/crm/intake";
 import { listActiveStaff } from "../../../utils/lib/crm/reads";
-import { Button, BottomSheet, Header, MobileLayout, StepProgress, TextAreaField, FormHint, TextAction } from "../ui";
+import {
+  Button,
+  BottomSheet,
+  Header,
+  MobileLayout,
+  StepProgress,
+  TextAreaField,
+  FormHint,
+  TextAction,
+} from "../ui";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
-import { IntakeCamera, PhotoStatus } from "../photos/IntakeCamera";
+import { ScanCamera } from "../photos/ScanCamera";
+import { sameSelection, type ScanDraftV1 } from "../../../utils/lib/crm/scan";
+import { startScannedIntake } from "../../../utils/lib/crm/scanIntake";
+import { PhotoStatus } from "../photos/IntakeCamera";
 import { usePhotos } from "../photos/usePhotos";
 import { ContactEditor } from "./ContactEditor";
 import { DraftFunctions, dismissFunctionDialog } from "../functions";
@@ -70,7 +82,14 @@ export function Intake({
   onOpen,
 }: Props) {
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
+  const initial = useRef(draft);
+  const [reading, setReading] = useState<ScanDraftV1>();
+  const [contactKey, setContactKey] = useState<string>();
   const photos = usePhotos({ staff, client, recheck });
+  const currentReading = reading && sameSelection(reading.photos, photos.selection) ? reading : undefined;
+  useEffect(() => {
+    if (reading && !currentReading) setReading(undefined);
+  }, [reading, currentReading]);
   const cameraBack = useRef<() => void>(null);
   const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
   const [step, setStep] = useState<Step>("contact");
@@ -155,16 +174,18 @@ export function Intake({
     setDraft((current) => ({ ...current, functions }));
   }
   const editing =
-    draft.contacts.find((c) => c.key === correction) ?? draft.contacts.find((c) => c.is_primary)!;
+    draft.contacts.find((c) => c.key === (correction ?? contactKey)) ??
+    draft.contacts.find((c) => c.is_primary)!;
   const locked = pending || photos.discarding || submission.kind !== "editing";
   const pricing = pricingErrors(draft);
   const assigned = [
     ...(updating ? [] : [draft.owner_staff_id]),
     ...draft.follow_ups.map((f) => f.assignee_staff_id),
   ].every((id) => team.some((rep) => rep.id === id));
+  const completeContacts = draft.contacts.every((c) => c.full_name.trim() && mobile(c.phone));
   const valid = {
-    contact: !!(editing.full_name.trim() && mobile(editing.phone) && draft.received_on),
-    function: hasFunctions,
+    contact: !!(completeContacts && draft.received_on && draft.channel),
+    function: hasFunctions && draft.functions.every((f) => f.name.trim()),
     budget: !pricing.budget && !pricing.estimate,
     review: hasFunctions,
     follow:
@@ -183,6 +204,7 @@ export function Intake({
     else setConfirmed(undefined);
     setReview(undefined);
     setCorrection(undefined);
+    setContactKey(undefined);
     setStep(next);
     setError("");
   }
@@ -312,7 +334,18 @@ export function Intake({
 
   if (camera) {
     return (
-      <IntakeCamera
+      <ScanCamera
+        session={{ staff, client, recheck }}
+        reading={currentReading}
+        onRead={setReading}
+        onImport={
+          draft === initial.current && step === "contact"
+            ? (next, primary) => {
+                setDraft(startScannedIntake(draft, next, primary));
+                setCamera(null);
+              }
+            : undefined
+        }
         backRef={cameraBack}
         draft={photos}
         onManual={() => setCamera(null)}
@@ -395,7 +428,21 @@ export function Intake({
             <TextAction onClick={() => setCamera("review")}>Scan a paper form</TextAction>
           )}
           {step === "contact" && (
-            <ContactEditor contact={editing} phoneRef={phone} value={draft} onChange={setDraft} />
+            <>
+              {draft.contacts.length > 1 && !correction && (
+                <section className={s.group} aria-label="Scanned contacts">
+                  {draft.contacts.map((c, i) => (
+                    <TextAction key={c.key} aria-pressed={editing === c} onClick={() => setContactKey(c.key)}>
+                      {i + 1} · {c.full_name || "Name needed"}
+                      {c.is_primary ? " · Primary" : ""}
+                      {!mobile(c.phone) ? " · Check mobile" : ""}
+                    </TextAction>
+                  ))}
+                  <h2>Editing contact {draft.contacts.indexOf(editing) + 1}</h2>
+                </section>
+              )}
+              <ContactEditor contact={editing} phoneRef={phone} value={draft} onChange={setDraft} />
+            </>
           )}
           {step === "function" && (
             <DraftFunctions
@@ -460,7 +507,9 @@ export function Intake({
       {conflict && (
         <>
           <EventReview value={draft} />
-          {draft.progress_note && <TextAreaField label="Your private update" readOnly value={draft.progress_note} />}
+          {draft.progress_note && (
+            <TextAreaField label="Your private update" readOnly value={draft.progress_note} />
+          )}
         </>
       )}
       <BottomSheet

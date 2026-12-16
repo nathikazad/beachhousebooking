@@ -1,4 +1,5 @@
 import React from "react";
+import { CHANNELS } from "../../../utils/lib/crm/contracts";
 import { channelLabels } from "../../../utils/lib/crm/labels";
 import { mobile, type IntakeDraft } from "../../../utils/lib/crm/intake";
 import { FormHint, SegmentedControl, TextField } from "../ui";
@@ -14,7 +15,7 @@ export function ContactEditor({
   value: IntakeDraft;
   onChange: (next: IntakeDraft) => void;
 }) {
-  function update(field: "full_name" | "phone" | "relationship", text: string) {
+  function update(field: "full_name" | "phone" | "relationship" | "responsibilities", text: string) {
     onChange({
       ...value,
       contacts: value.contacts.map((person) => (person === contact ? { ...person, [field]: text } : person)),
@@ -58,12 +59,33 @@ export function ContactEditor({
           <option key={role}>{role}</option>
         ))}
       </datalist>
+      {contact.responsibilities !== undefined && (
+        <TextField
+          label="Responsibilities"
+          value={contact.responsibilities}
+          onChange={(e) => update("responsibilities", e.target.value)}
+        />
+      )}
+      {value.form_number !== undefined && (
+        <TextField
+          label="Form number"
+          value={value.form_number}
+          onChange={(e) => onChange({ ...value, form_number: e.target.value })}
+        />
+      )}
+      {value.bride_name !== undefined && (
+        <TextField
+          label="Bride’s name"
+          value={value.bride_name}
+          onChange={(e) => onChange({ ...value, bride_name: e.target.value })}
+        />
+      )}
       <SegmentedControl
         label="How did they contact us?"
         value={value.channel}
-        options={Object.entries(channelLabels).map(([value, label]) => ({
-          value: value as IntakeDraft["channel"],
-          label,
+        options={CHANNELS.map((value) => ({
+          value,
+          label: channelLabels[value],
         }))}
         onChange={(channel) => onChange({ ...value, channel })}
       />

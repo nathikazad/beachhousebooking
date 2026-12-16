@@ -19,6 +19,7 @@ export type ContactDraft = {
   phone: string;
   is_primary: boolean;
   relationship: string;
+  responsibilities?: string;
   /** Legacy BH-31 conversion only. For fresh intake keep phone and name,
    * and send explicit identities separately in MatchDecision. */
   existing_person_id?: string;
@@ -35,7 +36,10 @@ export type FollowUpDraft = {
 };
 
 export type IntakeDraft = PricingDraft &
-  Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on" | "channel"> & {
+  Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on"> & {
+    channel: CreateEvent["channel"] | null;
+    form_number?: string;
+    bride_name?: string;
     referral_source: string;
     contacts: ContactDraft[];
     progress_note: string;
@@ -84,11 +88,13 @@ export function toCreateEvent(draft: IntakeDraft): CreateEvent {
     received_on: draft.received_on,
     referral_source: draft.referral_source,
     channel: draft.channel,
+    form_number: draft.form_number,
+    bride_name: draft.bride_name,
     ...pricingAnswers(draft),
     ...(hasProgressText(draft.progress_note) && { progress_note: draft.progress_note }),
     contacts: draft.contacts.map(
-      ({ key, is_primary, relationship, full_name, phone, existing_person_id }) => {
-        const role = { key, is_primary, relationship };
+      ({ key, is_primary, relationship, responsibilities, full_name, phone, existing_person_id }) => {
+        const role = { key, is_primary, relationship, responsibilities };
         return existing_person_id ? { ...role, existing_person_id } : { ...role, full_name, phone };
       },
     ),

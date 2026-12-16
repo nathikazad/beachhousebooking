@@ -1,4 +1,5 @@
-import { request } from "node:http";
+import { request as http } from "node:http";
+import { request as https } from "node:https";
 import sharp from "sharp";
 import { fields, ticks } from "./scan";
 
@@ -32,26 +33,51 @@ async function image(bytes: Buffer) {
   return { type: "image_url", image_url: { url: "data:image/jpeg;base64," + copy.toString("base64") } };
 }
 
-// A dedicated local inference process may bind this checkout-private socket.
-// No TCP endpoint, redirects, inherited provider credentials or remote fallback.
+// Only server configuration selects the destination. Local testing cannot
+// inherit a provider key, redirect, or fall back to a hosted endpoint.
+function provider() {
+  const port = process.env.CRM_VISION_LOCAL_PORT;
+  if (port && /^[1-9]\d{3,4}$/.test(port) && Number(port) <= 65535) {
+    return {
+      request: http,
+      url: new URL("http://127.0.0.1:" + port + "/v1/chat/completions"),
+      model: "crm-vision",
+      headers: {} as Record<string, string>,
+    };
+  }
+  const { CRM_VISION_HTTPS_ORIGIN: origin, CRM_VISION_MODEL: model, CRM_VISION_API_KEY: key } = process.env;
+  if (!port && process.env.CRM_VISION_MODE === "approved-https" && origin && model && key) {
+    const url = new URL(origin);
+    if (url.protocol === "https:" && url.origin === origin) {
+      url.pathname = "/v1/chat/completions";
+      return { request: https, url, model, headers: { Authorization: "Bearer " + key } };
+    }
+  }
+  throw new VisionFailure("unavailable");
+}
+
 export async function readImages(front: Buffer, back: Buffer, signal: AbortSignal): Promise<unknown> {
+  const target = provider();
   const content = [{ type: "text", text: prompt }, await image(front), await image(back)];
   signal.throwIfAborted();
   const body = JSON.stringify({
-    model: "crm-vision",
+    model: target.model,
     temperature: 0,
     response_format: { type: "json_object" },
     messages: [{ role: "user", content }],
   });
   const bytes = await new Promise<Buffer>((resolve, reject) => {
-    const req = request(
+    const req = target.request(
+      target.url,
       {
-        socketPath: "../.worktree/crm-vision.sock",
-        path: "/v1/chat/completions",
         method: "POST",
         signal,
         agent: false,
-        headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
+        headers: {
+          ...target.headers,
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(body),
+        },
       },
       (res) => {
         res.on("error", reject);
