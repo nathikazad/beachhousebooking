@@ -18,8 +18,9 @@ corresponding preview is mounted.
 
 All database operations run inside verified staff transactions. Uploads
 check the draft before decoding, then check staff and draft access again
-under lock before writing. No connection is held during decoding. The server allocates one private form UUID
-on the first upload. Higher per-side versions supersede earlier versions.
+under lock before writing. No connection is held during decoding.
+The server allocates one private form UUID on the first upload.
+Higher per-side versions supersede earlier versions.
 Only the creator may read or change an unattached form. The local stack has
 no object storage service, so the private tables hold the original bytes.
 This makes discard and save atomic. Account for image sizes in database
@@ -32,16 +33,17 @@ backups. Keep those backups private.
 - Call `attachPhotos(db, event.photos, saved)` immediately after saving the
   event in the same transaction. The create or update operation owns the
   event lock, revision and request fingerprint. Attachment checks the exact
-  page set, records the actor and adds one history entry without photo IDs. Identical replays
-  already have their originals. Each later inquiry keeps its own set.
+  page set, records the actor and adds one history entry without photo IDs.
+  Identical replays already have their originals. Each later inquiry keeps
+  its own set.
 - Render `OriginalPhotos` for records with a `photos_attached` history entry.
   Approved staff can view attached pages. All requests use the CRM bearer
   token and bypass caches. The browser has no direct access to either table.
 - Explicit discard deletes the unsaved form and cascades to its pages.
   Retry after a rejected upload retires the old ID and sends both current
-  pages to a fresh draft. Abandoned drafts become inaccessible after 24 hours. Starting another
-  upload session sweeps expired forms. A reload loses in-memory unsaved
-  changes. Saved originals can be reopened from the event.
+  pages to a fresh draft. Abandoned drafts become inaccessible after 24 hours.
+  Starting another upload session sweeps expired forms. A reload loses
+  in-memory unsaved changes. Saved originals can be reopened from the event.
 
 Run the worktree checks and `node scripts/crm-db.mjs test` with the repo's
 isolated fixtures. The photo integration script creates tiny images in

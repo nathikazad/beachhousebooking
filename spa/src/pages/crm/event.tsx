@@ -1,4 +1,5 @@
 import { OriginalPhotos } from "../../components/crm/photos/OriginalPhotos";
+import { NextSteps } from "../../components/crm/follow-ups";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
 import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
 import { saveSection } from "../../components/crm/events/save";
@@ -218,6 +219,17 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       )}
       <SavedEventSummary
         event={record}
+        nextSteps={
+          <NextSteps
+            event={record}
+            disabled={draft !== null || refresh !== "ready"}
+            onChanged={(saved) => {
+              setConfirmed(saved);
+              setSaved(false);
+              reloadSection();
+            }}
+          />
+        }
         actions={{ contact: edit("contact"), inquiry: edit("inquiry"), function: edit("function") }}
       />
       {formCount > 0 && (
