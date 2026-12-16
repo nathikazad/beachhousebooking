@@ -5,6 +5,31 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { checkoutId, monitor } from "./worktree-archive.mjs";
 import { withLifecycleLock } from "./worktree-db.mjs";
+import { demoOutput, devOptions } from "./worktree-dev.mjs";
+
+test("Dev treats WhatsApp and PWA as independent flags in either order", () => {
+  const both = { offline: false, preview: true, whatsapp: true };
+  assert.deepEqual(devOptions(["--pwa", "--whatsapp"]), both);
+  assert.deepEqual(devOptions(["--whatsapp", "--pwa"]), both);
+  assert.deepEqual(devOptions(["--offline"]), { offline: true, preview: false, whatsapp: false });
+  assert.deepEqual(devOptions([]), { offline: false, preview: false, whatsapp: false });
+});
+
+test("Dev rejects incompatible and unknown flags before launch", () => {
+  for (const flag of ["--whatsapp", "--pwa"]) {
+    assert.throws(() => devOptions(["--offline", flag]), /--offline cannot/);
+    assert.throws(() => devOptions([flag, "--offline"]), /--offline cannot/);
+  }
+  assert.throws(() => devOptions(["--whatsapp", "--offine"]), /Dev supports/);
+});
+
+test("only a JSON array can enter the public demo environment", () => {
+  assert.equal(demoOutput(' [{"eventId":"demo"}]\n'), '[{"eventId":"demo"}]');
+  for (const output of ["", "null", "{}", '"text"', "private log\n[]", "[]\nprivate log"]) {
+    assert.throws(() => demoOutput(output), error =>
+      error.message.includes("JSON array") && !error.message.includes("private log"));
+  }
+});
 
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), "booking-test-"));

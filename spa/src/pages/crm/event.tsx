@@ -95,7 +95,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const [confirmed, setConfirmed] = useState(false);
   const pricingDirty = useRef(false);
   const editing = useRef(false);
-  const lastVersion = useRef(listVersion);
+  const [lastVersion, setLastVersion] = useState<number | null>(listVersion);
   const reading = useRef<AbortController>();
   useEffect(
     () => () => {
@@ -153,7 +153,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
 
   const reloadSection = useCallback(() => {
     setSection(undefined);
-    lastVersion.current = listVersion;
+    setLastVersion(listVersion);
     reading.current?.abort();
     const controller = new AbortController();
     reading.current = controller;
@@ -190,17 +190,24 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       if (refresh !== "failed") reloadSection();
       return;
     }
+    // A retry can resume the same list version. Keep sample transcripts
+    // suspended until this event's contact identities have been read again.
+    if (!visible && process.env.CRM_CHAT_DEMO_ENABLED === "1") {
+      setLastVersion(null);
+      return;
+    }
     if (
       contactsOpen ||
       section ||
       draft !== null ||
       refresh === "loading" ||
-      lastVersion.current === listVersion
+      (refresh === "failed" && lastVersion === null) ||
+      lastVersion === listVersion
     )
       return;
     setConfirmed(false);
     reloadSection();
-  }, [contactsOpen, section, draft, refresh, listVersion, reloadSection, handoff, visible]);
+  }, [contactsOpen, section, draft, refresh, listVersion, lastVersion, reloadSection, handoff, visible]);
   const dirty = draft !== null && draft.text !== (record.notes ?? "");
   const mayLeave = useCallback(() => {
     if (pending || progress === "posting") return false;
@@ -360,6 +367,9 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
             event={record}
             disabled={draft !== null}
             stale={refresh !== "ready"}
+            checkingHistory={
+              refresh !== "failed" && (!visible || lastVersion !== listVersion || refresh === "loading")
+            }
             onDraftChange={setContactDraft}
             onEdit={(button) => {
               setContactsOpen(!!button);
