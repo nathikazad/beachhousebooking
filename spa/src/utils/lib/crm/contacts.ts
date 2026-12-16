@@ -16,7 +16,7 @@ const choice = object({
   person_id: id.nullable().defined(),
 })
   .noUnknown()
-  .default(undefined);
+  .optional();
 const add = object({
   ...target,
   ...fields,

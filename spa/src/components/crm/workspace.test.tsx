@@ -42,7 +42,7 @@ afterEach(() => {
 const record = {
   id: router.query.id,
   revision: 1,
-  contacts: [{ person: { full_name: "Sample" } }],
+  contacts: [{ id: "first", is_primary: true, person: { full_name: "Sample", phone_e164: "+919660012345" } }],
   owner: { display_name: "Thejas" },
   functions: [],
   notes: null,

@@ -197,5 +197,14 @@ export async function contactChecks(
   });
   assert.notEqual((await load()).contacts.find((c) => c.id === relinked.id)?.person_id, p.person_id);
   assert.deepEqual(await load(other), shared);
+  // Different events, same previously unseen mobile. The second staff
+  // member must review the just-created person before adding another.
+  const fresh = { ...add, revision: 8, phone: "+919660012348" };
+  const competing = { ...fresh, event_id: other, revision: shared.revision };
+  const [added, review] = await race(subject, sql, [JSON.stringify(fresh)], [JSON.stringify(competing)]);
+  assert.deepEqual(added, { revision: 9 });
+  const addedPerson = (await load()).contacts.find((c) => c.person.phone_e164 === fresh.phone)!;
+  assert.deepEqual(review, { matches: [{ id: addedPerson.person_id, name: fresh.full_name }] });
+  assert.deepEqual(await load(other), shared);
   console.log("Contact matches, concurrent promotion/unlink, reminder transfers and shared history passed");
 }

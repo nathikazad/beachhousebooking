@@ -49,9 +49,9 @@ their own activity.
 | crm_staff | Unique Auth UUID, display name and explicit active approval. Admin-provisioned. Spelling variants such as Tejas/Thejas cannot grant access. |
 | crm_people | Full name and indexed non-unique E.164 phone. Multiple people may share a number. |
 | crm_events | Owner staff ID, date received, channel, referral, optional form number, bride name, notes, budget in paise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
-| crm_event_contacts | Unique event/person pair with relationship, responsibilities and primary flag. Exactly one primary per saved event. |
+| crm_event_contacts | Current event/person membership with a unique pair, relationship, responsibilities and primary flag. Exactly one primary per saved event. |
 | crm_functions | At least one per event. Stable ID, display position, name, optional date, local times, guests and notes. Derive date range from known dates. Group by earliest date or show date pending if none. |
-| crm_follow_ups | One assignee, same-event contact, action, due instant and optional note per row. Completion records actor and time together. Outstanding means completed_at is null. |
+| crm_follow_ups | One assignee, recipient contact ID, action, due instant and optional note per row. The generated linked_recipient_id enforces the same-event contact while work is open. Completion records actor and time together. Outstanding means completed_at is null. |
 | crm_event_history | Append-only for app callers. Event, kind, actor, server time and details such as revision or affected reminder IDs. |
 
 ## Planned tables and decisions
@@ -161,3 +161,33 @@ rechecks outstanding work after the competing transaction commits. Every
 future change affecting this invariant must lock the same parent first.
 Deferred constraint triggers check final membership, primary, function and
 work counts. No external effects occur during save.
+
+
+### Contact changes
+
+Use `changeContact(token, command)` through POST `/api/crm/contacts`. A saved
+contact key is the event membership ID. A person ID alone cannot select a
+contact for an edit, reminder or removal. The mobile editor uses the same
+fields for a draft and a saved contact. Calls open a separate E.164 dialer
+link and have no write side effects.
+
+- Add checks the normalized number under the same ordered transaction locks
+  as inquiry matching (hash seed 6). If there are candidates, the response
+  lists their IDs and names without changing the event. Return the reviewed
+  list and choose one ID or explicitly send null for a different person.
+  Changed candidates require another review. Reuse never edits the person.
+- Edit applies to one event. When correcting a shared name or number, keep
+  the other events on the original person and keep this event's membership
+  ID stable. A primary change preserves the previous member and every
+  reminder recipient.
+- Unlink rejects the primary. Supply a new same-event recipient for each
+  outstanding reminder addressed to the departing contact. Their IDs must
+  match the complete set under the parent lock. The transfer and removal
+  commit together. Keep completed work unchanged. For a former recipient,
+  join its original recipient_contact_id to the contact_id in the event's
+  contact_unlinked history details. The before field retains the membership
+  including person ID and role, and moves records each replacement.
+- Each change checks event revision, increments it once and adds activity
+  with the verified staff actor. A lost-response retry cannot duplicate an
+  addition. On a stale response, retain the draft until staff reload and
+  inspect the current event.

@@ -1,3 +1,4 @@
+import { SavedContacts } from "../../components/crm/contacts";
 import { useRouter } from "next/router";
 import React, { useCallback, useEffect, useState } from "react";
 import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
@@ -29,7 +30,7 @@ export default function EventPage() {
   const { result, reload } = useRead(load);
   const back = () => void router.replace(router.query.from === "today" ? "/crm" : "/crm/events");
   if (router.isReady && result && "data" in result && result.data) {
-    return <Details key={result.data.id} initial={result.data} back={back} />;
+    return <Details key={result.data.id} initial={result.data} back={back} reload={reload} />;
   }
   return (
     <MobileLayout header={<Header title="Event details" onBack={back} />}>
@@ -47,7 +48,7 @@ export default function EventPage() {
   );
 }
 
-function Details({ initial, back }: { initial: EventRecord; back: () => void }) {
+function Details({ initial, back, reload }: { initial: EventRecord; back: () => void; reload: () => void }) {
   const router = useRouter();
   const { client, staff, recheck } = useCrmSession();
   const [record, setRecord] = useState(initial);
@@ -139,6 +140,7 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
           <ReviewRow key={f.id} label={f.name} value={f.event_date ?? "Date pending"} />
         ))}
       </ReviewSection>
+      {draft === null && <SavedContacts event={record} onChanged={reload} />}
       <ReviewSection
         title="Event notes"
         action={
