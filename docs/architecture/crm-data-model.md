@@ -1,0 +1,145 @@
+# Blue House CRM data model
+
+One inquiry is one event, even for a three-day wedding. An Auth user, a staff
+member, a person and a person's role in a wedding have different identities.
+CRM never reserves a date or records a payment. See the
+[local database guide](../../supabase/README.md#crm-development) for commands.
+
+## Relationships
+
+Names below omit the public `crm_` prefix. Only the first seven tables in
+the dictionary ship in BH-31. Dotted associations describe future features.
+
+```mermaid
+erDiagram
+  AUTH_USERS ||--o| STAFF : identifies
+  STAFF ||--o{ EVENTS : owns
+  PEOPLE ||--o{ EVENT_CONTACTS : participates
+  EVENTS ||--|{ EVENT_CONTACTS : includes
+  EVENTS ||--|{ FUNCTIONS : requests
+  EVENTS ||--|{ FOLLOW_UPS : plans
+  EVENT_CONTACTS ||--o{ FOLLOW_UPS : receives
+  STAFF ||--o{ FOLLOW_UPS : handles
+  STAFF ||--o{ EVENT_HISTORY : acts
+  EVENTS ||--|{ EVENT_HISTORY : records
+  FUNCTIONS ||..o{ FUNCTION_VENUES : selects
+  FUNCTIONS ||..o{ FUNCTION_SERVICES : needs
+  FUNCTIONS ||..o{ STAYS : includes
+  EVENTS ||..o{ VISITS : arranges
+  EVENTS ||..o{ QUOTE_VERSIONS : negotiates
+  QUOTE_VERSIONS ||..o{ QUOTE_ITEMS : prices
+  EVENTS ||..o{ OUTCOMES : decides
+  QUOTE_VERSIONS o|..o{ OUTCOMES : preserves
+  EVENTS ||..o{ SOURCE_PHOTOS : retains
+  PEOPLE o|..o{ WHATSAPP_MESSAGES : verified_identity
+  EVENTS ||..o{ BOOKING_REFERENCES : verifies
+  BOOKING_REFERENCES ||..|{ BOOKING_COVERAGE : covers
+  FUNCTIONS ||..o{ BOOKING_COVERAGE : identifies
+```
+
+## Shipped tables
+
+UUID primary keys remain stable across edits. Foreign keys restrict deletion.
+All creation through the app is attributed to the approved actor. The creation
+entry covers the initial contacts and functions. Later child edits must append
+their own activity.
+
+| Table | Meaning and constraints |
+|---|---|
+| crm_staff | Unique Auth UUID, display name and explicit active approval. Admin-provisioned. Spelling variants such as Tejas/Thejas cannot grant access. |
+| crm_people | Full name and indexed non-unique E.164 phone. Multiple people may share a number. |
+| crm_events | Owner staff ID, date received, channel, referral, optional form number, bride name, notes, budget in paise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
+| crm_event_contacts | Unique event/person pair with relationship, responsibilities and primary flag. Exactly one primary per saved event. |
+| crm_functions | At least one per event. Stable ID, display position, name, optional date, local times, guests and notes. Derive date range from known dates. Group by earliest date or show date pending if none. |
+| crm_follow_ups | One assignee, same-event contact, action, due instant and optional note per row. Completion records actor and time together. Outstanding means completed_at is null. |
+| crm_event_history | Append-only for app callers. Event, kind, actor, server time and details such as revision or affected reminder IDs. |
+
+## Planned tables and decisions
+
+| Later feature | Dictionary |
+|---|---|
+| Venues and services | function_venues pairs a function with each requested venue. function_services pairs it with DJ, kitchen, valet, beach setup or overnight requirement. An explicit false means No. Missing answer means unknown. |
+| Stays | stays links property, guest count, arrival, departure and notes to a function. No standalone stay sales. |
+| Visits | visits stores scheduled and actual instants plus notes and staff. Complete the same appointment once. A reminder to visit is separate from the actual visit. |
+| Quotes | quote_versions identifies event, version, estimate, options, GST treatment, promises, inclusions, extras, refundable deposit terms and sent time. quote_items holds priced components. Preserve sent terms immutably. |
+| Decisions | outcomes appends event, relevant quote version, decision, reason, note, staff and timestamp. Keep previous decisions through reopening. |
+| Paper intake | source_photos links reviewed front and back private object keys to an event with upload attribution. Restrict storage and metadata to approved staff. No processing here. |
+| WhatsApp | Mock only. Future authorized messages carry conversation, provider ID, direction, instant and verified person ID where known. Flag shared numbers without attribution. Only verified outbound messages advance last contacted. Missing access differs from empty history. |
+| Handoff | booking_references links event to verified Booking bigint ID, status snapshot, staff and verification time. booking_coverage pairs the reference with one or more stable function IDs, using same-event composite keys. |
+
+New inquiry and Quote sent remain open with one owner and at least one
+outstanding reminder. Budget or estimate alone leaves the stage unchanged.
+Only recording an externally shared quote advances to Quote sent. Declined
+and No response are different decisions. Mark as lost closes the event and
+clears open work in one transaction. Reopening a lost quote restores Quote
+sent with a new next step and retains the old decision. Converted requires
+verified coverage of every requested function. BH-31 creates New inquiries
+only. Later operations own all stage transitions.
+
+For example, Booking 501 is a verified Preconfirmed hold for Reception.
+Mehendi and Wedding are unresolved, so the inquiry stays open with reminders.
+A separate Confirmed booking 517 covers Mehendi and Wedding. Verify live
+status for both references before conversion. Missing or cancelled holds
+require review and preserve other links. An abandoned handoff changes nothing.
+Use the Booking ID, never the client link. Avoid a foreign key that would
+change Booking deletion behavior. Booking owns availability, holds, confirmation,
+cancellation, status and payments.
+
+## App boundary
+
+Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
+
+- BH-1 checks the Supabase session then calls `getCurrentStaff(client)`. Null
+  means no approval. Read errors are distinct from empty results. Clear private
+  state at sign-out. Use `listActiveStaff(client)` for owner and assignee choices.
+- BH-2 calls `findPeopleByPhone(client, phone)` for each contact. Review matches
+  before saving. Confirm a person by existing_person_id or explicitly create
+  a new person. Updating an existing event is a separate future command.
+- Keep a `CreateEvent` draft with a random request_id UUID for one submission.
+  The contacts' unique local keys bind follow_ups.recipient_key before permanent
+  IDs exist. Default to the signed-in owner and primary recipient independently.
+  Tejas can call the bride tomorrow while Yasmin sends the planner a quote on
+  Friday. Selecting a recipient never changes the primary.
+- A server route passes the user's access token and input to
+  `createEvent(token, input)`. Keep the draft on failure. Retry the identical
+  payload and UUID after a timeout. On success use `event_id` to reload with
+  `getEvent(client, id)`, including history and completed work. A retry returns
+  the same ID and replayed=true. Never reuse a key for another inquiry.
+- `editNotes(token, eventId, revision, notes)` rejects stale edits and returns
+  the next revision. `completeFollowUp(token, eventId, workId, replacement?)`
+  returns a replacement ID or null. A replacement uses recipient_contact_id.
+  Re-read after a conflict. Do not expose raw validation or database errors.
+- CR001 means schedule another reminder or close. CR002 means input changed
+  under a previously committed key. Recover the original submission before
+  editing. CR003 means reload stale or missing work. Access denial or 42501
+  requires checking membership and eligible assignments.
+
+Normalize Indian mobile input with region IN, including local ten digits,
+leading 0 or 91. Use + or 00 for international input. Validate with phone
+metadata and store canonical E.164. SQL enforces canonical shape. A number
+does not prove identity or reachability. Dates are YYYY-MM-DD calendar values,
+times are India-local HH:mm. Send reminder instants with an explicit offset
+and display all timestamptz values in Asia/Kolkata regardless of device zone.
+For example 18 Dec 00:05 IST falls on 17 Dec UTC. Store exact INR amounts in
+integer paise within JavaScript's safe range. ₹1.05 is 105 paise. Null means
+unknown, different from ₹0, zero guests or No.
+
+### Authority and concurrency
+
+All approved staff can read all CRM rows through RLS. Browser roles cannot
+mutate them. The only public helper returns the caller's active staff ID.
+Server code verifies the token with Auth, sets the subject transaction-locally
+and rechecks membership in private SQL operations. The server connection can
+bypass RLS, so every new operation must check its actor. Reassign open work
+before deactivating staff. The existing Booking policy allows authenticated
+accounts to read Booking. Provision only trusted identities. CRM approval
+does not narrow or extend that existing policy.
+
+The unique creator/request key serializes duplicate submissions. The hash
+covers normalized jsonb including array order. Creating people, associations,
+functions, reminders and history shares one commit. Edits take the parent
+event lock before changing work. Under READ COMMITTED a waiting completion
+rechecks outstanding work after the competing transaction commits. Every
+future change affecting this invariant must lock the same parent first.
+Deferred constraint triggers check final membership, primary, function and
+work counts. No external effects occur during save.

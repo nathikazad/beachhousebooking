@@ -117,3 +117,46 @@ remains the authoritative booking database.
 For serverless database connection reuse, prefer a Supabase transaction-pooler
 connection string in `DATABASE_POOLER_URL`. `DATABASE_URL` remains the
 fallback.
+
+## CRM development
+
+See the [CRM model and app contracts](../docs/architecture/crm-data-model.md).
+Use the repository root, Node 24, local Docker and synthetic data only.
+
+```sh
+node scripts/worktree.mjs setup
+node scripts/crm-db.mjs types
+node scripts/crm-db.mjs test
+node scripts/worktree.mjs check
+node scripts/worktree.mjs build
+```
+
+Stop this checkout's Dev before Setup. Setup/Dev migrates and seeds this
+checkout once per fixture marker. The two approved synthetic phone accounts
+end in 002 and 003 instead of the Booking demo's 001 and use the same public
+local password documented in the root README. The Booking demo remains
+unapproved for CRM. Do not use these fixtures outside the local runner.
+
+The types and test commands each create an independent disposable local
+stack, migrate it from scratch and remove only their own temporary resources.
+Types regenerates the CRM PostgREST read rows in
+`spa/src/utils/lib/crm/database.types.ts` from the local catalog. Review the
+diff alongside the handwritten input schema. Test checks drift, repeats setup,
+runs every SQL suite under `supabase/tests/database` (including Booking),
+then exercises Auth, HTTP reads, server commands and two-connection races.
+
+Apply core before operations. Dependent features start after both migrations,
+choose unique later UTC timestamp prefixes and resolve ordering collisions
+before integration. Coordinate changes to shared functions with their owner.
+Append a new migration for changes already applied anywhere. The worktree
+runner sorts filenames, tracks them once and runs each in one transaction.
+Keep CRM-only tables prefixed, enable RLS and revoke defaults explicitly on
+every table and function. Never edit Booking migrations or shared privileges.
+
+On failure, the failing migration rolls back. Leave previous applied files in
+place. Disable affected CRM access by revoking authenticated reads on the
+named CRM tables and execute on the public helper, and disable server entry
+points. Preserve rows and history. Back up and verify a restore before any
+destructive repair. Apply a forward corrective migration, regenerate types,
+run the clean suites and restore only intended grants. Never drop shared schemas,
+reset Booking, or archive a developer database to run these tests.
