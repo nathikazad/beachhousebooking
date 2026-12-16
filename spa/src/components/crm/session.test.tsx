@@ -29,7 +29,7 @@ const auth = {
   getUser: vi.fn(),
 };
 let current: ReturnType<typeof useCrmSession>;
-function Private() {
+function Private({ beforeOpen }: { beforeOpen?: Promise<void> }) {
   current = useCrmSession();
   const [draft, setDraft] = React.useState("");
   const [open, setOpen] = React.useState(false);
@@ -37,17 +37,24 @@ function Private() {
     <>
       <p>{current.staff.id}</p>
       <button onClick={current.signOut}>Sign out</button>
-      <button onClick={() => setOpen(true)}>Edit</button>
+      <button
+        onClick={async () => {
+          if (beforeOpen) await beforeOpen;
+          setOpen(true);
+        }}
+      >
+        Edit
+      </button>
       <BottomSheet open={open} title="Edit notes" onDismiss={() => setOpen(false)}>
         <input aria-label="Notes" value={draft} onChange={(e) => setDraft(e.target.value)} />
       </BottomSheet>
     </>
   );
 }
-function show() {
+function show(beforeOpen?: Promise<void>) {
   render(
     <CrmApp>
-      <Private />
+      <Private beforeOpen={beforeOpen} />
     </CrmApp>,
   );
 }
@@ -155,6 +162,7 @@ it("ignores a pending staff check after another tab signs out", async () => {
 
 it("detaches the editor and closes its modal until the same staff member is verified", async () => {
   const input = await edit();
+  const trigger = screen.getByText("Edit");
   const dialog = screen.getByRole("dialog") as HTMLDialogElement;
   vi.mocked(getCurrentStaff).mockRejectedValueOnce(Error("offline"));
   await act(async () => expect(await current.recheck()).toBe(false));
@@ -167,6 +175,37 @@ it("detaches the editor and closes its modal until the same staff member is veri
   expect(await screen.findByDisplayValue("private draft")).toBe(input);
   expect(screen.getByRole("dialog")).toBe(dialog);
   expect(dialog.open).toBe(true);
+  await userEvent.click(screen.getByLabelText("Close"));
+  expect(document.activeElement).toBe(trigger);
+});
+
+it("defers a sheet requested by a late match until the detached tree is verified again", async () => {
+  let match!: () => void;
+  show(new Promise<void>((resolve) => (match = resolve)));
+  const trigger = await screen.findByText("Edit");
+  await userEvent.click(trigger);
+
+  let verify!: (value: typeof staff) => void;
+  vi.mocked(getCurrentStaff).mockImplementationOnce(() => new Promise((resolve) => (verify = resolve)));
+  let checking!: Promise<boolean>;
+  act(() => {
+    checking = current.recheck();
+  });
+  await waitFor(() => expect(verify).toBeDefined());
+  expect(trigger.isConnected).toBe(false);
+  await act(async () => match());
+
+  const dialog = trigger.closest("[hidden][inert]")!.querySelector("dialog")!;
+  expect(dialog.open).toBe(false);
+  expect(screen.queryByText("Edit notes")).toBeNull();
+  await act(async () => {
+    verify(staff);
+    expect(await checking).toBe(true);
+  });
+  expect(screen.getByRole("dialog", { name: "Edit notes" })).toBe(dialog);
+  expect(dialog.open).toBe(true);
+  await userEvent.click(screen.getByLabelText("Close"));
+  expect(dialog.isConnected).toBe(false);
 });
 
 it("forgets a detached draft on denial, even if the same staff member is later approved", async () => {

@@ -1,7 +1,9 @@
 import React, {
   ComponentPropsWithoutRef,
+  createContext,
   forwardRef,
   ReactNode,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -62,6 +64,8 @@ export const TextAction = forwardRef<
   );
 });
 
+export const ModalVisibility = createContext(true);
+
 export function BottomSheet({
   open,
   title,
@@ -77,14 +81,15 @@ export function BottomSheet({
   footer?: ReactNode;
   children: ReactNode;
 }) {
+  const visible = useContext(ModalVisibility);
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (!open) return;
     const el = dialog.current!;
-    const trigger = document.activeElement;
-    el.showModal();
+    // Keep the original trigger across rechecks, never a control on the access screen.
+    const trigger = el.isConnected ? document.activeElement : null;
     return () => {
       el.close();
       if (trigger instanceof HTMLElement && trigger.isConnected)
@@ -92,9 +97,12 @@ export function BottomSheet({
     };
   }, [open]);
   useEffect(() => {
+    const el = dialog.current;
+    if (!open || !visible || !el?.isConnected) return;
+    if (!el.open) el.showModal();
     // The initiating button can become disabled during a save.
-    if (open && pending) titleRef.current?.focus({ preventScroll: true });
-  }, [open, pending]);
+    if (pending) titleRef.current?.focus({ preventScroll: true });
+  }, [open, pending, visible]);
   if (!open) return null;
   return (
     <dialog
