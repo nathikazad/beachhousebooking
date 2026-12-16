@@ -7,6 +7,8 @@ export type ContactDraft = {
   relationship: string;
   responsibilities?: string;
   is_primary: boolean;
+  // Confirmed reuse during intake, or an already linked person when editing.
+  // Never infer this from a phone number. The key identifies the membership.
   existing_person_id?: string;
 };
 export type DraftReminder = { key: string; recipient_key: string };

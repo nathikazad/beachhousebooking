@@ -257,7 +257,7 @@ it("requires new decisions on a late match and retains the follow-up through an 
   expect(screen.queryByLabelText("Event owner")).toBeNull();
   expect(screen.getByText("Owner · Tejas")).toBeTruthy();
   expect(screen.queryByText(/will not be saved on update/)).toBeNull();
-  expect(field("Who should we contact?").textContent).toBe("Other");
+  expect(screen.getAllByRole("button", { name: /^Who should we contact/ })[0].textContent).toBe("Other");
   post
     .mockRejectedValueOnce(new Error("lost"))
     .mockResolvedValueOnce(Response.json({ event_id: id, replayed: true }));
@@ -468,7 +468,9 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
   expect(selected.getByText("Primary contact · Ravi")).toBeTruthy();
   expect(selected.queryByText(/Wedding/)).toBeNull();
   expect(screen.queryByText(/2 May 2027/)).toBeNull();
-  expect(field("Who should we contact?").textContent).toBe("Maya · aaaaaa2");
+  expect(screen.getAllByRole("button", { name: /^Who should we contact/ })[0].textContent).toBe(
+    "Maya · aaaaaa2",
+  );
   await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
   post.mockResolvedValueOnce(Response.json({ kind: "invalid" }, { status: 400 }));
   await click("Save event");
@@ -493,7 +495,9 @@ it("uses the saved name but keeps the incoming budget when creating a separate e
   expect(screen.getByText(/We’ll use Maya · aaaaaa1/)).toBeTruthy();
   expect(screen.queryByText(/will not be saved on update/)).toBeNull();
   expect(screen.queryByText(/Existing event/)).toBeNull();
-  expect(field("Who should we contact?").textContent).toBe("Maya · aaaaaa1 · Primary");
+  expect(screen.getAllByRole("button", { name: /^Who should we contact/ })[0].textContent).toBe(
+    "Maya · aaaaaa1 · Primary",
+  );
   expect(field("Event owner").value).toBe(staff.id);
   post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
   await click("Save event");
@@ -529,8 +533,10 @@ it("keeps keyed roles, a shared phone and independent recipients through review 
   await click("Done");
   expect(screen.getByText("Flowers")).toBeTruthy();
   await click("Continue");
-  expect(field("Who should we contact?").textContent).toBe("Demo Caller");
-  await click("Who should we contact?");
+  expect(screen.getAllByRole("button", { name: /^Who should we contact/ })[0].textContent).toBe(
+    "Demo Caller",
+  );
+  await click("Who should we contact? Demo Caller");
   await click("+ Add contact");
   change("Full name", "Brother");
   change("Mobile number", "9888811615");
@@ -539,8 +545,8 @@ it("keeps keyed roles, a shared phone and independent recipients through review 
   expect(screen.getByText(/check all numbers again/)).toBeTruthy();
   await click("Continue");
   expect(lookup).toHaveBeenCalledTimes(2);
-  expect(field("Who should we contact?").textContent).toBe("Brother");
-  await click("Who should we contact?");
+  expect(screen.getAllByRole("button", { name: /^Who should we contact/ })[0].textContent).toBe("Brother");
+  await click("Who should we contact? Brother");
   await click("Choose Demo Caller");
   await click("Done");
   post.mockResolvedValue(Response.json({ event_id: id, replayed: false }));

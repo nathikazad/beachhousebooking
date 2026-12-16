@@ -16,7 +16,7 @@ import {
   TextAreaField,
   TextField,
 } from "../ui";
-import { actionLabels, repLabels } from "../../../utils/lib/crm/labels";
+import { actionLabels, contactLabels, repLabels } from "../../../utils/lib/crm/labels";
 import {
   EventDetails,
   IncomingFunctions,
@@ -58,7 +58,7 @@ export function FollowUpForm({
   team: Staff[];
 }) {
   const [picking, setPicking] = useState<string>();
-  function recipient(contact: IntakeDraft["contacts"][number]) {
+  function matchedName(contact: IntakeDraft["contacts"][number]) {
     const choice = confirmed?.decision.people.find((p) => p.key === contact.key);
     if (confirmed && choice?.kind === "existing") {
       const { people } = confirmed.matches;
@@ -66,6 +66,9 @@ export function FollowUpForm({
     }
     return contact.full_name;
   }
+  const displayName = contactLabels(value.contacts.map((c) => ({ ...c, full_name: matchedName(c) })));
+  // The picker can add a new person before the parent draft is committed.
+  const recipient = (c: IntakeDraft["contacts"][number]) => displayName(c.key) ?? matchedName(c);
   const target = confirmed?.decision.event;
   const primary = recipient(value.contacts.find((c) => c.is_primary)!);
   const today = useIndiaDay();
@@ -124,13 +127,19 @@ export function FollowUpForm({
         <section className={s.group} key={item.key} aria-label={`Follow-up ${index + 1}`}>
           {value.follow_ups.length > 1 && <strong>Follow-up {index + 1}</strong>}
           <div className={s.recipient}>
-            <span>Who should we contact?</span>
-            <Button tone="secondary" aria-label="Who should we contact?" onClick={() => setPicking(item.key)}>
-              {recipient(value.contacts.find((c) => c.key === item.recipient_key)!)}
-              {target?.kind !== "update" &&
-              value.contacts.find((c) => c.key === item.recipient_key)?.is_primary
-                ? " · Primary"
-                : ""}
+            <span id={"prompt-" + item.key}>Who should we contact?</span>
+            <Button
+              tone="secondary"
+              aria-labelledby={`prompt-${item.key} recipient-${item.key}`}
+              onClick={() => setPicking(item.key)}
+            >
+              <span id={"recipient-" + item.key}>
+                {recipient(value.contacts.find((c) => c.key === item.recipient_key)!)}
+                {target?.kind !== "update" &&
+                value.contacts.find((c) => c.key === item.recipient_key)?.is_primary
+                  ? " · Primary"
+                  : ""}
+              </span>
             </Button>
           </div>
           {picking === item.key && (

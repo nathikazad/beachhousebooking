@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { editContacts, type ContactDraft } from "../../../utils/lib/crm/contactDraft";
+import { parseContactChange } from "../../../utils/lib/crm/contacts";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { stubDialog } from "../ui/stubDialog";
 import { EventContactsForm, RecipientPicker } from "./DraftContacts";
@@ -197,4 +198,79 @@ it("pins the original revision during a refresh and requires a reload on conflic
   expect(save).toHaveBeenCalledOnce();
   await click("Reload event");
   expect(changed).toHaveBeenCalledOnce();
+});
+
+it("round-trips the reviewed candidate IDs and handles a vanished match", async () => {
+  const matches = [
+    { id: "aaaaaa10-1234-4234-8234-123456789abc", name: "Maya" },
+    { id: "aaaaaa20-1234-4234-8234-123456789abc", name: "Maya" },
+  ];
+  const event = {
+    ...record,
+    id: crypto.randomUUID(),
+    contacts: record.contacts.map((c, i) => (i ? c : { ...c, person_id: matches[0].id })),
+  };
+  const save = vi.fn().mockResolvedValueOnce({ matches }).mockResolvedValueOnce({ matches: [] });
+  const changed = vi.fn();
+  render(<ContactSection event={event} save={save} onChanged={changed} />);
+  await click("Edit contacts");
+  await click("+ Add contact");
+  await userEvent.type(screen.getByLabelText("Full name"), "Maya");
+  await userEvent.type(screen.getByLabelText("Mobile number"), bride.phone);
+  await click("Save");
+  expect(
+    (screen.getByRole("button", { name: /Maya · aaaaaa1 · Already on event/ }) as HTMLButtonElement).disabled,
+  ).toBe(true);
+  await click(/Maya · aaaaaa2 · Use this person/);
+  expect(parseContactChange(JSON.parse(JSON.stringify(save.mock.calls[1][0])))).toEqual({
+    operation: "add",
+    event_id: event.id,
+    revision: 4,
+    full_name: "Maya",
+    phone: planner.phone,
+    relationship: null,
+    responsibilities: null,
+    choice: { reviewed: matches, person_id: matches[1].id },
+  });
+  expect(screen.getByRole("alert").textContent).toContain("matches changed");
+  expect(changed).not.toHaveBeenCalled();
+});
+
+it("distinguishes transfer recipients with the same name, shared number and common ID prefix", async () => {
+  const event = {
+    ...record,
+    contacts: [
+      ...record.contacts,
+      ...["1", "2", "3"].map((suffix) => ({
+        ...record.contacts[1],
+        id: "aaaaaa" + suffix,
+        person_id: "bbbbbb" + suffix,
+        person: {
+          ...record.contacts[1].person,
+          full_name: "Maya",
+          phone_e164: suffix === "3" ? "+919876543211" : planner.phone,
+        },
+      })),
+    ],
+  };
+  render(<ContactSection event={event} save={vi.fn()} onChanged={vi.fn()} />);
+  await click("Edit contacts");
+  await click("Edit Nisha");
+  await click("Remove from event");
+  const menu = within(screen.getAllByRole("combobox", { name: /Call/ })[0]);
+  for (const label of [/aaaaaa1/, /aaaaaa2/, /9876543211/])
+    expect(menu.getByRole("option", { name: label })).toBeTruthy();
+});
+
+it("does not report success after an uncertain write followed by a conflict", async () => {
+  const save = vi.fn().mockRejectedValueOnce(Error()).mockRejectedValueOnce("stale");
+  const changed = vi.fn();
+  render(<ContactSection event={record} save={save} onChanged={changed} />);
+  await click("Edit contacts");
+  await click("Edit Nisha");
+  await click("Save");
+  await click("Save");
+  expect(screen.getByRole("alert").textContent).toContain("previous save");
+  await click("Reload event");
+  expect(changed).toHaveBeenCalledWith(false);
 });

@@ -1,8 +1,9 @@
+import { personLabel, reference } from "../../../utils/lib/crm/labels";
+export { personLabel } from "../../../utils/lib/crm/labels";
 import React from "react";
 import {
   canUpdate,
   type MatchedEvent,
-  type MatchedPerson,
   type Matches,
   type PersonChoice,
 } from "../../../utils/lib/crm/matching";
@@ -22,25 +23,6 @@ const calendar = new Intl.DateTimeFormat("en-IN", {
 });
 function date(value?: string | null) {
   return value ? calendar.format(new Date(value)) : "Date unknown";
-}
-
-// Use the same short reference everywhere in this review, even when IDs share a prefix.
-function reference(id: string, rows: { id: string }[]) {
-  let length = 6;
-  while (
-    length < id.length &&
-    rows.some((row) => row.id !== id && row.id.startsWith(id.slice(0, length)))
-  ) {
-    length++;
-  }
-  return id.slice(0, length);
-}
-
-export function personLabel(person: MatchedPerson, people: MatchedPerson[]) {
-  const name = person.name.trim().toLowerCase();
-  return people.some((p) => p.id !== person.id && p.name.trim().toLowerCase() === name)
-    ? person.name + " · " + reference(person.id, people)
-    : person.name;
 }
 
 export function SavedNames({ matches, choices }: { matches: Matches; choices: PersonChoice[] }) {

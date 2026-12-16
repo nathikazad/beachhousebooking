@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { repLabels } from "../../../utils/lib/crm/labels";
+import { contactLabels, repLabels } from "../../../utils/lib/crm/labels";
 import Link from "next/link";
 import {
   BottomSheet,
@@ -158,6 +158,13 @@ function Form({
   const dates = [today.format("YYYY-MM-DD"), today.clone().add(1, "day").format("YYYY-MM-DD")];
   const [pick, setPick] = useState(!dates.includes(initial.date));
   const frozen = pending || !!retry || (!!problem && problem !== "invalid");
+  const contactLabel = contactLabels(
+    event.contacts.map((c) => ({
+      key: c.id,
+      full_name: c.person.full_name,
+      phone: c.person.phone_e164,
+    })),
+  );
   const repLabel = repLabels(team);
   const recipient = event.contacts.find((c) => c.id === draft.recipient_contact_id);
   const last = event.follow_ups.filter((f) => !f.completed_at).length === 1;
@@ -248,16 +255,7 @@ function Form({
         >
           {event.contacts.map((c) => (
             <option key={c.id} value={c.id}>
-              {[
-                c.person.full_name,
-                c.relationship,
-                c.is_primary ? "Primary" : null,
-                event.contacts.some(
-                  (other) => other.id !== c.id && other.person.full_name === c.person.full_name,
-                )
-                  ? c.person.phone_e164
-                  : null,
-              ]
+              {[contactLabel(c.id), c.relationship, c.is_primary ? "Primary" : null]
                 .filter(Boolean)
                 .join(" · ")}
             </option>

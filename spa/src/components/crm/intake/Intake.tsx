@@ -410,7 +410,14 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
                 value={draft}
                 onChange={(next) => {
                   setDraft(next);
-                  if (next.contacts.length !== draft.contacts.length) {
+                  if (
+                    next.contacts !== draft.contacts &&
+                    (next.contacts.length !== draft.contacts.length ||
+                      next.contacts.some((c, i) => {
+                        const old = draft.contacts[i];
+                        return c.key !== old.key || c.phone !== old.phone || c.full_name !== old.full_name;
+                      }))
+                  ) {
                     go("review");
                     setError("Contact added. Continue to check all numbers again.");
                   }
