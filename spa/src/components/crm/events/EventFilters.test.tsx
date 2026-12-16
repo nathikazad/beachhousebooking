@@ -60,6 +60,12 @@ const dialog = () => screen.getByRole("dialog");
 it("previews the search subset before applying, renders portraits, then resets only filters", async () => {
   render(<List hits={events.slice(0, 3)} />);
   await click("Filters");
+  const stageGroup = screen.getByRole("group", { name: "Inquiry stage" });
+  expect(
+    within(stageGroup)
+      .getAllByRole("button")
+      .map((item) => item.textContent),
+  ).toEqual(["New inquiry", "Quote sent", "Lost"]);
   await click("Tejas");
   await click("Yasmin");
   await click("Visited");
