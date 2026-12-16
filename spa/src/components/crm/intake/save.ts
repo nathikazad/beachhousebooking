@@ -1,15 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { CreateEvent, SaveResult } from "../../../utils/lib/crm/contracts";
-import {
-  matchContacts,
-  type MatchContact,
-  type Matches,
-  type MatchDecision,
-} from "../../../utils/lib/crm/matching";
+import type { InquiryCommand } from "../../../utils/lib/crm/intake";
+import type { SaveResult } from "../../../utils/lib/crm/contracts";
+import { matchContacts, type MatchContact, type Matches } from "../../../utils/lib/crm/matching";
 import { findSubmission } from "../../../utils/lib/crm/reads";
+import { parseMatches } from "./parseMatches";
 import type { Staff } from "./FollowUpForm";
-
-export type InquiryCommand = CreateEvent & { match?: MatchDecision };
 
 type Outcome =
   | { kind: "saved"; result: SaveResult }
@@ -45,18 +40,11 @@ export async function lookupMatches(
   staff: Staff,
   contacts: MatchContact[],
 ): Promise<Matches | undefined> {
-  const result = await request(client, staff, "matches", matchContacts(contacts));
+  const normalized = matchContacts(contacts);
+  const result = await request(client, staff, "matches", normalized);
   if (!result) return;
-  const { response, body } = result;
-  if (
-    !response.ok ||
-    typeof body?.snapshot !== "string" ||
-    !Array.isArray(body.people) ||
-    !Array.isArray(body.events)
-  ) {
-    throw Error("Match check failed");
-  }
-  return body;
+  if (!result.response.ok) throw Error("Match check failed");
+  return parseMatches(result.body, normalized);
 }
 
 export async function submitEvent(

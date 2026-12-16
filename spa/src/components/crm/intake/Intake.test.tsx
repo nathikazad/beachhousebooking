@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { listActiveStaff, findSubmission } from "../../../utils/lib/crm/reads";
@@ -244,7 +244,8 @@ it("requires new decisions on a late match and retains the follow-up through an 
   await click("Update existing event");
   expect(field("Note · Optional").value).toBe("Call tomorrow");
   expect(screen.queryByLabelText("Event owner")).toBeNull();
-  expect(screen.getByText(/Owner stays Tejas/)).toBeTruthy();
+  expect(screen.getByText("Owner · Tejas")).toBeTruthy();
+  expect(screen.queryByText(/will not be saved on update/)).toBeNull();
   expect(field("Who should we contact?").textContent).toBe("Other");
   post
     .mockRejectedValueOnce(new Error("lost"))
@@ -371,4 +372,122 @@ it("never submits as a newly signed-in user", async () => {
   await click("Save event");
   expect(post).not.toHaveBeenCalled();
   expect(recheck).toHaveBeenCalledOnce();
+});
+
+const sharedNumber = [
+  { id: "aaaaaa10-1234-4234-8234-123456789abc", name: "Maya", phone: "+919876543210" },
+  { id: "aaaaaa20-1234-4234-8234-123456789abc", name: "Maya", phone: "+919876543210" },
+];
+const sameNameMatches = {
+  snapshot: "d".repeat(64),
+  people: sharedNumber,
+  events: sharedNumber.map((person, index) => ({
+    id: person.id.replace("aaaaaa", "bbbbbb"),
+    stage: "quote_sent",
+    revision: 2,
+    primary: "Ravi",
+    owner: "Tejas",
+    people: [{ id: person.id, relationship: index ? "Planner" : "Relative" }],
+    functions: [{ name: "Reception", date: index ? "2027-05-03" : "2027-05-02", venues: ["Annex"] }],
+  })),
+};
+
+it("keeps a malformed lookup editable, then retries without skipping review", async () => {
+  const { click, lookup, post } = start();
+  await toReview(click);
+  const event = sameNameMatches.events[0];
+  for (const patch of [
+    { events: [{ ...event, functions: [{ name: "Reception", date: null }] }] },
+    { people: [] },
+    { events: [{ ...event, functions: [{ name: "Reception", date: "2027-02-30", venues: [] }] }] },
+    { snapshot: "bad", people: [], events: [] },
+  ]) {
+    lookup.mockResolvedValueOnce(Response.json({ ...sameNameMatches, ...patch }));
+    await click("Continue");
+    expect(screen.getByRole("alert").textContent).toContain("Continue to try again");
+    expect(screen.queryByText("Save event")).toBeNull();
+    expect(screen.getByText("Demo Caller")).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+  }
+  await click("Edit function");
+  expect(field("Function").value).toBe("Wedding");
+  change("Function", "Sangeet");
+  await click("Done");
+  lookup.mockResolvedValueOnce(Response.json(sameNameMatches));
+  await click("Continue");
+  expect(screen.getByText("Sangeet · Date unknown")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("keeps the chosen namesake, event and update effects clear through Save", async () => {
+  const { click, lookup, post } = start();
+  await toReview(click);
+  await click("Edit budget");
+  change("Customer budget (₹)", "0");
+  change("Event notes · Optional", "New notes");
+  await click("Done");
+  lookup.mockResolvedValueOnce(Response.json(sameNameMatches));
+  await click("Continue");
+  const radio = (name: RegExp) => screen.getByRole("radio", { name }) as HTMLInputElement;
+  expect(radio(/Use Maya · aaaaaa1/).checked).toBe(false);
+  fireEvent.click(radio(/Use Maya · aaaaaa2/));
+  expect(radio(/Matched Maya · aaaaaa1 \(Relative\)/).checked).toBe(false);
+  const target = radio(/Matched Maya · aaaaaa2 \(Planner\)/);
+  fireEvent.click(target);
+  expect(target.checked).toBe(true);
+  function expectUpdate() {
+    expect(screen.getByText(/We’ll use Maya · aaaaaa2. Saved contacts won’t be renamed/)).toBeTruthy();
+    expect(screen.getByText("Existing event · Ref bbbbbb2")).toBeTruthy();
+    expect(screen.getByText("Reception · 3 May 2027 · Annex")).toBeTruthy();
+    expect(screen.getByText("Incoming functions")).toBeTruthy();
+    expect(screen.getByText("Wedding · Date unknown")).toBeTruthy();
+    expect(
+      screen.getByText(/owner, primary contact, existing roles, budget and original notes stay/),
+    ).toBeTruthy();
+    expect(screen.getByText(/Incoming roles and notes go into history/)).toBeTruthy();
+    expect(screen.getByText(/₹0.*will not be saved on update/)).toBeTruthy();
+  }
+  expectUpdate();
+  fireEvent.click(button("Update existing event"));
+  fireEvent.click(button("Save event"));
+  expect((button("Save event") as HTMLButtonElement).disabled).toBe(true);
+  expect(post).not.toHaveBeenCalled();
+  expectUpdate();
+  const selected = within(screen.getByRole("region", { name: "Event to update" }));
+  expect(selected.getByText("Primary contact · Ravi")).toBeTruthy();
+  expect(selected.queryByText(/Wedding/)).toBeNull();
+  expect(screen.queryByText(/2 May 2027/)).toBeNull();
+  expect(field("Who should we contact?").textContent).toBe("Maya · aaaaaa2");
+  await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
+  post.mockResolvedValueOnce(Response.json({ kind: "invalid" }, { status: 400 }));
+  await click("Save event");
+  expect(screen.getByRole("alert").textContent).not.toMatch(/owner/i);
+  expect(JSON.parse(post.mock.calls[0][1].body).match).toMatchObject({
+    people: [{ kind: "existing", personId: sharedNumber[1].id }],
+    event: { kind: "update", eventId: sameNameMatches.events[1].id },
+  });
+});
+
+it("uses the saved name but keeps the incoming budget when creating a separate event", async () => {
+  const { click, lookup, post } = start();
+  await toReview(click);
+  await click("Edit budget");
+  change("Customer budget (₹)", "1234.50");
+  await click("Done");
+  lookup.mockResolvedValueOnce(Response.json(sameNameMatches));
+  await click("Continue");
+  fireEvent.click(screen.getByRole("radio", { name: /Use Maya · aaaaaa1/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /Ref bbbbbb1/ }));
+  await click("Create a separate event");
+  expect(screen.getByText(/We’ll use Maya · aaaaaa1/)).toBeTruthy();
+  expect(screen.queryByText(/will not be saved on update/)).toBeNull();
+  expect(screen.queryByText(/Existing event/)).toBeNull();
+  expect(field("Who should we contact?").textContent).toBe("Maya · aaaaaa1 · Primary");
+  expect(field("Event owner").value).toBe(staff.id);
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
+    budget_paise: 123450,
+    match: { event: { kind: "create" }, people: [{ kind: "existing", personId: sharedNumber[0].id }] },
+  });
 });

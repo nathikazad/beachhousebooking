@@ -6,46 +6,39 @@ import {
   type MatchContact,
   type MatchDecision,
   type MatchedEvent,
-  type MatchedPerson,
   type Matches,
   type PersonChoice,
 } from "../../../utils/lib/crm/matching";
 import { Button, Header, MobileLayout, PersonRow, TextAction } from "../ui";
+import { EventDetails, IncomingFunctions, personLabel, SavedNames, UpdateEffects } from "./MatchSummary";
 import s from "./match.module.css";
 
 type Props = {
   contacts: MatchContact[];
   matches: Matches;
   functions: { name: string; event_date?: string | null }[];
+  budget: string;
   onBack: () => void;
   onCorrect: (key: string) => void;
   onContinue: (choice: MatchDecision) => void;
 };
 
-const calendar = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "UTC",
-});
-function date(value?: string | null) {
-  return value ? calendar.format(new Date(value)) : "Date unknown";
-}
-
 function PersonChoices({
   contact,
-  candidates,
+  matches,
   choices,
   onChoose,
   onCorrect,
 }: {
   contact: MatchContact;
-  candidates: MatchedPerson[];
+  matches: Matches;
   choices: PersonChoice[];
   onChoose: (choice: PersonChoice) => void;
   onCorrect: () => void;
 }) {
   const group = useId();
+  const candidates = matches.people.filter((p) => p.phone === contact.phone);
+  if (!candidates.length) return null;
   const choice = choices.find((c) => c.key === contact.key);
   const initials = contact.full_name
     .split(/\s+/)
@@ -76,8 +69,7 @@ function PersonChoices({
               onChange={() => onChoose({ key: contact.key, kind: "existing", personId: person.id })}
             />
             <span>
-              Use {person.name}
-              {candidates.filter((p) => p.name === person.name).length > 1 && " · " + person.id.slice(0, 6)}
+              Use {personLabel(person, matches.people)}
               {used && " (already chosen)"}
             </span>
           </label>
@@ -96,44 +88,12 @@ function PersonChoices({
   );
 }
 
-function EventDetails({ event, matches }: { event: MatchedEvent; matches: Matches }) {
-  return (
-    <span className={s.details}>
-      <span className={s.muted}>Existing event · {event.owner}</span>
-      <strong>
-        {event.primary}
-        {matches.events.length > 1 && " · " + event.id.slice(0, 6)}
-      </strong>
-      {event.functions.map((fn, i) => (
-        <span key={i}>
-          {fn.name} · {date(fn.date)} · {fn.venues.join(", ") || "Venue unknown"}
-        </span>
-      ))}
-      <span className={s.muted}>
-        Matched{" "}
-        {event.people
-          .map((link) => {
-            const person = matches.people.find((p) => p.id === link.id)!;
-            const name = matches.people.some(
-              (p) => p.id !== person.id && p.phone === person.phone && p.name === person.name,
-            )
-              ? person.name + " · " + person.id.slice(0, 6)
-              : person.name;
-            return link.relationship ? name + " (" + link.relationship + ")" : name;
-          })
-          .join(", ")}
-      </span>
-      {!canUpdate(event) && <strong>{event.stage === "lost" ? "Lost" : "Converted"} · Closed</strong>}
-    </span>
-  );
-}
-
 // A changed lookup must never inherit a selection from an earlier review.
 export function MatchReview(props: Props) {
   return <Review key={props.matches.snapshot} {...props} />;
 }
 
-function Review({ contacts, matches, functions, onBack, onCorrect, onContinue }: Props) {
+function Review({ contacts, matches, functions, budget, onBack, onCorrect, onContinue }: Props) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     title.current?.focus();
@@ -141,6 +101,7 @@ function Review({ contacts, matches, functions, onBack, onCorrect, onContinue }:
   const [choices, setChoices] = useState<PersonChoice[]>([]);
   const [target, setTarget] = useState<MatchedEvent>();
   const group = useId();
+  const hasOpenEvent = matches.events.some(canUpdate);
   const normalized = matchContacts(contacts);
   const people = resolvePeople(normalized, matches, choices);
   function proceed(event: MatchDecision["event"]) {
@@ -150,24 +111,24 @@ function Review({ contacts, matches, functions, onBack, onCorrect, onContinue }:
     <MobileLayout header={<Header title="Number already saved" titleRef={title} onBack={onBack} />}>
       <h2 className={s.title}>Is this the same event?</h2>
       <p className={s.hint}>
-        Confirm who’s using each saved number. Then choose an event or start a separate one.
+        {hasOpenEvent
+          ? "Confirm who’s using each saved number. Then choose an open event or start a separate one."
+          : "Confirm who’s using each saved number to start a separate event."}
       </p>
-      {normalized.map((contact) => {
-        const candidates = matches.people.filter((p) => p.phone === contact.phone);
-        return candidates.length ? (
-          <PersonChoices
-            key={contact.key}
-            contact={contact}
-            candidates={candidates}
-            choices={choices}
-            onCorrect={() => onCorrect(contact.key)}
-            onChoose={(choice) => setChoices((prev) => [...prev.filter((c) => c.key !== choice.key), choice])}
-          />
-        ) : null;
-      })}
+      {normalized.map((contact) => (
+        <PersonChoices
+          key={contact.key}
+          contact={contact}
+          matches={matches}
+          choices={choices}
+          onCorrect={() => onCorrect(contact.key)}
+          onChoose={(choice) => setChoices((prev) => [...prev.filter((c) => c.key !== choice.key), choice])}
+        />
+      ))}
+      <SavedNames matches={matches} choices={choices} />
       {matches.events.length > 0 && (
         <fieldset className={s.group}>
-          <legend className={s.legend}>Which event?</legend>
+          <legend className={s.legend}>{hasOpenEvent ? "Which event?" : "Closed events"}</legend>
           {matches.events.map((event) => (
             <label key={event.id} className={s.choice}>
               <input
@@ -182,20 +143,10 @@ function Review({ contacts, matches, functions, onBack, onCorrect, onContinue }:
           ))}
         </fieldset>
       )}
-      <div className={s.summary}>
-        <span className={s.muted}>Details you just added</span>
-        {functions.map((fn, i) => (
-          <span key={i}>
-            {fn.name} · {date(fn.event_date)}
-          </span>
-        ))}
-      </div>
-      {matches.events.some(canUpdate) && (
+      <IncomingFunctions functions={functions} />
+      {hasOpenEvent && (
         <>
-          <p className={s.hint}>
-            Add these functions, contacts and follow-ups. Keep the owner, primary contact, notes and budget.
-            Save new details in history.
-          </p>
+          <UpdateEffects budget={budget} />
           <Button
             disabled={!people || !target}
             onClick={() =>

@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(16);
 select ok(not has_table_privilege('authenticated','crm_private.inquiry_submissions','SELECT,INSERT,UPDATE,DELETE'),
   'Submission receipts are private');
 select throws_ok($$select crm_private.inquiry_matches('[]')$$,'42501',null,'No anonymous lookup');
@@ -43,13 +43,25 @@ select isnt(v.review->>'snapshot', o.review->>'snapshot',
 select is((select revision from public.crm_events where id=(select id from inquiry)), 1,
   'Venue lookup does not edit the event');
 select throws_ok($$select crm_private.add_inquiry(id,2,'{}') from inquiry$$,'CR003',null,'Stale revision');
-update public.crm_follow_ups set completed_by=public.crm_current_staff_id(),completed_at=now();
-update public.crm_events set stage='lost';
+update public.crm_follow_ups set completed_by=public.crm_current_staff_id(),completed_at=now() where event_id=(select id from inquiry);
+update public.crm_events set stage='lost' where id=(select id from inquiry);
 select is(crm_private.inquiry_matches('[{"phone":"+919876543210"}]') #>> '{events,0,stage}',
   'lost','Closed events remain visible');
 select throws_ok($$select crm_private.add_inquiry(id,1,'{}') from inquiry$$,'CR003',null,'Cannot reopen lost event');
-update public.crm_events set stage='converted';
+update public.crm_events set stage='converted' where id=(select id from inquiry);
 select throws_ok($$select crm_private.add_inquiry(id,1,'{}') from inquiry$$,'CR003',null,'Cannot reopen converted event');
-select is((select count(*) from public.crm_event_history),1::bigint,'No changes after refusals');
+select is((select count(*) from public.crm_event_history where event_id=(select id from inquiry)),1::bigint,'No changes after refusals');
+-- The integration suite exercises new inquiries. Check the other open stage here.
+update public.crm_events set stage='quote_sent' where id=(select id from inquiry);
+select lives_ok($$select crm_private.add_inquiry(id,1,jsonb_build_object(
+  'contacts',jsonb_build_array(jsonb_build_object('key','a','existing_person_id',
+    (select person_id from public.crm_event_contacts where event_id=inquiry.id and is_primary))),
+  'functions','[{"name":"Lunch"}]'::jsonb,
+  'follow_ups',jsonb_build_array(jsonb_build_object('recipient_key','a','assignee_staff_id',public.crm_current_staff_id(),
+    'action','call','due_at','2026-12-19T12:00+05:30')),
+  'budget_paise',0,'estimate_paise',100,'next_promise','Sample','progress_note','Staff only','notes','History'
+)) from inquiry$$, 'A quoted event accepts additional details');
+select is((select details->'inquiry' from public.crm_event_history where event_id=(select id from inquiry)
+  and kind='inquiry_added'), '{"notes":"History"}'::jsonb, 'The history projection excludes private fields');
 select * from finish();
 rollback;

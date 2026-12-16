@@ -1,6 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { classifyCrmError } from "../../../utils/lib/crm/events.server";
-
+import { classifyCrmError, crmErrorStatus } from "../../../utils/lib/crm/events.server";
 import { ChangedInquiry, saveInquiry } from "../../../utils/lib/crm/matching.server";
 
 export default async function events(req: NextApiRequest, res: NextApiResponse) {
@@ -19,15 +18,6 @@ export default async function events(req: NextApiRequest, res: NextApiResponse) 
       return res.status(409).json({ kind: "changed_retry", event_id: error.eventId });
     }
     const failure = classifyCrmError(error);
-    const status = {
-      invalid: 400,
-      denied: 403,
-      changed_retry: 409,
-      stale: 409,
-      needs_follow_up: 409,
-      retry: 503,
-      unexpected: 500,
-    }[failure.kind];
-    return res.status(status).json(failure);
+    return res.status(crmErrorStatus[failure.kind]).json(failure);
   }
 }

@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { classifyCrmError } from "../../../utils/lib/crm/events.server";
+import { classifyCrmError, crmErrorStatus } from "../../../utils/lib/crm/events.server";
 import { checkInquiry } from "../../../utils/lib/crm/matching.server";
 
 export default async function matches(req: NextApiRequest, res: NextApiResponse) {
@@ -14,6 +14,6 @@ export default async function matches(req: NextApiRequest, res: NextApiResponse)
     return res.status(200).json(await checkInquiry(token, req.body));
   } catch (error) {
     const { kind } = classifyCrmError(error);
-    return res.status(kind === "denied" ? 403 : kind === "invalid" ? 400 : 503).json({ kind });
+    return res.status(crmErrorStatus[kind]).json({ kind });
   }
 }

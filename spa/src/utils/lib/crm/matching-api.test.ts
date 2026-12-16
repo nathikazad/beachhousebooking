@@ -28,7 +28,7 @@ it.each([
   ["42501", 403, "denied"],
   ["invalid_input", 400, "invalid"],
   ["auth_unavailable", 503, "retry"],
-  ["unknown", 503, "unexpected"],
+  ["unknown", 500, "unexpected"],
 ])("returns a safe error instead of an empty result for %s", async (code, status, kind) => {
   vi.mocked(checkInquiry).mockRejectedValueOnce({ code, message: "sensitive" });
   const res = await request();

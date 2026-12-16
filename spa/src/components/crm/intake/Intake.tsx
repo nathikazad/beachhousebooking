@@ -6,7 +6,8 @@ import {
   budgetPaise,
   mobile,
   newIntake,
-  toCreateEvent,
+  toInquiryCommand,
+  type InquiryCommand,
   validGuests,
   type IntakeDraft,
 } from "../../../utils/lib/crm/intake";
@@ -27,7 +28,7 @@ import { FollowUpForm, type Staff } from "./FollowUpForm";
 import { EventReview, type Section } from "./Review";
 import { MatchReview } from "../match/MatchReview";
 import type { Matches, MatchDecision } from "../../../utils/lib/crm/matching";
-import { submitEvent, lookupMatches, type InquiryCommand } from "./save";
+import { submitEvent, lookupMatches } from "./save";
 import s from "./intake.module.css";
 
 const steps = ["contact", "function", "budget", "review", "follow"] as const;
@@ -85,9 +86,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   const [confirmed, setConfirmed] = useState<{ matches: Matches; decision: MatchDecision }>();
   const [correction, setCorrection] = useState<string>();
   const phone = useRef<HTMLInputElement>(null);
-  const target = confirmed?.decision.event;
-  const updating =
-    target?.kind === "update" ? confirmed?.matches.events.find((e) => e.id === target.eventId) : undefined;
+  const updating = confirmed?.decision.event.kind === "update";
   const [submission, setSubmission] = useState<Submission>({ kind: "editing" });
   const retry = submission.kind === "uncertain" ? submission.command : undefined;
   const conflict = submission.kind === "conflict" ? submission.id : undefined;
@@ -230,7 +229,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         setBeforeEdit(undefined);
         return;
       }
-      const command = retry ?? { ...toCreateEvent(draft), match: confirmed?.decision };
+      const command = retry ?? toInquiryCommand(draft, confirmed?.decision);
       // The response can be lost after commit. Never re-check our own newly
       // created phone or change the command while the outcome is uncertain.
       setSubmission({ kind: "uncertain", command });
@@ -262,7 +261,11 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         case "invalid":
           setSubmission({ kind: "editing" });
           setRefresh((n) => n + 1);
-          setError("Check the event details, owner and follow-up assignments, then try again.");
+          setError(
+            updating
+              ? "Check the event details and follow-up assignments, then try again."
+              : "Check the event details, owner and follow-up assignments, then try again.",
+          );
           break;
         case "uncertain":
           setError("Couldn’t confirm the save. Retry to check this same event.");
@@ -274,7 +277,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
       }
       setError(
         step === "review"
-          ? "Couldn’t check these numbers. Check your connection and try again."
+          ? "Couldn’t check these numbers. Your draft is still here. Select Continue to try again."
           : "Couldn’t confirm the save. Check your connection and try again.",
       );
     } finally {
@@ -289,6 +292,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         matches={review}
         contacts={draft.contacts}
         functions={draft.functions}
+        budget={draft.budget}
         onBack={back}
         onCorrect={(key) => {
           edit("contact");
@@ -396,7 +400,6 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
                 </p>
               )}
               <FollowUpForm
-                updating={updating}
                 confirmed={confirmed}
                 value={draft}
                 onChange={setDraft}

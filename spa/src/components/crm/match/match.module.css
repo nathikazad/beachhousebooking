@@ -68,9 +68,26 @@
 .details,
 .summary {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: var(--crm-xs);
 }
 .cancel {
   text-align: center;
+}
+.effects {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--crm-sm);
+  padding: var(--crm-md);
+  border-radius: var(--crm-field-radius);
+  font-size: 14px;
+  color: var(--crm-pressed);
+  background: var(--crm-tint);
+}
+.effects strong {
+  color: var(--crm-check);
+  background: var(--crm-check-bg);
+  padding: var(--crm-sm);
+  border-radius: var(--crm-sm);
 }

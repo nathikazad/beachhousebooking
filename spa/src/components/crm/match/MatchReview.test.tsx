@@ -40,6 +40,7 @@ const props = () => ({
   contacts: [meera, nisha],
   matches,
   functions: [{ name: "Reception" }],
+  budget: "",
   onBack: vi.fn(),
   onCorrect: vi.fn(),
   onContinue: vi.fn(),
@@ -112,10 +113,45 @@ it("clears choices on refresh, keeps closed events read only and returns the rig
   );
   expect(screen.queryByRole("radio", { checked: true })).toBeNull();
   expect((screen.getByRole("radio", { name: /Lost/ }) as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getByText("Closed events")).toBeTruthy();
+  expect(screen.queryByText("Update existing event")).toBeNull();
   await user.click(screen.getAllByText("Check phone number")[1]);
   expect(review.onCorrect).toHaveBeenCalledWith("planner");
   await user.click(screen.getByText("Cancel"));
   await user.click(screen.getByRole("button", { name: "Back" }));
   expect(review.onBack).toHaveBeenCalledTimes(2);
   expect(review.onContinue).not.toHaveBeenCalled();
+});
+
+it("labels every stage and only allows updates to New inquiry and Quote sent", async () => {
+  const user = userEvent.setup();
+  const review = props();
+  const events = (["new_inquiry", "quote_sent", "lost", "converted"] as const).map((stage) => ({
+    ...wedding,
+    id: stage,
+    stage,
+  }));
+  render(<MatchReview {...review} matches={{ ...matches, events }} />);
+  const radio = (name: RegExp) => screen.getByRole("radio", { name }) as HTMLInputElement;
+  await user.click(radio(/Use Meera/));
+  await user.click(radio(/Use Nisha/));
+  for (const stage of [/Lost · Closed/, /Converted · Closed/]) {
+    const closed = radio(stage);
+    expect(closed.disabled).toBe(true);
+    await user.click(closed);
+    expect(closed.checked).toBe(false);
+    expect(update().disabled).toBe(true);
+  }
+  expect(create().disabled).toBe(false);
+  for (const stage of [/New inquiry/, /Quote sent/]) {
+    const open = radio(stage);
+    expect(open.disabled).toBe(false);
+    await user.click(open);
+    expect(open.checked).toBe(true);
+    expect(update().disabled).toBe(false);
+  }
+  await user.click(update());
+  expect(review.onContinue).toHaveBeenCalledWith(
+    expect.objectContaining({ event: { kind: "update", eventId: "quote_sent", revision: 2 } }),
+  );
 });

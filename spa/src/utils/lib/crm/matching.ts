@@ -97,13 +97,20 @@ export function canUpdate(event: MatchedEvent) {
 
 // Each supplied contact has its own key, even relatives sharing one phone.
 // Only unmatched numbers can proceed without an explicit person choice.
-export function resolvePeople(contacts: MatchContact[], matches: Matches, choices: PersonChoice[]) {
+export function resolvePeople(
+  contacts: MatchContact[],
+  matches: Matches,
+  choices: PersonChoice[],
+  mode: "review" | "submitted" = "review",
+) {
+  const byKey = new Map(choices.map((choice) => [choice.key, choice]));
+  if (byKey.size !== choices.length || (mode === "submitted" && byKey.size !== contacts.length)) return null;
   const people: PersonChoice[] = [];
   const selected = new Set<string>();
   for (const contact of contacts) {
     const candidates = matches.people.filter((person) => person.phone === contact.phone);
-    const choice = choices.find((item) => item.key === contact.key);
-    if (!choice && candidates.length) return null;
+    const choice = byKey.get(contact.key);
+    if (!choice && (mode === "submitted" || candidates.length)) return null;
     if (choice?.kind === "existing") {
       if (selected.has(choice.personId) || !candidates.some((person) => person.id === choice.personId))
         return null;

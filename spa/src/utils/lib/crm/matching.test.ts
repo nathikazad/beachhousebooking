@@ -16,6 +16,16 @@ describe("inquiry matching", () => {
     expect(resolvePeople(contacts, matches, [reuse, distinct])).toEqual([distinct, reuse]);
     expect(resolvePeople(contacts, matches, [reuse, { ...reuse, key: a.key }])).toBeNull();
   });
+  it("requires exactly one submitted choice per key, even on unmatched numbers", () => {
+    const empty = { ...matches, people: [] };
+    expect(resolvePeople(contacts, empty, [distinct], "submitted")).toBeNull();
+    expect(resolvePeople(contacts, empty, [distinct, distinct], "submitted")).toBeNull();
+    expect(resolvePeople(contacts, empty, [distinct, { ...distinct, key: "wrong" }], "submitted")).toBeNull();
+    expect(resolvePeople(contacts, empty, [{ ...distinct, key: b.key }, distinct], "submitted")).toEqual([
+      distinct,
+      { ...distinct, key: b.key },
+    ]);
+  });
   it("rejects invalid additional contacts or duplicate keys", () => {
     for (const extra of [a, { ...b, phone: "123" }, { key: "c", existing_person_id: person.id }])
       expect(() => matchContacts([a, extra])).toThrow();

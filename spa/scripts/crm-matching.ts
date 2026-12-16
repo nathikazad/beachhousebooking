@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
+import type { NextApiRequest, NextApiResponse } from "next";
+import events from "../src/pages/api/crm/events";
+import matchesApi from "../src/pages/api/crm/matches";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseEvent, type CreateEvent } from "../src/utils/lib/crm/contracts";
 import { editNotes } from "../src/utils/lib/crm/events.server";
@@ -10,9 +13,32 @@ import type { MatchDecision } from "../src/utils/lib/crm/matching";
 
 type Session = { client: SupabaseClient; token: string };
 
-// Keep one committed result pending until pg_blocking_pids proves the competing
+// Run the actual Pages handlers with the isolated Auth and database clients.
+async function post(handler: typeof events, token: string, body: unknown) {
+  const req = { method: "POST", headers: { authorization: "Bearer " + token }, body } as NextApiRequest;
+  const result: { status?: number; body?: unknown } = {};
+  const res = {
+    setHeader() {},
+    status(code: number) {
+      result.status = code;
+      return this;
+    },
+    json(value: unknown) {
+      result.body = value;
+    },
+  } as unknown as NextApiResponse;
+  await handler(req, res);
+  return result;
+}
+
+// Keep one transaction open until pg_blocking_pids proves the competing
 // operation is waiting, including the case where the number had no row to lock.
-async function compete(subject: string, event: CreateEvent, match?: MatchDecision) {
+async function contend<T>(
+  subject: string,
+  write: (db: Client) => Promise<T>,
+  event: CreateEvent,
+  match?: MatchDecision,
+) {
   const [a, b] = [0, 1].map(() => new Client({ connectionString: process.env.DATABASE_URL }));
   try {
     for (const db of [a, b]) {
@@ -22,20 +48,70 @@ async function compete(subject: string, event: CreateEvent, match?: MatchDecisio
       await db.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: subject })]);
     }
     const pid = (await b.query("select pg_backend_pid() as pid")).rows[0].pid;
-    const first = await saveMatchedInquiry(a, event, match);
-    const other = saveMatchedInquiry(b, { ...event, request_id: randomUUID() }, match).catch((e) => e.code);
+    const first = await write(a);
+    const other = saveMatchedInquiry(b, event, match)
+      .then(async (saved) => {
+        await b.query("commit");
+        return saved;
+      })
+      .catch((e: { code?: string }) => e.code);
     const deadline = Date.now() + 5000;
     while (
       !(await a.query("select pg_backend_pid() = any(pg_blocking_pids($1)) as blocked", [pid])).rows[0]
         .blocked
     )
-      assert(Date.now() < deadline, "No contention on matching number");
+      assert(Date.now() < deadline, "Competing save did not wait on the first transaction");
     await a.query("commit");
-    assert.equal(await other, "CR003");
-    return first;
+    return { first, other: await other };
   } finally {
     await Promise.all([a.end(), b.end()]);
   }
+}
+
+async function compete(subject: string, event: CreateEvent, match?: MatchDecision) {
+  const { first, other } = await contend(
+    subject,
+    (db) => saveMatchedInquiry(db, event, match),
+    { ...event, request_id: randomUUID() },
+    match,
+  );
+  assert.equal(other, "CR003");
+  return first;
+}
+
+// Hold only the person row so this proves the identity check even without
+// the advisory phone lock taken by a cooperating contact editor.
+async function verifyCorrections(a: Session, subject: string, event: CreateEvent) {
+  const contact = { key: "a", full_name: "Original caller", phone: "9876500102", is_primary: true };
+  const input = parseEvent({ ...event, contacts: [contact], request_id: randomUUID() });
+  const created = await saveInquiry(a.token, input);
+  const original = await checkInquiry(a.token, [contact]);
+  const personId = original.people[0].id;
+  for (const phone of ["+919876500102", "+919876500103"]) {
+    const review = await checkInquiry(a.token, [contact]);
+    const { other } = await contend(
+      subject,
+      (db) =>
+        db.query("update public.crm_people set full_name='Corrected caller',phone_e164=$2 where id=$1", [
+          personId,
+          phone,
+        ]),
+      { ...input, request_id: randomUUID() },
+      {
+        snapshot: review.snapshot,
+        people: [{ key: "a", kind: "existing", personId }],
+        event: { kind: "create" },
+      },
+    );
+    assert.equal(other, "CR003");
+    const fresh = await checkInquiry(a.token, [{ ...contact, phone }]);
+    assert.deepEqual(fresh.people, [{ id: personId, name: "Corrected caller", phone }]);
+    assert.deepEqual(
+      fresh.events.map((row) => row.id),
+      [created.event_id],
+    );
+  }
+  assert.deepEqual((await checkInquiry(a.token, [contact])).people, []);
 }
 
 export async function verifyMatches(
@@ -87,23 +163,35 @@ export async function verifyMatches(
   assert(otherRecord);
 
   const found = await checkInquiry(b.token, [planner]);
-  assert.equal(found.people.length, 1);
+  assert.deepEqual(found.people, [
+    { id: original.contacts[0].person_id, name: planner.full_name, phone: "+919123456789" },
+  ]);
+  assert.deepEqual(await post(matchesApi, b.token, [planner]), { status: 200, body: found });
+  assert.deepEqual(await post(matchesApi, outsider.token, [planner]), {
+    status: 403,
+    body: { kind: "denied" },
+  });
   const reuse = { key: "a", kind: "existing", personId: found.people[0].id } as const;
   const separate: MatchDecision = { snapshot: found.snapshot, people: [reuse], event: { kind: "create" } };
   const another = { ...event, request_id: randomUUID() };
-  await assert.rejects(save(b.token, another), { code: "CR003" });
+  assert.deepEqual(await post(events, b.token, another), { status: 409, body: { kind: "stale" } });
   const next = await save(b.token, another, separate);
   assert.deepEqual(await save(b.token, another, separate), { ...next, replayed: true });
   assert.equal((await getEvent(b.client, next.event_id))?.contacts[0].person_id, reuse.personId);
   await assert.rejects(save(b.token, { ...another, request_id: randomUUID() }, separate), { code: "CR003" });
 
-  const contacts = [planner, sister, { ...sister, key: "c", full_name: "Ravi", relationship: "Brother" }];
+  const contacts = [
+    { ...planner, relationship: "Mother", responsibilities: "Decor" },
+    sister,
+    { ...sister, key: "c", full_name: "Ravi", relationship: "Brother" },
+  ];
   const matches = await checkInquiry(b.token, contacts);
   assert.deepEqual(
     matches.events.map((e) => e.id).sort(),
     [first.event_id, other.event_id, next.event_id].sort(),
   );
   const target = matches.events.find((e) => e.id === first.event_id)!;
+  assert.deepEqual(target.people, [{ id: reuse.personId, relationship: "Planner" }]);
   assert.equal(target.functions[0].date, "2027-03-23");
   assert(target.owner && target.primary === planner.full_name);
   const update: MatchDecision = {
@@ -147,7 +235,10 @@ export async function verifyMatches(
   const added = await compete(subject, incoming, update);
   assert.deepEqual(added, { event_id: first.event_id, replayed: false });
   assert.deepEqual(await save(a.token, incoming, update), { ...added, replayed: true });
-  await assert.rejects(save(a.token, incoming, { ...update, event: { kind: "create" } }), { code: "CR002" });
+  assert.deepEqual(
+    await post(events, a.token, { ...incoming, match: { ...update, event: { kind: "create" } } }),
+    { status: 409, body: { kind: "changed_retry", event_id: first.event_id } },
+  );
   await assert.rejects(save(a.token, { ...incoming, notes: "Changed" }, update), {
     code: "CR002",
     eventId: first.event_id,
@@ -174,11 +265,24 @@ export async function verifyMatches(
   assert.equal(result.history.length, 2);
   assert.equal(result.history[1].kind, "inquiry_added");
   assert.equal(result.history[1].actor_staff_id, original.created_by);
+  assert.deepEqual((result.history[1].details as { reported_roles: unknown }).reported_roles, [
+    { contact_id: original.contacts[0].id, relationship: "Mother", responsibilities: "Decor" },
+  ]);
   assert.equal((result.history[1].details as { inquiry: { notes: string } }).inquiry.notes, "More details");
   assert.equal("budget_paise" in (result.history[1].details as { inquiry: object }).inquiry, false);
   assert.deepEqual(await getEvent(a.client, other.event_id), otherRecord);
 
   const fresh = await checkInquiry(a.token, contacts);
+  assert.deepEqual(
+    fresh.people
+      .filter((p) => p.phone === "+919198765432")
+      .map((p) => p.name)
+      .sort(),
+    ["Asha", "Ravi"],
+  );
+  assert.deepEqual(fresh.events.find((e) => e.id === other.event_id)?.people, [
+    { id: otherRecord.contacts[0].person_id, relationship: "Sister" },
+  ]);
   await editNotes(b.token, first.event_id, 2, "Concurrent edit");
   await assert.rejects(
     save(
@@ -192,7 +296,24 @@ export async function verifyMatches(
     ),
     { code: "CR003" },
   );
+  const retry = { ...incoming, request_id: randomUUID(), functions: [{ name: "Dinner" }] };
+  const decision: MatchDecision = {
+    ...update,
+    snapshot: (await checkInquiry(a.token, contacts)).snapshot,
+    event: { kind: "update", eventId: first.event_id, revision: 3 },
+  };
+  const duplicate = await contend(subject, (db) => saveMatchedInquiry(db, retry, decision), retry, decision);
+  assert.deepEqual(duplicate.first, added);
+  assert.deepEqual(duplicate.other, { ...added, replayed: true });
+  const after = await getEvent(a.client, first.event_id);
+  assert.equal(after?.revision, 4);
+  assert.equal(after?.history.length, 4);
+  assert.deepEqual(
+    after?.functions.map((f) => f.name),
+    ["Wedding", "Sangeet", "Dinner"],
+  );
+  await verifyCorrections(a, subject, event);
   console.log(
-    "Returning planner, shared family number, separate events, atomic append, replays and racing saves passed",
+    "Returning planner, shared family number, separate events, atomic append, replays, handler contracts and racing identity corrections passed",
   );
 }

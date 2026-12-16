@@ -49,7 +49,6 @@ export async function saveMatchedInquiry(
   event: CreateEvent,
   input?: unknown,
 ): Promise<SaveResult> {
-  const contacts = matchContacts(event.contacts);
   const match = parseMatch(input);
   const {
     rows: [actor],
@@ -77,6 +76,10 @@ export async function saveMatchedInquiry(
       .saved;
   }
 
+  // The ID-only shape is valid for a legacy replay, never for a fresh intake.
+  const contacts = matchContacts(event.contacts);
+  const target = match?.event;
+  const choices = match?.people ?? [];
   // Lock even absent numbers. Under READ COMMITTED the next statement sees
   // any links inserted by a competing save while we were waiting.
   await db.query(
@@ -85,17 +88,26 @@ export async function saveMatchedInquiry(
   ) locks`,
     [contacts.map((c) => c.phone)],
   );
+  // Contact edits lock the event before the person. Wait for both before
+  // reading the snapshot, even on a separate celebration reusing a person.
+  // A foreign key alone would allow concurrent name and phone changes.
+  if (target?.kind === "update") {
+    const locked = await db.query(
+      "select id from public.crm_events where id=$1 and revision=$2 for no key update",
+      [target.eventId, target.revision],
+    );
+    if (!locked.rows.length) stale();
+  }
+  const personIds = choices.flatMap((p) => (p.kind === "existing" ? [p.personId] : []));
+  if (personIds.length) {
+    await db.query("select id from public.crm_people where id=any($1::uuid[]) order by id for share", [
+      personIds,
+    ]);
+  }
   const current = await candidates(db, contacts);
   if (match ? match.snapshot !== current.snapshot : current.people.length) stale();
 
-  const choices = match?.people ?? [];
-  if (
-    match &&
-    (choices.length !== contacts.length || !contacts.every((c) => choices.some((p) => p.key === c.key)))
-  ) {
-    throw new CrmInputError("match.people");
-  }
-  const people = resolvePeople(contacts, current, choices);
+  const people = resolvePeople(contacts, current, choices, match ? "submitted" : "review");
   if (!people) throw new CrmInputError("match.people");
   const payload = {
     ...event,
@@ -107,7 +119,6 @@ export async function saveMatchedInquiry(
     }),
   };
 
-  const target = match?.event;
   let saved: SaveResult;
   if (target?.kind === "update") {
     const candidate = current.events.find((e) => e.id === target.eventId);
@@ -116,18 +127,7 @@ export async function saveMatchedInquiry(
       await db.query("select crm_private.add_inquiry($1,$2,$3) as result", [
         target.eventId,
         target.revision,
-        // Only record the incoming inquiry details intended for history.
-        JSON.stringify({
-          received_on: event.received_on,
-          channel: event.channel,
-          referral_source: event.referral_source,
-          form_number: event.form_number,
-          bride_name: event.bride_name,
-          notes: event.notes,
-          contacts: payload.contacts,
-          functions: event.functions,
-          follow_ups: event.follow_ups,
-        }),
+        JSON.stringify(payload),
       ])
     ).rows[0].result;
   } else {
