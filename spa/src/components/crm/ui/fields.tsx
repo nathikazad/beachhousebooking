@@ -25,16 +25,21 @@ function Field({
 }: { children: ReactNode } & FieldProps) {
   return (
     <div>
-      <div className={s.field} data-flagged={flagged} data-invalid={!!error}>
-        <label htmlFor={id}>
+      <label
+        htmlFor={id}
+        className={s.field}
+        data-flagged={flagged}
+        data-invalid={!!error}
+      >
+        <span>
           {label}
           {flagged && " · Check"}
-        </label>
-        <div>
+        </span>
+        <span>
           {leading}
           {children}
-        </div>
-      </div>
+        </span>
+      </label>
       {(error || hint) && (
         <p className={s.hint} data-error={!!error} id={id + "-message"}>
           {error || hint}

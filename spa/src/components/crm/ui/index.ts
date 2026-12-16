@@ -10,6 +10,7 @@ export {
   ReviewSection,
   ReviewRow,
   Avatar,
+  PersonRow,
 } from "./layout";
 export type { Destination } from "./layout";
 export {

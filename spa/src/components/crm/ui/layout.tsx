@@ -312,3 +312,29 @@ export function ReviewRow({
     </dl>
   );
 }
+
+export function PersonRow({
+  name,
+  initials,
+  detail,
+  caption,
+  action,
+}: {
+  name: string;
+  initials: string;
+  detail: ReactNode;
+  caption?: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className={s.person}>
+      <Avatar initials={initials} />
+      <div>
+        <strong>{name}</strong>
+        {detail}
+        {caption && <small>{caption}</small>}
+      </div>
+      {action}
+    </div>
+  );
+}

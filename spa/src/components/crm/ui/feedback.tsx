@@ -79,6 +79,7 @@ export function BottomSheet({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
+  const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (!open) return;
     const el = dialog.current!;
@@ -90,6 +91,11 @@ export function BottomSheet({
         trigger.focus({ preventScroll: true });
     };
   }, [open]);
+  useEffect(() => {
+    // The initiating button can become disabled during a save.
+    if (open && pending) titleRef.current?.focus({ preventScroll: true });
+  }, [open, pending]);
+  if (!open) return null;
   return (
     <dialog
       className={s.sheet}
@@ -105,7 +111,9 @@ export function BottomSheet({
     >
       <div>
         <header>
-          <h2 id={heading}>{title}</h2>
+          <h2 ref={titleRef} tabIndex={-1} id={heading}>
+            {title}
+          </h2>
           <IconButton
             icon="close"
             label="Close"
