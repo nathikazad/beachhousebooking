@@ -10,10 +10,12 @@ import {
   type IntakeDraft,
 } from "../../../utils/lib/crm/intake";
 import { listActiveStaff } from "../../../utils/lib/crm/reads";
-import { Button, BottomSheet, Header, MobileLayout, StepProgress, TextAreaField, FormHint } from "../ui";
 import { dismissQuoteDialog } from "../quotes/QuoteOptionForm";
+import { Button, BottomSheet, Header, MobileLayout, StepProgress, TextAreaField, FormHint, TextAction } from "../ui";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
+import { IntakeCamera, PhotoStatus } from "../photos/IntakeCamera";
+import { usePhotos } from "../photos/usePhotos";
 import { ContactEditor } from "./ContactEditor";
 import { DraftFunctions, dismissFunctionDialog } from "../functions";
 import { FollowUpForm, type Staff } from "./FollowUpForm";
@@ -47,6 +49,7 @@ type Submission =
   | { kind: "saved"; id: string };
 
 type Props = {
+  scan?: boolean;
   listVersion?: number;
   router?: Pick<NextRouter, "beforePopState" | "asPath">;
   staff: Staff;
@@ -56,8 +59,21 @@ type Props = {
   onCancel: () => void;
   onOpen: (id: string) => void;
 };
-export function Intake({ staff, client, recheck, router, listVersion, onSaved, onCancel, onOpen }: Props) {
+export function Intake({
+  scan = false,
+  staff,
+  client,
+  recheck,
+  router,
+  listVersion,
+  onSaved,
+  onCancel,
+  onOpen,
+}: Props) {
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
+  const photos = usePhotos({ staff, client, recheck });
+  const cameraBack = useRef<() => void>(null);
+  const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
   const [step, setStep] = useState<Step>("contact");
   const [beforeEdit, setBeforeEdit] = useState<IntakeDraft>();
   const [team, setTeam] = useState<Staff[]>([staff]);
@@ -78,10 +94,13 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   // The footer under the rep's finger changes from Continue to Save.
   const [saveReady, setSaveReady] = useState(false);
   useEffect(() => {
-    if (step !== "follow") return;
+    if (camera || step !== "follow") {
+      setSaveReady(false);
+      return;
+    }
     const timer = setTimeout(() => setSaveReady(true), 400);
     return () => clearTimeout(timer);
-  }, [step]);
+  }, [step, camera]);
   const busy = useRef(false);
   const active = useRef(true);
   const title = useRef<HTMLHeadingElement>(null);
@@ -124,7 +143,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
     if (correction) phone.current?.focus({ preventScroll: true });
     else title.current?.focus({ preventScroll: true });
     if (layout.current) layout.current.scrollTop = 0;
-  }, [step, review, correction]);
+  }, [step, review, correction, camera]);
 
   const index = steps.indexOf(step);
   const progress = step !== "follow" && <StepProgress current={index + 1} total={steps.indexOf("follow")} />;
@@ -138,7 +157,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   }
   const editing =
     draft.contacts.find((c) => c.key === correction) ?? draft.contacts.find((c) => c.is_primary)!;
-  const locked = pending || submission.kind !== "editing";
+  const locked = pending || photos.discarding || submission.kind !== "editing";
   const pricing = pricingErrors(draft);
   const assigned = [
     ...(updating ? [] : [draft.owner_staff_id]),
@@ -154,6 +173,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
       !!retry ||
       (hasFunctions &&
         saveReady &&
+        (!photos.present.length || !!photos.selection) &&
         assigned &&
         draft.follow_ups.length > 0 &&
         draft.follow_ups.every((f) => f.due_date && f.due_time)),
@@ -174,6 +194,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   }
   function back() {
     if (locked || busy.current) return;
+    if (camera) return cameraBack.current?.();
     if (review) return go("review");
     if (beforeEdit) {
       setDraft(beforeEdit);
@@ -228,7 +249,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         setBeforeEdit(undefined);
         return;
       }
-      const command = retry ?? toInquiryCommand(draft, confirmed?.decision);
+      const command = retry ?? { ...toInquiryCommand(draft, confirmed?.decision), photos: photos.selection };
       // The response can be lost after commit. Never re-check our own newly
       // created phone or change the command while the outcome is uncertain.
       setSubmission({ kind: "uncertain", command });
@@ -249,6 +270,11 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         case "too_large":
           setSubmission({ kind: "editing" });
           setError("This event is too large. Shorten the notes and try again.");
+          break;
+        case "photos_unavailable":
+          setSubmission({ kind: "editing" });
+          photos.restart();
+          setError("The photo draft is no longer available. Check the uploads before saving again.");
           break;
         case "stale":
           setSubmission({ kind: "editing" });
@@ -283,6 +309,17 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
       busy.current = false;
       setPending(false);
     }
+  }
+
+  if (camera) {
+    return (
+      <IntakeCamera
+        backRef={cameraBack}
+        draft={photos}
+        onManual={() => setCamera(null)}
+        onExit={() => (camera === "initial" ? onCancel() : setCamera(null))}
+      />
+    );
   }
 
   if (review)
@@ -354,6 +391,10 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         }}
       >
         <fieldset disabled={locked} className={s.stack}>
+          <PhotoStatus draft={photos} onReview={() => setCamera("review")} />
+          {step === "contact" && !photos.present.length && (
+            <TextAction onClick={() => setCamera("review")}>Scan a paper form</TextAction>
+          )}
           {step === "contact" && (
             <ContactEditor contact={editing} phoneRef={phone} value={draft} onChange={setDraft} />
           )}
@@ -423,12 +464,27 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
           {draft.progress_note && <TextAreaField label="Your private update" readOnly value={draft.progress_note} />}
         </>
       )}
-      <BottomSheet open={discard} title="Discard this event?" onDismiss={() => setDiscard(false)}>
+      <BottomSheet
+        open={discard}
+        title="Discard this event?"
+        pending={photos.discarding}
+        onDismiss={() => setDiscard(false)}
+      >
+        {photos.present.length > 0 && <p>Your uploaded photos will also be discarded.</p>}
+        {photos.discardError && (
+          <p role="alert">Couldn’t confirm deletion. Check your connection and retry.</p>
+        )}
         <p>Your entries haven’t been saved.</p>
-        <Button tone="secondary" onClick={() => setDiscard(false)}>
+        <Button tone="secondary" disabled={photos.discarding} onClick={() => setDiscard(false)}>
           Keep editing
         </Button>
-        <Button tone="danger" onClick={onCancel}>
+        <Button
+          tone="danger"
+          pending={photos.discarding}
+          onClick={async () => {
+            if (!photos.present.length || ((await photos.discard()) && active.current)) onCancel();
+          }}
+        >
           Discard event
         </Button>
       </BottomSheet>

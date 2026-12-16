@@ -1,4 +1,5 @@
 import { quoteIntegration } from "./crm-quotes";
+import { photoIntegration } from "./crm-photos-integration";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import { checkProgress } from "./crm-progress";
 import { pricingIntegration } from "./crm-pricing";
@@ -424,6 +425,7 @@ export async function integration(db: Client) {
 
   await testFollowUps(db, race, a, b, outsider, input);
   await verifyMatches(a, b, outsider, a.staff.auth_user_id, input);
+  await photoIntegration(db, input, a.token, b.token, outsider.token);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
     await db.query(

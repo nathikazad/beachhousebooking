@@ -1,4 +1,5 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
+import { attachPhotos } from "./photos.server";
 import { QueryExecutor, withTransaction } from "../helper";
 import { parseEvent, parseNotes, parsePricingEdit, parseProgress, SaveResult } from "./contracts";
 import { editQuotePricing } from "./quotes.server";
@@ -62,6 +63,13 @@ function denied() {
 // Get the subject from Auth, never the request body. All queries use the same
 // checked-out connection and COMMIT/ROLLBACK clears the transaction-local claim.
 export async function asStaff<T>(token: string, operation: (db: QueryExecutor) => Promise<T>) {
+  const transact = await staffTransactions(token);
+  return transact(operation);
+}
+
+// A photo upload verifies draft access, releases the connection during
+// image decoding, then checks active staff again before writing.
+export async function staffTransactions(token: string) {
   if (!token) throw denied();
   const auth = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -74,18 +82,19 @@ export async function asStaff<T>(token: string, operation: (db: QueryExecutor) =
   }
   if (error || !data.user || data.user.is_anonymous) throw denied();
   const claims = JSON.stringify({ sub: data.user.id });
-  return withTransaction(async (db) => {
-    await db.query("select set_config('request.jwt.claims',$1,true)", [claims]);
-    try {
-      await db.query("select crm_private.require_active(public.crm_current_staff_id())");
-    } catch (error) {
-      // A revocation can win the row lock after identity lookup. Only this
-      // membership check concerns the caller. Preserve assignment errors below.
-      if (error && typeof error === "object" && "code" in error && error.code === "CR004") throw denied();
-      throw error;
-    }
-    return operation(db);
-  });
+  return <T>(operation: (db: QueryExecutor) => Promise<T>) =>
+    withTransaction(async (db) => {
+      await db.query("select set_config('request.jwt.claims',$1,true)", [claims]);
+      try {
+        await db.query("select crm_private.require_active(public.crm_current_staff_id())");
+      } catch (error) {
+        // A revocation can win the row lock after identity lookup. Only this
+        // membership check concerns the caller. Preserve assignment errors below.
+        if (error && typeof error === "object" && "code" in error && error.code === "CR004") throw denied();
+        throw error;
+      }
+      return operation(db);
+    });
 }
 
 /** Low-level BH-31 command for resolved contacts. Intake routes must use saveInquiry. */
@@ -96,6 +105,7 @@ export async function createEvent(token: string, input: unknown): Promise<SaveRe
     const saved: SaveResult = result.rows[0].saved;
     await applyInquiryPricing(db, event, saved);
     await saveIntakeProgress(db, saved, event.progress_note);
+    await attachPhotos(db, event.photos, saved);
     return saved;
   });
 }

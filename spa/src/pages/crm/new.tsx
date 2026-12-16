@@ -7,8 +7,10 @@ import { confirmSave } from "../../components/crm/intake/SaveConfirmation";
 export default function NewEventPage() {
   const { client, staff, recheck, listVersion } = useCrmSession();
   const router = useRouter();
+  if (!router.isReady) return null;
   return (
     <Intake
+      scan={router.query.scan === "1"}
       client={client}
       staff={staff}
       recheck={recheck}

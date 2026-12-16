@@ -1,0 +1,138 @@
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--crm-sm);
+  flex-wrap: wrap;
+}
+.row h2 {
+  font-size: var(--crm-heading);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: #646570;
+  color: white;
+  aspect-ratio: 350/432;
+  height: auto;
+  max-height: 56dvh;
+  width: 100%;
+  border-radius: 18px;
+  overflow: hidden;
+}
+.frame video,
+.frame img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.frame:has(.fallback) {
+  background: var(--crm-subtle);
+  color: var(--crm-ink);
+}
+.fallback {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: var(--crm-md);
+  padding: var(--crm-edge);
+}
+.fallback strong {
+  font-size: var(--crm-heading);
+}
+.controls {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1fr;
+  gap: var(--crm-xs);
+}
+.controls button {
+  display: grid;
+  grid-template-rows: 74px auto;
+  gap: var(--crm-md);
+  place-items: center;
+  padding-block: 6px;
+  border-radius: 12px;
+  color: var(--crm-active);
+  font-weight: 540;
+}
+.controls button:nth-child(2) {
+  color: var(--crm-ink);
+  font-size: 17px;
+  font-weight: 600;
+}
+.controls button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.shutter {
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  background: var(--crm-primary);
+  border: 3px solid var(--crm-primary);
+  box-shadow: inset 0 0 0 5px var(--crm-paper);
+}
+.muted,
+.hint,
+.cards small {
+  color: var(--crm-muted);
+}
+.hint {
+  text-align: center;
+  padding-block: var(--crm-gap);
+}
+.error {
+  color: var(--crm-danger);
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--crm-md);
+  padding-bottom: 16px;
+}
+.cards button {
+  display: flex;
+  gap: var(--crm-gap);
+  align-items: center;
+  text-align: left;
+  min-height: 72px;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--crm-subtle);
+  border: 1px solid var(--crm-border);
+  font-weight: 550;
+  font-size: 14px;
+}
+.cards small {
+  display: block;
+  font-size: var(--crm-caption);
+  font-weight: 440;
+}
+.cards img {
+  width: 44px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: 5px;
+}
+
+@media (max-height: 680px) {
+  .frame {
+    max-height: max(200px, calc(100dvh - 330px));
+  }
+  .fallback {
+    gap: var(--crm-xs);
+    padding: var(--crm-sm);
+  }
+  .hint {
+    padding-block: 0;
+  }
+  .controls button {
+    gap: var(--crm-xs);
+    padding-block: 0;
+  }
+}

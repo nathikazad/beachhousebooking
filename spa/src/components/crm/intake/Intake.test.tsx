@@ -621,3 +621,126 @@ it("uses the saved name but keeps the incoming budget when creating a separate e
     match: { event: { kind: "create" }, people: [{ kind: "existing", personId: sharedNumber[0].id }] },
   });
 });
+
+it("keeps manual edits, retries just the missing page and freezes the selection for save replay", async () => {
+  vi.stubGlobal("URL", {
+    createObjectURL: () => "blob:test",
+    revokeObjectURL: vi.fn(),
+  });
+  const { click, post, onSaved } = start();
+  const form = crypto.randomUUID();
+  const choose = (label: string) =>
+    fireEvent.change(screen.getByLabelText("Choose photo"), {
+      target: {
+        files: [new File([label], label + ".png", { type: "image/png" })],
+      },
+    });
+  post
+    .mockResolvedValueOnce(Response.json({ draft_id: form }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockRejectedValueOnce(Error("timeout"))
+    .mockResolvedValueOnce(Response.json({ event_id: id, replayed: true }));
+  change("Full name", "Demo Caller");
+  change("Mobile number", "98765 43210");
+  await click("Scan a paper form");
+  choose("front");
+  await screen.findByText("Front uploaded");
+  await click("Add back page");
+  choose("back");
+  await screen.findByText("Retry upload");
+  await click("Enter details instead");
+  expect(field("Full name").value).toBe("Demo Caller");
+  await click("Next");
+  for (const name of ["Wedding", "Reception"]) {
+    await click("Add function");
+    change("Function", name);
+    await click("Save function");
+  }
+  await click("Next");
+  change("Customer budget (₹)", "120000");
+  change("Quoted amount (₹)", "130000.05");
+  change("Next step", "Share menu");
+  await click("Review");
+  change("Private progress update · Optional", "Check paper notes");
+  await click("Review photos");
+  await click("Retry upload");
+  await screen.findByText("Continue to details");
+  await click("Continue to details");
+  await click("Continue");
+  await click("Save event");
+  expect((button("Review photos").closest("fieldset") as HTMLFieldSetElement).disabled).toBe(true);
+  await click("Retry save");
+  expect(onSaved).toHaveBeenCalledWith(id);
+  const submits = post.mock.calls.filter(([path]) => path === "/api/crm/events");
+  expect(submits).toHaveLength(2);
+  expect(submits[0][1].body).toEqual(submits[1][1].body);
+  expect(JSON.parse(submits[0][1].body)).toMatchObject({
+    functions: [{ name: "Wedding" }, { name: "Reception" }],
+    budget_paise: 12000000,
+    estimate_paise: 13000005,
+    next_promise: "Share menu",
+    progress_note: "Check paper notes",
+  });
+  expect(JSON.parse(submits[0][1].body).photos).toEqual({
+    draft_id: form,
+    front: 1,
+    back: 2,
+  });
+});
+
+it("guards Save after photo review and replaces an unavailable draft without losing notes", async () => {
+  vi.stubGlobal("URL", {
+    createObjectURL: () => "blob:test",
+    revokeObjectURL: vi.fn(),
+  });
+  const { click, router, post, onSaved } = start();
+  const old = crypto.randomUUID();
+  const fresh = crypto.randomUUID();
+  post
+    .mockResolvedValueOnce(Response.json({ draft_id: old }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json({ kind: "invalid", path: "photos.draft" }, { status: 400 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json({ draft_id: fresh }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  await click("Scan a paper form");
+  fireEvent.change(screen.getByLabelText("Choose photo"), {
+    target: {
+      files: [new File(["front"], "front.png", { type: "image/png" })],
+    },
+  });
+  await screen.findByText("Front uploaded");
+  await click("Enter details instead");
+  await toReview(click);
+  await click("Continue");
+  change("Note · Optional", "Keep me");
+  await click("Review photos");
+  await click("Retake");
+  vi.spyOn(history, "forward").mockImplementation(() => {});
+  act(() => {
+    router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm" });
+  });
+  expect(screen.getByAltText("Front of form")).toBeTruthy();
+  await click("Enter details instead");
+  expect((button("Save event") as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(button("Save event"));
+  expect(post).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
+  await click("Save event");
+  await screen.findByText(/photo draft is no longer available/);
+  await screen.findByText("Front uploaded");
+  expect(field("Note · Optional").value).toBe("Keep me");
+  await click("Save event");
+  const commands = post.mock.calls
+    .filter(([url]) => url === "/api/crm/events")
+    .map(([, req]) => JSON.parse(req.body));
+  expect(commands[0].photos).toEqual({ draft_id: old, front: 1 });
+  expect(commands[1]).toEqual({
+    ...commands[0],
+    photos: { draft_id: fresh, front: 2 },
+  });
+  expect(onSaved).toHaveBeenCalledWith(id);
+});

@@ -22,6 +22,7 @@ const { router, session } = vi.hoisted(() => ({
   },
 }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
+vi.mock("../photos/requests", () => ({ requestPhotos: async () => Response.json([]) }));
 vi.mock("../session", () => ({ useCrmSession: () => session }));
 vi.mock("../../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn() }));
 vi.mock("../../../utils/lib/crm/progress", () => ({ readProgress: vi.fn(), sendProgress: vi.fn() }));
