@@ -1,10 +1,22 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
+import { attachPhotos } from "./photos.server";
 import { QueryExecutor, withTransaction } from "../helper";
-import { parseCompletion, parseEvent, parseNotes, SaveResult } from "./contracts";
+import { parseEvent, parseNotes, parsePricingEdit, parseProgress, SaveResult } from "./contracts";
+import { applyInquiryPricing } from "./pricing.server";
 
 type Failure =
   | { kind: "invalid"; path?: string }
   | { kind: "denied" | "changed_retry" | "stale" | "needs_follow_up" | "retry" | "unexpected" };
+
+export const crmErrorStatus: Record<Failure["kind"], number> = {
+  invalid: 400,
+  denied: 403,
+  changed_retry: 409,
+  stale: 409,
+  needs_follow_up: 409,
+  retry: 503,
+  unexpected: 500,
+};
 
 // Routes should only send this classification to the client. Never serialize
 // raw SQL or validation errors (they can include customer input).
@@ -22,6 +34,7 @@ export function classifyCrmError(error: unknown): Failure {
     case "23514":
     case "22023":
     case "22P02":
+    case "22P05":
     case "CR004":
       return { kind: "invalid" };
     case "42501":
@@ -48,7 +61,14 @@ function denied() {
 
 // Get the subject from Auth, never the request body. All queries use the same
 // checked-out connection and COMMIT/ROLLBACK clears the transaction-local claim.
-async function asStaff<T>(token: string, operation: (db: QueryExecutor) => Promise<T>) {
+export async function asStaff<T>(token: string, operation: (db: QueryExecutor) => Promise<T>) {
+  const transact = await staffTransactions(token);
+  return transact(operation);
+}
+
+// A photo upload verifies draft access, releases the connection during
+// image decoding, then checks active staff again before writing.
+export async function staffTransactions(token: string) {
   if (!token) throw denied();
   const auth = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -61,18 +81,45 @@ async function asStaff<T>(token: string, operation: (db: QueryExecutor) => Promi
   }
   if (error || !data.user || data.user.is_anonymous) throw denied();
   const claims = JSON.stringify({ sub: data.user.id });
-  return withTransaction(async (db) => {
-    await db.query("select set_config('request.jwt.claims',$1,true)", [claims]);
-    await db.query("select crm_private.require_active(public.crm_current_staff_id())");
-    return operation(db);
-  });
+  return <T>(operation: (db: QueryExecutor) => Promise<T>) =>
+    withTransaction(async (db) => {
+      await db.query("select set_config('request.jwt.claims',$1,true)", [claims]);
+      try {
+        await db.query("select crm_private.require_active(public.crm_current_staff_id())");
+      } catch (error) {
+        // A revocation can win the row lock after identity lookup. Only this
+        // membership check concerns the caller. Preserve assignment errors below.
+        if (error && typeof error === "object" && "code" in error && error.code === "CR004") throw denied();
+        throw error;
+      }
+      return operation(db);
+    });
 }
 
+/** Low-level BH-31 command for resolved contacts. Intake routes must use saveInquiry. */
 export async function createEvent(token: string, input: unknown): Promise<SaveResult> {
   const event = parseEvent(input);
   return asStaff(token, async (db) => {
     const result = await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(event)]);
-    return result.rows[0].saved;
+    const saved: SaveResult = result.rows[0].saved;
+    await applyInquiryPricing(db, event, saved);
+    await saveIntakeProgress(db, saved, event.progress_note);
+    await attachPhotos(db, event.photos, saved);
+    return saved;
+  });
+}
+
+export async function editPricing(token: string, input: unknown): Promise<number> {
+  const edit = parsePricingEdit(input);
+  return asStaff(token, async (db) => {
+    const result = await db.query("select crm_private.edit_pricing($1,$2,$3,$4,$5) as revision", [
+      edit.eventId,
+      edit.revision,
+      edit.budget_paise,
+      edit.estimate_paise,
+      edit.next_promise,
+    ]);
+    return result.rows[0].revision;
   });
 }
 
@@ -93,21 +140,19 @@ export async function editNotes(
   });
 }
 
-export async function completeFollowUp(
-  token: string,
-  eventId: string,
-  workId: string,
-  next?: unknown,
-): Promise<{ next_id: string | null; revision: number }> {
-  const command = parseCompletion(eventId, workId, next);
+// Call before committing the intake transaction. The original request hash
+// covers the note as well, including retries after a lost response.
+export async function saveIntakeProgress(db: QueryExecutor, saved: SaveResult, body?: string | null) {
+  if (!body || saved.replayed) return;
+  await db.query("select crm_private.append_progress($1,null,$2)", [saved.event_id, body]);
+}
+
+export async function postProgress(token: string, input: unknown): Promise<{ id: string; replayed: boolean }> {
+  const { event_id, request_id, body } = parseProgress(input);
   return asStaff(token, async (db) => {
-    const result = await db.query("select crm_private.complete_follow_up($1,$2,$3) as next_id", [
-      command.eventId,
-      command.workId,
-      command.next,
+    const result = await db.query("select crm_private.append_progress($1,$2,$3) as saved", [
+      event_id, request_id, body,
     ]);
-    // Read before releasing the event lock so this revision belongs to our change.
-    const event = await db.query("select revision from public.crm_events where id=$1", [command.eventId]);
-    return { next_id: result.rows[0].next_id, revision: event.rows[0].revision };
+    return result.rows[0].saved;
   });
 }

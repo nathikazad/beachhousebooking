@@ -15,6 +15,7 @@ import { getCurrentStaff } from "../../utils/lib/crm/reads";
 import type { CrmRows } from "../../utils/lib/crm/database.types";
 import { toIndianAuthPhone } from "../../utils/lib/indianPhone";
 import { Button, CrmRoot, Header, MobileLayout, TextField } from "./ui";
+import { ModalVisibility } from "./ui/feedback";
 import s from "./workspace.module.css";
 
 type Session = {
@@ -44,25 +45,24 @@ type Access =
 function PrivateTree({ visible, children }: { visible: boolean; children: ReactNode }) {
   const mount = useRef<HTMLDivElement>(null);
   const [host] = useState(() => document.createElement("div"));
-  const dialogs = useRef<HTMLDialogElement[]>([]);
   useLayoutEffect(() => {
     if (!visible) return;
     mount.current!.append(host);
     host.removeAttribute("inert");
     host.hidden = false;
-    for (const dialog of dialogs.current) {
-      if (dialog.isConnected) dialog.showModal();
-    }
-    dialogs.current = [];
     return () => {
-      dialogs.current = Array.from(host.querySelectorAll<HTMLDialogElement>("dialog[open]"));
-      for (const dialog of dialogs.current) dialog.close();
+      host.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((dialog) => dialog.close());
       host.setAttribute("inert", "");
       host.hidden = true;
       host.remove();
     };
   }, [host, visible]);
-  return <div ref={mount}>{createPortal(children, host)}</div>;
+  // A sheet can also be requested while the host is detached.
+  return (
+    <div ref={mount}>
+      {createPortal(<ModalVisibility.Provider value={visible}>{children}</ModalVisibility.Provider>, host)}
+    </div>
+  );
 }
 
 export default function CrmApp({ children }: { children: ReactNode }) {

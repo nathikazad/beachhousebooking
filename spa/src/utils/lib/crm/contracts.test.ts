@@ -5,6 +5,7 @@ import {
   parseCompletion,
   parseEvent,
   parseNotes,
+  parsePricingEdit,
   type CreateEvent,
 } from "./contracts";
 
@@ -261,5 +262,57 @@ describe("follow-up completion", () => {
     expectInvalid(() => parseCompletion(id, workId, { ...next, extra: true }), "next");
     expectInvalid(() => parseCompletion(id, workId, { ...next, note: 0 }), "next.note");
     expectInvalid(() => parseCompletion(id, workId, { ...next, due_at: "2026-12-18T09:30" }), "next.due_at");
+  });
+});
+
+describe("intake photo selection", () => {
+  it("keeps the exact reviewed versions and leaves manual requests unchanged", () => {
+    const photos = { draft_id: id, front: 2, back: 1 };
+    expect(parseEvent({ ...input, photos }).photos).toEqual(photos);
+    expect(parseEvent(input)).not.toHaveProperty("photos");
+    expectInvalid(() => parseEvent({ ...input, photos: { draft_id: id } }), "photos");
+  });
+  it.each([
+    {},
+    { front: 0 },
+    { front: 1.5 },
+    { back: "1" },
+    { front: 1, extra: 2 },
+    { front: 1, draft_id: "bad" },
+  ])("rejects empty or invalid photo selections", (selection) => {
+    expect(() => parseEvent({ ...input, photos: { draft_id: id, ...selection } })).toThrow(CrmInputError);
+  });
+});
+
+describe("event pricing", () => {
+  const answers = {
+    budget_paise: null,
+    estimate_paise: 0,
+    next_promise: " Call ",
+  };
+  const edit = { eventId: id, revision: 1, ...answers };
+  it("normalizes both commands and preserves omitted keys on older creates", () => {
+    const normalized = { ...answers, next_promise: "Call", notes: null };
+    expect(parseEvent({ ...input, ...answers, notes: " " })).toMatchObject(normalized);
+    expect(parsePricingEdit(edit)).toStrictEqual({
+      ...edit,
+      next_promise: "Call",
+    });
+    expect(parseEvent(input)).not.toHaveProperty("estimate_paise");
+    expect(parseEvent(input)).not.toHaveProperty("next_promise");
+  });
+  it.each(["budget_paise", "estimate_paise"])("checks paise at both boundaries for %s", (key) => {
+    for (const value of ["100", -1, 0.01, Number.MAX_SAFE_INTEGER + 1, true]) {
+      expectInvalid(() => parseEvent({ ...input, [key]: value }), key);
+      expectInvalid(() => parsePricingEdit({ ...edit, [key]: value }), key);
+    }
+  });
+  it.each(Object.keys(edit))("requires %s on deliberate edits", (key) => {
+    expectInvalid(() => parsePricingEdit({ ...edit, [key]: undefined }), key);
+  });
+  it("rejects unrelated fields and invalid revisions", () => {
+    expectInvalid(() => parsePricingEdit({ ...edit, notes: null }), "input");
+    expectInvalid(() => parsePricingEdit({ ...edit, stage: "quote_sent" }), "input");
+    expectInvalid(() => parsePricingEdit({ ...edit, revision: 0 }), "revision");
   });
 });

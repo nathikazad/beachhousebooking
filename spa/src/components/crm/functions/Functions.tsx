@@ -1,0 +1,378 @@
+import { createPortal } from "react-dom";
+import React, { useEffect, useRef, useState } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { EventRecord } from "../../../utils/lib/crm/reads";
+import type { FunctionChange } from "../../../utils/lib/crm/contracts";
+import { functionInput, functionDraft } from "../../../utils/lib/crm/functions";
+import { Toast, TextAction } from "../ui";
+import { FunctionEditor, type Origin } from "./FunctionEditor";
+import { FunctionList, type FunctionItem } from "./FunctionList";
+import s from "./functions.module.css";
+
+type DraftProps = {
+  origin: Exclude<Origin, "saved">;
+  editorHost?: React.RefObject<HTMLDivElement>;
+  progress?: React.ReactNode;
+  value: FunctionItem[];
+  onChange: (next: FunctionItem[]) => void;
+};
+type SavedProps = {
+  event: EventRecord;
+  client: SupabaseClient;
+  authUserId: string;
+  recheck: () => void;
+  disabled?: boolean;
+  onChanged: (signal?: AbortSignal) => void | Promise<void>;
+};
+
+type Change = {
+  action: "add" | "edit" | "delete" | "restore";
+  item: FunctionItem;
+  index: number;
+  revision: number;
+};
+
+export function DraftFunctions({ value, onChange, origin, editorHost, progress }: DraftProps) {
+  function apply({ action, item, index }: Change) {
+    const next = [...value];
+    switch (action) {
+      case "add":
+        next.push(item);
+        break;
+      case "edit":
+        next[index] = item;
+        break;
+      case "delete":
+        next.splice(index, 1);
+        break;
+      case "restore":
+        next.splice(index, 0, item);
+        break;
+    }
+    onChange(next);
+    return 0;
+  }
+  return (
+    <Functions
+      value={value}
+      origin={origin}
+      progress={progress}
+      editorHost={editorHost}
+      apply={apply}
+      revision={0}
+    />
+  );
+}
+
+async function submit(
+  { client, authUserId, recheck }: SavedProps,
+  command: FunctionChange,
+  signal: AbortSignal,
+) {
+  const { data } = await client.auth.getSession();
+  signal.throwIfAborted();
+  if (!data.session || data.session.user.id !== authUserId) {
+    recheck();
+    throw new Error("denied");
+  }
+  const res = await fetch("/api/crm/functions", {
+    method: "POST",
+    signal,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + data.session.access_token,
+    },
+    body: JSON.stringify(command),
+  });
+  signal.throwIfAborted();
+  if (res.status === 401 || res.status === 403) {
+    recheck();
+    throw new Error("denied");
+  }
+  if (res.status === 409) throw new Error("stale");
+  if (!res.ok) throw new Error("failed");
+  const result = await res.json();
+  if (result.revision !== command.revision + 1) throw new Error("failed");
+  return result.revision as number;
+}
+
+export function SavedFunctions(props: SavedProps) {
+  const { event, onChanged } = props;
+  function apply({ action, item, revision }: Change, signal: AbortSignal) {
+    const target = { eventId: event.id, revision };
+    const functionId = item.key;
+    if (action === "delete" || action === "restore")
+      return submit(props, { ...target, action, functionId }, signal);
+    const value = functionInput(item);
+    return submit(
+      props,
+      action === "add" ? { ...target, action, value } : { ...target, action, value, functionId },
+      signal,
+    );
+  }
+  return (
+    <Functions
+      key={props.authUserId + ":" + event.id}
+      value={event.functions.map(functionDraft)}
+      origin="saved"
+      revision={event.revision}
+      apply={apply}
+      disabled={props.disabled}
+      refresh={onChanged}
+    />
+  );
+}
+
+function deletionMessage(name: string) {
+  const letters = Array.from(name);
+  return (letters.length > 22 ? letters.slice(0, 21).join("") + "…" : name) + " deleted";
+}
+
+type Editing = { host: HTMLElement; original?: FunctionItem; value: FunctionItem; revision: number };
+type Removal = { item: FunctionItem; index: number; revision: number; until: number };
+
+// Session lookup and the parent read may not support cancellation. Stop waiting
+// for them too, and never start a POST after its deadline or a session switch.
+async function bounded<T>(controller: AbortController, work: () => T | Promise<T>): Promise<T> {
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const aborted = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+    });
+    return await Promise.race([work(), aborted]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const recoveryMessages = {
+  stale: "This event changed. Check the latest details before saving again.",
+  undo: "This event changed. Couldn’t undo the removal. Reload to check the latest details.",
+  uncertain: "Couldn’t confirm the change. Reload to check the event before trying again.",
+  saved: "Saved. Reload the event to see the latest details.",
+};
+
+function Functions({
+  value,
+  origin,
+  revision,
+  apply,
+  refresh,
+  disabled,
+  progress,
+  editorHost,
+}: {
+  value: FunctionItem[];
+  origin: Origin;
+  revision: number;
+  editorHost?: DraftProps["editorHost"];
+  progress?: React.ReactNode;
+  apply: (change: Change, signal: AbortSignal) => number | Promise<number>;
+  refresh?: SavedProps["onChanged"];
+  disabled?: boolean;
+}) {
+  const [editing, setEditing] = useState<Editing>();
+  const [undo, setUndo] = useState<Removal>();
+  const [error, setError] = useState<string>();
+  const [pending, setPending] = useState(false);
+  const [recovery, setRecovery] = useState<keyof typeof recoveryMessages>();
+  const busy = useRef<AbortController>();
+  const list = useRef<HTMLDivElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => () => busy.current?.abort(), []);
+  const warnOnLeave = origin === "saved" && (!!editing || pending);
+  useEffect(() => {
+    if (!warnOnLeave) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [warnOnLeave]);
+  function clearUndo() {
+    // Park focus while the list controls are disabled during a restore.
+    if (document.activeElement === undoButton.current) list.current?.focus({ preventScroll: true });
+    setUndo(undefined);
+  }
+
+  useEffect(() => {
+    if (!undo) return;
+    undoButton.current?.focus({ preventScroll: true });
+    const timer = setTimeout(clearUndo, Math.max(0, undo.until - Date.now()));
+    return () => clearTimeout(timer);
+  }, [undo]);
+
+  useEffect(() => {
+    if (!pending && !undo && document.activeElement === list.current) {
+      list.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus();
+    }
+  }, [pending, undo]);
+
+  function open(item?: FunctionItem) {
+    setError(undefined);
+    setRecovery(undefined);
+    const host = editorHost?.current ?? list.current!;
+    setEditing({ host, original: item, value: item ? { ...item } : functionDraft(), revision });
+  }
+
+  async function reload() {
+    if (!refresh || busy.current) return;
+    const controller = new AbortController();
+    busy.current = controller;
+    setPending(true);
+    try {
+      await bounded(controller, () => refresh(controller.signal));
+      setRecovery(undefined);
+      setEditing(undefined);
+      setError(undefined);
+    } catch {
+      setError("Couldn’t reload the event. Check your connection and try again.");
+    } finally {
+      busy.current = undefined;
+      setPending(false);
+    }
+  }
+
+  async function commit(change: Change) {
+    if (busy.current || (recovery && change.action !== "restore")) return;
+    const controller = new AbortController();
+    busy.current = controller;
+    setPending(true);
+    setError(undefined);
+    const { item, action, index } = change;
+    if (action === "restore") clearUndo();
+    try {
+      if (index < 0) throw new Error("stale");
+      const next = await bounded(controller, () => apply(change, controller.signal));
+      if (!list.current) return;
+      setUndo(undefined);
+      setRecovery(undefined);
+      if (refresh) {
+        try {
+          await bounded(controller, () => refresh(controller.signal));
+        } catch {
+          setRecovery("saved");
+        }
+      }
+      setEditing(undefined);
+      if (action === "delete") {
+        setUndo({ item, index, revision: next, until: Date.now() + 5000 });
+      }
+    } catch (cause) {
+      setUndo(undefined);
+      if (cause instanceof Error && cause.message === "denied") {
+        setError("You no longer have access. Check your staff sign-in.");
+      } else if (cause instanceof Error && cause.message === "stale") {
+        setRecovery(action === "restore" ? "undo" : "stale");
+      } else {
+        setRecovery("uncertain");
+      }
+    } finally {
+      busy.current = undefined;
+      setPending(false);
+    }
+  }
+
+  function finish(remove: boolean) {
+    if (!editing || recovery || busy.current) return;
+    const { original, value: working, revision } = editing;
+    const item =
+      remove && original
+        ? original
+        : {
+            ...working,
+            name: working.name.trim(),
+            notes: working.notes.trim(),
+            guest_count: working.guest_count.trim(),
+          };
+    if (origin === "saved" && original && !remove) {
+      const before = functionInput(original);
+      const after = functionInput(item);
+      const fields = Object.keys(before) as (keyof typeof before)[];
+      if (fields.every((key) => before[key] === after[key])) {
+        setEditing(undefined);
+        return;
+      }
+    }
+    void commit({
+      item,
+      revision,
+      action: remove ? "delete" : original ? "edit" : "add",
+      index: original ? value.findIndex((row) => row.key === original.key) : value.length,
+    });
+  }
+  const latest =
+    recovery === "stale" && editing?.original && revision > editing.revision
+      ? value.find((item) => item.key === editing.original?.key)
+      : undefined;
+  const message = [
+    recovery && recoveryMessages[recovery],
+    editing && recovery && "Loading the latest details will discard your edits.",
+    error,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    <div ref={list} tabIndex={-1}>
+      <FunctionList
+        value={value}
+        onEdit={open}
+        onAdd={() => open()}
+        pending={disabled || pending || !!recovery}
+      />
+      {!editing && message && (
+        <div role="alert" className={s.error}>
+          {message}
+          {recovery && (
+            <TextAction disabled={pending} onClick={reload}>
+              Reload event
+            </TextAction>
+          )}
+        </div>
+      )}
+      {editing &&
+        createPortal(
+          <FunctionEditor
+            key={editing.revision}
+            progress={progress}
+            origin={origin}
+            original={editing.original}
+            value={editing.value}
+            onChange={(item) => setEditing({ ...editing, value: item })}
+            onSave={() => finish(false)}
+            onBack={() => {
+              setEditing(undefined);
+              setError(undefined);
+              if (latest) setRecovery(undefined);
+            }}
+            onDelete={origin === "saved" && value.length === 1 ? undefined : () => finish(true)}
+            pending={pending}
+            error={message}
+            recovery={
+              latest
+                ? { label: "Reopen latest", onClick: () => open(latest) }
+                : recovery
+                  ? { label: "Reload event", onClick: reload }
+                  : undefined
+            }
+          />,
+          editing.host,
+        )}
+      <Toast
+        message={undo ? deletionMessage(undo.item.name) : null}
+        action={
+          undo
+            ? {
+                label: "Undo",
+                ref: undoButton,
+                onClick: () => {
+                  if (Date.now() < undo.until) void commit({ ...undo, action: "restore" });
+                },
+              }
+            : undefined
+        }
+      />
+    </div>
+  );
+}
