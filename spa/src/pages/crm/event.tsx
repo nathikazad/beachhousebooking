@@ -1,15 +1,19 @@
 import { SavedContacts } from "../../components/crm/contacts";
+import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
+import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
+import { saveSection } from "../../components/crm/events/save";
+import { openedFromEvents } from "../../components/crm/events/returnPosition";
 import { useRouter } from "next/router";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { unknownIndicators } from "../../utils/lib/crm/timeline";
 import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
-import { staffLabel } from "../../utils/lib/crm/workspace";
+import { eventStaff, SavedEventSummary } from "../../components/crm/intake/Review";
 import { useCrmSession } from "../../components/crm/session";
 import { useRead } from "../../components/crm/useRead";
 import {
   Button,
   Header,
   MobileLayout,
-  ReviewRow,
   ReviewSection,
   TextAction,
   TextAreaField,
@@ -19,7 +23,7 @@ import s from "../../components/crm/workspace.module.css";
 export default function EventPage() {
   const router = useRouter();
   const id = router.query.id;
-  const { client } = useCrmSession();
+  const { client, staff } = useCrmSession();
   const load = useCallback(
     () =>
       typeof id === "string" && /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id)
@@ -28,12 +32,17 @@ export default function EventPage() {
     [client, id],
   );
   const { result, reload } = useRead(load);
-  const back = () => void router.replace(router.query.from === "today" ? "/crm" : "/crm/events");
+  const back = (mayReplace?: () => boolean) => {
+    if (router.query.from === "events" && typeof id === "string" && openedFromEvents(staff.id, id))
+      router.back();
+    else if (!mayReplace || mayReplace())
+      void router.replace(router.query.from === "today" ? "/crm" : "/crm/events");
+  };
   if (router.isReady && result && "data" in result && result.data) {
-    return <Details key={result.data.id} initial={result.data} back={back} reload={reload} />;
+    return <Details key={result.data.id} initial={result.data} back={back} />;
   }
   return (
-    <MobileLayout header={<Header title="Event details" onBack={back} />}>
+    <MobileLayout header={<Header title="Event details" onBack={() => back()} />}>
       {!router.isReady || !result ? (
         <p role="status">Loading…</p>
       ) : "failed" in result ? (
@@ -48,10 +57,58 @@ export default function EventPage() {
   );
 }
 
-function Details({ initial, back, reload }: { initial: EventRecord; back: () => void; reload: () => void }) {
+function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: () => boolean) => void }) {
   const router = useRouter();
   const { client, staff, recheck } = useCrmSession();
   const [record, setRecord] = useState(initial);
+  const alert = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const [section, setSection] = useState<Section>();
+  const [refresh, setRefresh] = useState<"ready" | "loading" | "failed">("ready");
+  const [confirmed, setConfirmed] = useState(false);
+  const editing = useRef(false);
+
+  useEffect(() => {
+    if (section || refresh === "loading") return;
+    if (refresh === "failed") {
+      alert.current?.focus();
+      alert.current?.scrollIntoView?.({ block: "center" });
+    } else {
+      trigger.current?.focus();
+      trigger.current = null;
+    }
+  }, [section, refresh]);
+
+  // Keep all sections mounted during a refresh so their local state survives.
+  async function onChanged(): Promise<void> {
+    setRefresh("loading");
+    try {
+      const latest = await getEvent(client, record.id);
+      if (!latest) {
+        await recheck();
+        throw Error("Missing event");
+      }
+      setRecord(latest);
+      setRefresh("ready");
+    } catch (cause) {
+      if (
+        cause &&
+        typeof cause === "object" &&
+        "code" in cause &&
+        ["42501", "PGRST301", "PGRST303"].includes(String(cause.code))
+      )
+        void recheck();
+      setRefresh("failed");
+      throw cause;
+    }
+  }
+
+  function reloadSection() {
+    setSection(undefined);
+    // The failure state below offers a read retry, never a repeat write.
+    void onChanged().catch(() => {});
+  }
+
   const [draft, setDraft] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -62,14 +119,20 @@ function Details({ initial, back, reload }: { initial: EventRecord; back: () => 
     [dirty, pending],
   );
   useEffect(() => {
-    if (!dirty && !pending) return;
+    if (!dirty && !pending && !section) return;
     function warn(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = true;
     }
     window.addEventListener("beforeunload", warn);
     router.beforePopState(({ as }) => {
-      if (as === router.asPath || mayLeave()) return true;
+      if (as === router.asPath) return true;
+      if (section) {
+        if (!editing.current) setSection(undefined);
+        history.forward();
+        return false;
+      }
+      if (mayLeave()) return true;
       // popstate has already moved the browser. Restore this entry on Cancel.
       history.forward();
       return false;
@@ -78,7 +141,7 @@ function Details({ initial, back, reload }: { initial: EventRecord; back: () => 
       router.beforePopState(() => true);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [dirty, pending, mayLeave, router]);
+  }, [dirty, pending, mayLeave, router, section]);
   async function save() {
     if (pending || draft === null) return;
     setPending(true);
@@ -123,29 +186,67 @@ function Details({ initial, back, reload }: { initial: EventRecord; back: () => 
       setPending(false);
     }
   }
+  const edit = (key: Section) => (
+    <TextAction
+      aria-label={"Edit " + key}
+      disabled={draft !== null || refresh !== "ready"}
+      onClick={(e) => {
+        trigger.current = e.currentTarget;
+        setSaved(false);
+        setConfirmed(false);
+        setSection(key);
+      }}
+    >
+      Edit
+    </TextAction>
+  );
   return (
-    <MobileLayout
-      header={
-        <Header
-          title="Event details"
-          onBack={() => {
-            if (mayLeave()) back();
+    <EventDetailsScreen
+      event={record}
+      owner={eventStaff(record)(record.owner_staff_id)}
+      indicators={unknownIndicators}
+      onBack={() => back(mayLeave)}
+    >
+      {refresh === "loading" && <p role="status">Refreshing event…</p>}
+      {refresh === "failed" && (
+        <div role="alert" ref={alert} tabIndex={-1}>
+          <p>{confirmed && "Changes saved. "}Couldn’t refresh. Showing the previous record.</p>
+          <Button onClick={reloadSection}>Try again</Button>
+        </div>
+      )}
+      <SavedEventSummary
+        event={record}
+        contacts={<SavedContacts event={record} disabled={draft!==null||refresh!=="ready"}
+          onEdit={button=>{ trigger.current=button;setConfirmed(false);setSaved(false); }}
+          onChanged={async (saved)=>{ setConfirmed(!!saved);await onChanged(); }}/> }
+        actions={{ inquiry: edit("inquiry"), function: edit("function") }}
+      />
+      {section && (
+        <SectionEditor
+          key={section}
+          section={section}
+          event={record}
+          onDismiss={() => setSection(undefined)}
+          onReload={reloadSection}
+          save={async (input) => {
+            editing.current = true;
+            try {
+              const result = await saveSection(client, staff.auth_user_id, input);
+              if (result === "denied") void recheck();
+              if (result === "saved") setConfirmed(true);
+              return result;
+            } finally {
+              editing.current = false;
+            }
           }}
         />
-      }
-    >
-      <ReviewSection title={record.contacts[0].person.full_name}>
-        <ReviewRow label="Owner" value={staffLabel(record.owner.display_name)} />
-        {record.functions.map((f) => (
-          <ReviewRow key={f.id} label={f.name} value={f.event_date ?? "Date pending"} />
-        ))}
-      </ReviewSection>
-      {draft === null && <SavedContacts event={record} onChanged={reload} />}
+      )}
       <ReviewSection
         title="Event notes"
         action={
           draft === null ? (
             <TextAction
+              disabled={refresh !== "ready"}
               onClick={() => {
                 setDraft(record.notes ?? "");
                 setSaved(false);
@@ -187,6 +288,6 @@ function Details({ initial, back, reload }: { initial: EventRecord; back: () => 
           </Button>
         </>
       )}
-    </MobileLayout>
+    </EventDetailsScreen>
   );
 }

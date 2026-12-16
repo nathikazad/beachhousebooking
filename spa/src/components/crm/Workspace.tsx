@@ -1,8 +1,11 @@
-import React, { ReactNode, useCallback, useEffect, useState } from "react";
+import { EventsTimeline } from "./events/EventsTimeline";
+import { listTimeline } from "../../utils/lib/crm/timeline";
+import React, { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import Link from "next/link";
 import { FiCamera, FiUser } from "react-icons/fi";
 import {
+  Avatar,
   BottomNav,
   BottomSheet,
   Button,
@@ -10,17 +13,12 @@ import {
   Header,
   MobileLayout,
   TextAction,
-  Avatar,
   type Destination,
 } from "./ui";
-import {
-  indiaDate,
-  listEvents,
-  listReminders,
-  staffLabel,
-  groupReminders,
-} from "../../utils/lib/crm/workspace";
+import { indiaDate, listReminders, staffLabel, groupReminders } from "../../utils/lib/crm/workspace";
+import { actionLabel } from "../../utils/lib/crm/labels";
 import { useCrmSession } from "./session";
+import { SaveConfirmation } from "./intake/SaveConfirmation";
 import { useRead } from "./useRead";
 import s from "./workspace.module.css";
 
@@ -28,10 +26,12 @@ const paths = { today: "/crm", events: "/crm/events" };
 export function Workspace({ tab }: { tab: Destination }) {
   const { staff, signOut } = useCrmSession();
   const router = useRouter();
+  const scroll = useRef<HTMLDivElement>(null);
   const [adding, setAdding] = useState(false);
   const [account, setAccount] = useState(false);
   return (
     <MobileLayout
+      ref={scroll}
       header={
         <Header
           title={tab === "today" ? "Today" : "Events"}
@@ -48,41 +48,44 @@ export function Workspace({ tab }: { tab: Destination }) {
         />
       }
     >
-      {tab === "today" ? <Today /> : <Events />}
+      {tab === "today" ? (
+        <Today />
+      ) : (
+        <>
+          <SaveConfirmation staffId={staff.id} />
+          <Events scroll={scroll} />
+        </>
+      )}
       <BottomSheet title="Staff account" open={account} onDismiss={() => setAccount(false)}>
         <p>{staffLabel(staff.display_name)}</p>
         <Button tone="secondary" onClick={signOut}>
           Sign out
         </Button>
       </BottomSheet>
-      {adding && <NewEvent close={() => setAdding(false)} />}
+      {adding && <NewEvent tab={tab} close={() => setAdding(false)} />}
     </MobileLayout>
   );
 }
 
-function NewEvent({ close }: { close: () => void }) {
-  const [guide, setGuide] = useState<"paper" | "manual">();
+function NewEvent({ tab, close }: { tab: Destination; close: () => void }) {
+  const [paper, setPaper] = useState(false);
+  const router = useRouter();
   return (
     <BottomSheet open title="New event" onDismiss={close}>
-      <p className={s.muted}>Event entry isn’t available yet. Choose a checklist to prepare an inquiry.</p>
       <ChoiceCard
         icon={<FiCamera aria-hidden />}
         title="Scan a paper form"
         description="What to check on the form"
-        onClick={() => setGuide("paper")}
+        onClick={() => setPaper(true)}
       />
       <ChoiceCard
         icon={<FiUser aria-hidden />}
         title="Enter details"
         description="For a call, WhatsApp or walk-in"
-        onClick={() => setGuide("manual")}
+        onClick={() => void router.push(tab === "today" ? "/crm/new?from=today" : "/crm/new")}
       />
       <p role="status">
-        {guide === "paper"
-          ? "Keep both sides of the form together. Check the form number, phone and event date."
-          : guide === "manual"
-            ? "Note the customer’s name, mobile number, function and date. Agree who will follow up and when."
-            : null}
+        {paper ? "Keep both sides of the form together. Check the form number, phone and event date." : null}
       </p>
     </BottomSheet>
   );
@@ -117,13 +120,17 @@ const initials = (name: string) =>
     .map((w) => w[0])
     .join("")
     .toUpperCase();
-function Today() {
-  const { client, staff, listVersion } = useCrmSession();
+function useIndiaDate() {
   const [today, setToday] = useState(() => indiaDate(new Date()));
   useEffect(() => {
     const timer = setInterval(() => setToday(indiaDate(new Date())), 30000);
     return () => clearInterval(timer);
   }, []);
+  return today;
+}
+function Today() {
+  const { client, staff, listVersion } = useCrmSession();
+  const today = useIndiaDate();
   const load = useCallback(() => listReminders(client, staff.id, today), [client, staff.id, today]);
   const { result, reload } = useRead(load, listVersion);
   if (!result || "failed" in result) return <LoadStatus failed={!!result} reload={reload} />;
@@ -153,7 +160,7 @@ function Today() {
                     <span>
                       <strong>{name}</strong>
                       <small>{item.event.functions.map((f) => f.name).join(", ")}</small>
-                      {item.note || item.action.replace("_", " ")}
+                      {item.note || actionLabel(item.action)}
                     </span>
                     <small data-urgent={title === "Overdue"}>
                       {title === "Overdue"
@@ -173,45 +180,19 @@ function Today() {
     </>
   );
 }
-function Events() {
-  const { client, listVersion } = useCrmSession();
-  const load = useCallback(() => listEvents(client), [client]);
+function Events({ scroll }: { scroll: React.RefObject<HTMLDivElement> }) {
+  const { client, staff, listVersion } = useCrmSession();
+  const today = useIndiaDate();
+  const load = useCallback(() => listTimeline(client, staff.id), [client, staff.id]);
   const { result, reload } = useRead(load, listVersion);
-  if (!result || "failed" in result) return <LoadStatus failed={!!result} reload={reload} />;
-  if (!result.data.length)
-    return (
-      <Empty title="No events yet">
-        Inquiries saved by anyone on your team will appear here. Tap + for the inquiry checklist.
-      </Empty>
-    );
-  let previous = "";
   return (
-    <section className={s.group}>
-      {result.data.map((event) => {
-        const date = event.functions[0]?.event_date;
-        const month = date ? dateLabel(date, { month: "long", year: "numeric" }) : "Date pending";
-        const heading = month !== previous;
-        previous = month;
-        return (
-          <React.Fragment key={event.id}>
-            {heading && <h2>{month}</h2>}
-            <Link className={s.row} href={"/crm/event?id=" + event.id + "&from=events"}>
-              <span className={s.date}>
-                {date ? date.slice(-2) : "–"}
-                <small>{date && dateLabel(date, { weekday: "short" })}</small>
-              </span>
-              <span>
-                <strong>{event.contacts[0]?.person.full_name}</strong>
-                <small>{event.functions.map((f) => f.name).join(", ")}</small>
-                <small>
-                  {event.stage.replace("_", " ")} · {staffLabel(event.owner.display_name)}
-                </small>
-              </span>
-              <Avatar initials={initials(staffLabel(event.owner.display_name))} />
-            </Link>
-          </React.Fragment>
-        );
-      })}
-    </section>
+    <EventsTimeline
+      scroll={scroll}
+      staffId={staff.id}
+      today={today}
+      events={result && "data" in result ? result.data : undefined}
+      failed={!!result && "failed" in result}
+      retry={reload}
+    />
   );
 }

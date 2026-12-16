@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+import React from "react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { EventsTimeline, estimateLabel } from "./EventsTimeline";
+import type { TimelineEvent } from "../../../utils/lib/crm/timeline";
+
+afterEach(cleanup);
+const props = {
+  today: "2026-12-17",
+  staffId: "staff",
+  scroll: React.createRef<HTMLDivElement>(),
+  failed: false,
+  retry: vi.fn(),
+};
+const row: TimelineEvent = {
+  id: "event",
+  stage: "quote_sent",
+  owner_staff_id: "rep",
+  owner: { display_name: "Sam Dev" },
+  contacts: [{ person: { full_name: "Ani" } }],
+  functions: [
+    { name: "Reception", position: 1, event_date: "2027-02-01" },
+    { name: "Wedding", position: 2, event_date: "2027-01-31" },
+  ],
+  ownerPhotoUrl: "/portrait",
+  visit: { completed: 2, scheduled: true },
+  estimatePaise: 0,
+};
+it("shows an empty result only after a successful read", () => {
+  const { rerender } = render(<EventsTimeline {...props} events={undefined} />);
+  expect(screen.getByRole("status").textContent).toMatch(/Loading/);
+  rerender(<EventsTimeline {...props} events={[]} failed />);
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(screen.queryByText("No events yet")).toBeNull();
+  fireEvent.click(screen.getByRole("button"));
+  expect(props.retry).toHaveBeenCalledOnce();
+  rerender(<EventsTimeline {...props} events={[]} />);
+  expect(screen.getByText("No events yet")).toBeTruthy();
+});
+
+it("keeps each wedding on one link with its range and real indicators", () => {
+  render(<EventsTimeline {...props} events={[row]} />);
+  expect(screen.getByRole("heading").textContent).toBe("January 2027");
+  const link = screen.getByRole("link");
+  expect(link.getAttribute("href")).toBe("/crm/event?id=event&from=events");
+  expect(link.textContent).toContain("31– 1 Feb");
+  for (const text of ["Ani", "Wedding · 2 functions", "2 visits", "Scheduled", "Est. ₹0", "Quote sent"])
+    expect(screen.getByText(text)).toBeTruthy();
+  fireEvent.error(link.querySelector("img")!);
+  expect(screen.getByRole("img", { name: "Assigned to Sam Dev" }).textContent).toBe("SD");
+  expect(estimateLabel(null)).toBe("No quote yet");
+  expect(estimateLabel(123456789)).toBe("Est. ₹12,34,567.89");
+});
+
+it("restores the same row after a fresh read only for the staff and list entry that opened it", () => {
+  const scroll = React.createRef<HTMLDivElement>();
+  const renderList = (staffId: string, loaded: boolean) => (
+    <div ref={scroll}>
+      <EventsTimeline {...props} staffId={staffId} scroll={scroll} events={loaded ? [row] : undefined} />
+    </div>
+  );
+  history.replaceState({ key: "first" }, "");
+  const { rerender } = render(renderList("staff", true));
+  const link = screen.getByRole("link");
+  scroll.current!.scrollTop = 250;
+  link.getBoundingClientRect = () => ({ top: 100 }) as DOMRect;
+  link.addEventListener("click", (e) => e.preventDefault());
+  fireEvent.click(link);
+  scroll.current!.scrollTop = 0;
+  rerender(renderList("staff", false));
+  rerender(renderList("other", true));
+  expect(document.activeElement).not.toBe(screen.getByRole("link"));
+  history.replaceState({ key: "other" }, "");
+  rerender(renderList("staff", true));
+  expect(document.activeElement).not.toBe(screen.getByRole("link"));
+  history.replaceState({ key: "first" }, "");
+  const restored = screen.getByRole("link");
+  restored.getBoundingClientRect = () => ({ top: 370 }) as DOMRect;
+  rerender(renderList("staff", true));
+  expect(document.activeElement).toBe(restored);
+  expect(scroll.current!.scrollTop).toBe(270);
+  // Scrolling up and clearing a filter or loading new results should not
+  // reapply the old bookmark or focus the previously selected event.
+  restored.blur();
+  scroll.current!.scrollTop = 12;
+  rerender(renderList("staff", true));
+  expect(document.activeElement).not.toBe(restored);
+  expect(scroll.current!.scrollTop).toBe(12);
+  expect(sessionStorage.getItem("crm-events-position")).toBeNull();
+
+  // Forward captures the current list position, even after earlier restoration.
+  history.replaceState({ key: "detail" }, "", restored.getAttribute("href")!);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  rerender(renderList("staff", false));
+  history.replaceState({ key: "first" }, "", "/crm/events");
+  scroll.current!.scrollTop = 0;
+  rerender(renderList("staff", true));
+  expect(document.activeElement).toBe(screen.getByRole("link"));
+  expect(sessionStorage.getItem("crm-events-position")).toBeNull();
+});

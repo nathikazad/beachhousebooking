@@ -3,13 +3,15 @@ import type { EventRecord } from "../../../utils/lib/crm/reads";
 import type { ContactChange, ContactResult } from "../../../utils/lib/crm/contacts";
 import type { ContactDraft } from "../../../utils/lib/crm/contactDraft";
 import { useCrmSession } from "../session";
-import { Button, ReviewSection, TextAction } from "../ui";
+import { Button, ReviewRow, ReviewSection, TextAction } from "../ui";
 import { ContactList, ContactScreen } from "./controls";
 import { ContactEditor } from "./ContactEditor";
 
 type Props = {
   event: EventRecord;
-  onChanged: () => void | Promise<void>;
+  disabled?: boolean;
+  onEdit?: (trigger: HTMLButtonElement)=>void;
+  onChanged: (saved?:boolean) => void | Promise<void>;
   historyAction?: (contact: EventRecord["contacts"][number]) => ReactNode;
 };
 
@@ -52,7 +54,7 @@ export function SavedContacts(props: Props) {
 export function ContactSection({
   event,
   onChanged,
-  historyAction,
+  disabled, onEdit, historyAction,
   save,
 }: Props & { save: (change: ContactChange) => Promise<ContactResult> }) {
   const [editing, setEditing] = useState<{ record: EventRecord; person?: ContactDraft | "add" }>();
@@ -78,15 +80,16 @@ export function ContactSection({
             label: `${i + 1}. ${f.action.replace("_", " ")} · ${when.format(new Date(f.due_at))} IST${f.note ? " · " + f.note : ""}`,
           }))
       : [];
-  function reload() {
+  function reload(saved=false) {
     setEditing(undefined);
-    void onChanged();
+    // The record owns the refresh error and retries the read only.
+    void Promise.resolve(onChanged(saved)).catch(()=>{});
   }
   return (
     <ReviewSection
       title={"Contacts · " + contacts.length}
       action={
-        <TextAction aria-label="Edit contacts" onClick={() => setEditing({ record: event })}>
+        <TextAction aria-label="Edit contacts" disabled={disabled} onClick={e => {onEdit?.(e.currentTarget);setEditing({ record: event });}}>
           Edit
         </TextAction>
       }
@@ -96,6 +99,7 @@ export function ContactSection({
         call
         action={historyAction && ((p) => historyAction(record.contacts.find((c) => c.id === p.key)!))}
       />
+      {record.bride_name && <ReviewRow label="Bride" value={record.bride_name} />}
       {editing && (
         <ContactScreen title="Event contacts" onBack={() => setEditing(undefined)}>
           <ContactList
@@ -149,7 +153,7 @@ export function ContactSection({
                         };
                 }
                 const result = await save(command);
-                if ("revision" in result) reload();
+                if ("revision" in result) reload(true);
                 return result;
               }}
             />
