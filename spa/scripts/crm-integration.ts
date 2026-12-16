@@ -11,6 +11,7 @@ import {
 } from "../src/utils/lib/crm/reads";
 import { createEvent, editNotes, completeFollowUp } from "../src/utils/lib/crm/events.server";
 import { CreateEvent, parseEvent } from "../src/utils/lib/crm/contracts";
+import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { localPassword, staffFixtures } from "./crm-fixtures";
 
 const browser = () =>
@@ -117,6 +118,13 @@ export async function integration(db: Client) {
   assert.equal(await findSubmission(outsider.client, input.request_id), null);
   const record = await getEvent(b.client, id);
   assert(record);
+  const timeline = await listTimeline(b.client, b.staff.id);
+  assert.equal(timeline.length, 1);
+  assert.deepEqual(timeline[0].contacts, [{ person: { full_name: "Demo Bride" } }]);
+  assert.equal(timeline[0].owner.display_name, a.staff.display_name);
+  assert.equal(timeline[0].functions.length, 2);
+  assert.equal(timeline[0].estimatePaise, null);
+  await assert.rejects(listTimeline(outsider.client, a.staff.id), { code: "42501" });
   assert.equal(record.contacts.length, 2);
   assert(record.contacts[0].is_primary);
   assert.equal(record.functions[0].start_time, "18:30:00");

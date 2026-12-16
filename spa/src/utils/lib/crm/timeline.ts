@@ -1,0 +1,86 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { CrmRows } from "./database.types";
+import { getCurrentStaff } from "./reads";
+
+export type EventIndicators = {
+  estimatePaise: number | null;
+  visit: { completed: number; scheduled: boolean } | null;
+  ownerPhotoUrl: string | null;
+};
+
+type FunctionSummary = Pick<CrmRows["crm_functions"], "name" | "event_date" | "position">;
+type Summary = Pick<CrmRows["crm_events"], "id" | "stage" | "owner_staff_id"> & {
+  owner: { display_name: string };
+  contacts: { person: { full_name: string } }[];
+  functions: FunctionSummary[];
+};
+export type TimelineEvent = Summary & EventIndicators;
+
+// Page by immutable identity. Dates and primary contacts can change while scrolling.
+// Don't fetch phone numbers, notes, history or budget for the timeline.
+export async function listTimeline(client: SupabaseClient, staffId: string): Promise<TimelineEvent[]> {
+  const rows: TimelineEvent[] = [];
+  for (;;) {
+    let query = client
+      .from("crm_events")
+      .select(
+        `
+      id, stage, owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
+      contacts:crm_event_contacts(person:crm_people(full_name)),
+      functions:crm_functions(position,name,event_date)
+    `,
+      )
+      .eq("contacts.is_primary", true)
+      .order("id")
+      .limit(250);
+    if (rows.length) query = query.gt("id", rows[rows.length - 1].id);
+    const { data, error } = await query.returns<Summary[]>();
+    if (error) throw error;
+    if (!data.length) break;
+    for (const event of data) {
+      if (!event.owner || !event.contacts[0]?.person || !event.functions.length)
+        throw new Error("Incomplete event");
+      rows.push({ ...event, estimatePaise: null, visit: null, ownerPhotoUrl: null });
+    }
+  }
+  // RLS can silently return zero rows after revocation. Never turn that into an empty list.
+  if ((await getCurrentStaff(client))?.id !== staffId)
+    throw Object.assign(new Error("Staff access changed"), { code: "42501" });
+  return rows;
+}
+
+export function describeFunctions(items: FunctionSummary[]) {
+  const ordered = [...items].sort((a, b) => a.position - b.position);
+  const dates = items.flatMap((item) => (item.event_date ? [item.event_date] : [])).sort();
+  return {
+    first: dates[0] ?? null,
+    last: dates[dates.length - 1] ?? null,
+    name: ordered.find((item) => /^wedding$/i.test(item.name))?.name ?? ordered[0].name,
+    count: items.length,
+    partial: dates.length > 0 && dates.length < items.length,
+  };
+}
+
+export type TimelineRow = TimelineEvent & ReturnType<typeof describeFunctions>;
+export type MonthGroup = { key: string; month: string | null; past: boolean; rows: TimelineRow[] };
+
+export function groupEvents(events: TimelineEvent[], today: string): MonthGroup[] {
+  const groups = new Map<string, MonthGroup>();
+  for (const event of events) {
+    const summary = describeFunctions(event.functions);
+    const month = summary.first?.slice(0, 7) ?? null;
+    const past = !!summary.last && summary.last < today;
+    const key = month ? (past ? "past-" : "") + month : "pending";
+    const group = groups.get(key) ?? { key, month, past, rows: [] as TimelineRow[] };
+    group.rows.push({ ...event, ...summary });
+    groups.set(key, group);
+  }
+  for (const group of Array.from(groups.values())) {
+    group.rows.sort((a, b) => (a.first ?? "").localeCompare(b.first ?? "") || a.id.localeCompare(b.id));
+  }
+  return Array.from(groups.values()).sort((a, b) => {
+    if (a.past !== b.past) return a.past ? 1 : -1;
+    if (!a.month || !b.month) return Number(!a.month) - Number(!b.month);
+    return a.past ? b.month.localeCompare(a.month) : a.month.localeCompare(b.month);
+  });
+}
