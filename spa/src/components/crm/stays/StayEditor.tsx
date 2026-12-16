@@ -1,3 +1,4 @@
+import { ViewOriginals } from "../photos/DraftOriginals";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { FiPlus } from "react-icons/fi";
 import {
@@ -141,6 +142,7 @@ function StayForm({ name, eventDate, stays, onDone, onBack }: Props & { onBack: 
           </Button>
         }
       >
+        <ViewOriginals />
         <div className={s.context}>
           <span>Function</span>
           {name.trim() || "New function"}

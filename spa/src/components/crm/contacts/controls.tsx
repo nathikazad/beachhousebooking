@@ -1,3 +1,4 @@
+import { ViewOriginals } from "../photos/DraftOriginals";
 import { contactLabels } from "../../../utils/lib/crm/labels";
 import React, { ReactNode, useId, useRef } from "react";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
@@ -94,8 +95,9 @@ export function ContactList({
   const label = contactLabels(contacts, "row");
   return (
     <div className={s.list}>
-      {contacts.map((person) => {
+      {contacts.map((person, index) => {
         const { key, full_name, phone, is_primary, relationship, responsibilities } = person;
+        const display = full_name.trim() ? label(key) : "Contact " + (index + 1) + " · Name required";
         const number = mobile(phone);
         const detail = [
           relationship,
@@ -109,7 +111,7 @@ export function ContactList({
             <PersonRow
               name={
                 <>
-                  {label(key).trim() || "Name required"}
+                  {display}
                   {is_primary && <span className={s.badge}>Primary</span>}
                 </>
               }
@@ -143,7 +145,7 @@ export function ContactList({
                       <FiPhone aria-hidden />
                     </a>
                   )}
-                  {action?.(person, label(key))}
+                  {action?.(person, display)}
                 </span>
               }
             />
@@ -172,6 +174,7 @@ export function ContactScreen({
   return (
     <ContactDialog title={title} heading={heading} onBack={onBack}>
       <MobileLayout header={<Header titleRef={heading} title={title} onBack={onBack} />} bottom={bottom}>
+        <ViewOriginals />
         {children}
       </MobileLayout>
     </ContactDialog>

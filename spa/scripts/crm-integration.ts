@@ -1,3 +1,4 @@
+import { verifyCorrections } from "./crm-corrections";
 import { verifyAppointments } from "./crm-appointments";
 import { testSentQuotes } from "./crm-quote-sent";
 import { verifyStays } from "./crm-stays";
@@ -581,6 +582,7 @@ export async function integration(db: Client) {
   console.log("Scoped section edits, stale writers, shared identity and timeline refresh passed");
   const sampleId = await createSampleCall(b.client, a.token, a.staff.id, b.staff.id);
   await verifyIntakeFollowUps(a, b, sampleId);
+  await verifyCorrections(a, b);
   assert.deepEqual(await bookings(), before);
   console.log("Overlapping saves, last two completions and unchanged Booking rows passed");
 }

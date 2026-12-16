@@ -728,6 +728,11 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   expect(field("Full name").value).toBe("Demo Caller");
   await click("+ Add contact");
   change("Full name", "Paper planner", 1);
+  await click("View both photos");
+  await click("View back page");
+  expect(screen.getByAltText("Back of form")).toBeTruthy();
+  await click("Close");
+  expect(field("Full name", 1).value).toBe("Paper planner");
   change("Mobile number", "09876543210", 1);
   change("What are they handling?", "Flowers", 1);
   await click("Save");
@@ -735,6 +740,10 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   for (const name of ["Wedding", "Reception"]) {
     await click("Add function");
     change("Function", name);
+    await click("View both photos");
+    expect(screen.getByAltText("Front of form")).toBeTruthy();
+    await click("Close");
+    expect(field("Function").value).toBe(name);
     await click("Save function");
   }
   await click("Next");

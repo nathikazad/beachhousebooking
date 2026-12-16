@@ -25,6 +25,8 @@ import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
 import { validContact } from "../../../utils/lib/crm/contactDraft";
 import { IntakeCamera, PhotoStatus } from "../photos/IntakeCamera";
+import type { Side } from "../../../utils/lib/crm/photos";
+import { DraftOriginals, ViewOriginals } from "../photos/DraftOriginals";
 import { usePhotos } from "../photos/usePhotos";
 import { ContactEditor, InquiryFields } from "./ContactEditor";
 import { DraftFunctions, dismissFunctionDialog } from "../functions";
@@ -88,6 +90,7 @@ export function Intake({
 }: Props) {
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
   const photos = usePhotos({ staff, client, recheck });
+  const [original, setOriginal] = useState<Side>();
   const cameraBack = useRef<() => void>(null);
   const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
   const [step, setStep] = useState<Step>("contact");
@@ -239,7 +242,8 @@ export function Intake({
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       history.forward();
-      if (!dismissContactScreen() && !dismissQuoteDialog() && !dismissFunctionDialog()) back();
+      if (original) setOriginal(undefined);
+      else if (!dismissContactScreen() && !dismissQuoteDialog() && !dismissFunctionDialog()) back();
       return false;
     });
     return () => {
@@ -365,7 +369,7 @@ export function Intake({
       />
     );
 
-  return (
+  const form = (
     <MobileLayout
       ref={layout}
       header={
@@ -422,6 +426,7 @@ export function Intake({
       >
         <fieldset disabled={locked} className={s.stack}>
           <PhotoStatus draft={photos} onReview={() => setCamera("review")} />
+          <ViewOriginals />
           {step === "contact" && !beforeEdit && !photos.present.length && (
             <TextAction onClick={() => setCamera("review")}>Scan a paper form</TextAction>
           )}
@@ -520,11 +525,7 @@ export function Intake({
           )}
         </fieldset>
       </form>
-      {conflict && (
-        <>
-          <EventReview value={draft} team={team} />
-        </>
-      )}
+      {conflict && <EventReview value={draft} team={team} />}
       <BottomSheet
         open={discard}
         title="Discard this event?"
@@ -550,5 +551,10 @@ export function Intake({
         </Button>
       </BottomSheet>
     </MobileLayout>
+  );
+  return (
+    <DraftOriginals photos={photos} side={original} onView={setOriginal}>
+      {form}
+    </DraftOriginals>
   );
 }

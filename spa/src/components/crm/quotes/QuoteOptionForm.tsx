@@ -1,3 +1,4 @@
+import { ViewOriginals } from "../photos/DraftOriginals";
 import React, { useRef, useState } from "react";
 import { parseRupees, formatRupees } from "../../../utils/lib/crm/pricing";
 import { GST_LABELS, type Gst, type QuoteOption } from "../../../utils/lib/crm/quotes";
@@ -115,6 +116,7 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
         }
         bottom={<Button onClick={done}>Done</Button>}
       >
+        <ViewOriginals />
         <TextField
           label="Option name"
           value={name}
