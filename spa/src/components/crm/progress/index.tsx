@@ -2,12 +2,14 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FiArrowUp, FiFileText, FiMapPin } from "react-icons/fi";
 import { presentActivity, type Activity } from "../../../utils/lib/crm/activity";
-import { PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
+import { hasProgressText, PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import type { CrmRows } from "../../../utils/lib/crm/database.types";
 import { readProgress, sendProgress } from "../../../utils/lib/crm/progress";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { Avatar, TextAction } from "../ui";
 import s from "./progress.module.css";
+
+export type ProgressLeaveState = "clean" | "draft" | "posting" | "uncertain";
 
 type Props = {
   event: Pick<EventRecord, "id" | "contacts" | "follow_ups" | "revision">;
@@ -15,6 +17,7 @@ type Props = {
   client: SupabaseClient;
   staff: CrmRows["crm_staff"];
   recheck: () => Promise<boolean>;
+  onLeaveStateChange?: (state: ProgressLeaveState) => void;
 };
 
 function Portrait({ name }: { name: string }) {
@@ -72,20 +75,35 @@ function Timeline({ entries }: { entries: Activity[] }) {
   );
 }
 
+const postErrors = {
+  changed: "Your earlier update was saved. Check the history before posting this text separately.",
+  denied: "Check your staff access, then try again.",
+  invalid: "Check your update and try again.",
+  stale: "This event is no longer available. Your update wasn’t posted. Copy your draft before leaving.",
+  uncertain: "Couldn’t confirm the update. Retry to check the same post.",
+};
+
 function Composer({
   client,
   staff,
   eventId,
   recheck,
   refresh,
-}: Pick<Props, "client" | "staff" | "recheck"> & {
+  onLeaveStateChange,
+}: Pick<Props, "client" | "staff" | "recheck" | "onLeaveStateChange"> & {
   eventId: string;
   refresh: () => void;
 }) {
   const [body, setBody] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [post, setPost] = useState<"idle" | "posting" | Awaited<ReturnType<typeof sendProgress>>>("idle");
+  const busy = post === "posting";
+  const error = post === "idle" || post === "posting" || post === "saved" ? "" : postErrors[post];
+  const canPost = hasProgressText(body);
+  // Erasing text doesn't resolve a failed request or discard its retry ID.
+  const leaveState = post === "posting" || post === "uncertain" ? post : error || canPost ? "draft" : "clean";
+  useLayoutEffect(() => {
+    onLeaveStateChange?.(leaveState);
+  }, [leaveState, onLeaveStateChange]);
   const request = useRef<string>();
   const sending = useRef(false);
   const mounted = useRef(false);
@@ -98,11 +116,9 @@ function Composer({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (sending.current || !body.trim()) return;
+    if (sending.current || !canPost) return;
     sending.current = true;
-    setBusy(true);
-    setError("");
-    setSaved(false);
+    setPost("posting");
     try {
       request.current ??= crypto.randomUUID();
       const result = await sendProgress(client, staff, {
@@ -111,34 +127,17 @@ function Composer({
         body: body.trim(),
       });
       if (!mounted.current) return;
-      switch (result) {
-        case "saved":
-          request.current = undefined;
-          setBody("");
-          setSaved(true);
-          refresh();
-          break;
-        case "changed":
-          // The original did commit. Never silently post an edited retry as a second note.
-          request.current = undefined;
-          setError("Your earlier update was saved. Check the history before posting this text separately.");
-          refresh();
-          break;
-        case "denied":
-          setError("Check your staff access, then try again.");
-          void recheck();
-          break;
-        case "invalid":
-          setError("Check your update and try again.");
-          break;
-        default:
-          setError("Couldn’t confirm the update. Retry to check the same post.");
-      }
+      setPost(result);
+      if (result === "saved" || result === "changed") {
+        // An edited retry confirms the original post, not the new text.
+        request.current = undefined;
+        if (result === "saved") setBody("");
+        refresh();
+      } else if (result === "denied") void recheck();
     } catch {
-      if (mounted.current) setError("Couldn’t confirm the update. Retry to check the same post.");
+      if (mounted.current) setPost("uncertain");
     } finally {
       sending.current = false;
-      if (mounted.current) setBusy(false);
     }
   }
 
@@ -146,7 +145,7 @@ function Composer({
     <form onSubmit={submit} className={s.form}>
       {error && <p role="alert">{error}</p>}
       <span role="status" className="sr-only">
-        {saved && "Update saved"}
+        {post === "saved" && "Update saved"}
       </span>
       <div className={s.composer}>
         <Portrait name={staff.display_name} />
@@ -159,12 +158,12 @@ function Composer({
           value={body}
           onChange={(e) => {
             setBody(e.target.value);
-            setSaved(false);
+            if (post === "saved") setPost("idle");
           }}
         />
         <button
           type="submit"
-          disabled={busy || !body.trim()}
+          disabled={busy || !canPost}
           aria-busy={busy}
           aria-label={busy ? "Posting update" : request.current && error ? "Retry update" : "Post update"}
         >
@@ -175,32 +174,33 @@ function Composer({
   );
 }
 
-function Panel({ event, staff, client, active, recheck }: Props) {
+function Panel({ event, staff, client, active, recheck, onLeaveStateChange }: Props) {
   const [data, setData] = useState<Awaited<ReturnType<typeof readProgress>>>();
   const [failed, setFailed] = useState(false);
+  const [savedAwaitingRefresh, setSavedAwaitingRefresh] = useState(false);
   const [reload, setReload] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const showLatest = useRef(true);
 
   useEffect(() => {
     if (!active) return;
-    let current = true;
+    const controller = new AbortController();
     setFailed(false);
-    readProgress(client, event.id, staff.id)
+    readProgress(client, event.id, staff.id, controller.signal)
       .then((result) => {
-        if (current) setData(result);
+        if (controller.signal.aborted) return;
+        setData(result);
+        setSavedAwaitingRefresh(false);
       })
       .catch((error) => {
-        if (!current) return;
+        if (controller.signal.aborted) return;
         setFailed(true);
         if (["42501", "PGRST301", "PGRST303"].includes(error?.code)) {
           setData(undefined);
           void recheck();
         }
       });
-    return () => {
-      current = false;
-    };
+    return () => controller.abort();
   }, [client, event.id, event.revision, active, staff.id, reload, recheck]);
 
   useLayoutEffect(() => {
@@ -210,31 +210,36 @@ function Panel({ event, staff, client, active, recheck }: Props) {
     }
   }, [data]);
 
+  const { contacts, follow_ups } = event;
+  const timeline = React.useMemo(
+    () => data && <Timeline entries={presentActivity({ contacts, follow_ups }, data.history, data.names)} />,
+    [contacts, follow_ups, data],
+  );
+
   return (
     <div className={s.panel}>
       {failed && (
         <div role="alert" className={s.message}>
-          Couldn’t load the latest updates.{" "}
+          {savedAwaitingRefresh && "Update saved. "}Couldn’t load the latest updates.{" "}
           <TextAction onClick={() => setReload((n) => n + 1)}>Retry loading</TextAction>
         </div>
       )}
       <div className={s.list} ref={list} role="region" aria-label="Event history in India time" tabIndex={0}>
-        {data ? (
-          <Timeline entries={presentActivity(event, data.history, data.names)} />
-        ) : (
-          !failed && (
+        {timeline ??
+          (!failed && (
             <p role="status" className={s.message}>
               Loading updates…
             </p>
-          )
-        )}
+          ))}
       </div>
       <Composer
         client={client}
         eventId={event.id}
         staff={staff}
         recheck={recheck}
+        onLeaveStateChange={onLeaveStateChange}
         refresh={() => {
+          setSavedAwaitingRefresh(true);
           showLatest.current = true;
           setReload((n) => n + 1);
         }}
@@ -243,6 +248,6 @@ function Panel({ event, staff, client, active, recheck }: Props) {
   );
 }
 
-export function ProgressUpdates(props: Props) {
+export const ProgressUpdates = React.memo(function ProgressUpdates(props: Props) {
   return <Panel key={props.event.id + ":" + props.staff.id} {...props} />;
-}
+});

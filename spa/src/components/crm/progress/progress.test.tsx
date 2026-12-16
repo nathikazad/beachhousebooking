@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createClient } from "@supabase/supabase-js";
 import { ProgressUpdates } from ".";
 import { readProgress } from "../../../utils/lib/crm/progress";
@@ -40,6 +40,69 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+it("groups staff changes and posts by the date in India across midnight", async () => {
+  const common = { event_id: "event", actor_staff_id: "a" };
+  read.mockResolvedValueOnce({
+    names: new Map([["a", "Asha"]]),
+    history: [
+      { ...common, id: "1", kind: "created", occurred_at: "2026-12-17T18:29:59Z", details: {} },
+      {
+        ...common,
+        id: "2",
+        kind: "progress_note",
+        occurred_at: "2026-12-17T18:30:00Z",
+        details: { body: "Check the guest count" },
+      },
+      { ...common, id: "3", kind: "notes_edited", occurred_at: "2026-12-17T18:31:00Z", details: {} },
+    ],
+  });
+  render(<ProgressUpdates {...props} />);
+  const [created, update, edit] = await screen.findAllByRole("listitem");
+  expect(within(created).getByRole("heading").textContent).toBe("Thu, 17 Dec 2026");
+  expect(within(created).getByText("11:59 pm")).toBeTruthy();
+  expect(within(created).getByText("Asha created this event.")).toBeTruthy();
+  expect(within(update).getByRole("heading").textContent).toBe("Fri, 18 Dec 2026");
+  expect(within(update).getByText("12:00 am")).toBeTruthy();
+  expect(within(update).getByText("Asha")).toBeTruthy();
+  expect(within(update).getByText("Check the guest count")).toBeTruthy();
+  expect(within(edit).queryByRole("heading")).toBeNull();
+  expect(within(edit).getByText("Asha edited the event notes.")).toBeTruthy();
+});
+
+it("aborts hidden and superseded reads and ignores late failures", async () => {
+  const first = Promise.withResolvers<Awaited<ReturnType<typeof readProgress>>>();
+  read.mockReturnValueOnce(first.promise);
+  const { rerender, unmount } = render(<ProgressUpdates {...props} />);
+  const signal = read.mock.calls[0][3]!;
+  expect(signal.aborted).toBe(false);
+  rerender(<ProgressUpdates {...props} event={{ ...props.event, revision: 2 }} />);
+  expect(signal.aborted).toBe(true);
+  await screen.findByText("No updates yet.");
+  await act(async () => first.reject({ code: "42501" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(props.recheck).not.toHaveBeenCalled();
+  rerender(<ProgressUpdates {...props} active={false} />);
+  expect(read.mock.calls[1][3]?.aborted).toBe(true);
+  rerender(<ProgressUpdates {...props} />);
+  unmount();
+  expect(read.mock.calls[2][3]?.aborted).toBe(true);
+});
+
+it("blocks invisible submissions and keeps the draft when the event is gone", async () => {
+  render(<ProgressUpdates {...props} />);
+  await screen.findByText("No updates yet.");
+  fireEvent.change(field(), { target: { value: " \u200b\u200d\u2800 " } });
+  expect(post().hasAttribute("disabled")).toBe(true);
+  fireEvent.submit(field().form!);
+  send.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }));
+  fireEvent.change(field(), { target: { value: "Call tomorrow" } });
+  fireEvent.click(post());
+  expect((await screen.findByRole("alert")).textContent).toContain("Your update wasn’t posted");
+  expect(field().value).toBe("Call tomorrow");
+  expect(send).toHaveBeenCalledOnce();
+  expect(read).toHaveBeenCalledOnce();
+});
+
 it("keeps the draft across tabs, ignores double submits and retries the identical command", async () => {
   const { rerender } = render(<ProgressUpdates {...props} active={false} />);
   expect(read).not.toHaveBeenCalled();
@@ -73,8 +136,11 @@ it("does not turn a successful post with a failed refresh into another send", as
   send.mockResolvedValueOnce(response());
   fireEvent.change(field(), { target: { value: "Remember this" } });
   fireEvent.click(post());
-  fireEvent.click(await screen.findByText("Retry loading"));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Update saved. Couldn’t load the latest updates.");
+  fireEvent.click(within(alert).getByText("Retry loading"));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(read).toHaveBeenCalledTimes(3);
   expect(field().value).toBe("");
   expect(send).toHaveBeenCalledTimes(1);
 });

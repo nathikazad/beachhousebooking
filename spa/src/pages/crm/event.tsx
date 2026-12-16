@@ -1,4 +1,4 @@
-import { ProgressUpdates } from "../../components/crm/progress";
+import { ProgressUpdates, type ProgressLeaveState } from "../../components/crm/progress";
 import { NextSteps } from "../../components/crm/follow-ups";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
 import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
@@ -114,13 +114,17 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [progress, setProgress] = useState<ProgressLeaveState>("clean");
   const dirty = draft !== null && draft !== (record.notes ?? "");
-  const mayLeave = useCallback(
-    () => !pending && (!dirty || window.confirm("Discard unsaved notes?")),
-    [dirty, pending],
-  );
+  const mayLeave = useCallback(() => {
+    if (pending || progress === "posting") return false;
+    if (progress === "clean") return !dirty || window.confirm("Discard unsaved notes?");
+    const discard = dirty ? "Discard unsaved notes and the progress draft?" : "Discard the progress draft?";
+    const warning = progress === "uncertain" ? "Your progress update may already be saved. " : "";
+    return window.confirm(warning + discard);
+  }, [dirty, pending, progress]);
   useEffect(() => {
-    if (!dirty && !pending && !section) return;
+    if (!dirty && !pending && !section && progress === "clean") return;
     function warn(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = true;
@@ -142,7 +146,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       router.beforePopState(() => true);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [dirty, pending, mayLeave, router, section]);
+  }, [dirty, pending, progress, mayLeave, router, section]);
   async function save() {
     if (pending || draft === null) return;
     setPending(true);
@@ -207,7 +211,14 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       owner={eventStaff(record)(record.owner_staff_id)}
       indicators={unknownIndicators}
       progress={(active) => (
-        <ProgressUpdates event={record} active={active} staff={staff} client={client} recheck={recheck} />
+        <ProgressUpdates
+          event={record}
+          active={active}
+          staff={staff}
+          client={client}
+          recheck={recheck}
+          onLeaveStateChange={setProgress}
+        />
       )}
       onBack={() => back(mayLeave)}
     >
