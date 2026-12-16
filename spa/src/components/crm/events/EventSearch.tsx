@@ -48,9 +48,6 @@ export function useEventSearch<T extends { id: string }>(events: T[] | undefined
         }}
       />
       {query && <IconButton icon="close" label="Clear search" onClick={clear} />}
-      <span className="sr-only" role="status">
-        {active && count !== undefined && (count === 1 ? "1 matching event" : count + " matching events")}
-      </span>
     </div>
   );
   const empty =
@@ -66,7 +63,7 @@ export function useEventSearch<T extends { id: string }>(events: T[] | undefined
     controls,
     empty,
     events: matches?.events,
-    matchedNames: matches?.matchedNames,
+    matchedNames: active ? matches?.matchedNames : undefined,
     failed: active && !!result && "failed" in result,
     retry: reload,
   };

@@ -16,7 +16,9 @@ import {
 
 export const CHANNELS = ["call", "whatsapp", "walk_in", "other"] as const;
 export const ACTIONS = ["call", "send_quote", "visit", "other"] as const;
-export const STAGES = ["new_inquiry", "quote_sent", "lost", "converted"] as const;
+export const OPEN_STAGES = ["new_inquiry", "quote_sent"] as const;
+export const STAGES = [...OPEN_STAGES, "lost", "converted"] as const;
+export const isOpenStage = (stage: string) => OPEN_STAGES.some((value) => value === stage);
 
 export class CrmInputError extends Error {
   readonly code = "invalid_input";
@@ -66,7 +68,8 @@ const key = string().trim().required();
 const text = string().transform((value) => value?.trim() || null);
 const label = text.matches(/\S/).required();
 const optional = text.nullable();
-const isDate = (value: string) => moment.utc(value, "YYYY-MM-DD", true).isValid();
+const isDate = (value: string) =>
+  !value.startsWith("0000-") && moment.utc(value, "YYYY-MM-DD", true).isValid();
 const date = optional.test("date", "Invalid date", (value) => !value?.trim() || isDate(value));
 const time = optional
   .matches(/^(?:([01]\d|2[0-3]):[0-5]\d(:00)?|\s*)$/)
@@ -112,32 +115,30 @@ export const replacementSchema = object({
   .required();
 export type Replacement = InferType<typeof replacementSchema>;
 
+const functionFields = {
+  name: label,
+  event_date: date,
+  start_time: time,
+  end_time: time,
+  guest_count: number().integer().min(0).max(2147483647).nullable(),
+  notes: optional,
+};
+
+const receivedOn = string().required().test("date", "Invalid date", isDate);
+const channel = mixed<(typeof CHANNELS)[number]>().oneOf(CHANNELS).required();
+
 const createSchema = object({
   request_id: id,
   owner_staff_id: id,
-  received_on: string().required().test("date", "Invalid date", isDate),
-  channel: mixed<(typeof CHANNELS)[number]>().oneOf(CHANNELS).required(),
+  received_on: receivedOn,
+  channel,
   referral_source: optional,
   form_number: optional,
   bride_name: optional,
   notes: optional,
   budget_paise: number().integer().min(0).max(Number.MAX_SAFE_INTEGER).nullable(),
   contacts: array().of(contact).min(1).required(),
-  functions: array()
-    .of(
-      object({
-        name: label,
-        event_date: date,
-        start_time: time,
-        end_time: time,
-        guest_count: number().integer().min(0).max(2147483647).nullable(),
-        notes: optional,
-      })
-        .noUnknown()
-        .required(),
-    )
-    .min(1)
-    .required(),
+  functions: array().of(object(functionFields).noUnknown().required()).min(1).required(),
   follow_ups: array()
     .of(
       object({ ...reminder, recipient_key: key })
@@ -181,9 +182,9 @@ export function parseEvent(input: unknown): CreateEvent {
   return { ...event, contacts };
 }
 
+const editTarget = { eventId: id, revision: number().integer().positive().max(2147483647).required() };
 const notesSchema = object({
-  eventId: id,
-  revision: number().integer().positive().max(2147483647).required(),
+  ...editTarget,
   notes: label.nullable(),
 }).required();
 
@@ -200,3 +201,100 @@ const completionSchema = object({
 export function parseCompletion(eventId: unknown, workId: unknown, next?: unknown) {
   return validate(completionSchema, { eventId, workId, next: next ?? null });
 }
+
+// Edits replace one complete section. Missing keys cannot silently erase data.
+const contactEdit = object({
+  ...editTarget,
+  section: mixed<"contact">().oneOf(["contact"]).required(),
+  child_id: id,
+  full_name: label,
+  phone: string().required(),
+  relationship: optional.defined(),
+  responsibilities: optional.defined(),
+})
+  .noUnknown()
+  .required();
+const inquiryEdit = object({
+  ...editTarget,
+  section: mixed<"inquiry">().oneOf(["inquiry"]).required(),
+  received_on: receivedOn,
+  channel,
+  referral_source: optional.defined(),
+  form_number: optional.defined(),
+  bride_name: optional.defined(),
+})
+  .noUnknown()
+  .required();
+const functionEdit = object({
+  ...editTarget,
+  section: mixed<"function">().oneOf(["function"]).required(),
+  child_id: id,
+  name: functionFields.name,
+  event_date: functionFields.event_date.defined(),
+  start_time: functionFields.start_time.defined(),
+  end_time: functionFields.end_time.defined(),
+  guest_count: functionFields.guest_count.defined(),
+  notes: functionFields.notes.defined(),
+})
+  .noUnknown()
+  .required();
+
+export function parseSectionEdit(input: unknown) {
+  if (!input || typeof input !== "object" || !("section" in input)) throw new CrmInputError("section");
+  switch (input.section) {
+    case "contact": {
+      const edit = validate(contactEdit, input);
+      return { ...edit, phone: normalizePhone(edit.phone) };
+    }
+    case "function":
+      return validate(functionEdit, input);
+    case "inquiry":
+      return validate(inquiryEdit, input);
+    default:
+      throw new CrmInputError("section");
+  }
+}
+
+export type SectionEdit = ReturnType<typeof parseSectionEdit>;
+
+const change = {
+  event_id: id,
+  request_id: id,
+  revision: number().integer().positive().max(2147483647).required(),
+};
+const changes = {
+  add: object({ ...change, operation: mixed<"add">().oneOf(["add"]).required(), item: replacementSchema })
+    .noUnknown()
+    .required(),
+  edit: object({
+    ...change,
+    operation: mixed<"edit">().oneOf(["edit"]).required(),
+    work_id: id,
+    item: replacementSchema,
+  })
+    .noUnknown()
+    .required(),
+  complete: object({
+    ...change,
+    operation: mixed<"complete">().oneOf(["complete"]).required(),
+    work_id: id,
+    item: replacementSchema.nullable().defined(),
+  })
+    .noUnknown()
+    .required(),
+};
+
+export function parseFollowUpChange(input: unknown) {
+  if (!input || typeof input !== "object" || !("operation" in input)) throw new CrmInputError("operation");
+  switch (input.operation) {
+    case "add":
+      return validate(changes.add, input);
+    case "edit":
+      return validate(changes.edit, input);
+    case "complete":
+      return validate(changes.complete, input);
+    default:
+      throw new CrmInputError("operation");
+  }
+}
+export type FollowUpChange = ReturnType<typeof parseFollowUpChange>;
