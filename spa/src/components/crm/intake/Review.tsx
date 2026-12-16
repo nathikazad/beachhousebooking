@@ -10,6 +10,7 @@ import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { ReviewRow, ReviewSection, TextAction } from "../ui";
 import { contactLabels, channelLabels, actionLabel, repLabels } from "../../../utils/lib/crm/labels";
 
+
 export type Section = "contact" | "inquiry" | "budget" | "reminders" | "progress";
 
 export function EventReview({
@@ -42,7 +43,7 @@ export function EventReview({
   return (
     <RecordSections
       actions={{ contact: edit("contact"), inquiry: edit("inquiry"), budget: edit("budget") }}
-      nextSteps={
+      draftSteps={
         <>
           <ReviewSection title="Next steps" action={edit("reminders", "next steps")}>
             {value.follow_ups.map((f) => (
@@ -95,47 +96,23 @@ export function EventReview({
 
 type SavedProps = { event: EventRecord } & Omit<
   React.ComponentProps<typeof RecordSections>,
-  "value" | "functions"
+  "value" | "functions" | "draftSteps"
 > & { functions?: React.ReactNode };
 
-export function eventStaff(event: EventRecord) {
+export function eventStaff(event: EventRecord, team: { id: string; display_name: string }[] = []) {
   return repLabels([
     { id: event.owner_staff_id, ...event.owner },
     ...event.follow_ups
       .filter((f) => !f.completed_at)
       .map((f) => ({ id: f.assignee_staff_id, ...f.assignee })),
+    ...team,
   ]);
 }
 
 export function SavedEventSummary({ event, ...sections }: SavedProps) {
-  const outstanding = event.follow_ups.filter((f) => !f.completed_at);
-  const label = eventStaff(event);
   const functions = event.functions.map(functionDraft);
   return (
     <RecordSections
-      nextSteps={
-        <ReviewSection title="Next steps">
-          {!outstanding.length && <p>No outstanding follow-ups</p>}
-          {outstanding.map((f) => {
-            const person = event.contacts.find((c) => c.id === f.recipient_contact_id)?.person;
-            const action = actionLabel(f.action);
-            return (
-              <ReviewRow
-                key={f.id}
-                label={action}
-                value={
-                  <>
-                    {person?.full_name} · {label(f.assignee_staff_id)}
-                    <br />
-                    {moment.tz(f.due_at, "Asia/Kolkata").format("D MMM YYYY · h:mm a")} IST
-                    {f.note && <p>{f.note}</p>}
-                  </>
-                }
-              />
-            );
-          })}
-        </ReviewSection>
-      }
       functions={<FunctionList value={functions} />}
       services={<ServicesSummary items={functions} />}
       {...sections}

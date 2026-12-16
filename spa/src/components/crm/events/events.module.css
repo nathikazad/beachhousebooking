@@ -192,6 +192,17 @@
 .editor [role="alert"] {
   color: var(--crm-danger);
 }
+
+button.rep {
+  min-height: var(--crm-target);
+  color: var(--crm-active);
+  gap: var(--crm-xs);
+  overflow-wrap: anywhere;
+}
+button.rep:active {
+  background: var(--crm-tint);
+}
+
 .outcome {
   display: flex;
   align-items: center;

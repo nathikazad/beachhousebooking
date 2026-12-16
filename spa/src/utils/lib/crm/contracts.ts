@@ -419,6 +419,32 @@ const change = {
   request_id: id,
   revision: number().integer().positive().max(2147483647).required(),
 };
+const reopen = object({
+  ...change,
+  loss_id: id,
+  owner_staff_id: id,
+  item: replacementSchema,
+})
+  .noUnknown()
+  .required();
+
+export function parseReopen(input: unknown) {
+  const command = validate(reopen, input);
+  return {
+    ...command,
+    event_id: command.event_id.toLowerCase(),
+    request_id: command.request_id.toLowerCase(),
+    loss_id: command.loss_id.toLowerCase(),
+    owner_staff_id: command.owner_staff_id.toLowerCase(),
+    item: {
+      ...command.item,
+      recipient_contact_id: command.item.recipient_contact_id.toLowerCase(),
+      assignee_staff_id: command.item.assignee_staff_id.toLowerCase(),
+    },
+  };
+}
+export type ReopenCommand = ReturnType<typeof parseReopen>;
+
 const changes = {
   add: object({
     ...change,
@@ -460,6 +486,11 @@ export function parseFollowUpChange(input: unknown) {
 }
 export type FollowUpChange = ReturnType<typeof parseFollowUpChange>;
 
+const ownerChange = object({ ...change, owner_staff_id: id }).noUnknown().required();
+export type OwnerChange = InferType<typeof ownerChange>;
+export function parseOwnerChange(input: unknown): OwnerChange {
+  return validate(ownerChange, input);
+}
 const previewQuote = object({
   ...editTarget,
   retry_id: id.optional(),

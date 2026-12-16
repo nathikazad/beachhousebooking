@@ -29,12 +29,12 @@ type Props = {
   contacts?: ReactNode;
   services?: ReactNode;
   pricing?: ReactNode;
-  nextSteps?: ReactNode;
+  draftSteps?: ReactNode;
 };
 
 // The review and saved record use the same expanded sections. Each caller
 // supplies actions for the fields it can change and owns the edit session.
-export function RecordSections({ value, actions, contacts, functions, services, pricing, nextSteps }: Props) {
+export function RecordSections({ value, actions, contacts, functions, services, pricing, draftSteps }: Props) {
   return (
     <>
       {contacts ?? (
@@ -66,7 +66,7 @@ export function RecordSections({ value, actions, contacts, functions, services, 
       {functions}
       {services}
       {pricing ?? <PricingSummary title="Budget and quotes" value={value} action={actions?.budget} />}
-      {nextSteps}
+      {draftSteps}
       <ReviewSection title="Inquiry details" action={actions?.inquiry}>
         {value.form_number && <ReviewRow label="Form number" value={value.form_number} />}
         <ReviewRow label="Received" value={value.received_on ? day(value.received_on) : "Date required"} />

@@ -138,6 +138,9 @@ export function presentActivity(
       case "follow_up_completed": {
         const next = reminder(d.next_id, d.next);
         const assigned = names.get(text(d.assignee_staff_id));
+        const previous = text(fields(d.before).assignee_staff_id);
+        const current = text(fields(d.after).assignee_staff_id);
+        const priorRep = previous && current && previous !== current && names.get(previous);
         const task = reminder(d.follow_up_id, d.work ?? d.after);
         return change(
           "Follow-up " + row.kind.slice(10),
@@ -145,6 +148,7 @@ export function presentActivity(
             actor,
             assigned && !d.work && !d.after ? "Assigned to " + assigned : "",
             task,
+            priorRep ? "Previously assigned to " + priorRep : "",
             next ? "Next — " + next : "",
           ),
         );
@@ -203,6 +207,14 @@ export function presentActivity(
         return change(
           row.kind === "quote_sent" ? "Quote sent" : LOSS_TITLES[row.kind],
           join(actor, amount, tax(d.gst), text(d.terms), decision),
+        );
+      }
+      case "inquiry_reopened": {
+        const owner = names.get(text(d.owner_staff_id));
+        return change(
+          "Inquiry reopened",
+          join(actor, d.stage === "new_inquiry" ? "New inquiry" : stageLabel(text(d.stage)),
+            owner ? "Owner " + owner : "", reminder(d.follow_up_id, d.work)),
         );
       }
       case "booking_released":

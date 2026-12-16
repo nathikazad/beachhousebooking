@@ -118,9 +118,15 @@ function Events() {
   const today = useIndiaDate();
   const scroll = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const { filters, setFilters } = useEventsView();
+  const { filters, setFilters, selectedOwners } = useEventsView();
   const search = useEventSearch();
-  const choices = useMemo(() => search.allEvents && staffOptions(search.allEvents), [search.allEvents]);
+  const choices = useMemo(
+    () => search.allEvents && staffOptions([
+      ...selectedOwners.map((rep) => ({ ...rep, ownerPhotoUrl: null })),
+      ...search.allEvents,
+    ]),
+    [search.allEvents, selectedOwners],
+  );
   const result = useMemo(
     () => search.events && filterEvents(search.events, filters),
     [search.events, filters],
@@ -130,7 +136,7 @@ function Events() {
 
   function apply(next: EventFilters) {
     takeTimelinePosition(staff.id);
-    setFilters(next);
+    setFilters(next, search.allEvents);
     trigger.current?.focus({ preventScroll: true });
   }
 

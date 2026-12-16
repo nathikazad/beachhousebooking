@@ -2,9 +2,15 @@ import Link from "next/link";
 import { listOwnerAppointments, type TodayAppointment } from "../../../utils/lib/crm/appointments";
 import React, { useEffect, useState } from "react";
 import { Avatar, Button } from "../ui";
-import { dayEnd, groupToday, india, listToday, type Reminder } from "../../../utils/lib/crm/today";
-import type { FollowUpChange } from "../../../utils/lib/crm/contracts";
-import { Editor } from "./Editor";
+import {
+  belongsOnToday,
+  dayEnd,
+  groupToday,
+  india,
+  listToday,
+  type Reminder,
+} from "../../../utils/lib/crm/today";
+import { Editor, type SavedFollowUp } from "./Editor";
 import { actionName, context, type Session } from "./model";
 import s from "./work.module.css";
 
@@ -92,21 +98,25 @@ function useToday({ client, staff, recheck, listVersion }: Session) {
   }, [client, staff.id, recheck, version, listVersion, end]);
   return {
     now,
+    items,
     groups,
     failed: read?.end === end && read.failed,
     loaded: read?.end === end && !read.failed && !!items,
-    reload: (command?: FollowUpChange) => {
+    reload: (receipt?: SavedFollowUp) => {
+      const command = receipt?.command;
       // A confirmed move or completion must disappear even if the next
       // read fails. Preserve siblings and verify an empty day on the server.
       if (
+        receipt &&
         command &&
         command.operation !== "add" &&
-        (command.operation === "complete" ||
-          command.item.assignee_staff_id !== staff.id ||
-          Date.parse(command.item.due_at) >= dayEnd(new Date()))
+        (command.operation === "complete" || !belongsOnToday(command.item, staff.id, new Date()))
       ) {
         setItems((rows) => {
-          const remaining = rows?.filter((row) => row.id !== command.work_id);
+          // A replay can confirm an older handoff after the reminder has already come back.
+          const remaining = rows?.filter(
+            (row) => row.id !== command.work_id || row.event.revision > receipt.revision,
+          );
           return remaining?.length ? remaining : undefined;
         });
       }
@@ -120,7 +130,7 @@ export function TodayList({ session }: { session: Session }) {
   return <Day key={session.staff.id} session={session} />;
 }
 function Day({ session }: { session: Session }) {
-  const { groups, now, loaded, failed, reload } = useToday(session);
+  const { groups, now, items, loaded, failed, reload } = useToday(session);
   const [selected, setSelected] = useState<Reminder>();
   const sections = [
     { id: "overdue", title: "Overdue", rows: groups.overdue, urgent: true },
@@ -131,9 +141,9 @@ function Day({ session }: { session: Session }) {
       urgent: false,
     },
   ];
-  function refreshSelection(command?: FollowUpChange) {
+  function refreshSelection(receipt?: SavedFollowUp) {
     setSelected(undefined);
-    reload(command);
+    reload(receipt);
   }
   return (
     <>
@@ -221,6 +231,7 @@ function Day({ session }: { session: Session }) {
           eventId={selected.event_id}
           workId={selected.id}
           revision={selected.event.revision}
+          latestRevision={items?.find((row) => row.id === selected.id)?.event.revision}
           onDismiss={() => setSelected(undefined)}
           onSaved={refreshSelection}
           onStale={() => refreshSelection()}

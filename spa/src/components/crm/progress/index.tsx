@@ -17,6 +17,7 @@ type Props = {
   client: SupabaseClient;
   staff: CrmRows["crm_staff"];
   recheck: () => Promise<boolean>;
+  onPosted?: () => void;
   onLeaveStateChange?: (state: ProgressLeaveState) => void;
 };
 
@@ -174,7 +175,7 @@ function Composer({
   );
 }
 
-function Panel({ event, staff, client, active, recheck, onLeaveStateChange }: Props) {
+function Panel({ event, staff, client, active, recheck, onLeaveStateChange, onPosted }: Props) {
   const [data, setData] = useState<Awaited<ReturnType<typeof readProgress>>>();
   const [failed, setFailed] = useState(false);
   const [savedAwaitingRefresh, setSavedAwaitingRefresh] = useState(false);
@@ -239,6 +240,7 @@ function Panel({ event, staff, client, active, recheck, onLeaveStateChange }: Pr
         recheck={recheck}
         onLeaveStateChange={onLeaveStateChange}
         refresh={() => {
+          onPosted?.();
           setSavedAwaitingRefresh(true);
           showLatest.current = true;
           setReload((n) => n + 1);
