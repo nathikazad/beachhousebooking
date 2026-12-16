@@ -74,3 +74,37 @@ it("accepts only distinct stable ids and a decimal Booking ID with no client-sup
   ])
     expect(() => parseBookingCommand({ ...command, ...invalid })).toThrow();
 });
+
+it("requires a reviewed snapshot for retirement, reopening and final conversion", () => {
+  const base = { event_id: crypto.randomUUID(), revision: 2, request_id: crypto.randomUUID() };
+  for (const command of [
+    { ...base, action: "release", booking_id: "42" },
+    { ...base, action: "convert" },
+  ]) {
+    expect(() => parseBookingCommand(command)).toThrow();
+    expect(() => parseBookingCommand({ ...command, review: "a".repeat(64) })).not.toThrow();
+  }
+  expect(() =>
+    parseBookingCommand({
+      ...base,
+      action: "reopen",
+      owner: crypto.randomUUID(),
+      item: {
+        assignee_staff_id: crypto.randomUUID(),
+        recipient_contact_id: crypto.randomUUID(),
+        action: "call",
+        due_at: "2027-01-10T09:00:00Z",
+      },
+    }),
+  ).toThrow();
+});
+
+it("requires the overnight interval to fit a single hold with explicit instants", () => {
+  const item = { ...reception, day: "2027-02-11", start: "23:30:00", venues: [] };
+  const held = { ...booking, periods: [{ ...booking.periods[0], start: "2027-02-11T18:00:00Z" }] };
+  expect(mismatch(held, [contact], [item])).toBeNull();
+  expect(mismatch(held, [contact], [{ ...item, end: "02:01:00" }])).toBe("schedule");
+  expect(mismatch(held, [contact], [{ ...item, day: null }])).toBe("schedule");
+  held.periods[0].start = "2027-02-11T18:00:00";
+  expect(mismatch(held, [contact], [item])).toBe("schedule");
+});

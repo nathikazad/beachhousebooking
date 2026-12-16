@@ -195,6 +195,8 @@ export function presentActivity(
           join(actor, amount, text(d.terms), decision),
         );
       }
+      case "booking_released":
+        return change("Booking coverage released", join(actor, "#" + text(d.booking_id)));
       case "booking_linked":
         return change("Booking linked", join(actor, "#" + text(d.booking_id), bookingStatus(text(d.status))));
       case "stage_changed":

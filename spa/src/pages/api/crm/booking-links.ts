@@ -14,7 +14,7 @@ export default async function handle(req: NextApiRequest, res: NextApiResponse) 
     return res.status(200).json(await bookingLinks(token, req.body));
   } catch (error) {
     if (error instanceof BookingError)
-      return res.status(error.kind === "denied" ? 403 : 409).json({ kind: error.kind });
+      return res.status(error.kind === "denied" ? 403 : error.kind === "invalid" ? 400 : 409).json({ kind: error.kind });
     const { kind } = classifyCrmError(error);
     return res.status(crmErrorStatus[kind]).json({ kind });
   }
