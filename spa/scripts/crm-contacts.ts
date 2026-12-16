@@ -287,5 +287,30 @@ export async function contactChecks(
     moves,
     revision: 6,
   });
+  // Exercise an actual capped PostgREST embed. Only the final page has work
+  // for the departing person. Earlier items have identical times.
+  const longEvent = await createEvent(token, {
+    ...input,
+    request_id: randomUUID(),
+    contacts: [
+      { ...input.contacts[0], phone: "9660012351" },
+      { ...input.contacts[1], phone: "9660012352" },
+    ],
+    follow_ups: [...Array.from({ length: 100 }, () => work("p", 20)), work("b", 21)],
+  });
+  const paged = await load(longEvent.event_id);
+  assert.equal(new Set(paged.follow_ups.map((f) => f.id)).size, 101);
+  const last = paged.follow_ups[100];
+  assert.equal(last.recipient_contact_id, paged.contacts[1].id);
+  await changeContact(token, {
+    event_id: paged.id,
+    revision: paged.revision,
+    operation: "unlink",
+    contact_id: paged.contacts[1].id,
+    moves: [{ work_id: last.id, recipient_id: paged.contacts[0].id }],
+  });
+  const transferred = await load(paged.id);
+  assert.deepEqual(transferred.follow_ups.slice(0, 100), paged.follow_ups.slice(0, 100));
+  assert.equal(transferred.follow_ups[100].recipient_contact_id, paged.contacts[0].id);
   console.log("Contact matches, concurrent promotion/unlink, reminder transfers and shared history passed");
 }

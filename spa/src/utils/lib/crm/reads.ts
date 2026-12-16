@@ -71,6 +71,7 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     .order("position", { referencedTable: "functions" })
     .order("due_at", { referencedTable: "follow_ups" })
     .order("id", { referencedTable: "follow_ups" })
+    .limit(100, { referencedTable: "follow_ups" })
     .order("occurred_at", { referencedTable: "history" })
     .order("id", { referencedTable: "history" });
   if (signal) query.abortSignal(signal);
