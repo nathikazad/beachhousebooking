@@ -11,6 +11,7 @@ import React, {
 } from "react";
 import { FiCheckCircle } from "react-icons/fi";
 import { IconButton } from "./layout";
+import { watchSheetFocus } from "./sheetFocus";
 import s from "./ui.module.css";
 
 type ButtonProps = ComponentPropsWithoutRef<"button"> & {
@@ -138,6 +139,10 @@ export function BottomSheet({
   const visible = useContext(ModalVisibility);
   const heading = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const sheet = titleRef.current?.closest("dialog");
+    if (open && visible && sheet) return watchSheetFocus(sheet);
+  }, [open, visible]);
   useEffect(() => {
     // The initiating button can become disabled during a save.
     if (open && visible && pending && titleRef.current?.isConnected)

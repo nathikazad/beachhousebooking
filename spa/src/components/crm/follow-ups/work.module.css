@@ -104,6 +104,7 @@
   gap: var(--crm-sm);
   padding-block: var(--crm-sm);
 }
+.footer[data-in-flow],
 .form:focus-within:has(textarea:focus) .footer {
   position: static;
 }
@@ -121,10 +122,12 @@
   }
 }
 .actions {
+  flex-wrap: wrap;
   display: flex;
   gap: var(--crm-sm);
 }
 .actions > button {
-  flex: 1;
+  flex: 1 0 8em;
+  max-width: 100%;
   padding-inline: var(--crm-sm);
 }
