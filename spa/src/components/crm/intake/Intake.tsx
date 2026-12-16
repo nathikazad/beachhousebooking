@@ -22,6 +22,7 @@ import {
 } from "../ui";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
+import type { PhotoSelection } from "../../../utils/lib/crm/photos";
 import { validContact } from "../../../utils/lib/crm/contactDraft";
 import { ScanCamera } from "../photos/ScanCamera";
 import { sameSelection, type ScanDraftV1 } from "../../../utils/lib/crm/scan";
@@ -86,6 +87,11 @@ export function Intake({
   const initial = useRef(draft);
   const [reading, setReading] = useState<ScanDraftV1>();
   const photos = usePhotos({ staff, client, recheck });
+  // Undefined is manual intake. Null means staff reviewed removal of every photo.
+  const [checkedPhotos, setCheckedPhotos] = useState<PhotoSelection | null>();
+  const changedPhotos =
+    checkedPhotos !== undefined &&
+    (checkedPhotos === null ? photos.present.length > 0 : !sameSelection(checkedPhotos, photos.selection));
   const currentReading = reading && sameSelection(reading.photos, photos.selection) ? reading : undefined;
   useEffect(() => {
     if (reading && !currentReading) setReading(undefined);
@@ -175,6 +181,13 @@ export function Intake({
   }
   const editing = draft.contacts.find((c) => c.key === correction);
   const locked = pending || photos.discarding || submission.kind !== "editing";
+  useEffect(() => {
+    if (!locked && !camera && changedPhotos && step === "follow") {
+      setConfirmed(undefined);
+      setStep("review");
+      setError("");
+    }
+  }, [locked, camera, changedPhotos, step]);
   const pricing = pricingErrors(draft);
   const assigned = [
     ...(updating ? [] : [draft.owner_staff_id]),
@@ -184,11 +197,12 @@ export function Intake({
     contact: !!(draft.contacts.every(validContact) && draft.received_on && draft.channel),
     function: hasFunctions && draft.functions.every((f) => f.name.trim()),
     budget: !pricing.budget && !pricing.estimate,
-    review: hasFunctions,
+    review: hasFunctions && !changedPhotos,
     follow:
       !!saved ||
       !!retry ||
       (hasFunctions &&
+        !changedPhotos &&
         saveReady &&
         (!photos.present.length || !!photos.selection) &&
         assigned &&
@@ -337,6 +351,7 @@ export function Intake({
         onImport={
           draft === initial.current && step === "contact"
             ? (next, primary) => {
+                setCheckedPhotos(next.photos);
                 setDraft(startScannedIntake(draft, next, primary));
                 setCamera(null);
               }
@@ -430,7 +445,21 @@ export function Intake({
             <TextAction onClick={() => setCamera("review")}>Scan a paper form</TextAction>
           )}
           {step === "contact" && (
-            <ContactEditor contact={editing} phoneRef={phone} value={draft} onChange={setDraft} />
+            <>
+              {draft.contacts.length > 1 && !draft.contacts.every(validContact) && (
+                <FormHint>Edit each incomplete contact to add a name and valid mobile.</FormHint>
+              )}
+              <ContactEditor
+                withPhotos={!!photos.present.length}
+                contact={editing}
+                phoneRef={phone}
+                value={draft}
+                onChange={setDraft}
+              />
+            </>
+          )}
+          {step === "function" && hasFunctions && !valid.function && (
+            <FormHint>Edit each unnamed function to enter its name.</FormHint>
           )}
           {step === "function" && (
             <DraftFunctions
@@ -449,6 +478,19 @@ export function Intake({
           )}
           {step === "review" && (
             <>
+              {changedPhotos && (
+                <div className={s.notice}>
+                  <p role="alert">
+                    The original photos changed after reading. Check that these details still belong to this
+                    inquiry. Your edits are unchanged.
+                  </p>
+                  {(!photos.present.length || photos.selection) && (
+                    <TextAction onClick={() => setCheckedPhotos(photos.selection ?? null)}>
+                      {photos.present.length ? "I checked the new photos" : "Continue without photos"}
+                    </TextAction>
+                  )}
+                </div>
+              )}
               <EventReview
                 editorHost={layout}
                 value={draft}

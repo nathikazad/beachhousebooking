@@ -14,15 +14,25 @@ export default async function scan(req: NextApiRequest, res: NextApiResponse) {
   }
   const token = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? "")?.[1];
   if (!token) return res.status(401).json({ kind: "denied" });
+  if (res.destroyed) return;
+  const client = new AbortController();
+  const onClose = () => {
+    if (!res.writableFinished) client.abort();
+  };
+  res.once("close", onClose);
   try {
-    const draft = await readForm(token, req.body);
+    const draft = await readForm(token, req.body, undefined, client.signal);
+    if (client.signal.aborted) return;
     return res.status(200).json(draft);
   } catch (error) {
+    if (client.signal.aborted) return;
     if (error instanceof VisionFailure) {
       const statuses = { unsupported: 415, invalid: 422, timeout: 504, unavailable: 503 };
       return res.status(statuses[error.kind]).json({ kind: error.kind });
     }
     const { kind } = classifyCrmError(error);
     return res.status(crmErrorStatus[kind]).json({ kind });
+  } finally {
+    res.off("close", onClose);
   }
 }

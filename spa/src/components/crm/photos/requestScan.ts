@@ -1,5 +1,5 @@
 import { parseScanResponse, type ScanSelection } from "../../../utils/lib/crm/scan";
-import type { PhotoSession } from "./requests";
+import { DraftRejected, type PhotoSession } from "./requests";
 
 export class ScanError extends Error {}
 
@@ -33,8 +33,8 @@ export async function requestScan(
   if (response.status === 415) throw new ScanError("The reader doesn’t support these photos.");
   if (response.status === 422)
     throw new ScanError("Couldn’t read the form. Check the lighting and page edges.");
-  if (response.status === 400)
-    throw new ScanError("These uploads are out of date. Retake the photos or continue manually.");
+  if (response.status === 400 && (await response.json())?.kind === "invalid")
+    throw new DraftRejected("These uploads are out of date.");
   if (!response.ok) throw new ScanError("The form reader is unavailable.");
   return parseScanResponse(await response.json(), selected);
 }

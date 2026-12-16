@@ -1,6 +1,6 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
-import { parseSelection, sameSelection, type ScanDraftV1 } from "../../../utils/lib/crm/scan";
-import type { PhotoSession } from "./requests";
+import { parseSelection, type ScanDraftV1 } from "../../../utils/lib/crm/scan";
+import { DraftRejected, type PhotoSession } from "./requests";
 import { requestScan, ScanError } from "./requestScan";
 import { IntakeCamera } from "./IntakeCamera";
 import { ScanReview } from "./ScanReview";
@@ -24,7 +24,7 @@ export function ScanCamera({ session, backRef, draft, reading, onRead, onImport,
   const active = useRef<AbortController>();
   const back = useRef<() => void>(null);
   const selection = draft.selection;
-  const current = reading && sameSelection(reading.photos, selection) ? reading : undefined;
+
   useEffect(() => {
     setFailure("");
     setPending(false);
@@ -59,8 +59,10 @@ export function ScanCamera({ session, backRef, draft, reading, onRead, onImport,
       onRead(result);
       setReview(true);
     } catch (error) {
-      if (active.current === controller)
-        setFailure(error instanceof ScanError ? error.message : "Couldn’t read both pages.");
+      if (active.current !== controller) return;
+      if (error instanceof DraftRejected) {
+        draft.renewForScan();
+      } else setFailure(error instanceof ScanError ? error.message : "Couldn’t read both pages.");
     } finally {
       clearTimeout(timer);
       if (active.current === controller) {
@@ -69,15 +71,15 @@ export function ScanCamera({ session, backRef, draft, reading, onRead, onImport,
       }
     }
   }
-  if (review && current)
+  if (review && reading)
     return (
       <ScanReview
         draft={draft}
         backRef={back}
-        reading={current}
+        reading={reading}
         canImport={!!onImport}
         onBack={() => setReview(false)}
-        onContinue={(primary) => (onImport ? onImport(current, primary) : navigation.onManual())}
+        onContinue={(primary) => (onImport ? onImport(reading, primary) : navigation.onManual())}
       />
     );
   return (
@@ -85,13 +87,17 @@ export function ScanCamera({ session, backRef, draft, reading, onRead, onImport,
       {...navigation}
       draft={draft}
       backRef={back}
-      scan={{
-        read,
-        pending,
-        failure,
-        cancel,
-        view: current ? () => setReview(true) : undefined,
-      }}
+      scan={
+        draft.scanAvailable
+          ? {
+              read,
+              pending,
+              failure,
+              cancel,
+              view: reading ? () => setReview(true) : undefined,
+            }
+          : undefined
+      }
     />
   );
 }

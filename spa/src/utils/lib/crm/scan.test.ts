@@ -69,7 +69,84 @@ it("keeps a readable half without accepting text from an unreadable side", () =>
   };
   expect(parseReading(partial, photos).pages.back).toBe("unreadable");
   expect(() => parseReading({ ...form, pages: partial.pages }, photos)).toThrow();
+  expect(() => parseReading({ ...partial, inquiry: { notes: back(" ") } }, photos)).toThrow();
   expect(() => parseReading({ ...partial, functions: [], quotes: [], contacts: [] }, photos)).toThrow();
+});
+
+it("trims raw text before validation and removes blank cells and rows without losing nested stays", () => {
+  const input = {
+    ...form,
+    inquiry: { form_number: front("  001 "), received_on: front(" 2028-02-29\n"), budget: back("  ") },
+    contacts: [{ phone: front("") }, { full_name: front("  Demo  Guest "), phone: back("\t") }],
+    functions: [
+      { name: front(" "), stays: [{ property: back("") }] },
+      { name: front("\t"), stays: [{ notes: back(" ") }, { property: back("  Sample "), notes: back("") }] },
+      { name: front(" Dinner "), dj: front(" yes "), valet: front("  "), stays: [] },
+    ],
+    quotes: [{ name: front(" "), amount: back(" 0 ") }],
+    next_steps: [{ action: front(" ") }],
+    progress: [{ notes: front("\n") }],
+  };
+  const result = parseReading(input, photos);
+  expect(result.inquiry).toEqual({ form_number: front("001"), received_on: front("2028-02-29") });
+  expect(result.contacts).toEqual([{ full_name: front("Demo  Guest") }]);
+  expect(result.functions).toEqual([
+    { stays: [{ property: back("Sample") }] },
+    { name: front("Dinner"), dj: front("yes"), stays: [] },
+  ]);
+  expect(result.quotes).toEqual([{ amount: back("0") }]);
+  expect(result.next_steps).toEqual([]);
+  expect(result.progress).toEqual([]);
+  expect(input.inquiry.form_number.raw).toBe("  001 ");
+  expect(parseScanResponse(result, photos)).toEqual(result);
+});
+
+it("rejects a reading that contains only blank cells", () => {
+  expect(() =>
+    parseReading(
+      {
+        ...form,
+        inquiry: { budget: front(" ") },
+        functions: [{ stays: [{ notes: back("\t") }] }],
+        contacts: [],
+        quotes: [],
+        next_steps: [],
+        progress: [],
+      },
+      photos,
+    ),
+  ).toThrow();
+});
+
+it("flags legible sensitive fields for staff review while keeping clear answers usable", () => {
+  const result = parseReading(
+    {
+      ...form,
+      inquiry: { budget: front("0"), estimate: front("0.01"), received_on: front("2028-02-29") },
+      contacts: [{ phone: front("9876543210") }],
+      functions: [{ name: front("Lunch"), dj: front("no"), venues: front("Annex"), stays: [] }],
+      quotes: [
+        {
+          amount: back("3.50"),
+          deposit: back("1"),
+          gst: back("GST included"),
+          extras: back("Coffee ₹50"),
+          revision: { ...back("3.5"), uncertain: true },
+        },
+      ],
+    },
+    photos,
+  );
+  const { dj, venues, name } = result.functions[0];
+  const { revision, ...terms } = result.quotes[0];
+  const clear = { ...result.inquiry, ...result.contacts[0], dj, venues, ...terms };
+  for (const [key, cell] of Object.entries(clear)) {
+    expect(cell?.uncertain).toBe(false);
+    expect(needsCheck(key, cell!)).toBe(true);
+  }
+  expect(needsCheck("name", name!)).toBe(false);
+  expect(revision?.uncertain).toBe(true);
+  expect(needsCheck("revision", revision!)).toBe(true);
 });
 
 it("rejects malformed, excessive or unrecognized data and non-versioned selections", () => {
@@ -86,6 +163,14 @@ it("rejects malformed, excessive or unrecognized data and non-versioned selectio
     { owner: "test" },
     { inquiry: { phone: front("test") } },
     { contacts: [{ phone: { ...front("test"), uncertain: "false" } }] },
+    { contacts: [{ phone: { ...front(" "), extra: "" } }] },
+    { contacts: [{ phone: { ...front(""), side: "other" } }] },
+    { contacts: [{ phone: { raw: "", side: "front" } }] },
+    { functions: [{ stays: [{ extra: front("") }] }] },
+    { functions: [{ stays: [{ notes: { ...front(""), raw: null } }] }] },
+    { inquiry: { notes: { ...front(""), raw: 0 } } },
+    { inquiry: { notes: { ...front(""), raw: false } } },
+    { inquiry: { notes: { ...front(""), raw: [] } } },
     { inquiry: { notes: front("x".repeat(2001)) } },
     { functions: Array(13).fill(form.functions[0]) },
     { functions: [{ name: front("sample") }] },

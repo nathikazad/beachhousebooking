@@ -4,7 +4,7 @@ import { request as https } from "node:https";
 import type { AddressInfo } from "node:net";
 import sharp from "sharp";
 import { afterEach, expect, it, vi } from "vitest";
-import { readImages } from "./vision.server";
+import { readImages, scanAvailable } from "./vision.server";
 
 vi.mock("node:https", () => ({
   request: vi.fn(() => {
@@ -29,18 +29,26 @@ it("requires opt-in and only uses the configured HTTPS origin for a serverless r
   vi.stubEnv("CRM_VISION_HTTPS_ORIGIN", "https://example.invalid");
   vi.stubEnv("CRM_VISION_MODEL", "synthetic");
   vi.stubEnv("CRM_VISION_API_KEY", "test-only");
+  expect(scanAvailable()).toBe(false);
   await expect(run()).rejects.toMatchObject({ kind: "unavailable" });
   vi.stubEnv("CRM_VISION_MODE", "approved-https");
   for (const origin of [
+    "bad origin",
     "http://example.invalid",
     "https://example.invalid/path",
     "https://user@example.invalid",
   ]) {
     vi.stubEnv("CRM_VISION_HTTPS_ORIGIN", origin);
+    expect(scanAvailable()).toBe(false);
     await expect(run()).rejects.toMatchObject({ kind: "unavailable" });
   }
   expect(https).not.toHaveBeenCalled();
   vi.stubEnv("CRM_VISION_HTTPS_ORIGIN", "https://example.invalid");
+  expect(scanAvailable()).toBe(true);
+  vi.stubEnv("CRM_VISION_LOCAL_PORT", "65536");
+  expect(scanAvailable()).toBe(false);
+  vi.stubEnv("CRM_VISION_LOCAL_PORT", undefined);
+  expect(https).not.toHaveBeenCalled();
   await expect(run()).rejects.toThrow("no network");
   expect(https).toHaveBeenCalledWith(
     new URL("https://example.invalid/v1/chat/completions"),
@@ -56,6 +64,7 @@ it("sends two stripped copies over loopback, bounds the response and rejects red
   const replies: [number, string][] = [
     [200, reply("stop")],
     [307, ""],
+    [400, "model does not support response_format"],
     [415, ""],
     [200, "invalid"],
     [200, reply("length")],
@@ -72,6 +81,7 @@ it("sends two stripped copies over loopback, bounds the response and rejects red
   await once(server, "listening");
   try {
     vi.stubEnv("CRM_VISION_LOCAL_PORT", String((server.address() as AddressInfo).port));
+    expect(scanAvailable()).toBe(true);
     const front = await picture("red"),
       back = await picture("blue");
     const run = (signal = new AbortController().signal) => readImages(front, back, signal);
@@ -80,6 +90,9 @@ it("sends two stripped copies over loopback, bounds the response and rejects red
     expect(requests[0].path).toBe("/v1/chat/completions");
     const [prompt, a, b] = JSON.parse(requests[0].body).messages[0].content;
     expect(prompt.text).toContain("stay_requested");
+    expect(prompt.text).toContain("uncertain true only for genuine ambiguity");
+    expect(prompt.text).toContain("unclear money units");
+    expect(prompt.text).toContain("uncertain false for clear readings");
     for (const [field, channel] of [
       [a, 0],
       [b, 2],
@@ -88,10 +101,41 @@ it("sends two stripped copies over loopback, bounds the response and rejects red
       expect((await sharp(jpeg).metadata()).exif).toBeUndefined();
       expect((await sharp(jpeg).raw().toBuffer())[channel]).toBeGreaterThan(245);
     }
-    for (const kind of ["unavailable", "unsupported", "invalid", "invalid", "invalid"])
+    for (const kind of ["unavailable", "unavailable", "unsupported", "invalid", "invalid", "invalid"])
       await expect(run()).rejects.toMatchObject({ kind });
-    await expect(run(AbortSignal.timeout(100))).rejects.toMatchObject({ name: "AbortError" });
     expect(https).not.toHaveBeenCalled();
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+it("rejects a dropped response and closes an in-flight request on abort", async () => {
+  const bytes = await picture("white");
+  let calls = 0;
+  const server = createServer((req, res) => {
+    req.resume();
+    calls++;
+    res.writeHead(200, { "Content-Length": 100, Connection: "close" });
+    res.write('{"choices":[');
+    if (calls === 1) res.end();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    vi.stubEnv("CRM_VISION_LOCAL_PORT", String((server.address() as AddressInfo).port));
+    const client = new AbortController();
+    const run = () => readImages(bytes, bytes, client.signal);
+    await expect(run()).rejects.toMatchObject({ kind: "unavailable" });
+    const started = once(server, "request");
+    const pending = run();
+    const [, response] = await started;
+    const closed = once(response, "close");
+    client.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    await closed;
+    await expect(run()).rejects.toMatchObject({ name: "AbortError" });
+    expect(calls).toBe(2);
   } finally {
     server.closeAllConnections();
     server.close();

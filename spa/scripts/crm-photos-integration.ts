@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { Readable } from "node:stream";
 import type { NextApiRequest, NextApiResponse } from "next";
+import { readForm } from "../src/utils/lib/crm/scan.server";
 import handlePhotos from "../src/pages/api/crm/photos";
 import sharp from "sharp";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
@@ -102,6 +103,9 @@ export async function photoIntegration(
     code: "CR002",
   });
   await assert.rejects(createEvent(token, { ...command, request_id: randomUUID() }), invalid);
+  const unexpectedScan = async () => assert.fail("Reader must not receive attached or expired originals");
+  await assert.rejects(readForm(token, photos, unexpectedScan), { ...invalid, path: "photos.draft" });
+  await assert.rejects(readForm(colleague, photos, unexpectedScan), { ...invalid, path: "photos.draft" });
   await assert.rejects(put(3, back), invalid);
   await asStaff(token, (tx) => discardPhotos(tx, draft));
   const forms = await asStaff(colleague, (tx) => listOriginals(tx, first.event_id));
@@ -140,11 +144,13 @@ export async function photoIntegration(
     return id;
   };
   const expired = await single();
+  await asStaff(token, (tx) => putPage(tx, expired, "back", 2, backPage));
   await db.query("update crm_private.intake_forms set expires_at=now()-interval '1 hour' where id=$1", [
     expired,
   ]);
   await assert.rejects(read(token, expired), invalid);
   const unavailable = { ...invalid, path: "photos.draft" };
+  await assert.rejects(readForm(token, { draft_id: expired, front: 1, back: 2 }, unexpectedScan), unavailable);
   await assert.rejects(
     createEvent(token, {
       ...input,

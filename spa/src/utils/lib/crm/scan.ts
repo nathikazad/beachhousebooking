@@ -3,7 +3,7 @@ import { array, boolean, mixed, number, object, string, type InferType } from "y
 import { CHANNELS, CrmInputError, normalizePhone } from "./contracts";
 import { SERVICES, ANSWERS, VENUES } from "./functionChoices";
 import { parseRupees } from "./pricing";
-import { sides } from "./photos";
+import { sides, type PhotoSelection } from "./photos";
 
 const version = number().integer().positive().max(2147483647).required();
 const selection = object({ draft_id: string().uuid().required(), front: version, back: version })
@@ -16,7 +16,7 @@ export function parseSelection(input: unknown): ScanSelection {
   return input;
 }
 
-export function sameSelection(a: ScanSelection, b?: Partial<ScanSelection>) {
+export function sameSelection(a: PhotoSelection, b?: PhotoSelection) {
   return a.draft_id === b?.draft_id && a.front === b.front && a.back === b.back;
 }
 
@@ -88,8 +88,7 @@ export const fields = {
 
 const cell = object({
   raw: string()
-    .trim()
-    .required()
+    .defined()
     .max(2000)
     .matches(/^[^\u0000]*$/),
   side: mixed<(typeof sides)[number]>().oneOf(sides).required(),
@@ -172,6 +171,7 @@ export function needsCheck(key: string, value: Reading) {
     dateField(key) ||
     prices.includes(key) ||
     ticks.includes(key) ||
+    key === "gst" ||
     key === "extras" ||
     key === "venues"
   );
@@ -182,22 +182,31 @@ export function parseReading(input: unknown, photos: ScanSelection): ScanDraftV1
   // for comparison, but never let model confidence override semantic validity.
   if (!form.isValidSync(input, { strict: true })) throw Error("Invalid reading");
   const value = structuredClone(input);
-  const groups: Record<string, Reading | undefined>[] = [
-    value.inquiry,
-    ...value.contacts,
-    ...value.quotes,
-    ...value.next_steps,
-    ...value.progress,
-  ];
-  for (const { stays, ...fn } of value.functions) groups.push(fn, ...stays);
   let count = 0;
-  for (const group of groups) {
+  let hasReading = false;
+  function normalize(group: Record<string, Reading | undefined>) {
     for (const [key, field] of Object.entries(group)) {
       if (!field || value.pages[field.side] !== "read" || ++count > 300) throw Error("Invalid reading");
+      field.raw = field.raw.trim();
+      if (!field.raw) {
+        delete group[key];
+        continue;
+      }
+      hasReading = true;
       if (!validReading(key, field.raw)) field.uncertain = true;
     }
+    return Object.keys(group).length > 0;
   }
-  if (!count) throw Error("Unreadable form");
+  normalize(value.inquiry);
+  value.contacts = value.contacts.filter(normalize);
+  value.quotes = value.quotes.filter(normalize);
+  value.next_steps = value.next_steps.filter(normalize);
+  value.progress = value.progress.filter(normalize);
+  value.functions = value.functions.flatMap(({ stays, ...fn }) => {
+    const kept = stays.filter(normalize);
+    return normalize(fn) || kept.length ? [{ ...fn, stays: kept }] : [];
+  });
+  if (!hasReading) throw Error("Unreadable form");
   return { ...value, version: 1, photos };
 }
 

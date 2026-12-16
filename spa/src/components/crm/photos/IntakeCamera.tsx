@@ -90,9 +90,13 @@ export function IntakeCamera({ backRef, draft, onManual, onExit, scan }: Props) 
       }
       bottom={
         review && scan && draft.ready.length === 2 && draft.selection ? (
-          <Button pending={scan.pending} onClick={scan.read}>
-            {scan.pending ? "Reading both pages…" : scan.failure ? "Retry reading" : "Read both pages"}
-          </Button>
+          scan.view && !scan.pending && !scan.failure ? (
+            <Button onClick={scan.view}>View reading</Button>
+          ) : (
+            <Button pending={scan.pending} onClick={scan.read}>
+              {scan.pending ? "Reading both pages…" : scan.failure ? "Retry reading" : "Read both pages"}
+            </Button>
+          )
         ) : (
           review && (
             <Button onClick={onManual}>
@@ -130,7 +134,12 @@ export function IntakeCamera({ backRef, draft, onManual, onExit, scan }: Props) 
                 </p>
               )}
               <div className={s.row}>
-                {scan.view && <TextAction onClick={scan.view}>View reading</TextAction>}
+                {scan.view &&
+                  (scan.failure ? (
+                    <TextAction onClick={scan.view}>View reading</TextAction>
+                  ) : (
+                    <TextAction onClick={scan.read}>Read both pages</TextAction>
+                  ))}
                 <TextAction onClick={onManual}>
                   {scan.view ? "Return to details" : "Enter details instead"}
                 </TextAction>

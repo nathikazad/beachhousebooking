@@ -8,10 +8,12 @@ import { SegmentedControl, TextField } from "../ui";
 
 export function ContactEditor({
   contact,
+  withPhotos = false,
   phoneRef,
   value,
   onChange,
 }: {
+  withPhotos?: boolean;
   contact?: IntakeDraft["contacts"][number];
   phoneRef: React.Ref<HTMLInputElement>;
   value: IntakeDraft;
@@ -30,17 +32,17 @@ export function ContactEditor({
   return (
     <>
       <EventContactsForm value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
-      {value.form_number !== undefined && (
+      {(withPhotos || value.form_number !== undefined) && (
         <TextField
           label="Form number"
-          value={value.form_number}
+          value={value.form_number ?? ""}
           onChange={(e) => onChange({ ...value, form_number: e.target.value })}
         />
       )}
-      {value.bride_name !== undefined && (
+      {(withPhotos || value.bride_name !== undefined) && (
         <TextField
           label="Bride’s name"
-          value={value.bride_name}
+          value={value.bride_name ?? ""}
           onChange={(e) => onChange({ ...value, bride_name: e.target.value })}
         />
       )}

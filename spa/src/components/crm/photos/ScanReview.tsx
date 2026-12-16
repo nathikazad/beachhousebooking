@@ -22,9 +22,9 @@ type Block = { title: string; labels: Record<string, string>; values: Answers };
 function sections(scan: ScanDraftV1) {
   const blocks: Block[] = [];
   scan.functions.forEach(({ stays, ...values }, i) => {
-    blocks.push({ title: "Function " + (i + 1), labels: fields.functions, values });
+    blocks.push({ title: "Paper function " + (i + 1), labels: fields.functions, values });
     stays.forEach((stay, j) =>
-      blocks.push({ title: `Function ${i + 1} · Stay ${j + 1}`, labels: fields.stays, values: stay }),
+      blocks.push({ title: `Paper function ${i + 1} · Stay ${j + 1}`, labels: fields.stays, values: stay }),
     );
   });
   if (!scan.functions.length) blocks.push({ title: "Functions", labels: fields.functions, values: {} });
@@ -178,8 +178,8 @@ export function ScanReview({ reading, draft, backRef, onBack, onContinue, canImp
         {canImport && (
           <p className={s.muted}>
             Continue to edit contacts, inquiry, functions, services and pricing. Unclear fields stay blank.
-            Stay details, quote options, written actions and updates are for comparison only.
-            The photos are saved with the event. Set reminders yourself.
+            Stay details, quote options, written actions and updates are for comparison only. The photos are
+            saved with the event. Set reminders yourself.
           </p>
         )}
       </ReviewSection>

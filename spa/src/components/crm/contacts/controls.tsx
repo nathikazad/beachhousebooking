@@ -79,15 +79,16 @@ export function ContactList({
   const label = contactLabels(contacts, "row");
   return (
     <div className={s.list}>
-      {contacts.map((person) => {
+      {contacts.map((person, index) => {
         const { key, full_name, phone, is_primary, relationship, responsibilities } = person;
+        const display = full_name.trim() ? label(key) : "Contact " + (index + 1) + " · Name required";
         const number = mobile(phone);
         return (
           <div key={key} className={s.row}>
             <PersonRow
               name={
                 <>
-                  {label(key)}
+                  {display}
                   {is_primary && <span className={s.badge}>Primary</span>}
                 </>
               }
@@ -118,7 +119,7 @@ export function ContactList({
                       <FiPhone aria-hidden />
                     </a>
                   )}
-                  {action?.(person, label(key))}
+                  {action?.(person, display)}
                 </span>
               }
             />

@@ -2,6 +2,7 @@ import { request as http } from "node:http";
 import { request as https } from "node:https";
 import sharp from "sharp";
 import { VENUES } from "./functionChoices";
+import { maxPhotoPixels } from "./photos";
 import { fields, ticks } from "./scan";
 
 const prompt = `Transcribe this two-sided event intake form. First image front, second back.
@@ -13,11 +14,14 @@ Each group is a list of objects except inquiry. Every function must include a st
 Keep distinct people, functions, properties, quote options, actions and progress entries in paper order.
 Every present field is {"raw":"transcription","side":"front" or "back","uncertain":true or false}.
 Omit unanswered fields. Never invent, calculate, complete digits, infer the year or identify staff.
-Keep ambiguous fragments as written with uncertain true. Use YYYY-MM-DD and 24-hour HH:mm only
-when unambiguous. Channel is call, whatsapp, walk_in or other. Use INR rupees, never paise.
+Use uncertain true only for genuine ambiguity such as unclear handwriting, conflicting ticks,
+alternative readings or unclear money units. Keep the original fragment, including any unit.
+Never guess a multiplier or expand shorthand. Use INR rupees, never paise.
+Use uncertain false for clear readings. Staff already check legible phone numbers, dates,
+prices, GST, extras, venues and ticks. Use YYYY-MM-DD and 24-hour HH:mm only when unambiguous.
+Channel is call, whatsapp, walk_in or other.
 For ${ticks.join(", ")} use yes, no or unsure only if explicitly marked. Blank means omit.
 Venues are comma-separated, known labels are ${VENUES.join(", ")}. Do not guess a match.
-Flag conflicting ticks, uncertain handwriting, dates, digits, amounts and alternative readings.
 Preserve handwritten text including progress notes separately from next steps.`;
 
 export class VisionFailure extends Error {
@@ -27,7 +31,7 @@ export class VisionFailure extends Error {
 }
 
 async function image(bytes: Buffer) {
-  const copy = await sharp(bytes, { limitInputPixels: 50000000, failOn: "warning" })
+  const copy = await sharp(bytes, { limitInputPixels: maxPhotoPixels, failOn: "warning" })
     .rotate()
     .resize(2304, 2304, { fit: "inside", withoutEnlargement: true })
     .jpeg({ quality: 90 })
@@ -48,19 +52,34 @@ function provider() {
     };
   }
   const { CRM_VISION_HTTPS_ORIGIN: origin, CRM_VISION_MODEL: model, CRM_VISION_API_KEY: key } = process.env;
-  if (!port && process.env.CRM_VISION_MODE === "approved-https" && origin && model && key) {
+  if (
+    !port &&
+    process.env.CRM_VISION_MODE === "approved-https" &&
+    origin &&
+    URL.canParse(origin) &&
+    model?.trim() &&
+    key?.trim()
+  ) {
     const url = new URL(origin);
     if (url.protocol === "https:" && url.origin === origin) {
       url.pathname = "/v1/chat/completions";
       return { request: https, url, model, headers: { Authorization: "Bearer " + key } };
     }
   }
-  throw new VisionFailure("unavailable");
+  return null;
+}
+
+export function scanAvailable() {
+  return provider() !== null;
 }
 
 export async function readImages(front: Buffer, back: Buffer, signal: AbortSignal): Promise<unknown> {
   const target = provider();
-  const content = [{ type: "text", text: prompt }, await image(front), await image(back)];
+  if (!target) throw new VisionFailure("unavailable");
+  signal.throwIfAborted();
+  const first = await image(front);
+  signal.throwIfAborted();
+  const content = [{ type: "text", text: prompt }, first, await image(back)];
   signal.throwIfAborted();
   const body = JSON.stringify({
     model: target.model,
@@ -82,13 +101,10 @@ export async function readImages(front: Buffer, back: Buffer, signal: AbortSigna
         },
       },
       (res) => {
-        res.on("error", reject);
+        res.on("error", () => reject(signal.aborted ? signal.reason : new VisionFailure("unavailable")));
         if (res.statusCode !== 200) {
-          reject(
-            new VisionFailure(
-              [400, 413, 415, 422].includes(res.statusCode ?? 0) ? "unsupported" : "unavailable",
-            ),
-          );
+          const unsupported = [413, 415, 422].includes(res.statusCode ?? 0);
+          reject(new VisionFailure(unsupported ? "unsupported" : "unavailable"));
           res.destroy();
           return;
         }

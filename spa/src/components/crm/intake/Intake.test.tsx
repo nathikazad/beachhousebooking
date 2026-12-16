@@ -737,8 +737,9 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   change("Private progress update · Optional", "Check paper notes");
   await click("Review photos");
   await click("Retry upload");
-  await screen.findByText("Read both pages");
-  await click("Enter details instead");
+  await screen.findByText("Continue to details");
+  expect(screen.queryByText("Read both pages")).toBeNull();
+  await click("Continue to details");
   await click("Continue");
   await click("Save event");
   expect((button("Review photos").closest("fieldset") as HTMLFieldSetElement).disabled).toBe(true);
@@ -849,6 +850,8 @@ it("imports only clear answers once, then compares without overwriting clears, i
       functions: [
         {
           name: cell("Lunch"),
+          event_date: cell("2027-04-12"),
+          start_time: cell("12:00"),
           guest_count: cell("0"),
           venues: cell("Blue House, Annex"),
           dj: cell("no"),
@@ -865,7 +868,7 @@ it("imports only clear answers once, then compares without overwriting clears, i
     });
   let late!: (reply: Response) => void;
   post
-    .mockResolvedValueOnce(Response.json({ draft_id: photos.draft_id }))
+    .mockResolvedValueOnce(Response.json({ draft_id: photos.draft_id, scan_available: true }))
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
     .mockResolvedValueOnce(new Response(null, { status: 504 }))
@@ -947,6 +950,7 @@ it("imports only clear answers once, then compares without overwriting clears, i
   ]);
   expect(saved.follow_ups[0].recipient_key).toBe(saved.contacts[1].key);
   expect(saved.functions.map((f: { name: string }) => f.name)).toEqual(["Lunch", "Dinner"]);
+  expect(saved.functions[0]).toMatchObject({ guest_count: 0, event_date: "2027-04-12", start_time: "12:00" });
   expect(saved.functions[0].choices).toMatchObject({
     venues: ["Blue House", "Annex"],
     dj: "no",
@@ -958,3 +962,157 @@ it("imports only clear answers once, then compares without overwriting clears, i
   expect(saved.functions[1].choices).toMatchObject({ venues: [], dj: null });
   expect(saved.estimate_paise).toBeNull();
 }, 15000);
+
+async function scannedForm() {
+  vi.stubGlobal("URL", { createObjectURL: () => "blob:scan", revokeObjectURL: vi.fn() });
+  const ctx = start();
+  const { post, click } = ctx;
+  const photos = { draft_id: crypto.randomUUID(), front: 1, back: 2 };
+  const cell = (raw: string) => ({ raw, side: "front", uncertain: false });
+  const result = {
+    version: 1,
+    photos,
+    pages: { front: "read", back: "read" },
+    inquiry: {},
+    contacts: [{ full_name: cell("Sample"), phone: cell("9876502424") }],
+    functions: [{ name: cell("Lunch"), stays: [] }],
+    quotes: [],
+    progress: [],
+    next_steps: [],
+  };
+  const put = () => new Response(null, { status: 204 });
+  const choose = () =>
+    fireEvent.change(screen.getByLabelText("Choose photo"), {
+      target: { files: [new File(["test"], "sample.png", { type: "image/png" })] },
+    });
+  post
+    .mockResolvedValueOnce(Response.json({ draft_id: photos.draft_id, scan_available: true }))
+    .mockImplementationOnce(put)
+    .mockImplementationOnce(put);
+  await click("Scan a paper form");
+  choose();
+  await screen.findByText("Front uploaded");
+  await click("Add back page");
+  choose();
+  await screen.findByText("Read both pages");
+  return { ...ctx, cell, result, photos, choose, put };
+}
+
+it("requires a new comparison and match decision when staff replace imported originals", async () => {
+  const { post, click, lookup, result, photos, choose, put } = await scannedForm();
+  post.mockResolvedValueOnce(Response.json(result));
+  await click("Read both pages");
+  await click("Continue");
+  expect(field("Date received").value).toBe("");
+  expect((button("Next") as HTMLButtonElement).disabled).toBe(true);
+  change("Date received", "2026-12-14");
+  expect((button("Next") as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText("WhatsApp"));
+  change("Form number", "Correction");
+  await click("Next");
+  await click("Next");
+  await click("Review");
+  lookup.mockImplementation(() =>
+    Response.json({
+      snapshot: "b".repeat(64),
+      people: [{ id, phone: "+919876502424", name: "Other" }],
+      events: [],
+    }),
+  );
+  async function match() {
+    await click("Continue");
+    fireEvent.click(await screen.findByText("Add Sample as a different person"));
+    fireEvent.click(button("Create a separate event"));
+    await screen.findByText("Save event");
+  }
+  await match();
+  change("Reminder date", "2027-01-01");
+  change("Time (IST)", "09:15");
+  await click("Review photos");
+  post.mockImplementationOnce(put);
+  await click("Retake");
+  choose();
+  await screen.findByText("Read both pages");
+  expect(screen.queryByText("View reading")).toBeNull();
+  await click("Enter details instead");
+  await screen.findByText(/original photos changed/);
+  expect(screen.queryByText("Save event")).toBeNull();
+  expect(screen.getByText("Correction")).toBeTruthy();
+  expect((button("Continue") as HTMLButtonElement).disabled).toBe(true);
+  await click("I checked the new photos");
+  await match();
+  expect(lookup).toHaveBeenCalledTimes(2);
+  expect(field("Time (IST)").value).toBe("09:15");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
+  await click("Save event");
+  expect(JSON.parse(post.mock.calls.at(-1)![1].body)).toMatchObject({
+    photos: { ...photos, front: 3 },
+    channel: "whatsapp",
+    received_on: "2026-12-14",
+    form_number: "Correction",
+    match: { event: { kind: "create" } },
+  });
+}, 15000);
+
+it("renews rejected uploads then offers manual paper fields after provider failures", async () => {
+  const { post, click, put } = await scannedForm();
+  const fresh = crypto.randomUUID();
+  post
+    .mockResolvedValueOnce(Response.json({ kind: "invalid" }, { status: 400 }))
+    .mockResolvedValueOnce(Response.json({ draft_id: fresh, scan_available: true }))
+    .mockImplementationOnce(put)
+    .mockImplementationOnce(put);
+  await click("Read both pages");
+  await screen.findByText("Front uploaded · Back uploaded");
+  for (const [status, message] of [
+    [415, /doesn’t support/],
+    [422, /Couldn’t read the form/],
+    [503, /reader is unavailable/],
+  ] as const) {
+    post.mockResolvedValueOnce(new Response(null, { status }));
+    await click(status === 415 ? "Read both pages" : "Retry reading");
+    await screen.findByText(message);
+    expect(JSON.parse(post.mock.calls.at(-1)![1].body)).toEqual({ draft_id: fresh, front: 3, back: 4 });
+  }
+  expect(post.mock.calls.some(([, req]) => req.method === "DELETE")).toBe(false);
+  await click("Enter details instead");
+  change("Form number", "Manual");
+  change("Bride’s name", "Sample");
+  await click("Review photos");
+  await click("Enter details instead");
+  expect(field("Form number").value).toBe("Manual");
+  expect(field("Bride’s name").value).toBe("Sample");
+});
+
+it("identifies incomplete contacts and functions and distinguishes paper order from schedule order", async () => {
+  const { post, click, cell, result } = await scannedForm();
+  post.mockResolvedValueOnce(
+    Response.json({
+      ...result,
+      inquiry: { channel: cell("call"), received_on: cell("2026-12-01") },
+      contacts: [...result.contacts, { phone: cell("9876502426") }],
+      functions: [
+        { name: cell("Dinner"), event_date: cell("2027-01-02"), stays: [] },
+        { name: cell("Dinner"), event_date: cell("2027-01-01"), stays: [] },
+        { guest_count: cell("0"), stays: [] },
+      ],
+    }),
+  );
+  await click("Read both pages");
+  expect(screen.getByText("Paper function 1")).toBeTruthy();
+  change("Primary contact", "0");
+  await click("Continue");
+  expect(screen.getByText(/Edit each incomplete contact/)).toBeTruthy();
+  await click("Edit Contact 2 · Name required");
+  change("Full name", "Planner");
+  await click("Save");
+  await click("Next");
+  expect(screen.getByText(/Edit each unnamed function/)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Function name required" })).toBeTruthy();
+  expect((button("Next") as HTMLButtonElement).disabled).toBe(true);
+  await click("Edit function 3 · Name required");
+  change("Function", "Breakfast");
+  await click("Save changes");
+  expect((button("Next") as HTMLButtonElement).disabled).toBe(false);
+});

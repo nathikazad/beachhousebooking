@@ -16,6 +16,7 @@ import {
   putPage,
   readOriginal,
 } from "../../../utils/lib/crm/photos.server";
+import { scanAvailable } from "../../../utils/lib/crm/vision.server";
 
 export const config = { api: { bodyParser: false } };
 
@@ -47,7 +48,8 @@ export default async function photos(req: NextApiRequest, res: NextApiResponse) 
   if (!token) return res.status(401).json({ kind: "denied" });
   try {
     if (req.method === "POST") {
-      return res.status(201).json({ draft_id: await asStaff(token, beginPhotos) });
+      const draft_id = await asStaff(token, beginPhotos);
+      return res.status(201).json({ draft_id, scan_available: scanAvailable() });
     }
     if (req.method === "GET" && req.query.event) {
       const event = uuid(req.query.event);

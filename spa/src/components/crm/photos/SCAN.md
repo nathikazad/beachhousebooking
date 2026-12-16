@@ -45,13 +45,20 @@ It cannot overwrite a correction, refill a clear, change assignments or mutate
 the frozen save command. Reading never calls match, save or messaging.
 Comparison-only fields remain in the in-memory reading during intake. They
 are not separate saved CRM fields. Return via Review photos → View reading.
-Replacement photos invalidate the old reading. Reload loses unsaved work.
+Replacement photos invalidate the old reading. After an import, changing or removing
+the originals requires a new comparison and match check before saving.
+A definitive rejection during reading re-uploads the local pages to a fresh
+draft without deleting a potentially newer pair. Reload loses unsaved work.
 Only explicit event save attaches the selected originals.
 
 ## Local provider and verification
 
-Reading defaults off. Use synthetic pictures only. With no provider, a failed
-read keeps both pages and offers retry or manual entry. Worktree Dev accepts
+Reading defaults off. Use synthetic pictures only. Photo allocation reports
+`scan_available`. Without a configured reader the camera continues directly
+to manual entry. When a configured provider fails, keep both pages for retry
+or manual entry. Cancellation requests interrupt outstanding inference if
+the connection close reaches the server. Already sent bytes cannot be recalled.
+Worktree Dev accepts
 one optional numeric loopback port. It never forwards hosted settings.
 Use an unused port dedicated to this checkout and a local multimodal model
 that supports two images and JSON object mode. For example, with a compatible
