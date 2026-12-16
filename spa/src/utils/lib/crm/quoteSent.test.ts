@@ -6,6 +6,9 @@ const confirm = { ...preview, mode: "confirm", request_id: crypto.randomUUID(), 
 
 it("accepts only the preview target or the confirmation identity", () => {
   expect(parseQuoteSent(preview)).toEqual(preview);
+  expect(parseQuoteSent({ ...preview, retry_id: confirm.request_id })).toMatchObject({
+    retry_id: confirm.request_id,
+  });
   expect(parseQuoteSent(confirm)).toEqual(confirm);
 });
 it.each([
@@ -13,6 +16,8 @@ it.each([
   { ...preview, mode: "send" },
   { ...preview, revision: "1" },
   { ...preview, eventId: "x" },
+  { ...preview, retry_id: "bad" },
+  { ...confirm, retry_id: confirm.request_id },
   { ...preview, request_id: confirm.request_id },
   { ...confirm, revision: 1.5 },
   { ...confirm, revision: 0 },

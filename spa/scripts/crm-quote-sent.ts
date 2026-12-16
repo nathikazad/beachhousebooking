@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { asStaff, createEvent, editPricing } from "../src/utils/lib/crm/events.server";
@@ -65,6 +65,23 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
   const initial = await read();
   const confirm = await preview(eventId, initial.revision);
   await assert.rejects(recordSentQuote(owner.token, confirm), { code: "CR003" });
+  // Knowing the event, actor and exact terms cannot replace a signed preview.
+  assert(initial.current_quote_version_id);
+  const unsigned = createHash("sha256")
+    .update(
+      JSON.stringify([
+        eventId,
+        initial.owner_staff_id,
+        initial.revision,
+        offerSnapshot(null, { ...first, id: initial.current_quote_version_id }),
+      ]),
+    )
+    .digest("hex");
+  await assert.rejects(recordSentQuote(owner.token, { ...confirm, fingerprint: unsigned }), {
+    code: "CR003",
+  });
+  const recover = { ...target, eventId, retry_id: confirm.request_id.toUpperCase() };
+  assert.equal((await act(recover)).kind, "preview");
   // Force only this event's history insert to fail after its stage update.
   await db.query(`alter table crm_event_history add constraint reject_test_send
     check (kind <> 'quote_sent' or event_id <> '${eventId}'::uuid) not valid`);
@@ -110,6 +127,26 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
   ])
     await assert.rejects(db.query(sql, [entry.id]), { code: "23514" });
   await assert.rejects(act({ ...confirm, revision: saved.revision }), { code: "CR002" });
+  await assert.rejects(act({ ...confirm, fingerprint: unsigned }), { code: "CR002" });
+  const receipt = { kind: "saved", id: entry.id, replayed: true };
+  assert.deepEqual(await act({ ...confirm, request_id: recover.retry_id }), receipt);
+  assert.deepEqual(await act(recover), receipt);
+  await assert.rejects(recordSentQuote(owner.token, recover), { code: "CR003" });
+  await assert.rejects(
+    db.query(
+      "insert into crm_event_history(event_id,actor_staff_id,kind,details) select event_id,actor_staff_id,kind,details from crm_event_history where id=$1",
+      [entry.id],
+    ),
+    { code: "23505" },
+  );
+  assert.equal(
+    (
+      await db.query(
+        "select has_function_privilege('authenticated','crm_private.protect_sent_quote()','execute') as allowed",
+      )
+    ).rows[0].allowed,
+    false,
+  );
   const stale = await preview(eventId, saved.revision);
   const revised = { ...first, gst: "included" as const };
   const edit = async (revision: number, amount_paise: number) =>

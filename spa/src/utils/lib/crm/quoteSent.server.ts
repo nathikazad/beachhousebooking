@@ -1,6 +1,6 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { readSentOffer } from "./sentOffer.server";
-import { parseQuoteSent, isOpenStage } from "./contracts";
+import { parseQuoteSent, isOpenStage, type QuoteSentResult } from "./contracts";
 import { asStaff } from "./events.server";
 
 function stale(): never {
@@ -9,7 +9,7 @@ function stale(): never {
 
 // Preview and confirmation always read through the same pricing owner.
 // Only the server-side reader supplies the amount and terms being filed.
-export function recordSentQuote(token: string, input: unknown) {
+export function recordSentQuote(token: string, input: unknown): Promise<QuoteSentResult> {
   const command = parseQuoteSent(input);
   const { eventId, revision } = command;
   return asStaff(token, async (db) => {
@@ -24,19 +24,23 @@ export function recordSentQuote(token: string, input: unknown) {
 
     // A commit may have outlived the response. A retry can still succeed
     // after later edits or closure, without applying the transition again.
-    if (command.mode === "confirm") {
+    const requestId = command.mode === "confirm" ? command.request_id : command.retry_id;
+    if (requestId) {
       const [receipt] = (
         await db.query(
           `select id, details from public.crm_event_history
          where event_id=$1 and actor_staff_id=$2 and kind='quote_sent'
            and details->>'request_id'=$3`,
-          [eventId, event.actor, command.request_id.toLowerCase()],
+          [eventId, event.actor, requestId.toLowerCase()],
         )
       ).rows;
       if (receipt) {
-        if (receipt.details.revision !== revision + 1 || receipt.details.fingerprint !== command.fingerprint)
+        if (
+          command.mode === "confirm" &&
+          (receipt.details.revision !== revision + 1 || receipt.details.fingerprint !== command.fingerprint)
+        )
           throw Object.assign(new Error("Changed retry"), { code: "CR002" });
-        return { kind: "saved" as const, id: receipt.id, replayed: true };
+        return { kind: "saved", id: receipt.id, replayed: true };
       }
     }
 
@@ -44,14 +48,19 @@ export function recordSentQuote(token: string, input: unknown) {
     const offer = await readSentOffer(db, event.id);
     if (!offer) {
       if (command.mode === "confirm") stale();
-      return { kind: "missing" as const };
+      return { kind: "missing" };
     }
     const { snapshot, amount, terms } = offer;
-    const fingerprint = createHash("sha256")
+    // Derive a separate key for this purpose. Staff can read the entire
+    // offer, but only the server can issue a confirmation for that preview.
+    const secret = process.env.JWT_SECRET;
+    if (!secret) throw new Error("Missing server signing key");
+    const key = createHmac("sha256", secret).update("crm.quote-sent.preview.v1").digest();
+    const fingerprint = createHmac("sha256", key)
       .update(JSON.stringify([event.id, event.actor, revision, snapshot]))
       .digest("hex");
-    if (command.mode === "preview") return { kind: "preview" as const, amount, terms, fingerprint };
-    if (command.fingerprint !== fingerprint) stale();
+    if (command.mode === "preview") return { kind: "preview", amount, terms, fingerprint };
+    if (!timingSafeEqual(Buffer.from(command.fingerprint), Buffer.from(fingerprint))) stale();
 
     const id = randomUUID();
     await db.query(
@@ -66,7 +75,7 @@ export function recordSentQuote(token: string, input: unknown) {
         id,
         event.id,
         event.actor,
-        {
+        JSON.stringify({
           quote_id: id,
           previous_stage: event.stage,
           stage: "quote_sent",
@@ -75,11 +84,10 @@ export function recordSentQuote(token: string, input: unknown) {
           fingerprint,
           amount_paise: snapshot.amount_paise,
           snapshot,
-          terms: terms.map(({ label, value }) => label + " · " + value).join("\n"),
-        },
+          terms: offer.text,
+        }),
       ],
     );
-    return { kind: "saved" as const, id, replayed: false };
+    return { kind: "saved", id, replayed: false };
   });
 }
-export type QuoteSentResult = Awaited<ReturnType<typeof recordSentQuote>>;

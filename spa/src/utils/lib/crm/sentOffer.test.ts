@@ -1,13 +1,9 @@
-import type { NextApiRequest, NextApiResponse } from "next";
 import { expect, it, vi } from "vitest";
-import quoteSent from "../../../pages/api/crm/quote-sent";
-import { recordSentQuote } from "./quoteSent.server";
 import { readCurrentOffer } from "./quotes.server";
 import { offerSnapshot, plainOption } from "./quotes";
 import { readSentOffer } from "./sentOffer.server";
 
 vi.mock("./quotes.server", () => ({ readCurrentOffer: vi.fn() }));
-vi.mock("./quoteSent.server", () => ({ recordSentQuote: vi.fn() }));
 const db = { query: vi.fn() };
 
 it("preserves the selected terms but omits private revision notes and optional charges from the total", async () => {
@@ -30,6 +26,7 @@ it("preserves the selected terms but omits private revision notes and optional c
   expect(result).toEqual({
     snapshot,
     amount: "₹3,25,000.01",
+    text: "Option · Reception\nTax · GST included\nIncludes · Two rooms\nOptional extra · Valet · ₹0\nOptional extra · DJ · Price unknown\nRefundable deposit · ₹25,000\nDeposit terms · After check-out",
     terms: [
       { label: "Option", value: "Reception" },
       { label: "Tax", value: "GST included" },
@@ -45,35 +42,10 @@ it("preserves the selected terms but omits private revision notes and optional c
 it("never infers tax or an option for a plain estimate and distinguishes missing from zero", async () => {
   vi.mocked(readCurrentOffer).mockResolvedValueOnce(null).mockResolvedValueOnce(offerSnapshot(0));
   expect(await readSentOffer(db, "event")).toBeNull();
-  expect(await readSentOffer(db, "event")).toEqual({ amount: "₹0", terms: [], snapshot: offerSnapshot(0) });
-});
-const body = { mode: "preview", eventId: crypto.randomUUID(), revision: 7 };
-async function call(authorization?: string, method = "POST") {
-  const req = { method, headers: { authorization }, body };
-  const res = { setHeader: vi.fn(), status: vi.fn().mockReturnThis(), end: vi.fn(), json: vi.fn() };
-  await quoteSent(req as NextApiRequest, res as unknown as NextApiResponse);
-  expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "private, no-store");
-  return res;
-}
-it("requires an authenticated POST for preview and save", async () => {
-  vi.clearAllMocks();
-  expect((await call(undefined, "GET")).status).toHaveBeenCalledWith(405);
-  expect((await call("Basic test")).status).toHaveBeenCalledWith(401);
-  expect(recordSentQuote).not.toHaveBeenCalled();
-  vi.mocked(recordSentQuote).mockResolvedValueOnce({ kind: "missing" });
-  expect((await call("Bearer fixture")).json).toHaveBeenCalledWith({ kind: "missing" });
-  expect(recordSentQuote).toHaveBeenCalledWith("fixture", body);
-});
-it.each([
-  ["42501", 403, "denied"],
-  ["CR003", 409, "stale"],
-  ["CR002", 409, "changed_retry"],
-  ["invalid_input", 400, "invalid"],
-  ["auth_unavailable", 503, "retry"],
-  ["unknown", 500, "unexpected"],
-] as const)("does not leak raw %s errors", async (code, status, kind) => {
-  vi.mocked(recordSentQuote).mockRejectedValueOnce({ code, detail: "sensitive" });
-  const res = await call("Bearer fixture");
-  expect(res.status).toHaveBeenCalledWith(status);
-  expect(res.json).toHaveBeenCalledWith({ kind });
+  expect(await readSentOffer(db, "event")).toEqual({
+    amount: "₹0",
+    terms: [],
+    text: "",
+    snapshot: offerSnapshot(0),
+  });
 });

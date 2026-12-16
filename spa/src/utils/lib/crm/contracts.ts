@@ -428,6 +428,7 @@ export type FollowUpChange = ReturnType<typeof parseFollowUpChange>;
 
 const previewQuote = object({
   ...editTarget,
+  retry_id: id.optional(),
   mode: mixed<"preview">().oneOf(["preview"]).required(),
 }).noUnknown().required();
 const confirmQuote = object({
@@ -443,3 +444,8 @@ export function parseQuoteSent(input: unknown) {
     : validate(previewQuote, input);
 }
 export type QuoteSentCommand = ReturnType<typeof parseQuoteSent>;
+
+export type QuoteSentResult =
+  | { kind: "missing" }
+  | { kind: "preview"; amount: string; terms: { label: string; value: string }[]; fingerprint: string }
+  | { kind: "saved"; id: string; replayed: boolean };

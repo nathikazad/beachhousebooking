@@ -20,5 +20,6 @@ export async function readSentOffer(db: QueryExecutor, eventId: string) {
     terms.push({ label: "Refundable deposit", value: formatRupees(snapshot.deposit_paise) });
   }
   if (snapshot.deposit_terms) terms.push({ label: "Deposit terms", value: snapshot.deposit_terms });
-  return { snapshot, amount: formatRupees(snapshot.amount_paise), terms };
+  const text = terms.map(({ label, value }) => label + " · " + value).join("\n");
+  return { snapshot, amount: formatRupees(snapshot.amount_paise), terms, text };
 }
