@@ -279,3 +279,11 @@ it("names both people when a task changes rep and due time together", () => {
     description: expect.stringMatching(/Yasmin.*Due.*Assigned to Tejas.*Previously assigned to Yasmin/),
   });
 });
+
+it("credits an appointment note edit without reporting a time change", () => {
+  const at = "2026-12-17T18:35:00Z";
+  const edited = entry("visit_rescheduled", { scheduled_at: at, previous_scheduled_at: at, note: "East gate" });
+  expect(presentActivity(event, [edited], names)[0].content).toMatchObject({
+    title: "Visit plan edited", description: "Yasmin · 18 Dec 2026, 12:05 am · East gate", visit: true,
+  });
+});

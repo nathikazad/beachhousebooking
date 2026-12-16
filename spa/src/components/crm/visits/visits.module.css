@@ -37,7 +37,14 @@
   white-space: pre-wrap;
 }
 .actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: var(--crm-gap);
+  font-size: 14px;
   padding: 10px 0 20px;
+}
+.actions > :only-child {
+  grid-column: 1/-1;
 }
 .form {
   display: grid;
@@ -59,6 +66,7 @@
   color: var(--crm-danger);
 }
 @media (max-width: 374px) {
+  .actions,
   .when {
     grid-template-columns: minmax(0, 1fr);
   }

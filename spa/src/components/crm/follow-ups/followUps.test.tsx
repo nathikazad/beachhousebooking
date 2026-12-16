@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
+import { listOwnerAppointments, type TodayAppointment } from "../../../utils/lib/crm/appointments";
+vi.mock("../../../utils/lib/crm/appointments", () => ({ listOwnerAppointments: vi.fn(async () => []) }));
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { stubDialog } from "../ui/stubDialog";
@@ -119,6 +121,15 @@ const event: EventRecord = {
   ],
 };
 const row: Reminder = { ...work, recipient: event.contacts[0], event: { revision: 2, functions } };
+function appointment(scheduled_at: string): TodayAppointment {
+  return {
+    id: "appointment",
+    event_id: "event",
+    scheduled_at,
+    note: "Meet at the gate",
+    event: { contacts: [event.contacts[0]], functions: row.event.functions },
+  };
+}
 const post = vi.fn();
 function postedChange(index = 0) {
   return parseFollowUpChange(JSON.parse(post.mock.calls[index][1].body));
@@ -263,6 +274,61 @@ it("distinguishes a failed read from an empty day", async () => {
   expect(screen.queryByText("You’re all caught up")).toBeNull();
   fireEvent.click(screen.getByText("Try again"));
   await screen.findByText("You’re all caught up");
+});
+
+it.each(["reminders", "appointments"])(
+  "clears both lists and checks access when %s are denied and the other read is offline",
+  async (denied) => {
+    vi.mocked(listOwnerAppointments).mockResolvedValueOnce([appointment(new Date().toISOString())]);
+    render(<TodayList session={session} />);
+    await screen.findByRole("link", { name: /Scheduled visit/ });
+    expect(screen.getByRole("button", { name: /Bride/ })).toBeTruthy();
+
+    const offline = new TypeError("offline");
+    vi.mocked(listToday).mockRejectedValueOnce(denied === "reminders" ? { code: "42501" } : offline);
+    vi.mocked(listOwnerAppointments).mockRejectedValueOnce(
+      denied === "appointments" ? { code: "PGRST301" } : offline,
+    );
+    fireEvent(window, new Event("online"));
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("button", { name: /Bride/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Scheduled visit/ })).toBeNull();
+    expect(session.recheck).toHaveBeenCalledOnce();
+  },
+);
+
+it("keeps reminders usable when appointments fail and shows visits after retry", async () => {
+  vi.mocked(listOwnerAppointments)
+    .mockRejectedValueOnce(new TypeError("offline"))
+    .mockResolvedValueOnce([appointment(new Date().toISOString())]);
+  render(<TodayList session={session} />);
+  await screen.findByRole("alert");
+  const reminder = screen.getByRole("button", { name: /Bride/ });
+  expect((reminder as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.queryByText("You’re all caught up")).toBeNull();
+  expect(session.recheck).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByRole("link", { name: /Scheduled visit/ });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(reminder.isConnected).toBe(true);
+});
+
+it("keeps focus on a reminder when a visit changes the Today heading", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-17T09:00:00+05:30"));
+  vi.mocked(listToday).mockResolvedValue([{ ...row, due_at: "2026-12-17T12:00:00+05:30" }]);
+  await act(async () => {
+    render(<TodayList session={session} />);
+  });
+  expect(screen.getByText("Follow up today")).toBeTruthy();
+  const reminder = screen.getByRole("button", { name: /Bride/ });
+  reminder.focus();
+  vi.mocked(listOwnerAppointments).mockResolvedValueOnce([appointment("2026-12-17T10:00:00+05:30")]);
+  await act(async () => {
+    fireEvent(window, new Event("online"));
+  });
+  expect(screen.getByText("Visits and follow-ups")).toBeTruthy();
+  expect(document.activeElement).toBe(reminder);
 });
 
 it("clears a private draft on staff change and ignores the previous staff's late refresh", async () => {
@@ -538,6 +604,32 @@ it("refetches at India midnight while Today stays open", async () => {
   expect(listToday).toHaveBeenCalledTimes(2);
 });
 
+it("drops yesterday's visit and waits for new appointments at India midnight", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-17T18:29:59Z"));
+  vi.mocked(listToday).mockResolvedValue([]);
+  let release!: (rows: TodayAppointment[]) => void;
+  vi.mocked(listOwnerAppointments)
+    .mockResolvedValueOnce([appointment("2026-12-17T18:00:00Z")])
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+  await act(async () => {
+    render(<TodayList session={session} />);
+  });
+  expect(screen.getByRole("link", { name: /Scheduled visit/ })).toBeTruthy();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  expect(screen.queryByRole("link", { name: /Scheduled visit/ })).toBeNull();
+  expect(screen.queryByText("You’re all caught up")).toBeNull();
+  expect(screen.getByRole("status").textContent).toMatch(/Loading/);
+  await act(async () => release([]));
+  expect(screen.getByText("You’re all caught up")).toBeTruthy();
+});
+
 it("retains unrelated work when a confirmed move is followed by a failed read", async () => {
   const sibling = { ...row, id: crypto.randomUUID(), recipient: event.contacts[1] };
   vi.mocked(listToday).mockResolvedValueOnce([row, sibling]).mockRejectedValueOnce(Error("offline"));
@@ -572,4 +664,21 @@ it("shows the current task and reapplies only the edited fields after a conflict
   expect(postedChange(1)).toMatchObject({ revision:4, work_id:work.id,
     item:{assignee_staff_id:otherRepId,recipient_contact_id:plannerId,action:"visit",due_at:latest.due_at,note:"Bring a map"}});
   expect(postedChange(1).request_id).not.toBe(postedChange().request_id);
+});
+
+it("links owner appointments in time order while Visit reminders open their editor", async () => {
+  const now = new Date();
+  const due = new Date(+now - 60000).toISOString();
+  vi.mocked(listToday).mockResolvedValueOnce([{ ...row, action: "visit", due_at: due }]);
+  vi.mocked(listOwnerAppointments).mockResolvedValueOnce([appointment(now.toISOString())]);
+  render(
+    <CrmRoot>
+      <TodayList session={session} />
+    </CrmRoot>,
+  );
+  const plan = await screen.findByRole("link", { name: /Scheduled visit/ });
+  expect(plan.getAttribute("href")).toBe("/crm/event?id=event&from=today");
+  expect(plan.textContent).toContain("Meet at the gate");
+  expect(screen.getByRole("button", { name: /Visit reminder/ })).toBeTruthy();
+  expect(screen.queryByText(/caught up/)).toBeNull();
 });
