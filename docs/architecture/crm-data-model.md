@@ -22,8 +22,7 @@ erDiagram
   STAFF ||--o{ FOLLOW_UPS : handles
   STAFF ||--o{ EVENT_HISTORY : acts
   EVENTS ||--|{ EVENT_HISTORY : records
-  FUNCTIONS ||..o{ FUNCTION_VENUES : selects
-  FUNCTIONS ||..o{ FUNCTION_SERVICES : needs
+  FUNCTIONS ||--o| FUNCTION_CHOICES : requests
   FUNCTIONS ||..o{ STAYS : includes
   EVENTS ||..o{ VISITS : arranges
   EVENTS ||..o{ QUOTE_VERSIONS : negotiates
@@ -39,7 +38,7 @@ erDiagram
 
 ## Shipped tables
 
-UUID primary keys remain stable across edits. Foreign keys restrict deletion.
+UUID primary keys remain stable across edits. Foreign keys restrict deletion except for children owned entirely by their parent.
 All creation through the app is attributed to the approved actor. The creation
 entry covers the initial contacts and functions. Later child edits must append
 their own activity.
@@ -53,12 +52,27 @@ their own activity.
 | crm_functions | At least one per event. Stable ID, display position, name, optional date, local times, guests and notes. Derive date range from known dates. Group by earliest date or show date pending if none. |
 | crm_follow_ups | One assignee, same-event contact, action, due instant and optional note per row. Completion records actor and time together. Outstanding means completed_at is null. |
 | crm_event_history | Append-only for app callers. Event, kind, actor, server time and details such as revision or affected reminder IDs. |
+| crm_function_choices | One optional row per function, removed with it. Ordered venue names, independent service answers and service notes. |
+
+### Function choices
+
+BH-8 uses the CRM names Blue House, Glass House, Annex, Meadow Lane, Le Chalet
+and Villa Armati. They describe a request. Booking availability and holds are
+independent. Each function has its own DJ, kitchen, valet, beach setup and
+overnight stay answers. Each answer is `yes`, `no`, `unsure` or null for an
+unanswered question. Overnight details and verified booking coverage belong
+to the stable function ID, independent of the answer.
+
+The form and API use a complete `choices` value when supplied. Legacy creates
+omit it to preserve their retry hash. The owning save adds the choices inside
+its transaction after inserting the functions, skipping replays. Match venues
+use the same ordered names. Schedule notes stay on the function. Service notes
+belong to its choices and survive changes to individual answers.
 
 ## Planned tables and decisions
 
 | Later feature | Dictionary |
 |---|---|
-| Venues and services | function_venues pairs a function with each requested venue. function_services pairs it with DJ, kitchen, valet, beach setup or overnight requirement. An explicit false means No. Missing answer means unknown. |
 | Stays | stays links property, guest count, arrival, departure and notes to a function. No standalone stay sales. |
 | Visits | visits stores scheduled and actual instants plus notes and staff. Complete the same appointment once. A reminder to visit is separate from the actual visit. |
 | Quotes | quote_versions identifies event, version, estimate, options, GST treatment, promises, inclusions, extras, refundable deposit terms and sent time. quote_items holds priced components. Preserve sent terms immutably. |

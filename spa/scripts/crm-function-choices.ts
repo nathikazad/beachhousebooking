@@ -36,7 +36,6 @@ export async function testFunctionChoices(input: CreateEvent, writer: Login, rea
       { name: "Wedding" },
     ],
   };
-  const saved = await createEvent(writer.token, request);
   const reversed = {
     ...request,
     functions: [
@@ -44,9 +43,15 @@ export async function testFunctionChoices(input: CreateEvent, writer: Login, rea
       ...request.functions.slice(1),
     ],
   };
-  assert.deepEqual(await createEvent(writer.token, reversed), { ...saved, replayed: true });
+  const attempts = await Promise.all([request, reversed].map((event) => createEvent(writer.token, event)));
+  const saved = attempts.find((attempt) => !attempt.replayed);
+  assert(saved);
+  assert.deepEqual(attempts.find((attempt) => attempt.replayed), { ...saved, replayed: true });
   await assert.rejects(
-    createEvent(writer.token, { ...request, functions: [{ name: "Haldi", choices: sangeet }] }),
+    createEvent(writer.token, {
+      ...request,
+      functions: [{ ...request.functions[0], choices: { ...haldi, dj: "yes" } }, ...request.functions.slice(1)],
+    }),
     { code: "CR002" },
   );
   const record = await getEvent(reader.client, saved.event_id);
