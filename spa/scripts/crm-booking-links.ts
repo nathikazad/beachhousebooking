@@ -4,6 +4,7 @@ import type { Client } from "pg";
 import { mutateBookingState } from "../src/utils/lib/booking";
 import { fetchLatestBooking } from "../src/utils/lib/db";
 import { defaultForm, Property } from "../src/utils/lib/bookingType";
+import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
 import { plainOption, putOption } from "../src/utils/lib/crm/quotes";
 import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
@@ -269,6 +270,81 @@ export async function verifyBookingLinks(
       state(id, "cancelled"),
     );
     await verifyRecovery(db, input, a, b, outsider, fixtureIds, functions, reservation);
+    // An earlier partial link survives a separate loss decision. Neither
+    // worker may silently carry its reviewed choice into a new revision.
+    const event_id = await make();
+    const inquiry = await getEvent(a.client, event_id);
+    assert(inquiry);
+    const [receptionId, weddingId] = inquiry.functions.map((row) => row.id);
+    const held = await reservation("2027-02-12", "preconfirmed", "bluehouse");
+    const confirmed = await reservation("2027-02-14", "confirmed", "glasshouse");
+    const unchanged = await snapshot();
+    async function reviewed(booking: string, fn: string, revision: number) {
+      const input = { ...preview(booking, fn, revision), event_id };
+      const checked = await bookingLinks(a.token, input);
+      assert("proof" in checked);
+      return { ...input, action: "link", proof: checked.proof, request_id: randomUUID() };
+    }
+    const hold = await reviewed(held, receptionId, 1);
+    const loss = {
+      event_id,
+      request_id: randomUUID(),
+      revision: 1,
+      decision: "no_response",
+      quote_id: null,
+      reason: null,
+      note: "No reply about Wedding",
+    };
+    await contend(
+      db,
+      event_id,
+      () => bookingLinks(a.token, hold),
+      () => markEventLost(b.token, loss),
+      "CR003",
+    );
+    const afterHold = await getEvent(a.client, event_id);
+    assert.equal(afterHold?.stage, "new_inquiry");
+    assert.equal(afterHold.revision, 2);
+    assert.deepEqual(afterHold.follow_ups, inquiry.follow_ups);
+    const finalLink = await reviewed(confirmed, weddingId, 2);
+    const reviewedLoss = { ...loss, revision: 2, request_id: randomUUID() };
+    await contend(
+      db,
+      event_id,
+      () => markEventLost(b.token, reviewedLoss),
+      () => bookingLinks(a.token, finalLink),
+      "stale",
+    );
+    const lost = await getEvent(a.client, event_id);
+    assert.equal(lost?.stage, "lost");
+    assert.equal(lost.revision, 3);
+    assert.equal(lost.loss?.kind, "no_response");
+    assert(lost.follow_ups.every((item) => item.closed_by_event));
+    assert.equal(lost.history.filter((row) => row.kind === "booking_linked").length, 1);
+    assert.equal(lost.history.filter((row) => row.kind === "no_response").length, 1);
+    assert(!lost.history.some((row) => row.kind === "stage_changed" || row.kind === "booking_released"));
+    assert.deepEqual(await bookingLinks(a.token, hold), { revision: 2, replayed: true });
+    const retained = await bookingLinks(a.token, { action: "list", event_id, revision: 3 });
+    assert("links" in retained);
+    assert.deepEqual(retained.covered, [receptionId]);
+    assert.equal(retained.links.length, 1);
+    assert.equal(retained.links[0].id, held);
+    assert.equal(retained.links[0].booking?.status, "preconfirmed");
+    await assert.rejects(
+      bookingLinks(a.token, {
+        ...reopen,
+        event_id,
+        revision: 3,
+        review: retained.review,
+        item: { ...reopen.item, recipient_contact_id: inquiry.contacts[0].id },
+      }),
+      { kind: "stale" },
+    );
+    await assert.rejects(reviewed(confirmed, weddingId, 3), { kind: "stale" });
+    assert.deepEqual(await snapshot(), unchanged);
+    console.log(
+      "Verified partial link and loss contention in both orders with intact Booking rows and coverage",
+    );
     console.log(
       "Verified Booking holds, confirmation, conversion races, cancellation, reopen, replacement and deletion passed",
     );
@@ -557,4 +633,43 @@ async function verifyQuotedConversion(
   const unaffected = await getEvent(b.client, unrelated);
   assert(unaffected?.follow_ups.every((f) => !f.completed_at));
   console.log("Quote sent, partial hold, visit retirement, interrupted retries and scoped reopening passed");
+}
+
+// Queue both real writers behind the same event lock in a known order.
+// The second connection can wait on the first waiter's tuple lock.
+async function contend(
+  db: Client,
+  eventId: string,
+  winner: () => Promise<unknown>,
+  stale: () => Promise<unknown>,
+  rejection: "stale" | "CR003",
+) {
+  async function queued(count: number) {
+    const until = Date.now() + 5000;
+    do {
+      const result = await db.query(`
+        with recursive waiting(pid) as (
+          select pg_backend_pid()
+          union
+          select l.pid from pg_locks l join waiting w on w.pid=any(pg_blocking_pids(l.pid))
+          where not l.granted
+        ) select count(*)::integer - 1 as blocked from waiting`);
+      if (result.rows[0].blocked >= count) return;
+    } while (Date.now() < until);
+    assert.fail("Expected both decision writers to contend on this event");
+  }
+  const attempts: Promise<unknown>[] = [];
+  await db.query("begin");
+  try {
+    await db.query("select id from crm_events where id=$1 for update", [eventId]);
+    for (const run of [winner, stale]) {
+      attempts.push(run().catch((error) => error.kind ?? error.code ?? "unexpected"));
+      await queued(attempts.length);
+    }
+  } finally {
+    await db.query("rollback");
+  }
+  const [saved, rejected] = await Promise.all(attempts);
+  assert(saved && typeof saved === "object" && "replayed" in saved && saved.replayed === false);
+  assert.equal(rejected, rejection);
 }
