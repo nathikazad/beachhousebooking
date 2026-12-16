@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
 import { assertCurrentStaff } from "./reads";
 import { effectiveEstimate } from "./pricing";
-import { visitIndicator } from "./visits";
+import { projectVisits, selectVisitCounts, type VisitCounts } from "./visits";
 import { orderFunctions } from "./functions";
 
 export type EventIndicators = {
@@ -26,9 +26,8 @@ type Summary = Pick<CrmRows["crm_events"], "id" | "stage" | "owner_staff_id"> & 
   contacts: { person: { full_name: string } }[];
   functions: FunctionSummary[];
 };
-type TimelineRecord = Summary & Pick<CrmRows["crm_events"], "estimate_paise"> & {
+type TimelineRecord = Summary & Pick<CrmRows["crm_events"], "estimate_paise"> & VisitCounts & {
   losses?: LossSummary[];
-  crm_visits?: { count: number }[] | null;
 };
 export type TimelineEvent = Summary & EventIndicators & { lossReason?: string };
 
@@ -38,17 +37,12 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
   const rows: TimelineEvent[] = [];
   for (;;) {
     signal?.throwIfAborted();
-    let query = client
-      .from("crm_events")
-      .select(
-        `
+    let query = selectVisitCounts(client, `
       id, stage, estimate_paise, owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
       contacts:crm_event_contacts(person:crm_people(full_name)),
       functions:crm_functions(position,name,event_date,start_time),
-      losses:crm_event_history(kind,reason:details->>reason),
-      crm_visits(count)
-    `,
-      )
+      losses:crm_event_history(kind,reason:details->>reason)
+    `)
       .eq("contacts.is_primary", true)
       .in("losses.kind", LOSS_KINDS)
       .order("details->revision", { referencedTable: "losses", ascending: false })
@@ -62,7 +56,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
     const { data, error } = await query.returns<TimelineRecord[]>();
     if (error) throw error;
     if (!data.length) break;
-    for (const { estimate_paise, crm_visits, losses, ...event } of data) {
+    for (const { estimate_paise, crm_visits, plans, losses, ...event } of data) {
       if (!event.owner || !event.contacts[0]?.person || !event.functions.length)
         throw new Error("Incomplete event");
       const loss = event.stage === "lost" ? losses?.[0] : undefined;
@@ -71,7 +65,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
         ...event,
         ...unknownIndicators,
         estimatePaise: effectiveEstimate({ estimate_paise }),
-        visit: visitIndicator(crm_visits?.[0]?.count),
+        visit: projectVisits({ crm_visits, plans }),
       });
     }
   }

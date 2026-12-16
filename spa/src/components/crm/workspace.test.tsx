@@ -36,6 +36,7 @@ const { router, session } = vi.hoisted(() => ({
     listVersion: 0,
   },
 }));
+vi.mock("../../utils/lib/crm/appointments", () => ({ readAppointments:vi.fn(async()=>[]), listOwnerAppointments:vi.fn(async()=>[]) }));
 vi.mock("../../utils/lib/crm/progress", () => ({ readProgress: vi.fn() }));
 vi.mock("../../utils/lib/crm/searchContacts", () => ({ listSearchContacts: vi.fn() }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
@@ -45,6 +46,7 @@ vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff
 vi.mock("../../utils/lib/crm/visits", async (original) => ({
   ...(await original<typeof import("../../utils/lib/crm/visits")>()),
   readVisits: vi.fn(async () => []),
+  changedVisitRevision: vi.fn(async () => null),
 }));
 vi.mock("../../utils/lib/crm/timeline", async (original) => ({
   ...(await original<typeof import("../../utils/lib/crm/timeline")>()),

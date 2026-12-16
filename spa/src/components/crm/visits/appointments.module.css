@@ -1,0 +1,33 @@
+.plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  padding: 14px;
+  border-radius: 14px;
+  margin-bottom: 6px;
+  background: #f5f6fb;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.plan > span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--crm-active);
+  font-weight: 580;
+}
+.plan time {
+  font-size: 17px;
+  font-weight: 610;
+  letter-spacing: -0.02em;
+}
+.plan p {
+  color: var(--crm-muted);
+  white-space: pre-wrap;
+}
+.plan > div {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 154px);
+  justify-content: space-between;
+  gap: var(--crm-sm);
+}
