@@ -6,6 +6,8 @@ import {
   mismatch,
   parseBookingCommand,
   type BookingCommand,
+  type BookingList,
+  type Preview,
   type BookingProblem,
   type Link,
   type RequestedFunction,
@@ -161,7 +163,10 @@ async function save(db: QueryExecutor, command: Decision, event: EventState, sta
   return { revision, replayed: false };
 }
 
-export function bookingLinks(token: string, input: unknown) {
+export function bookingLinks(
+  token: string,
+  input: unknown,
+): Promise<BookingList | Preview | { revision: number; replayed: boolean }> {
   const command = parseBookingCommand(input);
   return asStaff(token, async (db) => {
     const { event_id: id } = command;

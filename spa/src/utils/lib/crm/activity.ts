@@ -1,3 +1,4 @@
+import { bookingStatus } from "./bookingLinks";
 import moment from "moment-timezone";
 import { actionLabel, stageLabel } from "./labels";
 import type { EventRecord } from "./reads";
@@ -199,6 +200,8 @@ export function presentActivity(
           join(actor, amount, text(d.terms), decision),
         );
       }
+      case "booking_linked":
+        return change("Booking linked", join(actor, "#" + text(d.booking_id), bookingStatus(text(d.status))));
       case "stage_changed":
         return change("Stage changed", join(actor, stageLabel(text(d.stage)), decision));
       default:

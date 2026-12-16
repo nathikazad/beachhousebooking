@@ -1,3 +1,4 @@
+import { Bookings, dismissBookingDialog, useBookingLinks } from "../../components/crm/bookings/Bookings";
 import { SiteVisits, dismissVisitDialog, useVisitHistory } from "../../components/crm/visits";
 import { ModalVisibility } from "../../components/crm/ui/feedback";
 import { BookingHandoff } from "../../components/crm/events/BookingHandoff";
@@ -77,6 +78,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const session = useCrmSession();
   const { client, staff, recheck, listVersion } = session;
   const [record, setRecord] = useState(initial);
+  const bookings = useBookingLinks(session, record);
   const visits = useVisitHistory(record);
   const [unresolvedVisit, setUnresolvedVisit] = useState(false);
   const [draft, setDraft] = useState<{ text: string; baseline: string | null } | null>(null);
@@ -238,7 +240,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         history.forward();
         return false;
       }
-      if (dismissContactScreen()) {
+      if (dismissBookingDialog() || dismissContactScreen()) {
         history.forward();
         return false;
       }
@@ -400,7 +402,8 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
               authUserId={staff.auth_user_id}
               recheck={recheck}
               onChanged={onChanged}
-              disabled={refresh !== "ready"}
+              disabled={refresh !== "ready" || record.stage === "converted"}
+              linked={bookings?.links.flatMap(link => link.retired ? [] : link.functions)}
             />
             {isOpenStage(record.stage) && (
               <Button
@@ -416,6 +419,13 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
                 Prepare a hold in Booking
               </Button>
             )}
+            <Bookings
+              event={record}
+              session={session}
+              data={bookings}
+              disabled={draft !== null || refresh !== "ready"}
+              onChanged={refreshAfterEdit}
+            />
           </>
         }
         nextSteps={
@@ -429,9 +439,11 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       {handoff && (
         <BookingHandoff
           event={record}
-          // BH-22 will supply active verified IDs with the same refresh and retry as the event.
-          coveredFunctionIds={[]}
-          refresh={handoff === "suspended" ? "loading" : refresh}
+          coveredFunctionIds={bookings?.covered ?? []}
+          refresh={
+            handoff === "suspended" || refresh === "loading" ? "loading" :
+              refresh === "failed" || bookings === null ? "failed" : bookings ? "ready" : "loading"
+          }
           onRetry={reloadSection}
           onDismiss={() => setHandoff(undefined)}
         />

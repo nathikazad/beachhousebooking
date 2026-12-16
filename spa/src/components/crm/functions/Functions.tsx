@@ -22,6 +22,7 @@ type SavedProps = {
   authUserId: string;
   recheck: () => void;
   disabled?: boolean;
+  linked?: readonly string[];
   onChanged: (signal?: AbortSignal) => void | Promise<void>;
 };
 
@@ -118,6 +119,7 @@ export function SavedFunctions(props: SavedProps) {
       revision={event.revision}
       apply={apply}
       disabled={props.disabled}
+      linked={props.linked}
       refresh={onChanged}
     />
   );
@@ -159,6 +161,7 @@ function Functions({
   apply,
   refresh,
   disabled,
+  linked,
   progress,
   editorHost,
 }: {
@@ -170,6 +173,7 @@ function Functions({
   apply: (change: Change, signal: AbortSignal) => number | Promise<number>;
   refresh?: SavedProps["onChanged"];
   disabled?: boolean;
+  linked?: readonly string[];
 }) {
   const [editing, setEditing] = useState<Editing>();
   const [undo, setUndo] = useState<Removal>();
@@ -317,6 +321,7 @@ function Functions({
     <div ref={list} tabIndex={-1}>
       <FunctionList
         value={value}
+        linked={linked}
         onEdit={open}
         onAdd={() => open()}
         pending={disabled || pending || !!recovery}
