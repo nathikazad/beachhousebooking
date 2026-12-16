@@ -1,79 +1,71 @@
 # Beachhouse Booking
 
+A Next.js and TypeScript app for property bookings, availability, payments
+and reporting. Each T3 worktree has its own app port, dependencies, build
+output and local Supabase database. You can run several features side by side.
+
 ## Start a feature in T3 Code
 
-Use Node 24, npm and Docker with Compose on macOS or Linux. On a Mac,
-Setup starts Docker Desktop if necessary. On Linux, start the local Docker
-daemon first. T3 Code's CLI must be available via `T3CODE_CLI_PATH` or
-`~/.t3/bin/t3` for automatic archive detection.
+1. Create a **Worktree** thread. Keep **Start from origin** on for the latest
+   `origin/main`. For unpublished dependencies, turn it off and select the
+   local branch with those commits.
+2. Wait for **Setup**, then click **Dev** and open the printed `/login` URL.
+3. Sign in with the local test phone **`9000000001`** and password **`SunnyCove-47!`**.
 
-1. Create a **Worktree** thread. Keep **Start from origin** on for independent
-   features. T3 fetches the latest `origin/main`. For dependent work, commit
-   the prerequisites and choose the local parent branch with that switch off.
-   If the remote branch lacks the worktree scripts, use a local `main`
-   containing the setup commits with **Start from origin** off.
-2. Wait for **Setup**. The first run downloads Docker images. Each checkout
-   gets a separate npm install, database volume, signing key and network.
-3. Run **Dev** and open the printed login link. Use **9000000001** and
-   **SunnyCove-47!**. These are public local test fixtures. The four example
-   stays cover Inquiry, Quotation, Preconfirmed and Confirmed. Repeating
-   Setup or Dev preserves edits and does not duplicate deleted samples.
+Expect four sample bookings. Inquiry and Quotation leave dates available.
+Preconfirmed and Confirmed reserve them. To verify isolation, edit a booking
+in one worktree and refresh the list in another. Only the first should change.
 
-On a new machine, import the project's actions in **Project settings →
-Actions → Import from t3.json**. Keep the project default set to Worktree.
-Run these equivalents from the repo root in a terminal.
+**First time on a machine?** Install Node.js 24, npm and Docker with Compose.
+Setup starts Docker Desktop on macOS. On Linux, start Docker first. Import
+[t3.json](t3.json) under **Project settings → Actions** and default to **Worktree**.
+Automatic cleanup needs the T3 CLI at `~/.t3/bin/t3` or `T3CODE_CLI_PATH`.
+If the scripts are unpublished, start from local `main` with **Start from origin** off.
 
-| T3 action | Command | Effect |
+## Commands
+
+Run from the repository root. Outside T3, start with **Setup** followed by **Dev**.
+
+| T3 action | Command | Purpose |
 | --- | --- | --- |
-| Setup | `node scripts/worktree.mjs setup` | Install from the lockfile, apply migrations, start and seed the local database. |
-| Dev | `node scripts/worktree.mjs dev` | Ensure the database is ready and start Next in the foreground. |
-| Check | `node scripts/worktree.mjs check` | Run lifecycle tests, Vitest, TypeScript and Next lint. |
-| Build | `node scripts/worktree.mjs build` | Check the production build locally. Next downloads Google Fonts. |
-| Stop | `node scripts/worktree.mjs stop` | Stop this checkout's app. Also runs on settle. |
-| Archive DB | `node scripts/worktree.mjs archive` | Stop the app, back up the database and remove its running services and data volume. |
+| Setup | `node scripts/worktree.mjs setup` | Install dependencies, migrate and seed the database. |
+| Dev | `node scripts/worktree.mjs dev` | Apply pending migrations and start Next.js. |
+| Check | `node scripts/worktree.mjs check` | Run lifecycle tests, Vitest, TypeScript and lint. |
+| Build | `node scripts/worktree.mjs build` | Build locally. Google Fonts needs internet access. |
+| Stop | `node scripts/worktree.mjs stop` | Stop the app and keep its database. |
+| Archive DB | `node scripts/worktree.mjs archive` | Back up and remove this local database immediately. |
 
-Stop Dev before reinstalling dependencies. Setup, Dev startup, Stop and Archive DB
-lock only the current checkout. If a command reports that setup or cleanup
-is in progress, retry after it finishes. Dev uses a stable port derived
-from the checkout path. If busy, use `WORKTREE_PORT=18234 node scripts/worktree.mjs dev`
-with a free port. For a disconnected UI without sign-in, append `--offline`.
-Keep `spa/node_modules`, `spa/.next-dev`, `spa/.next` and `.worktree/` private
-to the checkout.
+Stop Dev before reinstalling. Setup and Dev preserve edits and won't recreate
+deleted samples. Run **Check** and **Build** before merging.
 
-## Data and credentials
+## Finish a thread
 
-Docker Compose runs only local Supabase Postgres, Auth, PostgREST and Kong.
-Docker assigns free loopback ports. The worktree runner supplies local
-credentials to Next, rejects Next dotenv files in `spa/` and does not forward
-hosted database, Calendar or GPT credentials. Raw npm scripts bypass this.
-Never copy production data, link the hosted project or put secrets in Git.
+**Settle** stops the app and keeps your data. **Archive** starts cleanup once
+no active thread shares the checkout. A watcher checks every 30 seconds,
+stops the app, verifies a Postgres backup, then removes the containers,
+network and volume. Failed backups leave the volume intact for a retry.
 
-Setup applies pending SQL files from `supabase/migrations/` in order.
-The test account and bookings are created only by the worktree runner.
-The hosted schema, Supabase CLI configuration and production seed are unchanged.
-Use synthetic data only.
-
-## Finish and archive
-
-Run Check and Build, commit changes you want to keep and archive the thread.
-Settling stops Dev and keeps the database. T3 has no direct Archive action
-hook, so the setup script starts a background process that checks the T3 CLI
-every 30 seconds. It waits for an explicit archive and for other active
-threads using the same checkout to finish. It writes a PostgreSQL custom
-dump, reads it back with `pg_restore`, then removes the worktree's containers,
-network and volume. The watcher checks ownership again before removing data.
-A failed backup leaves the volume intact and the watcher retries. Other
-worktrees stay online.
-
-Dumps live outside the checkout, in the Git common directory under
-`booking-local/archives/`. Treat them as private. They include local auth
-data and are retained until you delete them. To list them:
+Use **Archive DB** before deleting a worktree outside T3. After cleanup,
+Dev starts with fresh samples. Backups include local sign-in data. Keep them
+private and delete them when no longer needed.
 
 ```sh
 ls "$(git rev-parse --path-format=absolute --git-common-dir)/booking-local/archives"
 ```
 
-**Archive DB** is also available for immediate cleanup, manual worktrees,
-or before deleting a worktree outside T3. If you restart your Mac, rerun
-Setup or Dev in T3 to reattach the archive check. Starting again after
-cleanup creates a fresh seeded database. No dump is restored automatically.
+## Troubleshooting
+
+- **Port busy** — Pick a free port with `WORKTREE_PORT=18234 node scripts/worktree.mjs dev`.
+- **Setup or cleanup in progress** — Retry after the running action finishes.
+- **After reboot** — Run Setup or Dev in T3 to restart the archive watcher.
+- **UI only** — Use `node scripts/worktree.mjs dev --offline` after installation. Sign-in is disabled.
+
+## Code map
+
+- [Pages](spa/src/pages/), [API routes](spa/src/pages/api/) and [booking logic](spa/src/utils/lib/)
+- [Database notes](supabase/README.md), [migrations](supabase/migrations/) and [SQL tests](supabase/tests/database/)
+- [Worktree runner](scripts/worktree.mjs), [Docker services](scripts/local-db/) and [seed data](spa/scripts/seed-worktree.ts)
+
+**Use synthetic data only.** The runner generates local credentials and rejects
+Next.js environment files in `spa/`. Raw npm commands bypass these safeguards.
+Keep production data and secrets out of worktrees.
