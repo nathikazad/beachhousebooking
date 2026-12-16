@@ -1,3 +1,4 @@
+import { LOSS_KINDS, LOSS_TITLES, type LossSummary } from "./outcomes";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
 import { assertCurrentStaff } from "./reads";
@@ -25,11 +26,13 @@ type Summary = Pick<CrmRows["crm_events"], "id" | "stage" | "owner_staff_id"> & 
   contacts: { person: { full_name: string } }[];
   functions: FunctionSummary[];
 };
-type TimelineRecord = Summary & Pick<CrmRows["crm_events"], "estimate_paise"> & VisitCounts;
-export type TimelineEvent = Summary & EventIndicators;
+type TimelineRecord = Summary & Pick<CrmRows["crm_events"], "estimate_paise"> & VisitCounts & {
+  losses?: LossSummary[];
+};
+export type TimelineEvent = Summary & EventIndicators & { lossReason?: string };
 
 // Page by immutable identity. Dates and primary contacts can change while scrolling.
-// Don't fetch phone numbers, notes, history or budget for the timeline.
+// Only embed the latest loss label. Keep private notes and quote terms off the list.
 export async function listTimeline(client: SupabaseClient, staffId: string, signal?: AbortSignal): Promise<TimelineEvent[]> {
   const rows: TimelineEvent[] = [];
   for (;;) {
@@ -37,9 +40,13 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
     let query = selectVisitCounts(client, `
       id, stage, estimate_paise, owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
       contacts:crm_event_contacts(person:crm_people(full_name)),
-      functions:crm_functions(position,name,event_date,start_time)
+      functions:crm_functions(position,name,event_date,start_time),
+      losses:crm_event_history(kind,reason:details->>reason)
     `)
       .eq("contacts.is_primary", true)
+      .in("losses.kind", LOSS_KINDS)
+      .order("details->revision", { referencedTable: "losses", ascending: false })
+      .limit(1, { referencedTable: "losses" })
       .order("event_date", { referencedTable: "functions", nullsFirst: false })
       .order("position", { referencedTable: "functions" })
       .order("id")
@@ -49,10 +56,12 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
     const { data, error } = await query.returns<TimelineRecord[]>();
     if (error) throw error;
     if (!data.length) break;
-    for (const { estimate_paise, crm_visits, plans, ...event } of data) {
+    for (const { estimate_paise, crm_visits, plans, losses, ...event } of data) {
       if (!event.owner || !event.contacts[0]?.person || !event.functions.length)
         throw new Error("Incomplete event");
+      const loss = event.stage === "lost" ? losses?.[0] : undefined;
       rows.push({
+        lossReason: loss?.kind === "no_response" ? LOSS_TITLES.no_response : loss?.reason ?? undefined,
         ...event,
         ...unknownIndicators,
         estimatePaise: effectiveEstimate({ estimate_paise }),

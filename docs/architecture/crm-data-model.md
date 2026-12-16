@@ -98,7 +98,6 @@ are known, without supplying a default time.
 | Later feature | Dictionary |
 |---|---|
 | Visit appointments | Store plans separately. Link each appointment to at most one completed visit. Open appointments and reminders never count as completed visits. |
-| Decisions | outcomes appends event, relevant quote version, decision, reason, note, staff and timestamp. Keep previous decisions through reopening. |
 | Paper intake | source_photos links reviewed front and back private object keys to an event with upload attribution. Restrict storage and metadata to approved staff. No processing here. |
 | WhatsApp | Mock only. Future authorized messages carry conversation, provider ID, direction, instant and verified person ID where known. Flag shared numbers without attribution. Only verified outbound messages advance last contacted. Missing access differs from empty history. |
 | Handoff | booking_references links event to verified Booking bigint ID, status snapshot, staff and verification time. booking_coverage pairs the reference with one or more stable function IDs, using same-event composite keys. |
@@ -358,7 +357,8 @@ presenter and its tests alongside new writers. Unknown fields stay private.
 | visit_scheduled, visit_rescheduled | appointment_id, scheduled_at, previous_scheduled_at, note |
 | visits_closed | appointment_ids, stage |
 | visit_logged, visit_completed | visit_id, number, visited_at, note |
-| quote_sent, quote_declined | quote_id, amount_paise, terms as display text, reason, note |
+| quote_sent | quote_id, amount_paise, terms as display text |
+| quote_declined, inquiry_declined, no_response | quote_id, amount_paise, gst, reason and note |
 | stage_changed | stage, reason, note |
 | progress_note | body, request_id for standalone submissions |
 
@@ -434,3 +434,23 @@ its own ID as `details.quote_id`, `previous_stage`, `stage`, `revision`,
 `amount_paise`, display `terms` and the structured `snapshot`. Its timestamp
 is when staff recorded the send. Later outcomes should use the latest
 sent revision for that event, even if staff have since edited the estimate.
+
+## Record a loss
+
+Only **Mark as lost** submits to `POST /api/crm/outcomes`. The staff transaction
+in [markEventLost](../../spa/src/utils/lib/crm/outcomes.server.ts) locks the event
+and checks the expected revision. It verifies the displayed quote ID against
+the latest sent revision and takes the amount and GST from that offer.
+A New inquiry has null quote ID, amount and GST even with a working estimate.
+
+The immutable history entry is also the receipt for this event, staff member
+and request UUID. A matching retry returns the original decision. A changed
+retry fails. The entry, stage, revision and retirement of outstanding work
+commit together. Existing contacts, offers and completed work stay in place.
+
+For reopening a Lost event, read the latest of `quote_declined`,
+`inquiry_declined` and `no_response` under the event lock by descending
+numeric `details.revision`. Use `previous_stage` for all three. No response can
+occur before or after a quote and has a null reason. The loss preserves
+`owner_staff_id`. Verify the selected owner is active and install new work
+when reopening. Retain all prior decisions and their original quote references.
