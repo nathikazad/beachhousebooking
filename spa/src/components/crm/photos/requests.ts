@@ -35,18 +35,10 @@ export async function requestPhotos(
     if (result.status === 400) {
       const failure = await result.json();
       if (failure?.path === "image") {
-        throw new PhotoError(
-          "This image couldn’t be read. Choose another photo.",
-        );
+        throw new PhotoError("This image couldn’t be read. Choose another photo.");
       }
-      if (
-        method === "PUT" &&
-        failure?.kind === "invalid" &&
-        failure.path === "photos.draft"
-      ) {
-        throw new DraftRejected(
-          "This draft is no longer available. Retry to upload your photos again.",
-        );
+      if (method === "PUT" && failure?.kind === "invalid" && failure.path === "photos.draft") {
+        throw new DraftRejected("This draft is no longer available. Retry to upload your photos again.");
       }
     }
     throw Error();

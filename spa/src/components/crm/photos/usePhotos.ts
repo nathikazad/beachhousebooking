@@ -6,12 +6,7 @@ import {
   type PhotoSelection,
   type Side,
 } from "../../../utils/lib/crm/photos";
-import {
-  DraftRejected,
-  PhotoError,
-  requestPhotos,
-  type PhotoSession,
-} from "./requests";
+import { DraftRejected, PhotoError, requestPhotos, type PhotoSession } from "./requests";
 
 type Page = {
   image: Blob;
@@ -29,9 +24,7 @@ export function usePhotos(session: PhotoSession) {
   const [discardError, setDiscardError] = useState(false);
   const draft = useRef<Promise<string>>();
   const sequence = useRef(0);
-  const phase = useRef<"active" | "rejected" | "discarding" | "restarting">(
-    "active",
-  );
+  const phase = useRef<"active" | "rejected" | "discarding" | "restarting">("active");
   const [draftId, setDraftId] = useState<string>();
 
   // Camera encoding and requests can finish with callbacks from an older render.
@@ -68,12 +61,7 @@ export function usePhotos(session: PhotoSession) {
     try {
       const id = await start();
       if (!current()) return;
-      await requestPhotos(
-        session,
-        { draft: id, side, version: String(page.version) },
-        "PUT",
-        page.image,
-      );
+      await requestPhotos(session, { draft: id, side, version: String(page.version) }, "PUT", page.image);
       if (current()) {
         update({
           ...latest.current,
@@ -88,10 +76,7 @@ export function usePhotos(session: PhotoSession) {
         [side]: {
           ...page,
           state: "failed",
-          message:
-            error instanceof PhotoError
-              ? error.message
-              : "Upload failed. Your photo is still here.",
+          message: error instanceof PhotoError ? error.message : "Upload failed. Your photo is still here.",
         },
       });
     }
@@ -99,13 +84,10 @@ export function usePhotos(session: PhotoSession) {
 
   function choose(side: Side, image: Blob) {
     if (phase.current === "discarding") return;
-    if (!image.size || !imageTypes.includes(image.type))
-      return "Choose a JPEG, PNG or WebP photo.";
-    if (image.size > maxPhotoBytes)
-      return "Choose a photo up to 4 MB or use the camera.";
+    if (!image.size || !imageTypes.includes(image.type)) return "Choose a JPEG, PNG or WebP photo.";
+    if (image.size > maxPhotoBytes) return "Choose a photo up to 4 MB or use the camera.";
     const current = latest.current[side];
-    const previous =
-      current?.state === "ready" ? current.image : current?.previous;
+    const previous = current?.state === "ready" ? current.image : current?.previous;
     const page: Page = {
       image,
       version: ++sequence.current,

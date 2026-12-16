@@ -62,6 +62,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const session = useCrmSession();
   const { client, staff, recheck } = session;
   const [record, setRecord] = useState(initial);
+  const formCount = record.history.filter((entry) => entry.kind === "photos_attached").length;
   const alert = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const [section, setSection] = useState<Section>();
@@ -219,8 +220,8 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         event={record}
         actions={{ contact: edit("contact"), inquiry: edit("inquiry"), function: edit("function") }}
       />
-      {record.history.some((entry) => entry.kind === "photos_attached") && (
-        <OriginalPhotos eventId={record.id} session={session} />
+      {formCount > 0 && (
+        <OriginalPhotos key={formCount} eventId={record.id} session={session} />
       )}
       {section && (
         <SectionEditor

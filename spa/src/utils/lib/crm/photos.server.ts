@@ -1,19 +1,12 @@
 import sharp from "sharp";
 import type { QueryExecutor } from "../helper";
 import { CrmInputError, type SaveResult } from "./contracts";
-import {
-  maxPhotoBytes,
-  type PhotoSelection,
-  type SavedForm,
-  type Side,
-} from "./photos";
+import { maxPhotoBytes, type PhotoSelection, type SavedForm, type Side } from "./photos";
 
 // All queries run in staff transactions. Scope drafts to the verified creator
 // even on server connections which bypass RLS.
 export async function beginPhotos(db: QueryExecutor): Promise<string> {
-  await db.query(
-    "delete from crm_private.intake_forms where event_id is null and expires_at <= now()",
-  );
+  await db.query("delete from crm_private.intake_forms where event_id is null and expires_at <= now()");
   const result = await db.query(`
     insert into crm_private.intake_forms(staff_id)
     values (crm_private.require_active(public.crm_current_staff_id())) returning id`);
@@ -30,33 +23,20 @@ export async function lockDraft(db: QueryExecutor, id: string) {
 }
 
 export async function preparePage(bytes: Buffer) {
-  if (!bytes.length || bytes.length > maxPhotoBytes)
-    throw new CrmInputError("image");
+  if (!bytes.length || bytes.length > maxPhotoBytes) throw new CrmInputError("image");
   try {
     // Only decode supported raster formats. Keep the submitted bytes intact.
     const jpeg = bytes[0] === 255 && bytes[1] === 216;
-    const png = bytes
-      .subarray(0, 8)
-      .equals(Buffer.from("89504e470d0a1a0a", "hex"));
-    const webp =
-      bytes.toString("hex", 0, 4) === "52494646" &&
-      bytes.toString("hex", 8, 12) === "57454250";
+    const png = bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"));
+    const webp = bytes.toString("hex", 0, 4) === "52494646" && bytes.toString("hex", 8, 12) === "57454250";
     if (!jpeg && !png && !webp) throw Error();
     const image = sharp(bytes, {
       limitInputPixels: 50000000,
       failOn: "warning",
     });
     const meta = await image.metadata();
-    if (
-      (meta.pages ?? 1) > 1 ||
-      meta.format !== (jpeg ? "jpeg" : png ? "png" : "webp")
-    )
-      throw Error();
-    const thumbnail = await image
-      .rotate()
-      .resize(128, 160, { fit: "inside" })
-      .jpeg()
-      .toBuffer();
+    if ((meta.pages ?? 1) > 1 || meta.format !== (jpeg ? "jpeg" : png ? "png" : "webp")) throw Error();
+    const thumbnail = await image.rotate().resize(128, 160, { fit: "inside" }).jpeg().toBuffer();
     return { bytes, mime: "image/" + meta.format, thumbnail };
   } catch {
     throw new CrmInputError("image");
@@ -93,11 +73,7 @@ export async function discardPhotos(db: QueryExecutor, id: string) {
   );
 }
 
-export async function attachPhotos(
-  db: QueryExecutor,
-  photos: PhotoSelection | undefined,
-  saved: SaveResult,
-) {
+export async function attachPhotos(db: QueryExecutor, photos: PhotoSelection | undefined, saved: SaveResult) {
   // The inquiry save owns the parent event lock, revision and replay hash.
   if (!photos || saved.replayed) return;
   await lockDraft(db, photos.draft_id);
@@ -105,11 +81,7 @@ export async function attachPhotos(
     `update crm_private.intake_forms set event_id=$2, expires_at=null, attached_at=clock_timestamp()
      where id=$1 and (select jsonb_object_agg(side,version) from crm_private.source_photos where draft_id=$1)
        = $3::jsonb returning staff_id`,
-    [
-      photos.draft_id,
-      saved.event_id,
-      JSON.stringify({ front: photos.front, back: photos.back }),
-    ],
+    [photos.draft_id, saved.event_id, JSON.stringify({ front: photos.front, back: photos.back })],
   );
   if (!attached.rows.length) throw new CrmInputError("photos.draft");
   await db.query(
@@ -119,10 +91,7 @@ export async function attachPhotos(
   );
 }
 
-export async function listOriginals(
-  db: QueryExecutor,
-  eventId: string,
-): Promise<SavedForm[]> {
+export async function listOriginals(db: QueryExecutor, eventId: string): Promise<SavedForm[]> {
   const result = await db.query(
     `select f.id as draft_id, array_agg(p.side order by p.side desc) as sides
      from crm_private.intake_forms f join crm_private.source_photos p on p.draft_id=f.id

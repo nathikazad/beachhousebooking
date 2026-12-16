@@ -17,9 +17,7 @@ it("stops active and late camera grants while staff access is suspended", async 
   const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
   const getUserMedia = vi.fn().mockResolvedValue(stream);
   vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
-  const play = vi
-    .spyOn(HTMLMediaElement.prototype, "play")
-    .mockResolvedValue(undefined);
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   const camera = (visible: boolean) => (
     <ModalVisibility.Provider value={visible}>
       <Camera onPhoto={vi.fn()} />
@@ -30,9 +28,7 @@ it("stops active and late camera grants while staff access is suspended", async 
   view.rerender(camera(false));
   expect(stop).toHaveBeenCalledOnce();
   let grant!: () => void;
-  getUserMedia.mockImplementationOnce(
-    () => new Promise((resolve) => (grant = () => resolve(stream))),
-  );
+  getUserMedia.mockImplementationOnce(() => new Promise((resolve) => (grant = () => resolve(stream))));
   view.rerender(camera(true));
   view.rerender(camera(false));
   await act(async () => grant());

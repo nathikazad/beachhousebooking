@@ -1,23 +1,17 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  CrmInputError,
-  type CreateEvent,
-} from "../../../utils/lib/crm/contracts";
+import { CrmInputError } from "../../../utils/lib/crm/contracts";
 import {
   budgetPaise,
   mobile,
   newIntake,
-  toCreateEvent,
+  toInquiryCommand,
+  type InquiryCommand,
   validGuests,
   type IntakeDraft,
 } from "../../../utils/lib/crm/intake";
-import {
-  findPeopleByPhone,
-  listActiveStaff,
-  getCurrentStaff,
-} from "../../../utils/lib/crm/reads";
+import { listActiveStaff } from "../../../utils/lib/crm/reads";
 import {
   Button,
   BottomSheet,
@@ -35,7 +29,9 @@ import { ContactEditor } from "./ContactEditor";
 import { FunctionEditor } from "./FunctionEditor";
 import { FollowUpForm, type Staff } from "./FollowUpForm";
 import { EventReview, type Section } from "./Review";
-import { submitEvent } from "./save";
+import { MatchReview } from "../match/MatchReview";
+import type { Matches, MatchDecision } from "../../../utils/lib/crm/matching";
+import { submitEvent, lookupMatches } from "./save";
 import s from "./intake.module.css";
 
 const steps = ["contact", "function", "budget", "review", "follow"] as const;
@@ -57,7 +53,7 @@ const nextLabels = {
 
 type Submission =
   | { kind: "editing" }
-  | { kind: "uncertain"; command: CreateEvent }
+  | { kind: "uncertain"; command: InquiryCommand }
   | { kind: "conflict"; id: string }
   | { kind: "saved"; id: string };
 
@@ -94,9 +90,7 @@ export function Intake({
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
   const photos = usePhotos({ staff, client, recheck });
   const cameraBack = useRef<() => void>(null);
-  const [camera, setCamera] = useState<"initial" | "review" | null>(
-    scan ? "initial" : null,
-  );
+  const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
   const [step, setStep] = useState<Step>("contact");
   const [beforeEdit, setBeforeEdit] = useState<IntakeDraft>();
   const [team, setTeam] = useState<Staff[]>([staff]);
@@ -105,11 +99,13 @@ export function Intake({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [discard, setDiscard] = useState(false);
-  const [match, setMatch] = useState<string>();
-  const [confirmed, setConfirmed] = useState<string>();
+  const [review, setReview] = useState<Matches>();
+  const [confirmed, setConfirmed] = useState<{ matches: Matches; decision: MatchDecision }>();
+  const [correction, setCorrection] = useState<string>();
+  const phone = useRef<HTMLInputElement>(null);
+  const updating = confirmed?.decision.event.kind === "update";
   const [submission, setSubmission] = useState<Submission>({ kind: "editing" });
-  const retry =
-    submission.kind === "uncertain" ? submission.command : undefined;
+  const retry = submission.kind === "uncertain" ? submission.command : undefined;
   const conflict = submission.kind === "conflict" ? submission.id : undefined;
   const saved = submission.kind === "saved" ? submission.id : undefined;
   // The footer under the rep's finger changes from Continue to Save.
@@ -153,28 +149,26 @@ export function Intake({
     };
   }, [client, staff.id, refresh, recheck, listVersion]);
   useEffect(() => {
-    title.current?.focus({ preventScroll: true });
+    if (correction) phone.current?.focus({ preventScroll: true });
+    else title.current?.focus({ preventScroll: true });
     if (layout.current) layout.current.scrollTop = 0;
-  }, [step, camera]);
+  }, [step, review, correction, camera]);
 
   const index = steps.indexOf(step);
   let action = beforeEdit ? "Done" : nextLabels[step];
   if (retry) action = "Retry save";
   if (saved) action = "Open Events";
   if (pending) action = step === "follow" ? "Saving…" : "Checking…";
-  const primary = draft.contacts.find((c) => c.is_primary)!;
+  const editing =
+    draft.contacts.find((c) => c.key === correction) ?? draft.contacts.find((c) => c.is_primary)!;
   const fn = draft.functions[0];
   const locked = pending || photos.discarding || submission.kind !== "editing";
   const assigned = [
-    draft.owner_staff_id,
+    ...(updating ? [] : [draft.owner_staff_id]),
     ...draft.follow_ups.map((f) => f.assignee_staff_id),
   ].every((id) => team.some((rep) => rep.id === id));
   const valid = {
-    contact: !!(
-      primary.full_name.trim() &&
-      mobile(primary.phone) &&
-      draft.received_on
-    ),
+    contact: !!(editing.full_name.trim() && mobile(editing.phone) && draft.received_on),
     function: !!fn.name.trim() && validGuests(fn.guest_count),
     budget: !budgetError(draft.budget),
     review: true,
@@ -190,6 +184,9 @@ export function Intake({
 
   function go(next: Step) {
     if (next === "follow") setSaveReady(false);
+    else setConfirmed(undefined);
+    setReview(undefined);
+    setCorrection(undefined);
     setStep(next);
     setError("");
   }
@@ -198,11 +195,9 @@ export function Intake({
     go(section);
   }
   function back() {
-    if (locked) return;
-    if (camera) {
-      cameraBack.current?.();
-      return;
-    }
+    if (locked || busy.current) return;
+    if (camera) return cameraBack.current?.();
+    if (review) return go("review");
     if (beforeEdit) {
       setDraft(beforeEdit);
       setBeforeEdit(undefined);
@@ -231,39 +226,24 @@ export function Intake({
     };
   });
 
-  async function advance(acknowledged?: string) {
+  async function advance() {
     if (busy.current || !valid[step] || conflict) return;
     busy.current = true;
     setPending(true);
     setError("");
     try {
       if (saved) return await onSaved(saved);
-      if (!retry && (step === "contact" || step === "follow")) {
-        const phone = mobile(primary.phone)!;
-        const identity = JSON.stringify([
-          primary.key,
-          primary.full_name.trim(),
-          phone,
-        ]);
-        if (identity !== acknowledged && identity !== confirmed) {
-          const people = await findPeopleByPhone(client, phone);
-          if (!active.current) return;
-          // Revoked staff can receive an empty result under row-level security.
-          if (
-            !people.length &&
-            (await getCurrentStaff(client))?.id !== staff.id
-          ) {
-            if (active.current) {
-              setError("Check your staff access before continuing.");
-              recheck();
-            }
-            return;
-          }
-          if (!active.current) return;
-          if (people.length) {
-            setMatch(identity);
-            return;
-          }
+      if (step === "review") {
+        const matches = await lookupMatches(client, staff, draft.contacts);
+        if (!active.current) return;
+        if (!matches) {
+          setError("Check your staff access before continuing.");
+          recheck();
+          return;
+        }
+        if (matches.people.length) {
+          setReview(matches);
+          return;
         }
       }
       if (step !== "follow") {
@@ -271,10 +251,7 @@ export function Intake({
         setBeforeEdit(undefined);
         return;
       }
-      const command = retry ?? {
-        ...toCreateEvent(draft),
-        photos: photos.selection,
-      };
+      const command = retry ?? { ...toInquiryCommand(draft, confirmed?.decision), photos: photos.selection };
       // The response can be lost after commit. Never re-check our own newly
       // created phone or change the command while the outcome is uncertain.
       setSubmission({ kind: "uncertain", command });
@@ -299,32 +276,35 @@ export function Intake({
         case "photos_unavailable":
           setSubmission({ kind: "editing" });
           photos.restart();
+          setError("The photo draft is no longer available. Check the uploads before saving again.");
+          break;
+        case "stale":
+          setSubmission({ kind: "editing" });
+          go("review");
           setError(
-            "The photo draft is no longer available. Check the uploads before saving again.",
+            "The matching contacts or events changed. Continue to check again. Your draft is still here.",
           );
           break;
         case "invalid":
           setSubmission({ kind: "editing" });
           setRefresh((n) => n + 1);
           setError(
-            "Check the event details, owner and follow-up assignments, then try again.",
+            updating
+              ? "Check the event details and follow-up assignments, then try again."
+              : "Check the event details, owner and follow-up assignments, then try again.",
           );
           break;
         case "uncertain":
-          setError(
-            "Couldn’t confirm the save. Retry to check this same event.",
-          );
+          setError("Couldn’t confirm the save. Retry to check this same event.");
       }
     } catch (cause) {
       if (cause instanceof CrmInputError) {
-        setError(
-          "Check the contact, function and reminder details before saving.",
-        );
+        setError("Check the contact, function and reminder details before saving.");
         return;
       }
       setError(
-        step === "contact"
-          ? "Couldn’t check this number. Check your connection and try again."
+        step === "review"
+          ? "Couldn’t check these numbers. Your draft is still here. Select Continue to try again."
           : "Couldn’t confirm the save. Check your connection and try again.",
       );
     } finally {
@@ -344,12 +324,31 @@ export function Intake({
     );
   }
 
+  if (review)
+    return (
+      <MatchReview
+        matches={review}
+        contacts={draft.contacts}
+        functions={draft.functions}
+        budget={draft.budget}
+        onBack={back}
+        onCorrect={(key) => {
+          edit("contact");
+          setCorrection(key);
+        }}
+        onContinue={(decision) => {
+          setConfirmed({ matches: review, decision });
+          go("follow");
+        }}
+      />
+    );
+
   return (
     <MobileLayout
       ref={layout}
       header={
         <Header
-          title={titles[step]}
+          title={correction ? "Check phone number" : titles[step]}
           titleRef={title}
           onBack={locked ? undefined : back}
         />
@@ -359,16 +358,11 @@ export function Intake({
           {conflict ? (
             <>
               <p className={s.notice} role="alert">
-                An earlier version was saved. Your latest changes are still here
-                and haven’t been applied.
+                An earlier version was saved. Your latest changes are still here and haven’t been applied.
               </p>
               <Button
                 onClick={() => {
-                  if (
-                    window.confirm(
-                      "Leave your unsaved changes and open the saved version?",
-                    )
-                  )
+                  if (window.confirm("Leave your unsaved changes and open the saved version?"))
                     onOpen(conflict);
                 }}
               >
@@ -382,12 +376,7 @@ export function Intake({
                   {saved ? "Event saved. Open Events to view it." : error}
                 </p>
               )}
-              <Button
-                type="submit"
-                form="intake"
-                disabled={!valid[step]}
-                pending={pending}
-              >
+              <Button type="submit" form="intake" disabled={!valid[step]} pending={pending}>
                 {action}
               </Button>
             </>
@@ -406,29 +395,20 @@ export function Intake({
         <fieldset disabled={locked} className={s.stack}>
           <PhotoStatus draft={photos} onReview={() => setCamera("review")} />
           {step === "contact" && !photos.present.length && (
-            <TextAction onClick={() => setCamera("review")}>
-              Scan a paper form
-            </TextAction>
+            <TextAction onClick={() => setCamera("review")}>Scan a paper form</TextAction>
           )}
           {step === "contact" && (
-            <ContactEditor value={draft} onChange={setDraft} />
+            <ContactEditor contact={editing} phoneRef={phone} value={draft} onChange={setDraft} />
           )}
           {step === "function" && (
             <FunctionEditor
               value={fn}
-              onChange={(next) =>
-                setDraft({
-                  ...draft,
-                  functions: [next, ...draft.functions.slice(1)],
-                })
-              }
+              onChange={(next) => setDraft({ ...draft, functions: [next, ...draft.functions.slice(1)] })}
             />
           )}
           {step === "budget" && (
             <>
-              <FormHint>
-                Leave the budget blank if you haven’t discussed pricing yet.
-              </FormHint>
+              <FormHint>Leave the budget blank if you haven’t discussed pricing yet.</FormHint>
               <TextField
                 label="Customer budget (₹)"
                 placeholder="Unknown"
@@ -450,13 +430,8 @@ export function Intake({
             <>
               {teamError && (
                 <>
-                  <p role="alert">
-                    Couldn’t load the team. Check your assignment before saving.
-                  </p>
-                  <Button
-                    tone="secondary"
-                    onClick={() => setRefresh((n) => n + 1)}
-                  >
+                  <p role="alert">Couldn’t load the team. Check your assignment before saving.</p>
+                  <Button tone="secondary" onClick={() => setRefresh((n) => n + 1)}>
                     Reload team
                   </Button>
                 </>
@@ -467,6 +442,7 @@ export function Intake({
                 </p>
               )}
               <FollowUpForm
+                confirmed={confirmed}
                 value={draft}
                 onChange={setDraft}
                 staff={staff}
@@ -483,62 +459,22 @@ export function Intake({
         pending={photos.discarding}
         onDismiss={() => setDiscard(false)}
       >
-        {photos.present.length > 0 && (
-          <p>Your uploaded photos will also be discarded.</p>
-        )}
+        {photos.present.length > 0 && <p>Your uploaded photos will also be discarded.</p>}
         {photos.discardError && (
-          <p role="alert">
-            Couldn’t confirm deletion. Check your connection and retry.
-          </p>
+          <p role="alert">Couldn’t confirm deletion. Check your connection and retry.</p>
         )}
         <p>Your entries haven’t been saved.</p>
-        <Button
-          tone="secondary"
-          disabled={photos.discarding}
-          onClick={() => setDiscard(false)}
-        >
+        <Button tone="secondary" disabled={photos.discarding} onClick={() => setDiscard(false)}>
           Keep editing
         </Button>
         <Button
           tone="danger"
           pending={photos.discarding}
           onClick={async () => {
-            if (
-              !photos.present.length ||
-              ((await photos.discard()) && active.current)
-            )
-              onCancel();
+            if (!photos.present.length || ((await photos.discard()) && active.current)) onCancel();
           }}
         >
           Discard event
-        </Button>
-      </BottomSheet>
-      <BottomSheet
-        open={!!match}
-        title="Check this mobile number"
-        onDismiss={() => setMatch(undefined)}
-      >
-        <p>
-          {mobile(primary.phone)} is already on file. Only continue if{" "}
-          {primary.full_name} is a different person sharing this number.
-        </p>
-        <Button
-          onClick={() => {
-            setMatch(undefined);
-            go("contact");
-          }}
-        >
-          Check contact
-        </Button>
-        <Button
-          tone="secondary"
-          onClick={() => {
-            setConfirmed(match);
-            setMatch(undefined);
-            void advance(match);
-          }}
-        >
-          Create a separate person
         </Button>
       </BottomSheet>
     </MobileLayout>
