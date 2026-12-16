@@ -9,7 +9,8 @@ import s from "./work.module.css";
 type Props = {
   event: EventRecord;
   team: Staff[];
-  staffId?: string;
+  staffId: string;
+  showCallLink: boolean;
   draft: Draft;
   onDraft: (draft: Draft) => void;
   disabled: boolean;
@@ -19,7 +20,7 @@ export function ReopenFields({
   owner,
   onOwner,
   ...props
-}: Props & { owner: string; onOwner: (owner: string) => void }) {
+}: Omit<Props, "showCallLink"> & { owner: string; onOwner: (owner: string) => void }) {
   const label = repLabels(props.team);
   return (
     <>
@@ -39,12 +40,20 @@ export function ReopenFields({
           </option>
         ))}
       </SelectField>
-      <FollowUpFields {...props} />
+      <FollowUpFields {...props} showCallLink={false} />
     </>
   );
 }
 
-export function FollowUpFields({ event, team, staffId, draft, onDraft: setDraft, disabled }: Props) {
+export function FollowUpFields({
+  event,
+  team,
+  staffId,
+  showCallLink,
+  draft,
+  onDraft: setDraft,
+  disabled,
+}: Props) {
   const dateField = useRef<HTMLInputElement>(null);
   const today = india(new Date());
   const dates = [today.format("YYYY-MM-DD"), today.clone().add(1, "day").format("YYYY-MM-DD")];
@@ -74,7 +83,7 @@ export function FollowUpFields({ event, team, staffId, draft, onDraft: setDraft,
           </option>
         ))}
       </SelectField>
-      {staffId && recipient && (
+      {showCallLink && recipient && (
         <a className={s.link} href={"tel:" + recipient.person.phone_e164}>
           Call {recipient.person.full_name} · {recipient.person.phone_e164}
         </a>
@@ -85,6 +94,11 @@ export function FollowUpFields({ event, team, staffId, draft, onDraft: setDraft,
         value={draft.assignee_staff_id}
         onChange={(e) => setDraft({ ...draft, assignee_staff_id: e.target.value })}
       >
+        {!draft.assignee_staff_id && (
+          <option value="" disabled>
+            Choose an assignee
+          </option>
+        )}
         {team.map((member) => (
           <option key={member.id} value={member.id}>
             {repLabel(member.id)}

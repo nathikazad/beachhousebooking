@@ -72,18 +72,8 @@ const sent = {
     revision: 9,
   },
 };
-const before = {
-  revision: 10,
-  previous_stage: "new_inquiry",
-  quote_id: null,
-  amount_paise: null,
-};
-const quoted = {
-  ...before,
-  previous_stage: "quote_sent",
-  quote_id,
-  amount_paise: 0,
-};
+const before = { revision: 10, previous_stage: "new_inquiry", quote_id: null, amount_paise: null };
+const quoted = { ...before, previous_stage: "quote_sent", quote_id, amount_paise: 0 };
 it("uses the actual prior stage including no response before or after sending a zero offer", () => {
   for (const kind of ["inquiry_declined", "no_response"])
     expect(restoredStage({ kind, details: before })).toBe("new_inquiry");

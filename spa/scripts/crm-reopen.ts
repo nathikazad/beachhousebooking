@@ -28,13 +28,7 @@ export async function testReopen(
   const owner = a.staff.id;
   const rep = b.staff.id;
   const create = async (estimate_paise: number) =>
-    (
-      await createEvent(a.token, {
-        ...input,
-        request_id: randomUUID(),
-        estimate_paise,
-      })
-    ).event_id;
+    (await createEvent(a.token, { ...input, request_id: randomUUID(), estimate_paise })).event_id;
   const other = await getEvent(a.client, await create(0));
   assert(other);
   for (const quoted of [true, false]) {
@@ -61,11 +55,7 @@ export async function testReopen(
     });
     let quote_id: string | null = null;
     if (quoted) {
-      const preview = {
-        mode: "preview",
-        eventId: event_id,
-        revision: (await read()).revision,
-      };
+      const preview = { mode: "preview", eventId: event_id, revision: (await read()).revision };
       const offer = await recordSentQuote(a.token, preview);
       assert(offer.kind === "preview");
       const saved = await recordSentQuote(a.token, {
@@ -130,9 +120,7 @@ export async function testReopen(
       item,
     };
     const reopen = (patch: object = {}) => reopenInquiry(b.token, { ...command, ...patch });
-    await assert.rejects(reopenInquiry(outsider.token, command), {
-      code: "42501",
-    });
+    await assert.rejects(reopenInquiry(outsider.token, command), { code: "42501" });
     await assert.rejects(reopen({ loss_id: randomUUID() }), { code: "CR003" });
     const {
       data: { user },
@@ -145,13 +133,9 @@ export async function testReopen(
       )
     ).rows;
     try {
-      await assert.rejects(reopen({ owner_staff_id: inactive }), {
-        code: "CR004",
-      });
+      await assert.rejects(reopen({ owner_staff_id: inactive }), { code: "CR004" });
       await assert.rejects(reopen({ item: { ...item, assignee_staff_id: inactive } }), { code: "CR004" });
-      await assert.rejects(reopenInquiry(outsider.token, command), {
-        code: "42501",
-      });
+      await assert.rejects(reopenInquiry(outsider.token, command), { code: "42501" });
     } finally {
       await db.query("delete from crm_staff where id=$1", [inactive]);
     }
@@ -184,9 +168,7 @@ export async function testReopen(
     ]);
     assert.equal(results[0].id, results[1].id);
     assert.notEqual(results[0].replayed, results[1].replayed);
-    await assert.rejects(reopen({ item: { ...item, note: "Changed" } }), {
-      code: "CR002",
-    });
+    await assert.rejects(reopen({ item: { ...item, note: "Changed" } }), { code: "CR002" });
     const active = await read();
     const stage = quoted ? "quote_sent" : "new_inquiry";
     assert.equal(active.stage, stage);
@@ -270,11 +252,7 @@ export async function testReopen(
     assert.equal((await matches("9876543210", rep, "lost"))[0]?.lossReason, "No response");
     assert.equal((await reopen()).replayed, true);
     assert.deepEqual(await read(), latest);
-    const next = {
-      ...command,
-      revision: latest.revision,
-      request_id: randomUUID(),
-    };
+    const next = { ...command, revision: latest.revision, request_id: randomUUID() };
     await assert.rejects(reopenInquiry(a.token, next), { code: "CR003" });
     const race = await Promise.allSettled(
       [a, b].map(({ token }) => reopenInquiry(token, { ...next, loss_id: again.id })),

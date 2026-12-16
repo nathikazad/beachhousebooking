@@ -7,12 +7,7 @@ vi.mock("./reopen.server", () => ({ reopenInquiry: vi.fn() }));
 const body = { event_id: crypto.randomUUID(), revision: 7 };
 async function call(authorization?: string, method = "POST") {
   const req = { method, headers: { authorization }, body };
-  const res = {
-    setHeader: vi.fn(),
-    status: vi.fn().mockReturnThis(),
-    end: vi.fn(),
-    json: vi.fn(),
-  };
+  const res = { setHeader: vi.fn(), status: vi.fn().mockReturnThis(), end: vi.fn(), json: vi.fn() };
   await reopen(req as NextApiRequest, res as unknown as NextApiResponse);
   expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "private, no-store");
   return res;
@@ -22,14 +17,8 @@ it("requires an authenticated POST for reopening", async () => {
   expect((await call(undefined, "GET")).status).toHaveBeenCalledWith(405);
   expect((await call("Basic test")).status).toHaveBeenCalledWith(401);
   expect(reopenInquiry).not.toHaveBeenCalled();
-  vi.mocked(reopenInquiry).mockResolvedValueOnce({
-    id: "entry",
-    replayed: false,
-  });
-  expect((await call("Bearer fixture")).json).toHaveBeenCalledWith({
-    id: "entry",
-    replayed: false,
-  });
+  vi.mocked(reopenInquiry).mockResolvedValueOnce({ id: "entry", replayed: false });
+  expect((await call("Bearer fixture")).json).toHaveBeenCalledWith({ id: "entry", replayed: false });
   expect(reopenInquiry).toHaveBeenCalledWith("fixture", body);
 });
 it.each([

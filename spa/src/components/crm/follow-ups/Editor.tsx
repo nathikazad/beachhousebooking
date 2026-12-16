@@ -227,6 +227,7 @@ function Form({
         event={event}
         team={team}
         staffId={session.staff.id}
+        showCallLink
         draft={draft}
         onDraft={setDraft}
         disabled={frozen}

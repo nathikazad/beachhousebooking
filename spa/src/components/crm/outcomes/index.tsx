@@ -1,4 +1,4 @@
-import {submitDecision,type Attempt} from "./submit";
+import { submitDecision, type Attempt, type DecisionChange } from "./submit";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import moment from "moment-timezone";
 import { FiChevronRight } from "react-icons/fi";
@@ -71,7 +71,7 @@ type Props = {
   event: Pick<EventRecord, "id" | "revision" | "stage" | "contacts" | "sentPrice">;
   onDismiss: () => void;
   onPending: (value: boolean) => void;
-  onChanged: (saved: boolean) => void;
+  onChanged: (change: DecisionChange) => void;
 };
 
 export function QuoteOutcomeSheet({ event: latest, onDismiss, onPending, onChanged }: Props) {
@@ -127,7 +127,7 @@ export function QuoteOutcomeSheet({ event: latest, onDismiss, onPending, onChang
   const locked = pending || !!retry || stale;
   function close() {
     if (active.current) return;
-    if (retry || stale) onChanged(false);
+    if (retry || stale) onChanged("refresh");
     else onDismiss();
   }
   async function save(click: React.MouseEvent<HTMLButtonElement>) {
@@ -148,12 +148,12 @@ export function QuoteOutcomeSheet({ event: latest, onDismiss, onPending, onChang
     onPending(true);
     setPending(true);
     setError(undefined);
-    const result = await submitDecision(session, command, attempt);
+    const result = await submitDecision(session, { endpoint: "/api/crm/outcomes", command }, attempt);
     if (active.current !== attempt) return;
     active.current = undefined;
     onPending(false);
     setPending(false);
-    if (result === "saved") return onChanged(true);
+    if (result === "saved" || result === "replayed") return onChanged(result);
     if (result === "denied") void session.recheck();
     if (result === "uncertain") setRetry(command);
     setError(result);
@@ -170,7 +170,7 @@ export function QuoteOutcomeSheet({ event: latest, onDismiss, onPending, onChang
           <p role="alert">
             {stale ? errors.stale : "Couldn’t find the sent quote. Reload before recording an outcome."}
           </p>
-          <Button onClick={() => onChanged(false)}>Reload event</Button>
+          <Button onClick={() => onChanged("refresh")}>Reload event</Button>
         </>
       ) : !decision ? (
         <>

@@ -38,14 +38,7 @@ export async function verifyBookingLinks(
       end = day + "T14:30:00Z";
     const entry = {
       bookingType: "Event",
-      events: [
-        {
-          eventName: "Celebration",
-          startDateTime: start,
-          endDateTime: end,
-          properties: [property],
-        },
-      ],
+      events: [{ eventName: "Celebration", startDateTime: start, endDateTime: end, properties: [property] }],
     };
     const {
       rows: [row],
@@ -65,29 +58,13 @@ export async function verifyBookingLinks(
     {
       name: "Reception",
       event_date: "2027-02-12",
-      choices: {
-        ...functionChoices(),
-        venues: ["Blue House" as const],
-        stay_requested: "yes" as const,
-      },
-      stays: [
-        {
-          property: "Glass House",
-          guest_count: 14,
-          notes: "Private family arrangement",
-        },
-      ],
+      choices: { ...functionChoices(), venues: ["Blue House" as const], stay_requested: "yes" as const },
+      stays: [{ property: "Glass House", guest_count: 14, notes: "Private family arrangement" }],
     },
     { name: "Wedding", event_date: "2027-02-14" },
   ];
   const make = async () =>
-    (
-      await createEvent(a.token, {
-        ...input,
-        functions,
-        request_id: randomUUID(),
-      })
-    ).event_id;
+    (await createEvent(a.token, { ...input, functions, request_id: randomUUID() })).event_id;
   try {
     const reception = await reservation("2027-02-12", "preconfirmed", "bluehouse");
     const wedding = await reservation("2027-02-14", "confirmed", "glasshouse");
@@ -108,11 +85,7 @@ export async function verifyBookingLinks(
       functions: [fn],
     });
     const list = async (revision: number) => {
-      const data = await bookingLinks(a.token, {
-        action: "list",
-        event_id: id,
-        revision,
-      });
+      const data = await bookingLinks(a.token, { action: "list", event_id: id, revision });
       assert("links" in data);
       return data;
     };
@@ -120,22 +93,11 @@ export async function verifyBookingLinks(
       const command = preview(booking, fn, revision);
       const result = await bookingLinks(token, command);
       assert("proof" in result && !("paid" in result.booking));
-      return {
-        ...command,
-        action: "link",
-        proof: result.proof,
-        request_id: randomUUID(),
-      };
+      return { ...command, action: "link", proof: result.proof, request_id: randomUUID() };
     };
-    await assert.rejects(bookingLinks(outsider.token, preview(reception, r)), {
-      code: "42501",
-    });
-    await assert.rejects(bookingLinks(a.token, preview(wedding, r)), {
-      kind: "schedule",
-    });
-    await assert.rejects(bookingLinks(a.token, preview(other, r)), {
-      kind: "ineligible",
-    });
+    await assert.rejects(bookingLinks(outsider.token, preview(reception, r)), { code: "42501" });
+    await assert.rejects(bookingLinks(a.token, preview(wedding, r)), { kind: "schedule" });
+    await assert.rejects(bookingLinks(a.token, preview(other, r)), { kind: "ineligible" });
     await assert.rejects(bookingLinks(a.token, preview("9223372036854775807", r)), { kind: "missing" });
     const secondId = await make();
     const second = await getEvent(b.client, secondId);
@@ -154,9 +116,7 @@ export async function verifyBookingLinks(
     assert.notEqual(rotated.token, a.token);
     await assert.rejects(bookingLinks(b.token, command), { kind: "changed" });
     await assert.rejects(bookingLinks(a.token, { ...command, proof: "0".repeat(64) }), { kind: "changed" });
-    await assert.rejects(bookingLinks(outsider.token, command), {
-      code: "42501",
-    });
+    await assert.rejects(bookingLinks(outsider.token, command), { code: "42501" });
     const saved = await Promise.all([
       bookingLinks(rotated.token, command),
       bookingLinks(rotated.token, command),
@@ -164,10 +124,7 @@ export async function verifyBookingLinks(
     assert.equal(saved.filter((x) => "replayed" in x && x.replayed).length, 1);
     await assert.rejects(bookingLinks(a.token, { ...command, functions: [w] }), { kind: "stale" });
     await assert.rejects(
-      bookingLinks(a.token, {
-        ...preview(reception, second.functions[0].id),
-        event_id: secondId,
-      }),
+      bookingLinks(a.token, { ...preview(reception, second.functions[0].id), event_id: secondId }),
       { kind: "duplicate" },
     );
     const partial = await read();
@@ -203,12 +160,7 @@ export async function verifyBookingLinks(
     );
     assert.deepEqual((await list(2)).covered, [r]);
     await assert.rejects(
-      changeFunction(a.token, {
-        eventId: id,
-        revision: 2,
-        action: "delete",
-        functionId: r,
-      }),
+      changeFunction(a.token, { eventId: id, revision: 2, action: "delete", functionId: r }),
       { code: "23514" },
     );
     // The last unresolved function may be dropped. This must leave the
@@ -283,9 +235,7 @@ export async function verifyBookingLinks(
     await assert.rejects(bookingLinks(a.token, reopen), { kind: "changed" });
     await state(wedding, "confirmed");
     await state(reception, "cancelled");
-    await assert.rejects(bookingLinks(outsider.token, reopen), {
-      code: "42501",
-    });
+    await assert.rejects(bookingLinks(outsider.token, reopen), { code: "42501" });
     assert.deepEqual(review.covered, [w]);
     assert.deepEqual(
       review.links.map((l) => l.functions),
@@ -300,10 +250,7 @@ export async function verifyBookingLinks(
     );
     assert.equal((await read()).stage, "converted");
     await bookingLinks(a.token, reopen);
-    assert.deepEqual(await bookingLinks(a.token, reopen), {
-      revision: 4,
-      replayed: true,
-    });
+    assert.deepEqual(await bookingLinks(a.token, reopen), { revision: 4, replayed: true });
     const reopened = await read();
     assert.equal(reopened.stage, "new_inquiry");
     assert.equal(reopened.owner_staff_id, b.staff.id);
@@ -337,12 +284,7 @@ export async function verifyBookingLinks(
       const input = { ...preview(booking, fn, revision), event_id };
       const checked = await bookingLinks(a.token, input);
       assert("proof" in checked);
-      return {
-        ...input,
-        action: "link",
-        proof: checked.proof,
-        request_id: randomUUID(),
-      };
+      return { ...input, action: "link", proof: checked.proof, request_id: randomUUID() };
     };
     const hold = await reviewed(held, receptionId, 1);
     const loss = {
@@ -382,15 +324,8 @@ export async function verifyBookingLinks(
     assert.equal(lost.history.filter((row) => row.kind === "booking_linked").length, 1);
     assert.equal(lost.history.filter((row) => row.kind === "no_response").length, 1);
     assert(!lost.history.some((row) => row.kind === "stage_changed" || row.kind === "booking_released"));
-    assert.deepEqual(await bookingLinks(a.token, hold), {
-      revision: 2,
-      replayed: true,
-    });
-    const retained = await bookingLinks(a.token, {
-      action: "list",
-      event_id,
-      revision: 3,
-    });
+    assert.deepEqual(await bookingLinks(a.token, hold), { revision: 2, replayed: true });
+    const retained = await bookingLinks(a.token, { action: "list", event_id, revision: 3 });
     assert("links" in retained);
     assert.deepEqual(retained.covered, [receptionId]);
     assert.equal(retained.links.length, 1);
@@ -465,11 +400,7 @@ async function verifyRecovery(
 ) {
   assert(a.staff);
   async function make() {
-    const { event_id } = await createEvent(a.token, {
-      ...input,
-      functions,
-      request_id: randomUUID(),
-    });
+    const { event_id } = await createEvent(a.token, { ...input, functions, request_id: randomUUID() });
     const record = await getEvent(a.client, event_id);
     assert(record);
     return record;
@@ -478,30 +409,15 @@ async function verifyRecovery(
   const event_id = original.id;
   const [r, w] = original.functions.map((f) => f.id);
   async function list(revision: number) {
-    const data = await bookingLinks(a.token, {
-      event_id,
-      revision,
-      action: "list",
-    });
+    const data = await bookingLinks(a.token, { event_id, revision, action: "list" });
     assert("links" in data);
     return data;
   }
   async function prepare(booking_id: string, fn: string, revision: number, id = event_id, token = a.token) {
-    const command = {
-      action: "preview",
-      booking_id,
-      functions: [fn],
-      event_id: id,
-      revision,
-    };
+    const command = { action: "preview", booking_id, functions: [fn], event_id: id, revision };
     const result = await bookingLinks(token, command);
     assert("proof" in result);
-    return {
-      ...command,
-      action: "link",
-      proof: result.proof,
-      request_id: randomUUID(),
-    };
+    return { ...command, action: "link", proof: result.proof, request_id: randomUUID() };
   }
   const first = await reservation("2027-02-12", "preconfirmed", "bluehouse");
   const second = await reservation("2027-02-14", "confirmed", "glasshouse");
@@ -534,19 +450,14 @@ async function verifyRecovery(
     booking_id: first,
     request_id: randomUUID(),
   };
-  await assert.rejects(bookingLinks(outsider.token, release), {
-    code: "42501",
-  });
+  await assert.rejects(bookingLinks(outsider.token, release), { code: "42501" });
   await db.query("update public.bookings set client_name='DEMO RENAMED' where id=$1", [first]);
   await assert.rejects(bookingLinks(a.token, release), { kind: "changed" });
   assert.deepEqual((await list(4)).covered, [r, w]);
   await db.query("update public.bookings set status='cancelled' where id=$1", [first]);
   release.review = (await list(4)).review;
   await bookingLinks(a.token, release);
-  assert.deepEqual(await bookingLinks(a.token, release), {
-    revision: 5,
-    replayed: true,
-  });
+  assert.deepEqual(await bookingLinks(a.token, release), { revision: 5, replayed: true });
   const target = { eventId: event_id, functionId: r };
   await changeFunction(a.token, { ...target, action: "delete", revision: 5 });
   assert.equal((await list(6)).links[0].names[r], "Reception");
@@ -589,20 +500,10 @@ async function verifyRecovery(
     const fn = event.functions[0];
     const edit = { eventId: event.id, action: "edit", functionId: fn.id };
     const draft = { ...functionDraft(fn), event_date: day };
-    await changeFunction(a.token, {
-      ...edit,
-      revision: 1,
-      value: functionInput(draft),
-    });
-    await assert.rejects(prepare(stay, fn.id, 2, event.id), {
-      kind: "schedule",
-    });
+    await changeFunction(a.token, { ...edit, revision: 1, value: functionInput(draft) });
+    await assert.rejects(prepare(stay, fn.id, 2, event.id), { kind: "schedule" });
     draft.choices.venues = ["Glass House"];
-    await changeFunction(a.token, {
-      ...edit,
-      revision: 2,
-      value: functionInput(draft),
-    });
+    await changeFunction(a.token, { ...edit, revision: 2, value: functionInput(draft) });
     commands.push(await prepare(stay, fn.id, 3, event.id, index === 0 ? a.token : b.token));
   }
   const race = await Promise.allSettled([
@@ -623,11 +524,7 @@ async function verifyRecovery(
   assert.equal(pending?.stage, "new_inquiry");
   assert(pending.follow_ups.some((f) => !f.completed_at));
   const read = async (revision: number) => {
-    const data = await bookingLinks(a.token, {
-      action: "list",
-      event_id: winner.id,
-      revision,
-    });
+    const data = await bookingLinks(a.token, { action: "list", event_id: winner.id, revision });
     assert("links" in data);
     return data;
   };
@@ -638,9 +535,7 @@ async function verifyRecovery(
     action: "convert",
     request_id: randomUUID(),
   };
-  await assert.rejects(bookingLinks(outsider.token, convert), {
-    code: "42501",
-  });
+  await assert.rejects(bookingLinks(outsider.token, convert), { code: "42501" });
   await bookingLinks(a.token, convert);
   const history = (await getEvent(a.client, winner.id))?.history;
   const { history: versions } = await fetchLatestBooking(bookingId);
@@ -691,19 +586,10 @@ async function verifyQuotedConversion(
   const other = await schedule(unrelated);
   const plans = (id = event_id) => readAppointments(a.client, id);
   const initial = await read();
-  const preview = {
-    mode: "preview",
-    eventId: event_id,
-    revision: initial.revision,
-  };
+  const preview = { mode: "preview", eventId: event_id, revision: initial.revision };
   const offer = await recordSentQuote(a.token, preview);
   assert(offer.kind === "preview");
-  const sent = {
-    ...preview,
-    mode: "confirm",
-    fingerprint: offer.fingerprint,
-    request_id: randomUUID(),
-  };
+  const sent = { ...preview, mode: "confirm", fingerprint: offer.fingerprint, request_id: randomUUID() };
   await recordSentQuote(a.token, sent);
   const quoted = await read();
   const evidence = quoted.history.filter((row) => row.kind === "quote_sent");
@@ -713,21 +599,10 @@ async function verifyQuotedConversion(
   const hold = await reservation("2027-02-12", "preconfirmed", "bluehouse");
   const wedding = await reservation("2027-02-14", "confirmed", "glasshouse");
   const link = async (booking_id: string, fn: string, revision: number) => {
-    const command = {
-      event_id,
-      booking_id,
-      functions: [fn],
-      revision,
-      action: "preview",
-    };
+    const command = { event_id, booking_id, functions: [fn], revision, action: "preview" };
     const result = await bookingLinks(a.token, command);
     assert("proof" in result);
-    const save = {
-      ...command,
-      action: "link",
-      request_id: randomUUID(),
-      proof: result.proof,
-    };
+    const save = { ...command, action: "link", request_id: randomUUID(), proof: result.proof };
     await bookingLinks(a.token, save);
     return save;
   };
@@ -750,14 +625,8 @@ async function verifyQuotedConversion(
     assert.equal(rows.length, 1);
     assert.equal((rows[0].details as { revision: number }).revision, converted.revision);
   }
-  assert.deepEqual(await bookingLinks(a.token, first), {
-    revision: partial.revision,
-    replayed: true,
-  });
-  assert.deepEqual(await bookingLinks(a.token, final), {
-    revision: converted.revision,
-    replayed: true,
-  });
+  assert.deepEqual(await bookingLinks(a.token, first), { revision: partial.revision, replayed: true });
+  assert.deepEqual(await bookingLinks(a.token, final), { revision: converted.revision, replayed: true });
   const quoteRetry = await recordSentQuote(a.token, sent);
   assert(quoteRetry.kind === "saved" && quoteRetry.replayed);
   assert.deepEqual((await read()).history, converted.history);

@@ -1157,6 +1157,7 @@ it("keeps a negotiation open, retries the exact loss once and refreshes without 
   expect(card.getByText(/Rep · 17 Dec 2026 · 4:45 pm/)).toBeTruthy();
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(fetch.mock.calls[0][1].body).toBe(fetch.mock.calls[1][1].body);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/crm/outcomes", "/api/crm/outcomes"]);
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
     event_id: sent.id, revision: 1, request_id: expect.any(String), quote_id: sent.sentPrice.id,
     decision: "declined", reason: "Other", note: "Plans changed",
@@ -1316,7 +1317,132 @@ it("retries the exact timed-out POST even after a replacement quote arrives", as
   }));
   expect(screen.getByText("Sample · ₹0 · Plus GST")).toBeTruthy();
   await act(async () => { fireEvent.click(screen.getByText("Retry save")); });
-  expect(onChanged).toHaveBeenCalledWith(true);
+  expect(onChanged).toHaveBeenCalledWith("saved");
   expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[1][1].body).toBe(post.mock.calls[0][1].body);
+});
+
+const lost = {
+  ...record,
+  stage: "lost",
+  follow_ups: [],
+  loss: {
+    id: crypto.randomUUID(),
+    previous_stage: "quote_sent",
+    owner_staff_id: record.owner_staff_id,
+    kind: "quote_declined",
+    reason: "Price too high",
+    note: "Review next month",
+    occurred_at: "2026-12-17T11:15Z",
+    actor: { display_name: "Rep" },
+    amount_paise: 0,
+    gst: "extra",
+  },
+} satisfies EventRecord;
+
+async function openLostEvent() {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValueOnce(lost);
+  vi.mocked(listActiveStaff).mockResolvedValue([
+    { id: lost.owner_staff_id, display_name: "Tejas", active: true, auth_user_id: "first-user" },
+    { ...session.staff, active: true },
+  ]);
+  const post = vi.fn();
+  vi.stubGlobal("fetch", post);
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  render(<EventPage />);
+  const trigger = await screen.findByRole("button", { name: "Reopen" });
+  async function open() {
+    fireEvent.click(trigger);
+    const date = await screen.findByLabelText("Reminder date");
+    fireEvent.change(date, { target: { value: "2027-01-01" } });
+    return screen.getByRole("button", { name: "Reopen inquiry" });
+  }
+  function back() {
+    act(() => {
+      expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm" })).toBe(false);
+    });
+    expect(forward).toHaveBeenCalled();
+  }
+  return { trigger, open, back, post };
+}
+
+it("cancels Reopen without refreshing, blocks Back during save and refreshes on uncertain Back", async () => {
+  const { trigger, open, back, post } = await openLostEvent();
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(document.activeElement).toBe(trigger);
+  await open();
+  back();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(getEvent).toHaveBeenCalledOnce();
+  expect(post).not.toHaveBeenCalled();
+
+  const response = Promise.withResolvers<Response>();
+  post.mockReturnValueOnce(response.promise);
+  fireEvent.click(await open());
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  back();
+  expect(screen.getByRole("dialog", { name: "Reopen inquiry?" })).toBeTruthy();
+  expect(getEvent).toHaveBeenCalledOnce();
+  await act(async () => response.reject(Error("offline")));
+  await screen.findByText("Retry reopening");
+  vi.mocked(getEvent).mockResolvedValueOnce(lost);
+  back();
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(getEvent).toHaveBeenCalledTimes(2);
+  expect(post).toHaveBeenCalledOnce();
+});
+
+it("reopens the reviewed loss and retries only the event read when the refresh fails", async () => {
+  const { trigger, open, post } = await openLostEvent();
+  vi.mocked(getEvent)
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce({ ...record, stage: "quote_sent", revision: 2 });
+  post.mockResolvedValueOnce(Response.json({ id: "saved", replayed: false }));
+  const submit = await open();
+  fireEvent.change(screen.getByLabelText("Who will follow up?"), { target: { value: session.staff.id } });
+  fireEvent.click(submit);
+  await screen.findByText("Inquiry reopened");
+  await screen.findByText(/Changes saved.*Couldn’t refresh/);
+  expect(trigger.hasAttribute("disabled")).toBe(true);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(post).toHaveBeenCalledWith("/api/crm/reopen", expect.objectContaining({ method: "POST" }));
+  expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
+    event_id: lost.id,
+    revision: lost.revision,
+    loss_id: lost.loss.id,
+    owner_staff_id: lost.owner_staff_id,
+    item: {
+      assignee_staff_id: session.staff.id,
+      recipient_contact_id: lost.contacts[0].id,
+      due_at: "2027-01-01T10:00+05:30",
+    },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByRole("button", { name: "Quote sent" });
+  expect(screen.queryByRole("region", { name: "Loss details" })).toBeNull();
+  expect(screen.getByRole("button", { name: /Sample · Demo One/ })).toBeTruthy();
+  expect(getEvent).toHaveBeenCalledTimes(3);
+  expect(post).toHaveBeenCalledOnce();
+});
+
+it("confirms an earlier save without claiming the inquiry is open after a later loss", async () => {
+  const { open, post } = await openLostEvent();
+  vi.mocked(getEvent).mockResolvedValueOnce({
+    ...lost,
+    revision: 3,
+    loss: { ...lost.loss, id: crypto.randomUUID(), note: "Declined the revised offer" },
+  });
+  post.mockRejectedValueOnce(Error("timeout")).mockResolvedValueOnce(Response.json({ id: "saved", replayed: true }));
+  fireEvent.click(await open());
+  fireEvent.click(await screen.findByText("Retry reopening"));
+  await screen.findByText("Earlier save confirmed");
+  expect(screen.queryByText("Inquiry reopened")).toBeNull();
+  await screen.findByText("Declined the revised offer");
+  expect(screen.getByRole("button", { name: "Reopen" })).toBeTruthy();
+  expect(post.mock.calls.map(([url]) => url)).toEqual(["/api/crm/reopen", "/api/crm/reopen"]);
   expect(post.mock.calls[1][1].body).toBe(post.mock.calls[0][1].body);
 });
