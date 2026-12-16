@@ -24,6 +24,10 @@ const reception = {
   end_time: null,
   guest_count: 0,
   notes: "Private",
+  stays: [{
+    function_id: "evening", position: 1, property: "Private lodge", guest_count: 12, notes: "Private rooms",
+    arrival_date: null, arrival_time: null, departure_date: null, departure_time: null,
+  }],
   choices: {
     ...functionChoices(),
     function_id: "evening",
