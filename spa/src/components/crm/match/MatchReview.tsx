@@ -1,3 +1,4 @@
+import type { PricingDraft } from "../../../utils/lib/crm/pricing";
 import React, { useEffect, useId, useRef, useState } from "react";
 import {
   canUpdate,
@@ -17,7 +18,7 @@ type Props = {
   contacts: MatchContact[];
   matches: Matches;
   functions: { name: string; event_date?: string | null }[];
-  budget: string;
+  pricing: PricingDraft;
   onBack: () => void;
   onCorrect: (key: string) => void;
   onContinue: (choice: MatchDecision) => void;
@@ -93,7 +94,7 @@ export function MatchReview(props: Props) {
   return <Review key={props.matches.snapshot} {...props} />;
 }
 
-function Review({ contacts, matches, functions, budget, onBack, onCorrect, onContinue }: Props) {
+function Review({ contacts, matches, functions, pricing, onBack, onCorrect, onContinue }: Props) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     title.current?.focus();
@@ -146,7 +147,7 @@ function Review({ contacts, matches, functions, budget, onBack, onCorrect, onCon
       <IncomingFunctions functions={functions} />
       {hasOpenEvent && (
         <>
-          <UpdateEffects budget={budget} />
+          <UpdateEffects pricing={pricing} />
           <Button
             disabled={!people || !target}
             onClick={() =>

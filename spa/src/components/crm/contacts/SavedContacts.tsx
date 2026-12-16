@@ -141,11 +141,8 @@ export function ContactSection({
         >
           <ContactList
             contacts={contacts}
-            action={(p) => (
-              <TextAction
-                aria-label={"Edit " + p.full_name}
-                onClick={() => setEditing({ ...editing, person: p })}
-              >
+            action={(p, label) => (
+              <TextAction aria-label={"Edit " + label} onClick={() => setEditing({ ...editing, person: p })}>
                 Edit
               </TextAction>
             )}

@@ -1,4 +1,6 @@
 import { contactChecks } from "./crm-contacts";
+import { pricingIntegration } from "./crm-pricing";
+import { testFunctions } from "./crm-functions";
 import { testFollowUps, verifyIntakeFollowUps } from "./crm-follow-ups";
 import { saveInquiry } from "../src/utils/lib/crm/matching.server";
 import { verifyMatches } from "./crm-matching";
@@ -80,6 +82,9 @@ export async function race(
   }
 }
 
+export type FixtureSession = Awaited<ReturnType<typeof login>>;
+export type Race = typeof race;
+
 const sectionSql = "select crm_private.edit_event_section($1,$2,$3) as result";
 
 async function contactRaces(
@@ -150,7 +155,10 @@ async function contactRaces(
       async (holder) => {
         await holder.query("select id from crm_people where id=$1 for update nowait", [primary.person_id]);
         if (change === "phone") {
-          await holder.query("update crm_people set phone_e164=$1 where id=$2", [original, primary.person_id]);
+          await holder.query("update crm_people set phone_e164=$1 where id=$2", [
+            original,
+            primary.person_id,
+          ]);
         } else {
           await holder.query("update crm_event_contacts set person_id=$1 where id=$2", [
             samePhonePerson,
@@ -238,7 +246,10 @@ export async function integration(db: Client) {
   assert.equal(today[0].recipient.person.full_name, "Demo Bride");
   assert.equal(today[0].event.functions.length, 2);
   assert.deepEqual((await outsider.client.from("crm_events").select("id")).data, []);
-  assert.deepEqual(await listReminders(outsider.client, a.staff.id, new Date("2026-12-19T00:00:00+05:30")), []);
+  assert.deepEqual(
+    await listReminders(outsider.client, a.staff.id, new Date("2026-12-19T00:00:00+05:30")),
+    [],
+  );
   await assert.rejects(listTimeline(browser(), a.staff.id), { code: "42501" });
   await assert.rejects(editNotes("", id, 1, "Denied"), { code: "42501" });
   await assert.rejects(editNotes(outsider.token, id, 1, "Denied"), { code: "42501" });
@@ -407,15 +418,33 @@ export async function integration(db: Client) {
   assert(final);
   assert.equal(final.follow_ups.filter((f) => !f.completed_at).length, 1);
   await contactRaces(a.staff.auth_user_id, a.client, final, record.contacts[0].person_id);
+  await pricingIntegration(a, b, outsider, race);
+  // Keep the section and single-function races independent of one another's revisions.
+  const separate = await createEvent(b.token, { ...reuse(record.contacts[0].person_id), notes: eventNotes });
+  const functionEvent = await getEvent(a.client, separate.event_id);
+  assert(functionEvent);
+  await testFunctions(a, b, outsider, functionEvent, record, race);
+
   await testFollowUps(db, race, a, b, outsider, input);
   await verifyMatches(a, b, outsider, a.staff.auth_user_id, input);
   await contactChecks(a.client, a.token, b.token, outsider.token, a.staff.id, a.staff.auth_user_id, race);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
     await db.query(
-      "insert into crm_staff(auth_user_id,display_name,active) select id,'Temporary',true from auth.users where id not in (select auth_user_id from crm_staff) returning id",
+      "insert into crm_staff(auth_user_id,display_name,active) select id,'Temporary',true from auth.users where id not in (select auth_user_id from crm_staff) returning id, auth_user_id",
     )
   ).rows[0];
+  // Deactivate the actor after the lookup, before the shared row lock.
+  const [, membershipError] = await race(
+    staff.auth_user_id,
+    "update crm_staff set active=false where id=$1 returning active as result",
+    [staff.id],
+    [],
+    "select crm_private.require_active(public.crm_current_staff_id()) as result",
+  );
+  assert.equal(membershipError, "CR004");
+  await db.query("update crm_staff set active=true where id=$1", [staff.id]);
+  console.log("Concurrent actor revocation rejected at the membership lock");
   const assign = parseEvent({
     ...input,
     request_id: randomUUID(),
@@ -444,7 +473,12 @@ export async function integration(db: Client) {
     code: "CR003",
   });
   await assert.rejects(
-    editSection(b.token, { ...contact, eventId: id, revision: ordered.revision, child_id: record.contacts[1].id }),
+    editSection(b.token, {
+      ...contact,
+      eventId: id,
+      revision: ordered.revision,
+      child_id: record.contacts[1].id,
+    }),
     { code: "CR003" },
   );
   assert.equal(await editSection(b.token, contact), 2);
@@ -474,7 +508,9 @@ export async function integration(db: Client) {
     bride_name: null,
   };
   await assert.rejects(
-    asStaff(a.token, (tx) => tx.query(sectionSql, [shared.id, 3, JSON.stringify({ ...inquiry, notes: null })])),
+    asStaff(a.token, (tx) =>
+      tx.query(sectionSql, [shared.id, 3, JSON.stringify({ ...inquiry, notes: null })]),
+    ),
     { code: "22023" },
   );
   const [edited, stale] = await race(

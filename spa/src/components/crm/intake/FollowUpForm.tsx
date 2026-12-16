@@ -1,3 +1,4 @@
+import { functionSummary } from "../../../utils/lib/crm/functions";
 import React, { useEffect, useState, useRef } from "react";
 import {
   defaultFollowUp,
@@ -98,7 +99,7 @@ export function FollowUpForm({
             />
           </section>
           <IncomingFunctions functions={value.functions} />
-          <UpdateEffects budget={value.budget} />
+          <UpdateEffects pricing={value} />
         </>
       ) : (
         <>
@@ -111,7 +112,7 @@ export function FollowUpForm({
               .map((word) => word[0])
               .join("")
               .toUpperCase()}
-            detail={value.functions.map((f) => f.name).join(", ")}
+            detail={functionSummary(value.functions).names.join(", ")}
           />
           <SelectField
             label="Event owner"

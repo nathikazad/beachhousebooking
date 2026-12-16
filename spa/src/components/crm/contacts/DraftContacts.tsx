@@ -36,8 +36,8 @@ export function EventContactsForm<T extends DraftReminder>({ value, onChange }: 
           <FormHint>These contacts are shared across all functions.</FormHint>
           <ContactList
             contacts={contacts}
-            action={(person) => (
-              <TextAction aria-label={"Edit " + person.full_name} onClick={() => setEditing(person)}>
+            action={(person, label) => (
+              <TextAction aria-label={"Edit " + label} onClick={() => setEditing(person)}>
                 Edit
               </TextAction>
             )}
@@ -96,10 +96,10 @@ export function RecipientPicker({
       <FormHint>Choose a person for this follow-up. This won’t change the primary contact.</FormHint>
       <ContactList
         contacts={display ? people.map(display) : people}
-        action={(c) => (
+        action={(c, label) => (
           <TextAction
             aria-pressed={selected === c.key}
-            aria-label={"Choose " + c.full_name}
+            aria-label={"Choose " + label}
             onClick={() => setSelected(c.key)}
           >
             {selected === c.key ? "Selected" : "Choose"}

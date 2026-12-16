@@ -1,3 +1,4 @@
+import { contactLabels } from "../../../utils/lib/crm/labels";
 import React, { ReactNode, useId, useRef } from "react";
 import { FiPhone } from "react-icons/fi";
 import { mobile, type ContactDraft } from "../../../utils/lib/crm/contactDraft";
@@ -72,9 +73,10 @@ export function ContactList({
   call = false,
 }: {
   contacts: ContactDraft[];
-  action?: (person: ContactDraft) => ReactNode;
+  action?: (person: ContactDraft, label: string) => ReactNode;
   call?: boolean;
 }) {
+  const label = contactLabels(contacts);
   return (
     <div className={s.list}>
       {contacts.map((person) => {
@@ -85,7 +87,7 @@ export function ContactList({
             <PersonRow
               name={
                 <>
-                  {full_name}
+                  {label(key)}
                   {is_primary && <span className={s.badge}>Primary</span>}
                 </>
               }
@@ -112,11 +114,11 @@ export function ContactList({
               action={
                 <span className={s.actions}>
                   {call && number && (
-                    <a className={s.call} aria-label={"Call " + full_name} href={"tel:" + number}>
+                    <a className={s.call} aria-label={"Call " + label(key)} href={"tel:" + number}>
                       <FiPhone aria-hidden />
                     </a>
                   )}
-                  {action?.(person)}
+                  {action?.(person, label(key))}
                 </span>
               }
             />

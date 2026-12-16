@@ -1,5 +1,9 @@
 import { dismissContactScreen } from "../../components/crm/contacts/controls";
 import { SavedContacts } from "../../components/crm/contacts";
+import { PricingSummary } from "../../components/crm/pricing/PricingFields";
+import { SavedPricing } from "../../components/crm/pricing/SavedPricing";
+import { effectiveEstimate } from "../../utils/lib/crm/pricing";
+import { SavedFunctions, dismissFunctionDialog } from "../../components/crm/functions";
 import { NextSteps } from "../../components/crm/follow-ups";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
 import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
@@ -59,16 +63,32 @@ export default function EventPage() {
   );
 }
 
+type EditableSection = Section | "pricing";
+
 function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: () => boolean) => void }) {
   const router = useRouter();
-  const { client, staff, recheck } = useCrmSession();
+  const { client, staff, recheck, listVersion } = useCrmSession();
   const [record, setRecord] = useState(initial);
+  const [draft, setDraft] = useState<{ text: string; baseline: string | null } | null>(null);
+  const conflictMessage =
+    "This event changed. Compare the latest notes below with your draft before saving again.";
   const alert = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
-  const [section, setSection] = useState<Section>();
+  const [contactsOpen, setContactsOpen] = useState(false);
+  const [section, setSection] = useState<EditableSection>();
   const [refresh, setRefresh] = useState<"ready" | "loading" | "failed">("ready");
   const [confirmed, setConfirmed] = useState(false);
+  const pricingDirty = useRef(false);
   const editing = useRef(false);
+  const lastVersion = useRef(listVersion);
+  const reading = useRef<AbortController>();
+  useEffect(
+    () => () => {
+      reading.current?.abort();
+      reading.current = undefined;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (section || refresh === "loading") return;
@@ -82,52 +102,81 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   }, [section, refresh]);
 
   // Keep all sections mounted during a refresh so their local state survives.
-  async function onChanged(): Promise<void> {
-    setRefresh("loading");
-    try {
-      const latest = await getEvent(client, record.id);
-      if (!latest) {
-        await recheck();
-        throw Error("Missing event");
+  const readLatest = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const latest = await getEvent(client, record.id, signal);
+        signal?.throwIfAborted();
+        if (!latest) {
+          void recheck();
+          throw Error("Missing event");
+        }
+        setRecord((current) => (latest.revision >= current.revision ? latest : current));
+        return latest;
+      } catch (cause) {
+        if (
+          cause &&
+          typeof cause === "object" &&
+          "code" in cause &&
+          ["42501", "PGRST301", "PGRST303"].includes(String(cause.code))
+        )
+          void recheck();
+        throw cause;
       }
-      setRecord(latest);
-      setRefresh("ready");
-    } catch (cause) {
-      if (
-        cause &&
-        typeof cause === "object" &&
-        "code" in cause &&
-        ["42501", "PGRST301", "PGRST303"].includes(String(cause.code))
-      )
-        void recheck();
-      setRefresh("failed");
-      throw cause;
-    }
+    },
+    [client, record.id, recheck],
+  );
+
+  // The function editor owns its timeout, retry and Undo. A focus refresh
+  // must not cancel the read that confirms a function change.
+  async function onChanged(signal?: AbortSignal) {
+    await readLatest(signal);
   }
 
-  function reloadSection() {
+  const reloadSection = useCallback(() => {
     setSection(undefined);
-    // The failure state below offers a read retry, never a repeat write.
-    void onChanged().catch(() => {});
-  }
+    lastVersion.current = listVersion;
+    reading.current?.abort();
+    const controller = new AbortController();
+    reading.current = controller;
+    const timer = setTimeout(() => controller.abort(), 30000);
+    setRefresh("loading");
+    function finish(status: "ready" | "failed") {
+      clearTimeout(timer);
+      if (reading.current !== controller) return;
+      reading.current = undefined;
+      setRefresh(status);
+    }
+    void readLatest(controller.signal).then(
+      () => finish("ready"),
+      () => finish("failed"),
+    );
+  }, [listVersion, readLatest]);
 
-  function refreshAfterChange(saved: boolean) {
-    setConfirmed(saved);
-    setSaved(false);
-    reloadSection();
-  }
-
-  const [draft, setDraft] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
-  const dirty = draft !== null && draft !== (record.notes ?? "");
+  // Refresh on verified return. Keep an open editor on its original revision.
+  useEffect(() => {
+    if (
+      contactsOpen ||
+      section ||
+      draft !== null ||
+      refresh === "loading" ||
+      lastVersion.current === listVersion
+    )
+      return;
+    setConfirmed(false);
+    reloadSection();
+  }, [contactsOpen, section, draft, refresh, listVersion, reloadSection]);
+  const dirty = draft !== null && draft.text !== (record.notes ?? "");
   const mayLeave = useCallback(
     () => !pending && (!dirty || window.confirm("Discard unsaved notes?")),
     [dirty, pending],
   );
   useEffect(() => {
     function warn(event: BeforeUnloadEvent) {
+      if (section === "pricing" && !pricingDirty.current && !editing.current) return;
       event.preventDefault();
       event.returnValue = true;
     }
@@ -139,11 +188,14 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         return false;
       }
       if (section) {
-        if (!editing.current) setSection(undefined);
+        if (!editing.current) {
+          if (section === "pricing") reloadSection();
+          else setSection(undefined);
+        }
         history.forward();
         return false;
       }
-      if (mayLeave()) return true;
+      if (!dismissFunctionDialog() && mayLeave()) return true;
       // popstate has already moved the browser. Restore this entry on Cancel.
       history.forward();
       return false;
@@ -152,9 +204,16 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       router.beforePopState(() => true);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [dirty, pending, mayLeave, router, section]);
+  }, [dirty, pending, mayLeave, router, section, reloadSection]);
   async function save() {
     if (pending || draft === null) return;
+    // A function refresh can advance the record while a notes draft is open.
+    // Only carry it forward silently if its original text still matches.
+    if (record.notes !== draft.baseline) {
+      setDraft({ ...draft, baseline: record.notes });
+      setError(conflictMessage);
+      return;
+    }
     setPending(true);
     setError("");
     try {
@@ -162,7 +221,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         data: { session },
       } = await client.auth.getSession();
       if (!session || session.user.id !== staff.auth_user_id) return recheck();
-      const notes = draft.trim() || null;
+      const notes = draft.text.trim() || null;
       const response = await fetch("/api/crm/notes", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
@@ -174,21 +233,20 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         return;
       }
       if (response.status === 409 && (await response.json()).kind === "stale") {
-        const latest = await getEvent(client, record.id);
-        if (!latest) throw Error();
-        setRecord(latest);
+        const latest = await readLatest();
         if (latest.notes === notes) {
           // A successful commit can outlive the first HTTP response.
           setDraft(null);
           setSaved(true);
           return;
         }
-        setError("This event changed. Compare the latest notes below with your draft before saving again.");
+        setDraft({ ...draft, baseline: latest.notes });
+        setError(conflictMessage);
         return;
       }
       if (!response.ok) throw Error();
       const { revision } = await response.json();
-      setRecord({ ...record, notes, revision });
+      setRecord((current) => (revision >= current.revision ? { ...current, notes, revision } : current));
       setDraft(null);
       setSaved(true);
     } catch {
@@ -197,9 +255,14 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       setPending(false);
     }
   }
-  const edit = (key: Section) => (
+  function refreshAfterEdit(committed: boolean) {
+    setConfirmed(committed);
+    setSaved(false);
+    reloadSection();
+  }
+  const edit = (key: EditableSection) => (
     <TextAction
-      aria-label={"Edit " + key}
+      aria-label={key === "pricing" ? "Edit budget and quote" : "Edit " + key}
       disabled={draft !== null || refresh !== "ready"}
       onClick={(e) => {
         trigger.current = e.currentTarget;
@@ -215,7 +278,10 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
     <EventDetailsScreen
       event={record}
       owner={eventStaff(record)(record.owner_staff_id)}
-      indicators={unknownIndicators}
+      indicators={{
+        ...unknownIndicators,
+        estimatePaise: effectiveEstimate(record),
+      }}
       onBack={() => back(mayLeave)}
     >
       {refresh === "loading" && <p role="status">Refreshing event…</p>}
@@ -233,24 +299,62 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
             disabled={draft !== null}
             stale={refresh !== "ready"}
             onEdit={(button) => {
+              setContactsOpen(!!button);
               trigger.current = button;
               if (!button) return;
               setConfirmed(false);
               setSaved(false);
             }}
-            onChanged={refreshAfterChange}
+            onChanged={(committed) => {
+              setContactsOpen(false);
+              refreshAfterEdit(committed);
+            }}
           />
         }
-        actions={{ inquiry: edit("inquiry"), function: edit("function") }}
+        pricing={
+          <PricingSummary
+            title="Budget and quotes"
+            value={record}
+            action={edit("pricing")}
+            showNotes={false}
+          />
+        }
+        actions={{ inquiry: edit("inquiry") }}
+        functions={
+          <SavedFunctions
+            event={record}
+            client={client}
+            authUserId={staff.auth_user_id}
+            recheck={recheck}
+            onChanged={onChanged}
+            disabled={refresh !== "ready"}
+          />
+        }
         nextSteps={
           <NextSteps
             event={record}
             disabled={draft !== null || refresh !== "ready"}
-            onChanged={refreshAfterChange}
+            onChanged={refreshAfterEdit}
           />
         }
       />
-      {section && (
+      {section === "pricing" && (
+        <SavedPricing
+          event={record}
+          client={client}
+          subject={staff.auth_user_id}
+          recheck={recheck}
+          onDismiss={() => setSection(undefined)}
+          onChanged={refreshAfterEdit}
+          onPending={(value) => {
+            editing.current = value;
+          }}
+          onDirty={(value) => {
+            pricingDirty.current = value;
+          }}
+        />
+      )}
+      {section && section !== "pricing" && (
         <SectionEditor
           key={section}
           section={section}
@@ -277,7 +381,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
             <TextAction
               disabled={refresh !== "ready"}
               onClick={() => {
-                setDraft(record.notes ?? "");
+                setDraft({ text: record.notes ?? "", baseline: record.notes });
                 setSaved(false);
               }}
             >
@@ -290,9 +394,9 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           <>
             <TextAreaField
               label="Your notes"
-              value={draft}
+              value={draft.text}
               disabled={pending}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => setDraft({ ...draft, text: e.target.value })}
             />
             {error && <p role="alert">{error}</p>}
           </>

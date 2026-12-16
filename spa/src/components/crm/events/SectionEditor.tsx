@@ -1,13 +1,11 @@
-import { FunctionEditor } from "../intake/FunctionEditor";
-import type { FunctionDraft } from "../../../utils/lib/crm/intake";
 import { channelLabels } from "../../../utils/lib/crm/labels";
 import React, { useRef, useState } from "react";
-import { CrmInputError, parseSectionEdit, type SectionEdit } from "../../../utils/lib/crm/contracts";
+import { parseSectionEdit, type SectionEdit } from "../../../utils/lib/crm/contracts";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { BottomSheet, Button, SelectField, TextAction, TextField } from "../ui";
 import s from "./events.module.css";
 
-export type Section = Exclude<SectionEdit["section"], "contact">;
+export type Section = "inquiry";
 type Props = {
   event: EventRecord;
   section: Section;
@@ -16,21 +14,11 @@ type Props = {
   onReload: () => void;
 };
 
-const titles = { inquiry: "Edit inquiry details", function: "Edit first function" };
+const titles = { inquiry: "Edit inquiry details" };
 
 export function SectionEditor({ event: initial, section, save, onDismiss, onReload }: Props) {
   // Validate against the revision the user actually started editing.
   const [event] = useState(initial);
-  const first = event.functions[0];
-  const [fn, setFn] = useState<FunctionDraft>(() => ({
-    key: first.id,
-    name: first.name,
-    event_date: first.event_date ?? "",
-    start_time: first.start_time?.slice(0, 5) ?? "",
-    end_time: first.end_time?.slice(0, 5) ?? "",
-    guest_count: first.guest_count?.toString() ?? "",
-    notes: first.notes ?? "",
-  }));
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [stale, setStale] = useState(false);
@@ -38,17 +26,6 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
 
   function edit(form: HTMLFormElement) {
     const target = { eventId: event.id, revision: event.revision, section };
-    if (section === "function") {
-      const { key, guest_count, ...fields } = fn;
-      const count = guest_count.trim();
-      if (count && !/^\d+$/.test(count)) throw new CrmInputError("guest_count");
-      return parseSectionEdit({
-        ...target,
-        child_id: key,
-        ...fields,
-        guest_count: count ? Number(count) : null,
-      });
-    }
     return parseSectionEdit({
       ...target,
       ...Object.fromEntries(new FormData(form)),
@@ -63,7 +40,7 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
     try {
       input = edit(e.currentTarget);
     } catch {
-      setError("Check your entries. Names can’t be blank and guests must be a whole number.");
+      setError("Check your inquiry details.");
       return;
     }
     saving.current = true;
@@ -89,7 +66,6 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
     <BottomSheet title={titles[section]} open pending={pending} onDismiss={onDismiss}>
       <form onSubmit={submit} className={s.editor}>
         <fieldset disabled={pending}>
-          {section === "function" && <FunctionEditor value={fn} onChange={setFn} />}
           {section === "inquiry" && (
             <>
               <TextField
