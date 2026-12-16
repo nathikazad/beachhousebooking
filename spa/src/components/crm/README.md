@@ -4,6 +4,9 @@ Pages under `src/pages/crm` receive one `CrmRoot` and the staff gate in
 `_app.tsx`. Use `useCrmSession()` from `@/components/crm/session` for
 `{ client, staff, signOut, recheck }`. Use `staff.id` for assignment and
 `listActiveStaff(client)` for choices. Keep private reads inside the gate.
+Use `listVersion` to refresh lists on a verified return to the app. A temporary
+verification failure suspends private screens in memory until the same staff
+member is verified again. Sign-out, denial and user changes discard them.
 Use the shared [UI](ui/README.md) and keep unsaved drafts inside the keyed
 staff tree. Never put a customer, phone, notes or a token into the URL.
 
@@ -22,9 +25,10 @@ staff tree. Never put a customer, phone, notes or a token into the URL.
   without first resolving that policy separately. Explicitly approve the
   verified Auth UUID in CRM. Thejas/Tejas and Yasmeen/Yasmin are display
   spellings only. Never infer membership, ownership or a unique person from them.
-- CRM uses a distinct Auth storage key. CRM logout requests local revocation.
-  If offline, local credentials are discarded but remote revocation cannot be
-  guaranteed. Booking retains its existing global logout, which can invalidate
+- CRM uses a distinct Auth storage key. CRM logout clears the CRM key immediately
+  and requests local revocation. If offline, remote revocation cannot be
+  guaranteed. Previously issued JWTs may work for reads until expiry while
+  membership remains active. Booking retains its existing global logout, which can invalidate
   other sessions of the same Auth account. Both apps share an origin and its
   security boundary. CRM does not store offline records.
 

@@ -5,9 +5,14 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import CrmApp, { useCrmSession } from "./session";
 import { getCurrentStaff } from "../../utils/lib/crm/reads";
-import { crmBrowser } from "../../utils/lib/crm/browser";
+import { BottomSheet } from "./ui";
+import { stubDialog } from "./ui/stubDialog";
+import { crmBrowser, storageKey } from "../../utils/lib/crm/browser";
 
-vi.mock("../../utils/lib/crm/browser", () => ({ crmBrowser: vi.fn(), storageKey: "test" }));
+vi.mock("../../utils/lib/crm/browser", async (original) => ({
+  ...(await original<typeof import("../../utils/lib/crm/browser")>()),
+  crmBrowser: vi.fn(),
+}));
 vi.mock("../../utils/lib/crm/reads", () => ({ getCurrentStaff: vi.fn() }));
 
 const staff = { id: "staff-1", active: true, auth_user_id: "user", display_name: "Thejas" };
@@ -19,12 +24,25 @@ const auth = {
     fn("INITIAL_SESSION", session);
     return { data: { subscription: { unsubscribe: vi.fn() } } };
   },
+  admin: { signOut: vi.fn() },
   getSession: vi.fn(),
   getUser: vi.fn(),
 };
+let current: ReturnType<typeof useCrmSession>;
 function Private() {
-  const { staff } = useCrmSession();
-  return <p>{staff.id}</p>;
+  current = useCrmSession();
+  const [draft, setDraft] = React.useState("");
+  const [open, setOpen] = React.useState(false);
+  return (
+    <>
+      <p>{current.staff.id}</p>
+      <button onClick={current.signOut}>Sign out</button>
+      <button onClick={() => setOpen(true)}>Edit</button>
+      <BottomSheet open={open} title="Edit notes" onDismiss={() => setOpen(false)}>
+        <input aria-label="Notes" value={draft} onChange={(e) => setDraft(e.target.value)} />
+      </BottomSheet>
+    </>
+  );
 }
 function show() {
   render(
@@ -34,6 +52,8 @@ function show() {
   );
 }
 beforeEach(() => {
+  localStorage.setItem(storageKey, JSON.stringify(session));
+  stubDialog();
   vi.mocked(crmBrowser).mockResolvedValue({ auth } as never);
   auth.getSession.mockResolvedValue({ data: { session } });
   auth.getUser.mockResolvedValue({ data: { user: session.user } });
@@ -41,6 +61,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.resetAllMocks();
 });
 
@@ -85,5 +106,154 @@ it("drops private views immediately and ignores an old response after logout", a
   act(() => notify("SIGNED_OUT", null));
   expect(screen.queryByText(staff.id)).toBeNull();
   await act(async () => resolve(staff));
+  expect(screen.getByText("Sign in")).toBeTruthy();
+});
+
+async function edit() {
+  show();
+  await userEvent.click(await screen.findByText("Edit"));
+  const input = screen.getByRole("textbox", { name: "Notes" });
+  await userEvent.type(input, "private draft");
+  return input;
+}
+
+it("drops credentials and the open editor before a stalled local revocation", async () => {
+  const input = await edit();
+  localStorage.setItem("booking", "unchanged");
+  auth.admin.signOut.mockImplementation(() => {
+    expect(input.isConnected).toBe(false);
+    expect(localStorage.getItem(storageKey)).toBeNull();
+    return new Promise(() => {});
+  });
+  await userEvent.click(screen.getByText("Sign out"));
+  expect(auth.admin.signOut).toHaveBeenCalledWith(session.access_token, "local");
+  expect(screen.getByText("Sign in")).toBeTruthy();
+  expect(localStorage.getItem("booking")).toBe("unchanged");
+  auth.getSession.mockResolvedValue({ data: { session: null } });
+  act(() => notify("TOKEN_REFRESHED", session));
+  await waitFor(() => expect(auth.getSession).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText(staff.id)).toBeNull();
+});
+
+it("ignores a pending staff check after another tab signs out", async () => {
+  const input = await edit();
+  let resolve!: (value: typeof staff) => void;
+  vi.mocked(getCurrentStaff).mockImplementationOnce(() => new Promise((r) => (resolve = r)));
+  let checking!: Promise<boolean>;
+  act(() => {
+    checking = current.recheck();
+  });
+  await waitFor(() => expect(resolve).toBeDefined());
+  localStorage.removeItem(storageKey);
+  act(() => window.dispatchEvent(new StorageEvent("storage", { key: storageKey })));
+  expect(input.isConnected).toBe(false);
+  expect(screen.getByText("Sign in")).toBeTruthy();
+  resolve(staff);
+  expect(await checking).toBe(false);
+  expect(screen.queryByText(staff.id)).toBeNull();
+});
+
+it("detaches the editor and closes its modal until the same staff member is verified", async () => {
+  const input = await edit();
+  const dialog = screen.getByRole("dialog") as HTMLDialogElement;
+  vi.mocked(getCurrentStaff).mockRejectedValueOnce(Error("offline"));
+  await act(async () => expect(await current.recheck()).toBe(false));
+  expect(screen.getByText(/Couldn’t verify/)).toBeTruthy();
+  expect(screen.queryByDisplayValue("private draft")).toBeNull();
+  expect(dialog.open).toBe(false);
+  expect(input.isConnected).toBe(false);
+  expect(input.closest("[hidden][inert]")).toBeTruthy();
+  await userEvent.click(screen.getByText("Try again"));
+  expect(await screen.findByDisplayValue("private draft")).toBe(input);
+  expect(screen.getByRole("dialog")).toBe(dialog);
+  expect(dialog.open).toBe(true);
+});
+
+it("forgets a detached draft on denial, even if the same staff member is later approved", async () => {
+  await edit();
+  vi.mocked(getCurrentStaff).mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(null);
+  await act(async () => expect(await current.recheck()).toBe(false));
+  await userEvent.click(screen.getByText("Try again"));
+  await screen.findByText(/isn’t approved/);
+  await userEvent.click(screen.getByText("Try again"));
+  await userEvent.click(await screen.findByText("Edit"));
+  expect(screen.queryByDisplayValue("private draft")).toBeNull();
+});
+
+it("forgets a draft immediately on an account switch even when verification fails", async () => {
+  const input = await edit();
+  const next = { user: { id: "new-user" }, access_token: "new-token" };
+  localStorage.setItem(storageKey, JSON.stringify(next));
+  auth.getSession.mockRejectedValueOnce(Error("offline"));
+  act(() =>
+    window.dispatchEvent(new StorageEvent("storage", { key: storageKey, newValue: JSON.stringify(next) })),
+  );
+  expect(input.isConnected).toBe(false);
+  await screen.findByText(/Couldn’t verify/);
+  localStorage.setItem(storageKey, JSON.stringify(session));
+  act(() => notify("SIGNED_IN", session));
+  await userEvent.click(await screen.findByText("Edit"));
+  expect(screen.queryByDisplayValue("private draft")).toBeNull();
+});
+
+it("increments listVersion only on successful focus and pageshow checks", async () => {
+  const input = await edit();
+  const { recheck, listVersion } = current;
+  await act(async () => expect(await recheck()).toBe(true));
+  expect(current.recheck).toBe(recheck);
+  expect(current.listVersion).toBe(listVersion);
+  vi.mocked(getCurrentStaff).mockRejectedValueOnce(Error("offline"));
+  window.dispatchEvent(new Event("focus"));
+  await screen.findByText(/Couldn’t verify/);
+  await userEvent.click(screen.getByText("Try again"));
+  await screen.findByText(staff.id);
+  expect(current.listVersion).toBe(listVersion);
+  window.dispatchEvent(new Event("focus"));
+  await waitFor(() => expect(current.listVersion).toBe(listVersion + 1));
+  act(() => window.dispatchEvent(new Event("pagehide")));
+  expect(input.isConnected).toBe(false);
+  window.dispatchEvent(new Event("pageshow"));
+  await waitFor(() => expect(current.listVersion).toBe(listVersion + 2));
+  expect(screen.getByDisplayValue("private draft")).toBe(input);
+});
+
+it("keeps the page detached until pageshow and refreshes lists across a concurrent token event", async () => {
+  const input = await edit();
+  const version = current.listVersion;
+  act(() => {
+    window.dispatchEvent(new Event("pagehide"));
+    notify("TOKEN_REFRESHED", session);
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(input.isConnected).toBe(false);
+  act(() => {
+    window.dispatchEvent(new Event("pageshow"));
+    notify("TOKEN_REFRESHED", session);
+  });
+  await waitFor(() => expect(current.listVersion).toBe(version + 1));
+  expect(screen.getByDisplayValue("private draft")).toBe(input);
+});
+
+it("mounts a fresh editor if reapproval resolves to a different staff record", async () => {
+  const input = await edit();
+  vi.mocked(getCurrentStaff).mockRejectedValueOnce(Error("offline"));
+  await act(async () => expect(await current.recheck()).toBe(false));
+  vi.mocked(getCurrentStaff).mockResolvedValue({ ...staff, id: "staff-2" });
+  await userEvent.click(screen.getByText("Try again"));
+  await screen.findByText("staff-2");
+  expect(input.isConnected).toBe(false);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("rejects an otherwise successful check when logout precedes the storage event", async () => {
+  const input = await edit();
+  vi.mocked(getCurrentStaff).mockImplementationOnce(async () => {
+    localStorage.removeItem(storageKey);
+    return staff;
+  });
+  await act(async () => expect(await current.recheck()).toBe(false));
+  expect(input.isConnected).toBe(false);
   expect(screen.getByText("Sign in")).toBeTruthy();
 });
