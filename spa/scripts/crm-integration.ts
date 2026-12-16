@@ -1,3 +1,4 @@
+import { changeFunction } from "../src/utils/lib/crm/functions.server";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -187,6 +188,74 @@ export async function integration(db: Client) {
   assert.equal(shared?.contacts[0].person_id, record.contacts[0].person_id);
   assert.equal(shared?.contacts[0].relationship, "Planner");
   assert.equal((await findPeopleByPhone(b.client, "9876543210")).length, 2);
+
+  const target = { eventId: shared.id, revision: shared.revision };
+  const value = {
+    name: "Sangeet",
+    event_date: "2027-02-13",
+    start_time: "18:00",
+    end_time: "22:00",
+    guest_count: 100,
+    notes: "Family arrives at 5 pm",
+  };
+  const add = { ...target, action: "add", value };
+  await assert.rejects(changeFunction(outsider.token, add), { code: "42501" });
+  await assert.rejects(
+    changeFunction(b.token, { ...add, action: "edit", functionId: record.functions[0].id }),
+    { code: "CR003" },
+  );
+  assert.equal(await changeFunction(a.token, add), 2);
+  await assert.rejects(changeFunction(a.token, add), { code: "CR003" });
+  const added = await getEvent(b.client, shared.id);
+  assert(added && added.functions.length === 3);
+  const functionId = added.functions[2].id;
+  const edit = { ...target, revision: 2, action: "edit", functionId, value: { ...value, guest_count: 110 } };
+  assert.equal(await changeFunction(b.token, edit), 3);
+  const edited = await getEvent(a.client, shared.id);
+  assert(edited);
+  assert.equal(edited.functions[2].guest_count, 110);
+  assert.deepEqual(edited.functions.slice(0, 2), shared.functions);
+  const remove = { ...target, revision: 3, action: "delete", functionId };
+  assert.equal(await changeFunction(a.token, remove), 4);
+  const removed = await getEvent(b.client, shared.id);
+  assert.deepEqual(removed?.functions, shared.functions);
+  const undo = { ...remove, revision: 4, action: "restore" };
+  await assert.rejects(changeFunction(b.token, undo), { code: "CR003" });
+  await assert.rejects(changeFunction(a.token, { ...undo, functionId: shared.functions[0].id }), {
+    code: "CR003",
+  });
+  assert.equal(await changeFunction(a.token, undo), 5);
+  await assert.rejects(changeFunction(a.token, undo), { code: "CR003" });
+  const restored = await getEvent(a.client, shared.id);
+  assert(restored);
+  assert.deepEqual(restored.functions, edited.functions);
+  assert.deepEqual(restored.contacts, shared.contacts);
+  assert.deepEqual(restored.follow_ups, shared.follow_ups);
+  assert.deepEqual(
+    restored.history.slice(1).map((h) => [h.kind, h.actor_staff_id]),
+    [
+      ["function_added", a.staff.id],
+      ["function_edited", b.staff.id],
+      ["function_deleted", a.staff.id],
+      ["function_restored", a.staff.id],
+    ],
+  );
+  assert.equal(await changeFunction(a.token, { ...remove, revision: 5 }), 6);
+  const [, conflict] = await race(
+    a.staff.auth_user_id,
+    "select crm_private.change_function($1,6,'delete',$2,null) as result",
+    [shared.id, shared.functions[0].id],
+    [shared.id, shared.functions[1].id],
+  );
+  assert.equal(conflict, "CR003");
+  await assert.rejects(
+    changeFunction(a.token, { ...remove, revision: 7, functionId: shared.functions[1].id }),
+    { code: "23514" },
+  );
+  const last = await getEvent(b.client, shared.id);
+  assert.deepEqual(last?.functions, [shared.functions[1]]);
+  assert.equal(last?.revision, 7);
+  console.log("Function access, cross-event rejection, edits, restore, audit and concurrent removals passed");
 
   // The second connection starts first but must appear last in the activity feed.
   await race(

@@ -1,0 +1,28 @@
+import { expect, it } from "vitest";
+import { parseFunctionChange } from "./contracts";
+
+const target = { eventId: crypto.randomUUID(), revision: 1, functionId: crypto.randomUUID() };
+const value = { name: " Haldi ", start_time: "09:00:00", notes: " ", guest_count: 0 };
+
+it("normalizes one function without accepting sibling or event fields", () => {
+  expect(parseFunctionChange({ ...target, action: "edit", value })).toEqual({
+    ...target,
+    action: "edit",
+    value: { name: "Haldi", start_time: "09:00", notes: null, guest_count: 0 },
+  });
+});
+
+it.each([
+  { ...target, action: "restore", value },
+  { ...target, action: "delete", actor: crypto.randomUUID() },
+  { ...target, action: "add", value },
+  { ...target, action: "edit", value: { ...value, id: target.functionId } },
+  { ...target, action: "edit", value: { ...value, guest_count: -1 } },
+  { ...target, action: "edit", value: { ...value, event_date: "2027-02-29" } },
+  { ...target, action: "edit", value: { ...value, start_time: "23:64" } },
+  { ...target, action: "edit", value: { name: " " } },
+  { ...target, action: "edit", value, revision: 0 },
+  { ...target, action: "delete", functionId: "" },
+  { ...target, action: "toString" },
+  null,
+])("rejects malformed changes", (input) => expect(() => parseFunctionChange(input)).toThrow("invalid_input"));

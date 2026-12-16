@@ -112,6 +112,59 @@ export const replacementSchema = object({
   .required();
 export type Replacement = InferType<typeof replacementSchema>;
 
+const functionSchema = object({
+  name: label,
+  event_date: date,
+  start_time: time,
+  end_time: time,
+  guest_count: number().integer().min(0).max(2147483647).nullable(),
+  notes: optional,
+})
+  .noUnknown()
+  .required();
+
+export type FunctionInput = InferType<typeof functionSchema>;
+
+export function parseFunction(input: unknown): FunctionInput {
+  return validate(functionSchema, input);
+}
+
+const target = {
+  eventId: id,
+  revision: number().integer().positive().max(2147483647).required(),
+};
+
+const changes = {
+  add: object({ ...target, action: mixed<"add">().oneOf(["add"]).required(), value: functionSchema })
+    .noUnknown()
+    .required(),
+  edit: object({
+    ...target,
+    action: mixed<"edit">().oneOf(["edit"]).required(),
+    functionId: id,
+    value: functionSchema,
+  })
+    .noUnknown()
+    .required(),
+  delete: object({ ...target, action: mixed<"delete">().oneOf(["delete"]).required(), functionId: id })
+    .noUnknown()
+    .required(),
+  restore: object({ ...target, action: mixed<"restore">().oneOf(["restore"]).required(), functionId: id })
+    .noUnknown()
+    .required(),
+};
+
+export type FunctionChange = InferType<(typeof changes)[keyof typeof changes]>;
+
+export function parseFunctionChange(input: unknown): FunctionChange {
+  if (!input || typeof input !== "object" || !("action" in input)) throw new CrmInputError("action");
+  const { action } = input;
+  if (action !== "add" && action !== "edit" && action !== "delete" && action !== "restore") {
+    throw new CrmInputError("action");
+  }
+  return validate(changes[action], input);
+}
+
 const createSchema = object({
   request_id: id,
   owner_staff_id: id,
@@ -123,21 +176,7 @@ const createSchema = object({
   notes: optional,
   budget_paise: number().integer().min(0).max(Number.MAX_SAFE_INTEGER).nullable(),
   contacts: array().of(contact).min(1).required(),
-  functions: array()
-    .of(
-      object({
-        name: label,
-        event_date: date,
-        start_time: time,
-        end_time: time,
-        guest_count: number().integer().min(0).max(2147483647).nullable(),
-        notes: optional,
-      })
-        .noUnknown()
-        .required(),
-    )
-    .min(1)
-    .required(),
+  functions: array().of(functionSchema).min(1).required(),
   follow_ups: array()
     .of(
       object({ ...reminder, recipient_key: key })
