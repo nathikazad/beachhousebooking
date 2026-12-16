@@ -1,3 +1,4 @@
+import { bookingStatus } from "./bookingLinks";
 import { LOSS_TITLES } from "./outcomes";
 import { GST_LABELS, gstLabel, type Gst } from "./quotes";
 import { formatRupees } from "./pricing";
@@ -212,6 +213,10 @@ export function presentActivity(
             owner ? "Owner " + owner : "", reminder(d.follow_up_id, d.work)),
         );
       }
+      case "booking_released":
+        return change("Booking coverage released", join(actor, "#" + text(d.booking_id)));
+      case "booking_linked":
+        return change("Booking linked", join(actor, "#" + text(d.booking_id), bookingStatus(text(d.status))));
       case "stage_changed":
         return change("Stage changed", join(actor, stageLabel(text(d.stage)), decision));
       default:
