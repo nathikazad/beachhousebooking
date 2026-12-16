@@ -45,6 +45,7 @@ const record = {
   contacts: [{ person: { full_name: "Sample" } }],
   owner: { display_name: "Thejas" },
   functions: [],
+  history: [],
   notes: null,
 } as unknown as EventRecord;
 

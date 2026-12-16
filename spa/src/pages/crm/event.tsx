@@ -1,3 +1,4 @@
+import { OriginalPhotos } from "../../components/crm/photos/OriginalPhotos";
 import { useRouter } from "next/router";
 import React, { useCallback, useEffect, useState } from "react";
 import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
@@ -49,7 +50,8 @@ export default function EventPage() {
 
 function Details({ initial, back }: { initial: EventRecord; back: () => void }) {
   const router = useRouter();
-  const { client, staff, recheck } = useCrmSession();
+  const session = useCrmSession();
+  const { client, staff, recheck } = session;
   const [record, setRecord] = useState(initial);
   const [draft, setDraft] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -139,6 +141,9 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
           <ReviewRow key={f.id} label={f.name} value={f.event_date ?? "Date pending"} />
         ))}
       </ReviewSection>
+      {record.history.some((entry) => entry.kind === "photos_attached") && (
+        <OriginalPhotos eventId={record.id} session={session} />
+      )}
       <ReviewSection
         title="Event notes"
         action={

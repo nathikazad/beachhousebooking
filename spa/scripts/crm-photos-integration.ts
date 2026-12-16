@@ -101,17 +101,29 @@ export async function photoIntegration(
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
   assert.equal(Number(await count()), Number(before) + 2);
   const race = await single();
-  const [save] = await Promise.all([
-    createEvent(token, { ...input, request_id: randomUUID(), photos: { draft_id: race, front: 1 } }).catch(
-      (e) => {
-        assert.equal(e.code, "invalid_input");
-        return null;
-      },
-    ),
-    asStaff(token, (tx) => discardPhotos(tx, race)),
-  ]);
-  if (save) assert.deepEqual((await read(colleague, race)).bytes, front);
-  else await assert.rejects(read(token, race), invalid);
-  assert.equal(Number(await count()), Number(before) + 2 + Number(!!save));
+  // Hold the deleting transaction open. Prove a second connection is
+  // waiting for that lock before allowing the delete to commit.
+  const { pending } = await asStaff(token, async (tx) => {
+    const pid = (await tx.query("select pg_backend_pid() as pid")).rows[0].pid;
+    await discardPhotos(tx, race);
+    const pending = createEvent(token, {
+      ...input,
+      request_id: randomUUID(),
+      photos: { draft_id: race, front: 1 },
+    }).then(
+      () => "unexpected save",
+      (error) => error.code,
+    );
+    const deadline = Date.now() + 5000;
+    while (
+      !(await db.query("select 1 from pg_stat_activity where $1=any(pg_blocking_pids(pid))", [pid])).rowCount
+    ) {
+      assert(Date.now() < deadline, "Save did not wait for discard");
+    }
+    return { pending };
+  });
+  assert.equal(await pending, "invalid_input");
+  await assert.rejects(read(token, race), invalid);
+  assert.equal(Number(await count()), Number(before) + 2);
   console.log("Originals, rollback, replay, expiry, competing claims, discard and access passed");
 }
