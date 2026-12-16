@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import CrmApp, { useCrmSession } from "./session";
-import { getCurrentStaff } from "../../utils/lib/crm/reads";
+import { getCurrentStaff, type EventRecord } from "../../utils/lib/crm/reads";
+import { ContactSection } from "./contacts/SavedContacts";
 import { BottomSheet } from "./ui";
 import { stubDialog } from "./ui/stubDialog";
 import { crmBrowser, storageKey } from "../../utils/lib/crm/browser";
@@ -176,6 +177,54 @@ it("detaches the editor and closes its modal until the same staff member is veri
   expect(screen.getByRole("dialog")).toBe(dialog);
   expect(dialog.open).toBe(true);
   await userEvent.click(screen.getByLabelText("Close"));
+  expect(document.activeElement).toBe(trigger);
+});
+
+it("restores nested contacts and their sheet in order after a same-staff focus check", async () => {
+  const event = {
+    contacts: [
+      { id: "one", is_primary: true, person: { full_name: "Meera", phone_e164: "+919888811482" } },
+      { id: "two", is_primary: false, person: { full_name: "Nisha", phone_e164: "+919888811615" } },
+    ],
+    follow_ups: [],
+  } as unknown as EventRecord;
+  render(
+    <CrmApp>
+      <ContactSection event={event} onChanged={vi.fn()} save={vi.fn()} />
+    </CrmApp>,
+  );
+  const trigger = await screen.findByLabelText("Edit contacts");
+  await userEvent.click(trigger);
+  const edit = screen.getByLabelText("Edit Nisha");
+  await userEvent.click(edit);
+  const name = screen.getByLabelText("Full name");
+  await userEvent.type(name, " draft");
+  const remove = screen.getByText("Remove from event");
+  await userEvent.click(remove);
+  const close = screen.getByLabelText("Close");
+  close.focus();
+  const dialogs = screen.getAllByRole("dialog") as HTMLDialogElement[];
+  expect(dialogs).toHaveLength(3);
+  const opens = dialogs.map((dialog) => vi.spyOn(dialog, "showModal"));
+
+  const check = Promise.withResolvers<typeof staff>();
+  vi.mocked(getCurrentStaff).mockReturnValueOnce(check.promise);
+  window.dispatchEvent(new Event("focus"));
+  await screen.findByText("Checking staff access…");
+  expect(dialogs.every((dialog) => !dialog.isConnected && !dialog.open)).toBe(true);
+  expect(screen.queryByDisplayValue("Nisha draft")).toBeNull();
+  await act(async () => check.resolve(staff));
+  expect(dialogs.every((dialog) => dialog.isConnected && dialog.open)).toBe(true);
+  const [parent, editor, sheet] = opens.map((open) => open.mock.invocationCallOrder[0]);
+  expect(parent).toBeLessThan(editor);
+  expect(editor).toBeLessThan(sheet);
+  expect(document.activeElement).toBe(close);
+  await userEvent.click(close);
+  expect(document.activeElement).toBe(remove);
+  expect(screen.getByDisplayValue("Nisha draft")).toBe(name);
+  await userEvent.click(within(screen.getByRole("dialog", { name: "Edit contact" })).getByLabelText("Back"));
+  expect(document.activeElement).toBe(edit);
+  await userEvent.click(screen.getByLabelText("Back"));
   expect(document.activeElement).toBe(trigger);
 });
 
