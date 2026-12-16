@@ -61,13 +61,13 @@ export async function listToday(client: SupabaseClient, staffId: string, now: Da
 
 // Input is in query order. Wake just after a due instant or at midnight,
 // whichever comes first. A reminder due exactly now is still on time.
-export function groupToday(items: Reminder[], now: Date) {
-  const overdue: Reminder[] = [];
-  const today: Reminder[] = [];
+export function groupToday<T extends { due_at: string } | { scheduled_at: string }>(items: T[], now: Date) {
+  const overdue: T[] = [];
+  const today: T[] = [];
   const end = dayEnd(now);
   let wakeAt = end;
   for (const item of items) {
-    const due = Date.parse(item.due_at);
+    const due = Date.parse("scheduled_at" in item ? item.scheduled_at : item.due_at);
     if (due < now.getTime()) overdue.push(item);
     else if (due < end) {
       today.push(item);

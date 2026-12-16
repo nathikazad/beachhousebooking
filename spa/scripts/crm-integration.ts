@@ -1,4 +1,5 @@
 import { verifyBookingLinks } from "./crm-booking-links";
+import { verifyAppointments } from "./crm-appointments";
 import { testSentQuotes } from "./crm-quote-sent";
 import { verifyStays } from "./crm-stays";
 import { verifyVisits } from "./crm-visits";
@@ -446,6 +447,7 @@ export async function integration(db: Client) {
   await verifyBookingLinks(db, input, a, b, outsider);
   await testSentQuotes(db, input, a, b, outsider);
   await verifyVisits(db, a, b, outsider, browser(), input, race);
+  await verifyAppointments(db, a, b, outsider, browser(), input, race);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
     await db.query(
