@@ -50,8 +50,8 @@ export type EventRecord = CrmRows["crm_events"] & {
   history: CrmRows["crm_event_history"][];
 };
 
-export async function getEvent(client: SupabaseClient, id: string) {
-  const { data, error } = await client
+export async function getEvent(client: SupabaseClient, id: string, signal?: AbortSignal) {
+  const query = client
     .from("crm_events")
     .select(
       `
@@ -66,8 +66,9 @@ export async function getEvent(client: SupabaseClient, id: string) {
     .order("due_at", { referencedTable: "follow_ups" })
     .order("id", { referencedTable: "follow_ups" })
     .order("occurred_at", { referencedTable: "history" })
-    .order("id", { referencedTable: "history" })
-    .maybeSingle<EventRecord>();
+    .order("id", { referencedTable: "history" });
+  if (signal) query.abortSignal(signal);
+  const { data, error } = await query.maybeSingle<EventRecord>();
   if (error) throw error;
   return data;
 }
