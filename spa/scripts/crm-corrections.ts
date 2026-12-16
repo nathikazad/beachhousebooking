@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import sharp from "sharp";
+import type { Client } from "pg";
+import { bookingLinks } from "../src/utils/lib/crm/bookingLinks.server";
 import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
 import type { FixtureSession } from "./crm-integration";
 import { getEventWithHistory } from "./crm-record";
@@ -18,9 +20,24 @@ import {
   readOriginal,
 } from "../src/utils/lib/crm/photos.server";
 
+async function uploadForm(token: string) {
+  const draft_id = await asStaff(token, beginPhotos);
+  const photos = { draft_id, front: 2, back: 1 };
+  for (const side of ["front", "back"] as const) {
+    const bytes = await sharp({
+      create: { width: 32, height: 48, channels: 3, background: side === "front" ? "#5544ab" : "#888888" },
+    })
+      .png()
+      .toBuffer();
+    const page = await preparePage(bytes);
+    await asStaff(token, (tx) => putPage(tx, draft_id, side, photos[side], page));
+  }
+  return photos;
+}
+
 // Each pass uses a new two-sided form. Two relatives share a number, but
 // only the additional contact should be reused on subsequent inquiries.
-export async function verifyCorrections(a: FixtureSession, b: FixtureSession) {
+export async function verifyCorrections(db: Client, a: FixtureSession, b: FixtureSession) {
   assert(a.staff && b.staff);
   const read = (id: string) => getEventWithHistory(b.client, id);
   const originals = (id: string) => asStaff(b.token, (tx) => listOriginals(tx, id));
@@ -75,17 +92,8 @@ export async function verifyCorrections(a: FixtureSession, b: FixtureSession) {
       };
     } else assert.equal(found.people.length, 0);
 
-    const draft_id = await asStaff(a.token, beginPhotos);
-    const photos = { draft_id, front: 2, back: 1 };
-    for (const side of ["front", "back"] as const) {
-      const bytes = await sharp({
-        create: { width: 32, height: 48, channels: 3, background: side === "front" ? "#5544ab" : "#888888" },
-      })
-        .png()
-        .toBuffer();
-      const page = await preparePage(bytes);
-      await asStaff(a.token, (tx) => putPage(tx, draft_id, side, photos[side], page));
-    }
+    const photos = await uploadForm(a.token);
+    const { draft_id } = photos;
     if (path === "separate") {
       assert(previous && match);
       // A colleague closes the event while the rep checks the family number.
@@ -203,7 +211,139 @@ export async function verifyCorrections(a: FixtureSession, b: FixtureSession) {
       1,
     );
   }
+  await verifyLinkedCorrection(db, a, b);
   console.log(
     "Corrected paper forms, shared family, closed match, two reminders, exact originals, rollback and replay passed",
   );
+}
+
+// These disposable reservations are independent of the four seeded bookings.
+// A new inquiry must never inherit coverage just because a date matches.
+async function verifyLinkedCorrection(db: Client, a: FixtureSession, b: FixtureSession) {
+  assert(a.staff && b.staff);
+  const now = new Date("2027-01-01T07:00:00Z");
+  const phone = "9890102522";
+  const original = newIntake(now, a.staff.id);
+  Object.assign(original.contacts[0], { full_name: "Linked family", phone });
+  const day = "2027-06-20";
+  original.functions.push(
+    ...["Reception", "Lunch"].map((name) => ({ ...functionDraft(), name, event_date: day })),
+  );
+  const { event_id } = await saveInquiry(a.token, toInquiryCommand(original));
+  const read = async () => {
+    const event = await getEventWithHistory(b.client, event_id);
+    assert(event);
+    return event;
+  };
+  const list = async (revision: number) => {
+    const result = await bookingLinks(b.token, { action: "list", event_id, revision });
+    assert("covered" in result);
+    return result;
+  };
+  const reservations: string[] = [];
+  async function link(functions: string[], revision: number, property: string, converts: boolean) {
+    const start = day + "T03:00:00Z";
+    const end = day + "T15:00:00Z";
+    const entry = { bookingType: "Stay", startDateTime: start, endDateTime: end, properties: [property] };
+    const {
+      rows: [row],
+    } = await db.query(
+      `insert into public.bookings(client_name,client_phone_number,status,check_in,check_out,properties,json)
+       values ('Linked family',$1,'confirmed',$2,$3,array[$4::property],array[$5::jsonb]) returning id::text`,
+      [phone, start, end, property, entry],
+    );
+    reservations.push(row.id);
+    const target = { event_id, revision, booking_id: row.id, functions };
+    const preview = await bookingLinks(b.token, { ...target, action: "preview" });
+    assert("proof" in preview && preview.converts === converts);
+    await bookingLinks(b.token, {
+      ...target,
+      action: "link",
+      proof: preview.proof,
+      request_id: crypto.randomUUID(),
+    });
+  }
+  try {
+    const record = await read();
+    const covered = record.functions[0].id;
+    await link([covered], record.revision, "bluehouse", false);
+    const partial = await read();
+    const coverage = await list(partial.revision);
+    assert.deepEqual(coverage.covered, [covered]);
+    const draft = newIntake(now, a.staff.id);
+    Object.assign(draft.contacts[0], { full_name: "New caller", phone: "9890102523" });
+    const family = { ...newContact(), full_name: "Linked family", phone: "" };
+    draft.contacts.push(family);
+    draft.follow_ups[0].recipient_key = family.key;
+    draft.functions.push({ ...functionDraft(), name: "Added dinner", event_date: day });
+    assert.throws(() => toInquiryCommand(draft), { code: "invalid_input" });
+    family.phone = phone;
+    const decision = async (revision: number) => {
+      const matches = await checkInquiry(a.token, draft.contacts);
+      const personId = record.contacts[0].person_id;
+      assert(matches.people.some((p) => p.id === personId));
+      return {
+        snapshot: matches.snapshot,
+        people: [
+          { kind: "new", key: draft.contacts[0].key },
+          { kind: "existing", key: family.key, personId },
+        ],
+        event: { kind: "update", eventId: event_id, revision },
+      } satisfies MatchDecision;
+    };
+    const command = {
+      ...toInquiryCommand(draft, await decision(partial.revision)),
+      photos: await uploadForm(a.token),
+    };
+    assert.equal((await saveInquiry(a.token, command)).event_id, event_id);
+    const appended = await read();
+    assert.equal(appended.stage, "new_inquiry");
+    assert.equal(appended.functions.length, 3);
+    assert.deepEqual((await list(appended.revision)).links, coverage.links);
+    assert.equal(appended.follow_ups.length, 2);
+    assert(
+      appended.follow_ups.every((f) => !f.completed_at && f.recipient_contact_id === record.contacts[0].id),
+    );
+    const pending = {
+      ...command,
+      request_id: crypto.randomUUID(),
+      match: await decision(appended.revision),
+      photos: await uploadForm(a.token),
+    };
+    await link(
+      appended.functions.filter((f) => f.id !== covered).map((f) => f.id),
+      appended.revision,
+      "glasshouse",
+      true,
+    );
+    const closed = await read();
+    assert.equal(closed.stage, "converted");
+    const complete = await list(closed.revision);
+    assert.equal(complete.covered.length, 3);
+    assert(closed.follow_ups.every((f) => f.closed_by_event && f.completed_at));
+    await assert.rejects(saveInquiry(a.token, pending), { code: "CR003" });
+    const fresh = await decision(closed.revision);
+    await assert.rejects(saveInquiry(a.token, { ...pending, match: fresh }), { code: "CR003" });
+    assert((await saveInquiry(a.token, command)).replayed);
+    const separate = await saveInquiry(a.token, {
+      ...pending,
+      match: { ...fresh, event: { kind: "create" } },
+    });
+    assert.notEqual(separate.event_id, event_id);
+    assert.deepEqual(await read(), closed);
+    assert.deepEqual(await list(closed.revision), complete);
+    for (const [id, photos] of [
+      [event_id, command.photos],
+      [separate.event_id, pending.photos],
+    ] as const) {
+      assert.deepEqual(await asStaff(b.token, (tx) => listOriginals(tx, id)), [
+        { draft_id: photos.draft_id, sides: ["front", "back"] },
+      ]);
+    }
+    console.log(
+      "Corrected additional contact, partial Booking coverage, conversion, stale append and separate originals passed",
+    );
+  } finally {
+    await db.query("delete from public.bookings where id=any($1)", [reservations]);
+  }
 }
