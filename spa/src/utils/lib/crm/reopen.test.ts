@@ -30,7 +30,10 @@ it("requires one bounded, dated assignment and rejects client-supplied authority
     expect(() => parseReopen({ ...command, ...patch })).toThrow(CrmInputError);
 });
 const quote_id = id();
-const sent = { id: quote_id, details: { quote_id, amount_paise: 0, revision: 9 } };
+const sent = {
+  id: quote_id,
+  details: { quote_id, amount_paise: 0, snapshot: { amount_paise: 0 }, revision: 9 },
+};
 const before = { revision: 10, previous_stage: "new_inquiry", quote_id: null, amount_paise: null };
 const quoted = { ...before, previous_stage: "quote_sent", quote_id, amount_paise: 0 };
 it("uses the actual prior stage including no response before or after sending a zero offer", () => {
@@ -42,6 +45,12 @@ it("uses the actual prior stage including no response before or after sending a 
 it("rejects missing, conflicting or newer quote evidence and unrelated decisions", () => {
   const loss = { kind: "quote_declined", details: quoted };
   expect(() => restoredStage(loss)).toThrow();
+  expect(() =>
+    restoredStage(loss, {
+      ...sent,
+      details: { ...sent.details, snapshot: { amount_paise: 1 } },
+    }),
+  ).toThrow();
   for (const details of [
     before,
     { ...quoted, quote_id: id() },

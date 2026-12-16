@@ -123,3 +123,34 @@ it.each([403, 409])("refreshes instead of writing again after %s", async (status
   expect(onChanged).toHaveBeenCalledWith(false);
   expect(request).toHaveBeenCalledOnce();
 });
+it("keeps the reviewed revision across a refresh and blocks a second submission", async () => {
+  let resolve!: (response: Response) => void;
+  request.mockReturnValueOnce(
+    new Promise<Response>((done) => {
+      resolve = done;
+    }),
+  );
+  const props = { event, loss, onDismiss, onChanged, onPending };
+  const view = render(<ReopenSheet {...props} />);
+  await screen.findByLabelText("Event owner");
+  date();
+  view.rerender(
+    <ReopenSheet {...props} event={{ ...event, revision: 10 }} loss={{ ...loss, id: crypto.randomUUID() }} />,
+  );
+  const form = button().closest("form")!;
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  await waitFor(() => expect(request).toHaveBeenCalledOnce());
+  expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({ loss_id: loss.id, revision: 9 });
+  resolve(new Response(null, { status: 409 }));
+  await screen.findByRole("alert");
+  expect(onChanged).not.toHaveBeenCalled();
+});
+it("retries a staff lookup without sending a command", async () => {
+  vi.mocked(listActiveStaff).mockRejectedValueOnce(new Error());
+  render(<ReopenSheet {...{ event, loss, onDismiss, onChanged, onPending }} />);
+  await screen.findByRole("alert");
+  fireEvent.click(button("Try again"));
+  await screen.findByLabelText("Event owner");
+  expect(request).not.toHaveBeenCalled();
+});

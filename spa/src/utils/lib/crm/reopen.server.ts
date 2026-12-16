@@ -9,7 +9,10 @@ type Loss = {
   kind: string;
   details: { previous_stage: string; quote_id: string | null; amount_paise: number | null; revision: number };
 };
-type Sent = { id: string; details: { revision: number; amount_paise: number; quote_id: string } };
+type Sent = {
+  id: string;
+  details: { revision: number; amount_paise: number; quote_id: string; snapshot: { amount_paise: number } };
+};
 
 // No response can close either stage. The working estimate is never evidence of a sent quote.
 export function restoredStage(loss: Loss, sent?: Sent) {
@@ -33,6 +36,7 @@ export function restoredStage(loss: Loss, sent?: Sent) {
     amount_paise !== null &&
     Number.isSafeInteger(amount_paise) &&
     amount_paise >= 0 &&
+    amount_paise === sent.details.snapshot?.amount_paise &&
     amount_paise === sent.details.amount_paise
   )
     return previous_stage;

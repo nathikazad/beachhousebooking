@@ -50,9 +50,10 @@ export function ReopenSheet(props: Props) {
   const team = useCallback(() => listActiveStaff(client), [client]);
   const { result, reload } = useRead(team);
   const [pending, setPending] = useState(false);
-  const { event, loss, onDismiss } = props;
+  // A background read must not silently retarget a draft to a different decision or revision.
+  const [{ event, loss }] = useState(() => ({ event: props.event, loss: props.loss }));
   return (
-    <BottomSheet title="Reopen inquiry?" open pending={pending} onDismiss={onDismiss}>
+    <BottomSheet title="Reopen inquiry?" open pending={pending} onDismiss={props.onDismiss}>
       <p>
         {event.contacts[0].person.full_name}
         {loss.amount_paise !== null &&
@@ -72,6 +73,8 @@ export function ReopenSheet(props: Props) {
       ) : (
         <Form
           {...props}
+          event={event}
+          loss={loss}
           team={result.data}
           session={session}
           pending={pending}

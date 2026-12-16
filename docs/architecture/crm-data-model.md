@@ -160,6 +160,15 @@ Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
   The trigger records that actor and the new revision in `follow_ups_closed`,
   marks outstanding rows `closed_by_event` and leaves prior outcomes intact.
   Reopening needs new work. Never count retired rows as completed actions.
+- `POST /api/crm/reopen` accepts the event ID, reviewed loss ID, revision,
+  request UUID, owner and one new reminder. Under the event lock,
+  `reopenInquiry` checks the latest loss by numeric revision and restores
+  its previous stage. A quoted loss must match the immutable sent offer.
+  No response can precede or follow a quote. The decision, owner change
+  and new reminder commit together. Previously closed work stays closed.
+  Retry the identical command after an uncertain response. The
+  `inquiry_reopened` history row doubles as a receipt scoped to the event,
+  actor and request UUID, even after another loss.
 - Map failures with `classifyCrmError`. Return only its safe category and
   optional field path. Distinguish invalid input, denied access, changed retry,
   stale revision, missing next step, retryable outage and unexpected failure.
@@ -345,6 +354,7 @@ presenter and its tests alongside new writers. Unknown fields stay private.
 | follow_up_added, follow_up_edited, follow_up_assigned, follow_up_rescheduled, follow_up_completed | follow_up_id, work, before and after for edits, next_id and next for a replacement |
 | follow_ups_closed | follow_up_ids, stage |
 | owner_changed | owner_staff_id |
+| inquiry_reopened | stage, owner_staff_id, follow_up_id, work |
 | visit_scheduled, visit_rescheduled | appointment_id, scheduled_at, previous_scheduled_at, note |
 | visits_closed | appointment_ids, stage |
 | visit_logged, visit_completed | visit_id, number, visited_at, note |
