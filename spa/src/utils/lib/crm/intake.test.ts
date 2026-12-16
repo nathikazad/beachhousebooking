@@ -1,6 +1,6 @@
 import { repLabels } from "./labels";
 import { expect, it } from "vitest";
-import { budgetPaise, defaultFollowUp, newIntake, toCreateEvent } from "./intake";
+import { budgetPaise, defaultFollowUp, newIntake, toCreateEvent, toInquiryCommand } from "./intake";
 
 const now = new Date("2026-12-31T18:31:00Z");
 const rep = crypto.randomUUID();
@@ -43,6 +43,7 @@ it("binds by key even when reordered and never sends edits for a linked person",
     existing_person_id: id,
   });
   draft.follow_ups.push({ ...defaultFollowUp(now, other, "relative"), due_time: "00:05" });
+  expect(() => toInquiryCommand(draft)).toThrow("invalid_input");
   const event = toCreateEvent(draft);
   expect(event.contacts[0]).toEqual({
     key: "relative",

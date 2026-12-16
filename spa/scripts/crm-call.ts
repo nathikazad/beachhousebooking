@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createEvent } from "../src/utils/lib/crm/events.server";
+import { saveInquiry } from "../src/utils/lib/crm/matching.server";
 import { findPeopleByPhone, getEvent } from "../src/utils/lib/crm/reads";
-import { defaultFollowUp, newIntake, toCreateEvent } from "../src/utils/lib/crm/intake";
+import { defaultFollowUp, newIntake, toInquiryCommand } from "../src/utils/lib/crm/intake";
 
 // Used only by the disposable local integration suite. Return the ID so later
 // journeys can reopen a real event without copying the draft or seeding rows.
@@ -22,8 +22,8 @@ export async function createSampleCall(client: SupabaseClient, token: string, ow
     action: "send_quote",
     due_time: "00:05",
   });
-  const command = toCreateEvent(draft);
-  const results = await Promise.all([createEvent(token, command), createEvent(token, command)]);
+  const command = toInquiryCommand(draft);
+  const results = await Promise.all([saveInquiry(token, command), saveInquiry(token, command)]);
   const id = results[0].event_id;
   assert.equal(results[1].event_id, id);
   assert.equal(results.filter((r) => r.replayed).length, 1);
