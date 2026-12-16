@@ -4,6 +4,10 @@ import type { Client } from "pg";
 import { mutateBookingState } from "../src/utils/lib/booking";
 import { fetchLatestBooking } from "../src/utils/lib/db";
 import { defaultForm, Property } from "../src/utils/lib/bookingType";
+import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
+import { plainOption, putOption } from "../src/utils/lib/crm/quotes";
+import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
+import { readAppointments } from "../src/utils/lib/crm/appointments";
 import { changeContact } from "../src/utils/lib/crm/contacts.server";
 import { functionDraft, functionInput } from "../src/utils/lib/crm/functions";
 import { staffFixtures } from "./crm-fixtures";
@@ -261,6 +265,9 @@ export async function verifyBookingLinks(
     assert.deepEqual((await list(5)).covered, [w, r]);
     await db.query("delete from public.bookings where id=$1", [other]);
     assert.deepEqual((await list(5)).covered, [w]);
+    await verifyQuotedConversion({ ...input, functions }, a, b, make, reservation, (id) =>
+      state(id, "cancelled"),
+    );
     await verifyRecovery(db, input, a, b, outsider, fixtureIds, functions, reservation);
     console.log(
       "Verified Booking holds, confirmation, conversion races, cancellation, reopen, replacement and deletion passed",
@@ -377,7 +384,8 @@ async function verifyRecovery(
   );
   const events = await Promise.all([make(), make()]);
   const commands = [];
-  for (const [index, event] of events.entries()) {
+  for (let index = 0; index < events.length; index++) {
+    const event = events[index];
     const fn = event.functions[0];
     const edit = { eventId: event.id, action: "edit", functionId: fn.id };
     const draft = { ...functionDraft(fn), event_date: day };
@@ -425,4 +433,128 @@ async function verifyRecovery(
   assert.equal(promoted.links[0].booking?.status, "confirmed");
   assert.deepEqual(promoted.covered, [winner.functions[0].id]);
   assert.deepEqual((await getEvent(a.client, winner.id))?.history, history);
+}
+
+// Exercise the actual stage writers and closure triggers together. The other
+// event has the same staff and dates, so a broad close would fail this check.
+async function verifyQuotedConversion(
+  input: CreateEvent,
+  a: FixtureSession,
+  b: FixtureSession,
+  make: () => Promise<string>,
+  reservation: (day: string, status: string, property: string) => Promise<string>,
+  cancel: (id: string) => Promise<unknown>,
+) {
+  assert(a.staff && b.staff);
+  const option = {
+    ...plainOption(21000000, "Reception"),
+    inclusions: "Valet and venue",
+    deposit_terms: "Return at checkout",
+  };
+  const { event_id } = await createEvent(a.token, {
+    ...input,
+    request_id: randomUUID(),
+    estimate_paise: option.amount_paise,
+    quotes: putOption(undefined, option),
+  });
+  const unrelated = await make();
+  const read = async () => {
+    const event = await getEvent(a.client, event_id);
+    assert(event);
+    return event;
+  };
+  const schedule = (id: string) =>
+    changeAppointment(a.token, {
+      event_id: id,
+      operation: "schedule",
+      scheduled_at: "2099-03-15T10:00:00+05:30",
+      request_id: randomUUID(),
+      note: "Meet at gate",
+    });
+  const appointment = await schedule(event_id);
+  const other = await schedule(unrelated);
+  const plans = (id = event_id) => readAppointments(a.client, id);
+  const initial = await read();
+  const preview = { mode: "preview", eventId: event_id, revision: initial.revision };
+  const offer = await recordSentQuote(a.token, preview);
+  assert(offer.kind === "preview");
+  const sent = { ...preview, mode: "confirm", fingerprint: offer.fingerprint, request_id: randomUUID() };
+  await recordSentQuote(a.token, sent);
+  const quoted = await read();
+  const evidence = quoted.history.filter((row) => row.kind === "quote_sent");
+  assert.equal(evidence.length, 1);
+  assert(JSON.stringify(evidence).includes("Valet and venue"));
+  const [r, w] = quoted.functions.map((f) => f.id);
+  const hold = await reservation("2027-02-12", "preconfirmed", "bluehouse");
+  const wedding = await reservation("2027-02-14", "confirmed", "glasshouse");
+  const link = async (booking_id: string, fn: string, revision: number) => {
+    const command = { event_id, booking_id, functions: [fn], revision, action: "preview" };
+    const result = await bookingLinks(a.token, command);
+    assert("proof" in result);
+    const save = { ...command, action: "link", request_id: randomUUID(), proof: result.proof };
+    await bookingLinks(a.token, save);
+    return save;
+  };
+  const first = await link(hold, r, quoted.revision);
+  const partial = await read();
+  assert.equal(partial.stage, "quote_sent");
+  assert.deepEqual(partial.follow_ups, initial.follow_ups);
+  assert.deepEqual(
+    (await plans()).map((p) => p.id),
+    [appointment.appointment_id],
+  );
+  const final = await link(wedding, w, partial.revision);
+  const converted = await read();
+  assert.equal(converted.revision, partial.revision + 1);
+  assert.equal(converted.stage, "converted");
+  assert.deepEqual(await plans(), []);
+  assert(converted.follow_ups.every((f) => f.closed_by_event && f.completed_at));
+  for (const kind of ["visits_closed", "follow_ups_closed", "stage_changed"]) {
+    const rows = converted.history.filter((row) => row.kind === kind);
+    assert.equal(rows.length, 1);
+    assert.equal((rows[0].details as { revision: number }).revision, converted.revision);
+  }
+  assert.deepEqual(await bookingLinks(a.token, first), { revision: partial.revision, replayed: true });
+  assert.deepEqual(await bookingLinks(a.token, final), { revision: converted.revision, replayed: true });
+  const quoteRetry = await recordSentQuote(a.token, sent);
+  assert(quoteRetry.kind === "saved" && quoteRetry.replayed);
+  assert.deepEqual((await read()).history, converted.history);
+  await cancel(hold);
+  const target = { event_id, revision: converted.revision };
+  const current = await bookingLinks(a.token, { ...target, action: "list" });
+  assert("review" in current);
+  await bookingLinks(a.token, {
+    ...target,
+    action: "reopen",
+    review: current.review,
+    request_id: randomUUID(),
+    owner: b.staff.id,
+    item: {
+      recipient_contact_id: quoted.contacts[0].id,
+      assignee_staff_id: a.staff.id,
+      action: "call",
+      due_at: "2099-03-17T09:00:00+05:30",
+      note: "Replace the Reception hold",
+    },
+  });
+  const reopened = await read();
+  assert.equal(reopened.stage, "quote_sent");
+  assert.equal(reopened.owner_staff_id, b.staff.id);
+  assert.deepEqual(
+    reopened.history.filter((row) => row.kind === "quote_sent"),
+    evidence,
+  );
+  assert.deepEqual(
+    reopened.follow_ups.filter((f) => !f.completed_at).map((f) => f.note),
+    ["Replace the Reception hold"],
+  );
+  assert.equal(reopened.follow_ups.filter((f) => f.closed_by_event).length, initial.follow_ups.length);
+  assert.deepEqual(await plans(), []);
+  assert.deepEqual(
+    (await plans(unrelated)).map((p) => p.id),
+    [other.appointment_id],
+  );
+  const unaffected = await getEvent(b.client, unrelated);
+  assert(unaffected?.follow_ups.every((f) => !f.completed_at));
+  console.log("Quote sent, partial hold, visit retirement, interrupted retries and scoped reopening passed");
 }

@@ -90,6 +90,7 @@ async function submit(
     recheck();
     throw new Error("denied");
   }
+  if (res.status === 400) throw new Error("invalid");
   if (res.status === 409) throw new Error("stale");
   if (res.status === 413) throw new Error("too_large");
   if (!res.ok) throw new Error("failed");
@@ -289,6 +290,8 @@ function Functions({
       setUndo(undefined);
       if (cause instanceof Error && cause.message === "denied") {
         setError("You no longer have access. Check your staff sign-in.");
+      } else if (cause instanceof Error && cause.message === "invalid") {
+        setError("Change rejected. Check the function details and any Booking links before trying again.");
       } else if (cause instanceof Error && cause.message === "too_large") {
         setError("This function is too large. Shorten the notes or remove extra stays and try again.");
       } else if (cause instanceof Error && cause.message === "stale") {

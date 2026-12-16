@@ -954,3 +954,14 @@ it("returns overnight edits to the original function before committing the revie
   expect(rows[2]).toEqual(haldi);
   expect(screen.getByText("Blue House · 8 guests").closest("ol > li")?.textContent).toContain("Sangeet");
 });
+
+it("reports an explicit rejection separately from an uncertain save", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 400 })));
+  render(saved(overnightEvent("Annex"), vi.fn()));
+  edit();
+  change("Guests", "130");
+  await submitEdit();
+  expect(screen.getByRole("alert").textContent).toContain("Change rejected");
+  expect(screen.queryByText("Reload event")).toBeNull();
+  expect(screen.getByDisplayValue("130").matches(":enabled")).toBe(true);
+});
