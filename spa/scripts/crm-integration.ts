@@ -1,3 +1,4 @@
+import { verifyMatches } from "./crm-matching";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -230,6 +231,7 @@ export async function integration(db: Client) {
   assert.equal(code, "CR001");
   const final = await getEvent(a.client, wedding.id);
   assert.equal(final?.follow_ups.filter((f) => !f.completed_at).length, 1);
+  await verifyMatches(a, b, outsider, a.staff.auth_user_id, input);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
     await db.query(
