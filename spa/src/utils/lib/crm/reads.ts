@@ -58,7 +58,12 @@ export type EventRecord = CrmRows["crm_events"] & {
   follow_ups: (CrmRows["crm_follow_ups"] & { assignee: Pick<Staff, "display_name"> })[];
 };
 
+const packageFields =
+  "packages:crm_quote_options(id,versions:crm_quote_versions(*,actor:crm_staff(display_name)),version_total:crm_quote_versions(count))";
+type PackagePage = SavedPackage & { version_total: { count: number }[] };
+
 type Counts = {
+  package_total: { count: number }[];
   contact_total: { count: number }[];
   work_total: { count: number }[];
 };
@@ -69,7 +74,7 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     .select(
       `
     *, owner:crm_staff!owner_staff_id(display_name), contacts:crm_event_contacts(*,person:crm_people(*)), functions:crm_functions(*),
-    packages:crm_quote_options(id,versions:crm_quote_versions(*,actor:crm_staff(display_name))),
+    ${packageFields}, package_total:crm_quote_options(count),
     follow_ups:crm_follow_ups(*,assignee:crm_staff!assignee_staff_id(display_name)),
     contact_total:crm_event_contacts(count), work_total:crm_follow_ups(count)
   `,
@@ -80,14 +85,15 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     .order("position", { referencedTable: "functions" })
     .order("position", { referencedTable: "packages" })
     .order("version", { referencedTable: "packages.versions" })
+    .limit(100, { referencedTable: "packages.versions" })
     .order("due_at", { referencedTable: "follow_ups" })
     .order("id", { referencedTable: "follow_ups" })
     .limit(100, { referencedTable: "follow_ups" });
   if (signal) query.abortSignal(signal);
-  const { data, error } = await query.maybeSingle<EventRecord & Counts>();
+  const { data, error } = await query.maybeSingle<Omit<EventRecord, "packages"> & Counts & { packages: PackagePage[] }>();
   if (error) throw error;
   if (!data) return null;
-  const { contact_total, work_total, ...record } = data;
+  const { contact_total, work_total, package_total, packages, ...record } = data;
   // An embedded list can stop at the API row limit. Never show an incomplete
   // set of transfer choices or reminders, or splice two revisions together.
   while (record.contacts.length < contact_total[0].count || record.follow_ups.length < work_total[0].count) {
@@ -114,6 +120,41 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     record.contacts.push(...next.data.contacts);
     record.follow_ups.push(...next.data.follow_ups);
   }
-  record.quotes = quoteBook(record.packages, record.current_quote_version_id);
-  return record;
+  // The same cap applies independently to options and their nested versions.
+  // Load long histories in batches across all packages on the same revision.
+  const incomplete = () => Error("Incomplete quotes. Reload to see the latest terms.");
+  async function packagePage(offset: number, versionOffset: number) {
+    const page = client
+      .from("crm_events")
+      .select(packageFields)
+      .eq("id", id)
+      .eq("revision", record.revision)
+      .order("position", { referencedTable: "packages" })
+      .order("version", { referencedTable: "packages.versions" })
+      .range(offset, offset + 499, { referencedTable: "packages" })
+      .range(versionOffset, versionOffset + 499, { referencedTable: "packages.versions" });
+    if (signal) page.abortSignal(signal);
+    const next = await page.maybeSingle<{ packages: PackagePage[] }>();
+    if (next.error) throw next.error;
+    if (!next.data?.packages.length) throw incomplete();
+    return next.data.packages;
+  }
+  while (packages.length < package_total[0].count) {
+    packages.push(...await packagePage(packages.length, 0));
+  }
+  for (let i = 0; i < packages.length; i++) {
+    const item = packages[i];
+    while (item.versions.length < item.version_total[0].count) {
+      const offset = item.versions.length;
+      const page = await packagePage(i, offset);
+      for (const [j, row] of page.entries()) {
+        const target = packages[i + j];
+        if (target.id !== row.id) throw incomplete();
+        if (target.versions.length === offset) target.versions.push(...row.versions);
+      }
+      if (item.versions.length === offset) throw incomplete();
+    }
+  }
+  const complete = packages.map(({ id, versions }) => ({ id, versions }));
+  return { ...record, packages: complete, quotes: quoteBook(complete, record.current_quote_version_id) };
 }

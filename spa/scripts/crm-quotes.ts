@@ -325,6 +325,23 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
     (await listTimeline(a.client, a.staff.id)).find((row) => row.id === existing.id)?.estimatePaise,
     405,
   );
+  // A long negotiation must still open with both the first and selected versions.
+  const latest = final.packages[0].versions.at(-1)!;
+  await db.query(
+    `with extended as (
+       insert into crm_quote_versions(event_id,option_id,version,name,amount_paise,actor_staff_id,extras)
+         select $1::uuid,$2::uuid,n,'Long history',n,$3::uuid,'[]'::jsonb from generate_series(3,1001) n
+         returning id, version, amount_paise
+     )
+     update crm_events e set current_quote_version_id=q.id,estimate_paise=q.amount_paise,
+       revision=revision+1 from extended q where e.id=$1 and q.version=1001`,
+    [existing.id, latest.option_id, a.staff.id],
+  );
+  const long = await getEvent(a.client, existing.id);
+  assert(long && long.packages[0].versions.length === 1001);
+  assert.equal(long.packages[0].versions[0].id, existing.packages[0].versions[0].id);
+  assert.equal(long.quotes?.options[0].amount_paise, 1001);
+  assert.equal(long.packages[1].versions.length, 1);
   assert.deepEqual(await finances(), before);
   console.log(
     "Quote isolation, original terms, selection, rollback, concurrent edits and unchanged Booking finances passed",
