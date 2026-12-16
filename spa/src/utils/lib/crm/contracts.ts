@@ -112,7 +112,15 @@ export const replacementSchema = object({
   .required();
 export type Replacement = InferType<typeof replacementSchema>;
 
+const pageVersion = number().integer().positive().max(2147483647);
+const photoSelection = object({ draft_id: id, front: pageVersion, back: pageVersion })
+  .noUnknown()
+  .test("page", "Select a page", (v) => !v || !!(v.front || v.back))
+  .default(undefined)
+  .optional();
+
 const createSchema = object({
+  photos: photoSelection,
   request_id: id,
   owner_staff_id: id,
   received_on: string().required().test("date", "Invalid date", isDate),
