@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
 import { assertCurrentStaff } from "./reads";
 import { effectiveEstimate } from "./pricing";
+import { loadVisitIndicators } from "./visits";
 import { orderFunctions } from "./functions";
 
 export type EventIndicators = {
@@ -62,6 +63,8 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
       });
     }
   }
+  const visits = await loadVisitIndicators(client, rows.map((row) => row.id), signal);
+  for (const row of rows) row.visit = visits.get(row.id) ?? null;
   signal?.throwIfAborted();
   await assertCurrentStaff(client, staffId);
   return rows;

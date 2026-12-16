@@ -1,3 +1,4 @@
+import { SiteVisits, dismissVisitDialog, useVisitHistory } from "../../components/crm/visits";
 import { OriginalPhotos } from "../../components/crm/photos/OriginalPhotos";
 import { ProgressUpdates, type ProgressLeaveState } from "../../components/crm/progress";
 import { PricingSummary } from "../../components/crm/pricing/PricingFields";
@@ -70,6 +71,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const session = useCrmSession();
   const { client, staff, recheck, listVersion } = session;
   const [record, setRecord] = useState(initial);
+  const visits = useVisitHistory(record);
   const [draft, setDraft] = useState<{ text: string; baseline: string | null } | null>(null);
   const conflictMessage =
     "This event changed. Compare the latest notes below with your draft before saving again.";
@@ -185,7 +187,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         history.forward();
         return false;
       }
-      if (!dismissFunctionDialog() && mayLeave()) return true;
+      if (!dismissFunctionDialog() && !dismissVisitDialog() && mayLeave()) return true;
       // popstate has already moved the browser. Restore this entry on Cancel.
       history.forward();
       return false;
@@ -270,6 +272,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       owner={eventStaff(record)(record.owner_staff_id)}
       indicators={{
         ...unknownIndicators,
+        visit: visits.indicator,
         estimatePaise: effectiveEstimate(record),
       }}
       progress={(active) => (
@@ -321,6 +324,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         }
       />
       <OriginalPhotos eventId={record.id} revision={record.revision} session={session} />
+      <SiteVisits event={record} history={visits} onChanged={onChanged} disabled={draft !== null || refresh !== "ready"} />
       {section === "pricing" && (
         <SavedPricing
           event={record}

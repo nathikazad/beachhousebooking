@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FiEdit2 } from "react-icons/fi";
-import type { EventRecord } from "../../../utils/lib/crm/reads";
+import { assertCurrentStaff, type EventRecord } from "../../../utils/lib/crm/reads";
 import {
   readVisits,
   submitVisit,
@@ -16,20 +16,54 @@ import { BottomSheet, Button, ReviewSection, TextAction, TextAreaField, TextFiel
 import { useRead } from "../useRead";
 import s from "./visits.module.css";
 
-type Props = { event: Pick<EventRecord, "id" | "revision">; onChanged: () => void | Promise<void> };
+type VisitEvent = Pick<EventRecord, "id" | "revision">;
+
+// Overview and history share a single read, including after a refresh failure.
+export function useVisitHistory(event: VisitEvent) {
+  const { client, listVersion, staff } = useCrmSession();
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      const visits = await readVisits(client, event.id, signal);
+      signal.throwIfAborted();
+      await assertCurrentStaff(client, staff.id);
+      return { visits };
+    },
+    [client, event.id, staff.id],
+  );
+  const { result, reload } = useRead(load, listVersion);
+  const visits = result && "data" in result ? result.data.visits : undefined;
+  return {
+    visits,
+    reload,
+    failed: !!result && "failed" in result,
+    indicator: visits ? { completed: visits.length, scheduled: false } : null,
+  };
+}
+
+type Props = {
+  event: VisitEvent;
+  history: ReturnType<typeof useVisitHistory>;
+  onChanged: () => void | Promise<void>;
+  disabled?: boolean;
+};
+
+export function dismissVisitDialog() {
+  const dialog = document.querySelector("dialog[open] form[data-visit]")?.closest("dialog");
+  if (!dialog) return false;
+  dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+  return true;
+}
 
 export function SiteVisits(props: Props) {
   return <VisitHistory key={props.event.id} {...props} />;
 }
 
-function VisitHistory({ event, onChanged }: Props) {
-  const { client, listVersion } = useCrmSession();
-  const load = useCallback(() => readVisits(client, event.id), [client, event.id]);
-  const { result, reload } = useRead(load, event.revision + listVersion);
+function VisitHistory({ event, history, onChanged, disabled }: Props) {
+  const { visits, reload, failed } = history;
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
-  const visits = result && "data" in result ? result.data : undefined;
+
   useEffect(() => {
     if (!saved) return;
     const timer = window.setTimeout(() => setSaved(false), 3000);
@@ -48,8 +82,8 @@ function VisitHistory({ event, onChanged }: Props) {
 
   return (
     <ReviewSection title={visits ? "Site visits · " + visits.length + " completed" : "Site visits"}>
-      {!result && <p role="status">Loading visits…</p>}
-      {result && "failed" in result && (
+      {!visits && !failed && <p role="status">Loading visits…</p>}
+      {failed && (
         <div role="alert">
           Couldn’t load visits. <TextAction onClick={reload}>Try again</TextAction>
         </div>
@@ -63,6 +97,7 @@ function VisitHistory({ event, onChanged }: Props) {
       )}
       <div className={s.actions}>
         <Button
+          disabled={disabled}
           onClick={() => {
             setSaved(false);
             setOpen(true);
@@ -170,7 +205,7 @@ function LogVisitSheet({
       pending={pending}
       onDismiss={() => onClose(submitted ? "refresh" : "cancel")}
     >
-      <form onSubmit={save} className={s.form}>
+      <form data-visit="" onSubmit={save} className={s.form}>
         <div className={s.when}>
           <TextField
             label="Visit date"

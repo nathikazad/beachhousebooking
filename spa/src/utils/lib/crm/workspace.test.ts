@@ -50,6 +50,10 @@ it("fetches all event and reminder pages before sorting, including an early wedd
       fetch: async (input) => {
         const url = new URL(String(input));
         if (url.pathname.endsWith("/crm_current_staff")) return Response.json({ id: "staff" });
+        if (url.searchParams.get("select") === "id,crm_visits(count)") {
+          const ids = url.searchParams.get("id")!.slice(4, -1).split(",");
+          return Response.json(ids.map((id) => ({ id, crm_visits: [{ count: 0 }] })));
+        }
         requests.push(url);
         const cursor = url.searchParams.get("id");
         const last = url.searchParams.get("or")?.match(/id\.gt\.([0-9]+)/)?.[1];

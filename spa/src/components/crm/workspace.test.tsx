@@ -36,7 +36,11 @@ vi.mock("../../utils/lib/crm/searchContacts", () => ({ listSearchContacts: vi.fn
 vi.mock("next/router", () => ({ useRouter: () => router }));
 vi.mock("./photos/requests", () => ({ requestPhotos: async () => Response.json([]) }));
 vi.mock("./session", () => ({ useCrmSession: () => session }));
-vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn() }));
+vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn(), assertCurrentStaff: async () => {} }));
+vi.mock("../../utils/lib/crm/visits", async (original) => ({
+  ...(await original<typeof import("../../utils/lib/crm/visits")>()),
+  readVisits: async () => [],
+}));
 vi.mock("../../utils/lib/crm/timeline", async (original) => ({
   ...(await original<typeof import("../../utils/lib/crm/timeline")>()),
   listTimeline: vi.fn(),

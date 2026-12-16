@@ -53,7 +53,7 @@ export type Visit = Pick<CrmRows["crm_visits"], "id" | "visited_at" | "recorded_
   recorder: { display_name: string };
 };
 
-export async function readVisits(client: SupabaseClient, eventId: string) {
+export async function readVisits(client: SupabaseClient, eventId: string, signal?: AbortSignal) {
   const rows: Visit[] = [];
   // Page by permanent number. An older visit logged during this read cannot shift earlier pages.
   for (;;) {
@@ -64,6 +64,7 @@ export async function readVisits(client: SupabaseClient, eventId: string) {
       .order("number", { ascending: false })
       .limit(250);
     if (rows.length) query = query.lt("number", rows[rows.length - 1].number);
+    if (signal) query = query.abortSignal(signal);
     const { data, error } = await query.returns<Visit[]>();
     if (error) throw error;
     rows.push(...data);
@@ -72,19 +73,33 @@ export async function readVisits(client: SupabaseClient, eventId: string) {
   return rows.sort((a, b) => Date.parse(b.visited_at) - Date.parse(a.visited_at) || b.number - a.number);
 }
 
-export async function loadVisitIndicators(client: SupabaseClient, eventIds: readonly string[]) {
+export async function loadVisitIndicators(
+  client: SupabaseClient,
+  eventIds: readonly string[],
+  signal?: AbortSignal,
+) {
   const result = new Map<string, { completed: number; scheduled: boolean }>();
   // Count on the server. A visible parent with zero children differs from an unavailable parent.
   for (let i = 0; i < eventIds.length; i += 100) {
-    const { data, error } = await client
-      .from("crm_events")
-      .select("id,crm_visits(count)")
-      .in("id", eventIds.slice(i, i + 100))
-      .returns<{ id: string; crm_visits: { count: number }[] }[]>();
-    if (error) throw error;
-    for (const row of data) {
-      const count = row.crm_visits[0]?.count;
-      if (typeof count === "number") result.set(row.id, { completed: count, scheduled: false });
+    const batch = eventIds.slice(i, i + 100);
+    let offset = 0;
+    while (offset < batch.length) {
+      signal?.throwIfAborted();
+      let query = client
+        .from("crm_events")
+        .select("id,crm_visits(count)", { count: "exact" })
+        .in("id", batch)
+        .order("id")
+        .range(offset, batch.length - 1);
+      if (signal) query = query.abortSignal(signal);
+      const { data, count, error } = await query.returns<{ id: string; crm_visits: { count: number }[] }[]>();
+      if (error) throw error;
+      for (const row of data) {
+        const completed = row.crm_visits[0]?.count;
+        if (typeof completed === "number") result.set(row.id, { completed, scheduled: false });
+      }
+      offset += data.length;
+      if (!data.length || count === null || offset >= count) break;
     }
   }
   return result;

@@ -5,7 +5,18 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { readVisits, type Visit } from "../../../utils/lib/crm/visits";
 import { stubDialog } from "../ui/stubDialog";
-import { SiteVisits } from ".";
+import { SiteVisits, useVisitHistory } from ".";
+vi.mock("../../../utils/lib/crm/reads", () => ({ assertCurrentStaff: async () => {} }));
+function RecordView({
+  event,
+  onChanged,
+}: {
+  event: { id: string; revision: number };
+  onChanged: () => void;
+}) {
+  const history = useVisitHistory(event);
+  return <SiteVisits event={event} history={history} onChanged={onChanged} />;
+}
 
 const { recheck, session } = vi.hoisted(() => ({
   recheck: vi.fn(async () => true),
@@ -42,7 +53,7 @@ async function setup() {
   vi.stubGlobal("fetch", fetch);
   const onChanged = vi.fn();
   vi.mocked(readVisits).mockResolvedValue([]);
-  const view = render(<SiteVisits event={event} onChanged={onChanged} />);
+  const view = render(<RecordView event={event} onChanged={onChanged} />);
   await screen.findByText("No completed visits yet.");
   const open = async () => {
     await user.click(screen.getByRole("button", { name: "Log a visit" }));
@@ -141,7 +152,7 @@ it("does not send the previous rep’s draft after an account change", async () 
   await user.click(form.getByRole("button", { name: "Log a visit" }));
   expect(recheck).toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
-  view.rerender(<SiteVisits event={{ ...event, id: crypto.randomUUID() }} onChanged={onChanged} />);
+  view.rerender(<RecordView event={{ ...event, id: crypto.randomUUID() }} onChanged={onChanged} />);
   expect(screen.queryByRole("dialog")).toBeNull();
   await screen.findByText("No completed visits yet.");
 });

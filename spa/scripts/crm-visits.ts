@@ -6,6 +6,7 @@ import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { createEvent } from "../src/utils/lib/crm/events.server";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import { getCurrentStaff } from "../src/utils/lib/crm/reads";
+import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { logVisit } from "../src/utils/lib/crm/visits.server";
 import { loadVisitIndicators, readVisits } from "../src/utils/lib/crm/visits";
 
@@ -63,6 +64,8 @@ export async function verifyVisits(
   );
   assert.equal(visits[0].recorder.display_name, staff.display_name);
   assert.deepEqual(await summary(), { completed: 2, scheduled: false });
+  const timeline = await listTimeline(rep.client, staff.id);
+  assert.deepEqual(timeline.find((row) => row.id === event_id)?.visit, { completed: 2, scheduled: false });
   const event = await getEvent(rep.client, event_id);
   assert(event);
   assert.equal(event.revision, initial.revision + 2);
