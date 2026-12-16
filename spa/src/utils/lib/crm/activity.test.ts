@@ -1,0 +1,91 @@
+import { expect, it } from "vitest";
+import { presentActivity } from "./activity";
+
+const names = new Map([
+  ["one", "Tejas"],
+  ["two", "Yasmin"],
+]);
+const work = {
+  action: "call",
+  due_at: "2026-12-19T14:00:00Z",
+  recipient_contact_id: "c",
+  assignee_staff_id: "one",
+};
+const event = {
+  contacts: [],
+  follow_ups: [
+    { ...work, id: "abc12345" },
+    { ...work, id: "xyz98765" },
+  ],
+};
+const entry = (kind: string, details: unknown = {}, at = "2026-12-17T18:35:00Z") => ({
+  event_id: "e",
+  actor_staff_id: "two",
+  id: kind,
+  kind,
+  details,
+  occurred_at: at,
+});
+
+it("keeps server order across Indian midnight and attributes changes to the editor", () => {
+  const entries = presentActivity(
+    event,
+    [
+      entry("created", {}, "2026-12-17T18:29:59.999999Z"),
+      entry("inquiry_edited"),
+      entry("progress_note", { body: "Internal" }),
+      entry("unknown", { private: "hidden" }),
+      entry("progress_note", null),
+    ],
+    names,
+  );
+  expect(entries.map((e) => [e.day, e.time]).slice(0, 2)).toEqual([
+    ["Thu, 17 Dec 2026", "11:59 pm"],
+    ["Fri, 18 Dec 2026", "12:05 am"],
+  ]);
+  expect(entries[1].content).toMatchObject({ description: "Yasmin updated the inquiry details." });
+  expect(entries[2]).toMatchObject({ actor: "Yasmin", content: { type: "note", body: "Internal" } });
+  expect(entries[3].content).toMatchObject({ title: "Event updated", description: "Yasmin" });
+  expect(entries[4].content.type).toBe("change");
+});
+
+it("distinguishes identical reminders, their replacements and historical assignments", () => {
+  const entries = presentActivity(
+    event,
+    [
+      entry("follow_up_completed", { follow_up_id: "abc12345", next_id: "xyz98765" }),
+      entry("follow_up_completed", { follow_up_id: "xyz98765" }),
+      entry("follow_up_rescheduled", { follow_up_id: "xyz98765", after: { ...work, action: "visit" } }),
+    ],
+    names,
+  );
+  expect(entries[0].content).toMatchObject({
+    title: "Follow-up completed",
+    description: expect.stringMatching(/Yasmin.*Call.*Tejas.*abc12345.*Next.*xyz98765/),
+  });
+  expect(entries[1].content).toMatchObject({ description: expect.stringMatching(/Call.*xyz98765/) });
+  expect(entries[2].content).toMatchObject({ description: expect.stringContaining("Visit") });
+});
+
+it("uses the same format for decisions, distinguishing zero from unknown", () => {
+  const entries = presentActivity(
+    event,
+    [
+      entry("owner_changed", { owner_staff_id: "one" }),
+      entry("visit_completed", { number: 2, note: "Reviewed seating" }),
+      entry("quote_sent", { amount_paise: 0 }),
+      entry("quote_declined", { reason: "Price too high" }),
+      entry("stage_changed", { stage: "lost" }),
+      entry("quote_sent", { amount_paise: 32500001 }),
+    ],
+    names,
+  );
+  expect(entries.map((e) => e.content.type === "change" && e.content.description)).toEqual([
+    "Yasmin assigned this event to Tejas.",
+    "Yasmin marked the visit complete. · Reviewed seating",
+    "Yasmin · ₹0",
+    "Yasmin · Price too high",
+    "Yasmin · Lost",
+    "Yasmin · ₹3,25,000.01",
+  ]);
+});

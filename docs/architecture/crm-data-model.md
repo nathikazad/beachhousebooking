@@ -161,3 +161,38 @@ rechecks outstanding work after the competing transaction commits. Every
 future change affecting this invariant must lock the same parent first.
 Deferred constraint triggers check final membership, primary, function and
 work counts. No external effects occur during save.
+
+### Event activity and private notes
+
+Each writer inserts one `crm_event_history` row for its decision in the same
+transaction. Use the affected event, the current verified staff ID and the
+database default for `occurred_at`. Serialize changes under the event lock.
+For edits include the resulting revision and snapshot the values needed to
+explain the change later. Use stable IDs for the specific records involved.
+The [activity presenter](../../spa/src/utils/lib/crm/activity.ts) reads these
+details in ascending `occurred_at, id` order and shows India time. Extend the
+presenter and its tests alongside new writers. Unknown fields stay private.
+
+| Kind | Details used in Progress updates |
+|---|---|
+| created, notes_edited, inquiry_edited, contact_edited, inquiry_added | Actor and time are on the history row. |
+| function_added, function_edited, function_deleted, function_restored | function_id, name |
+| follow_up_added, follow_up_rescheduled, follow_up_completed | follow_up_id, before and after snapshots for edits, next_id for a replacement |
+| follow_ups_closed | follow_up_ids, stage |
+| owner_changed, follow_up_assigned | owner_staff_id or follow_up_id and assignee_staff_id, after snapshot |
+| visit_logged, visit_completed | visit_id, number, visited_at, note |
+| quote_sent, quote_declined | quote_id, amount_paise, terms as display text, reason, note |
+| stage_changed | stage, reason, note |
+| progress_note | body, request_id for standalone submissions |
+
+`POST /api/crm/progress` accepts only event_id, request_id and body. The staff
+member's request UUID identifies one attempt across retries. Reusing it with
+different text or another event returns CR002. Submitting the same words
+intentionally uses a fresh ID. Notes only append to history. They leave the
+editable fields and revision unchanged.
+
+On intake, keep optional `progress_note` separate from event notes and from
+sales terms. Include it in the enclosing submission fingerprint. Call
+`saveIntakeProgress(db, saved, event.progress_note)` inside the existing
+transaction after the event write. Skip replays. Never copy the note into
+an inquiry snapshot, Booking summary, external message or customer response.

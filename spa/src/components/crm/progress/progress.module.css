@@ -1,0 +1,183 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.list {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-top: 16px;
+}
+.panel .list:focus-visible {
+  outline-offset: -2px;
+}
+.timeline {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  position: relative;
+}
+.timeline::before {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 17px;
+  bottom: 0;
+  width: 2px;
+  background: #e3e6ef;
+}
+.day,
+.row {
+  position: relative;
+  display: flex;
+  gap: var(--crm-md);
+}
+.timeline .day {
+  align-items: center;
+  min-height: 34px;
+  font: 580 14px/20px var(--font-family-base);
+  color: #4d5365;
+}
+.day::before {
+  content: "";
+  width: 32px;
+  height: 16px;
+  background: radial-gradient(circle, #b7bdcd 4px, var(--crm-paper) 4px);
+}
+.day::after {
+  content: "";
+  height: 1px;
+  background: var(--crm-border);
+  flex: 1;
+}
+.row {
+  padding: 2px 0 24px;
+}
+.timeline li:last-child .row {
+  background: linear-gradient(transparent 30px, var(--crm-paper) 30px);
+  padding-bottom: 12px;
+}
+.marker {
+  flex: none;
+  width: 32px;
+  display: flex;
+  justify-content: center;
+  align-self: flex-start;
+  background: var(--crm-paper);
+  padding: 2px 0;
+}
+.marker > span,
+.portrait > span {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--crm-active);
+  background: var(--crm-tint);
+}
+.marker .visit {
+  color: #21735a;
+  background: #e5f5ef;
+}
+.marker span svg {
+  width: 17px;
+  height: 17px;
+}
+.row > div:last-child {
+  flex: 1;
+  min-width: 0;
+}
+.heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  line-height: 20px;
+  margin-bottom: 4px;
+}
+.heading strong {
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+.heading time {
+  font-size: var(--crm-caption);
+  color: var(--crm-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.row p {
+  white-space: pre-wrap;
+  margin: 0;
+  color: #323441;
+  line-height: 21px;
+}
+.row .change {
+  color: #4d5365;
+  font-size: 14px;
+  line-height: 20px;
+}
+.form {
+  padding-top: var(--crm-gap);
+}
+.form p,
+.message {
+  color: var(--crm-muted);
+  font-size: 14px;
+  margin-block: 0 8px;
+}
+.form p {
+  color: var(--crm-danger);
+}
+.composer {
+  display: flex;
+  align-items: center;
+  gap: var(--crm-gap);
+  border: 1px solid var(--crm-border);
+  border-radius: 15px;
+  padding: 6px 5px 6px 12px;
+}
+.composer:focus-within {
+  outline: 2px solid var(--crm-active);
+}
+.panel .composer textarea {
+  flex: 1;
+  font-size: var(--crm-field);
+  line-height: 22px;
+  min-height: 44px;
+  max-height: 25dvh;
+  field-sizing: content;
+  resize: none;
+  padding: 11px 0;
+  background: transparent;
+  outline: none;
+}
+.composer textarea::placeholder {
+  color: var(--crm-disabled-text);
+}
+.form .composer button {
+  width: var(--crm-target);
+  height: var(--crm-target);
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+}
+.composer button span {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  background: var(--crm-primary);
+  color: white;
+  border-radius: 50%;
+}
+.composer button:disabled {
+  cursor: default;
+}
+.composer button:disabled:not([aria-busy="true"]) span {
+  background: var(--crm-disabled);
+  color: var(--crm-disabled-text);
+}

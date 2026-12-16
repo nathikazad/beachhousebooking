@@ -2,9 +2,16 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createEvent, editNotes, postProgress } from "../src/utils/lib/crm/events.server";
+import {
+  asStaff,
+  createEvent,
+  editNotes,
+  postProgress,
+  saveIntakeProgress,
+} from "../src/utils/lib/crm/events.server";
 import { getEvent, type getCurrentStaff } from "../src/utils/lib/crm/reads";
-import type { CreateEvent } from "../src/utils/lib/crm/contracts";
+import { readProgress } from "../src/utils/lib/crm/progress";
+import { parseEvent, type CreateEvent } from "../src/utils/lib/crm/contracts";
 
 type Account = {
   client: SupabaseClient;
@@ -80,28 +87,41 @@ export async function checkProgress(
   assert.equal(edited?.owner_staff_id, owner.staff.id);
   assert.equal(edited?.history.at(-1)?.actor_staff_id, editor.staff.id);
 
-  // Force a failure after both create_event and append_progress have run.
-  const failed = { ...draft, request_id: randomUUID() };
-  await db.query("begin");
-  try {
-    await db.query("select set_config('request.jwt.claims',$1,true)", [
-      JSON.stringify({ sub: owner.staff.auth_user_id }),
-    ]);
-    const result = await db.query("select crm_private.create_event($1) as saved", [
-      JSON.stringify({
-        ...failed,
-        contacts: failed.contacts.map((c, i) => ({ ...c, phone: "+91987650001" + i })),
-      }),
-    ]);
-    const target = result.rows[0].saved.event_id;
-    await db.query(sql, [target, null, "Rollback"]);
-    await assert.rejects(db.query(sql, [target, randomUUID(), " \n "]), { code: "22023" });
-  } finally {
-    await db.query("rollback");
-  }
+  const second = await createEvent(owner.token, { ...draft, request_id: randomUUID(), progress_note: " " });
+  await assert.rejects(postProgress(editor.token, { ...command, event_id: second.event_id }), {
+    code: "CR002",
+  });
+  assert.equal((await getEvent(owner.client, second.event_id))?.history.length, 1);
+
+  const failed = parseEvent({ ...draft, request_id: randomUUID() });
+  await assert.rejects(
+    asStaff(owner.token, async (tx) => {
+      const result = await tx.query("select crm_private.create_event($1) as saved", [JSON.stringify(failed)]);
+      const target = result.rows[0].saved;
+      await saveIntakeProgress(tx, target, failed.progress_note);
+      // A later operation in the same save fails. Neither write may survive.
+      await tx.query(sql, [target.event_id, randomUUID(), " \n "]);
+    }),
+    { code: "22023" },
+  );
   assert.equal(
     (await db.query("select id from crm_events where request_id=$1", [failed.request_id])).rowCount,
     0,
   );
+
+  // The newest entries must remain visible after crossing a REST page.
+  await db.query(
+    `
+    insert into crm_event_history(event_id,actor_staff_id,kind,details)
+    select $1,$2,'progress_note',jsonb_build_object('body','Entry ' || n)
+    from generate_series(1,251) n`,
+    [id, editor.staff.id],
+  );
+  const progress = await readProgress(owner.client, id, owner.staff.id);
+  assert.equal(progress.names.get(editor.staff.id), editor.staff.display_name);
+  assert.equal(progress.history.length, 257);
+  assert.equal(new Set(progress.history.map((entry) => entry.id)).size, 257);
+  assert.deepEqual(progress.history.slice(0, 6), edited?.history);
+  await assert.rejects(readProgress(outsider.client, id, owner.staff.id), { code: "42501" });
   console.log("Private progress, staff attribution, intake replay, concurrent retries and rollback passed");
 }
