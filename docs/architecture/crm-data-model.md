@@ -24,7 +24,7 @@ erDiagram
   EVENTS ||--|{ EVENT_HISTORY : records
   FUNCTIONS ||..o{ FUNCTION_VENUES : selects
   FUNCTIONS ||..o{ FUNCTION_SERVICES : needs
-  FUNCTIONS ||..o{ STAYS : includes
+  FUNCTIONS ||--o{ STAYS : includes
   EVENTS ||..o{ VISITS : arranges
   EVENTS ||..o{ QUOTE_VERSIONS : negotiates
   QUOTE_VERSIONS ||..o{ QUOTE_ITEMS : prices
@@ -51,15 +51,30 @@ their own activity.
 | crm_events | Owner staff ID, date received, channel, referral, optional form number, bride name, notes, budget in paise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
 | crm_event_contacts | Unique event/person pair with relationship, responsibilities and primary flag. Exactly one primary per saved event. |
 | crm_functions | At least one per event. Stable ID, display position, name, optional date, local times, guests and notes. Derive date range from known dates. Group by earliest date or show date pending if none. |
+| crm_stays | Ordered overnight requirements keyed by function ID and position. A property name, guest count, local arrival and departure dates and times, and notes can each be unknown. |
 | crm_follow_ups | One assignee, same-event contact, action, due instant and optional note per row. Completion records actor and time together. Outstanding means completed_at is null. |
 | crm_event_history | Append-only for app callers. Event, kind, actor, server time and details such as revision or affected reminder IDs. |
+
+### Overnight requirements
+
+Each function owns its own `stays` array. The array contains values only.
+The server assigns positions under the owning function in the event transaction.
+Omitting the array preserves the original submission fingerprint. A supplied array
+replaces that function’s details, including an explicit empty array to clear them.
+Skip writes on replay. A property name describes the family's request and
+carries no information about Booking availability.
+
+The overnight answer controls visibility. Only Yes includes these requirements
+in summaries. Keep the rows on No, Unsure or an unanswered question so staff
+can recover the details. Never infer the answer from the number of rows.
+Compare dates when known. On the same day compare India-local times when both
+are known, without supplying a default time.
 
 ## Planned tables and decisions
 
 | Later feature | Dictionary |
 |---|---|
 | Venues and services | function_venues pairs a function with each requested venue. function_services pairs it with DJ, kitchen, valet, beach setup or overnight requirement. An explicit false means No. Missing answer means unknown. |
-| Stays | stays links property, guest count, arrival, departure and notes to a function. No standalone stay sales. |
 | Visits | visits stores scheduled and actual instants plus notes and staff. Complete the same appointment once. A reminder to visit is separate from the actual visit. |
 | Quotes | quote_versions identifies event, version, estimate, options, GST treatment, promises, inclusions, extras, refundable deposit terms and sent time. quote_items holds priced components. Preserve sent terms immutably. |
 | Decisions | outcomes appends event, relevant quote version, decision, reason, note, staff and timestamp. Keep previous decisions through reopening. |

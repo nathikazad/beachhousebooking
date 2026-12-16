@@ -44,6 +44,15 @@ function expectInvalid(parse: () => unknown, path: string) {
 }
 
 describe("CRM first save boundary", () => {
+  it("preserves omitted stays and identifies an invalid stay inside its function", () => {
+    expect(parseEvent(input).functions[0]).not.toHaveProperty("stays");
+    const stays = [{ guest_count: 0 }, { arrival_date: "2027-02-15", departure_date: "2027-02-14" }];
+    expectInvalid(
+      () => parseEvent({ ...input, functions: [...input.functions, { name: "Wedding", stays }] }),
+      "functions[1].stays[1].departure_date",
+    );
+  });
+
   it.each(["9876543210", "09876543210", "91 98765 43210", "+91 (98765) 43210", "00919876543210"])(
     "normalizes %s",
     (value) => expect(normalizePhone(value)).toBe("+919876543210"),
