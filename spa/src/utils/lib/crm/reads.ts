@@ -68,7 +68,7 @@ type Counts = {
   work_total: { count: number }[];
 };
 
-export async function getEvent(client: SupabaseClient, id: string, signal?: AbortSignal) {
+export async function getEvent(client: SupabaseClient, id: string, signal?: AbortSignal): Promise<EventRecord | null> {
   const query = client
     .from("crm_events")
     .select(
@@ -148,11 +148,11 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     while (item.versions.length < item.version_total[0].count) {
       const offset = item.versions.length;
       const page = await packagePage(i, offset);
-      for (const [j, row] of page.entries()) {
+      page.forEach((row, j) => {
         const target = packages[i + j];
-        if (target.id !== row.id) throw incomplete();
+        if (target?.id !== row.id) throw incomplete();
         if (target.versions.length === offset) target.versions.push(...row.versions);
-      }
+      });
       if (item.versions.length === offset) throw incomplete();
     }
   }

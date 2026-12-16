@@ -11,6 +11,7 @@ import { editQuotePricing, readCurrentOffer } from "../src/utils/lib/crm/quotes.
 import { plainOption, putOption } from "../src/utils/lib/crm/quotes";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import type { CrmRows } from "../src/utils/lib/crm/database.types";
+import { functionChoices, type FunctionChoices } from "../src/utils/lib/crm/functionChoices";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 
 type Session = { client: SupabaseClient; token: string; staff: CrmRows["crm_staff"] | null };
@@ -254,9 +255,12 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
     await asStaff(token, (tx) => putPage(tx, draft_id, "front", 1, page));
     return { draft_id, front: 1 };
   }
+  const dinner: FunctionChoices = { ...functionChoices(), venues: ["Glass House"], kitchen: "yes" };
+  const outside: FunctionChoices = { ...functionChoices(), venues: ["Annex"], valet: "unsure" };
   const incoming = {
     photos: await photo(a.token),
     ...input,
+    functions: [{ name: "Dinner", choices: dinner }],
     request_id: crypto.randomUUID(),
     contacts: [{ key: "q", full_name: "Offer Sample", phone: "9850001112", is_primary: true }],
     quotes: putOption(undefined, plainOption(405, "Dinner")),
@@ -264,11 +268,13 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   const manual = await saveInquiry(a.token, incoming);
   const existing = await getEvent(a.client, manual.event_id);
   assert(existing && existing.estimate_paise === 405 && existing.quotes);
+  assert.deepEqual(functionChoices(existing.functions[0].choices), dinner);
   assert(!existing.history.some((row) => row.kind === "quote_edited"));
   const match = await checkInquiry(b.token, incoming.contacts);
   const update = {
     ...incoming,
     photos: await photo(b.token),
+    functions: [{ name: "Reception", choices: outside }],
     request_id: crypto.randomUUID(),
     quotes: putOption(undefined, { ...plainOption(500, "Outdoor"), revision_note: "Confidential" }),
     match: {
@@ -285,6 +291,7 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   assert((await saveInquiry(b.token, update)).replayed);
   const combined = await getEvent(a.client, existing.id);
   assert(combined && combined.packages.length === 2 && combined.estimate_paise === 405);
+  assert.deepEqual(combined.functions.map((row) => functionChoices(row.choices)), [dinner, outside]);
   assert.equal(combined.current_quote_version_id, existing.current_quote_version_id);
   const additions = combined.history.filter((row) => row.kind === "quote_edited");
   assert.equal(additions.length, 1);
@@ -317,6 +324,7 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   });
   const final = await getEvent(a.client, existing.id);
   assert(final && final.notes === input.notes);
+  assert.deepEqual(final.functions, combined.functions);
   assert.deepEqual(
     final.packages[0].versions.map((v) => v.gst),
     [null, "included"],

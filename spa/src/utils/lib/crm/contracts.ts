@@ -199,11 +199,7 @@ const editTarget = {
 };
 
 const functionChanges = {
-  add: object({
-    ...editTarget,
-    action: mixed<"add">().oneOf(["add"]).required(),
-    value: functionSchema,
-  })
+  add: object({ ...editTarget, action: mixed<"add">().oneOf(["add"]).required(), value: functionSchema })
     .noUnknown()
     .required(),
   edit: object({
@@ -214,18 +210,10 @@ const functionChanges = {
   })
     .noUnknown()
     .required(),
-  delete: object({
-    ...editTarget,
-    action: mixed<"delete">().oneOf(["delete"]).required(),
-    functionId: id,
-  })
+  delete: object({ ...editTarget, action: mixed<"delete">().oneOf(["delete"]).required(), functionId: id })
     .noUnknown()
     .required(),
-  restore: object({
-    ...editTarget,
-    action: mixed<"restore">().oneOf(["restore"]).required(),
-    functionId: id,
-  })
+  restore: object({ ...editTarget, action: mixed<"restore">().oneOf(["restore"]).required(), functionId: id })
     .noUnknown()
     .required(),
 };
@@ -252,11 +240,7 @@ const receivedOn = string().required().test("date", "Invalid date", isDate);
 const channel = mixed<(typeof CHANNELS)[number]>().oneOf(CHANNELS).required();
 
 const pageVersion = number().integer().positive().max(2147483647);
-const photoSelection = object({
-  draft_id: id,
-  front: pageVersion,
-  back: pageVersion,
-})
+const photoSelection = object({ draft_id: id, front: pageVersion, back: pageVersion })
   .noUnknown()
   .test("page", "Select a page", (v) => !v || !!(v.front || v.back))
   .default(undefined)
