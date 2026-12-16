@@ -20,7 +20,8 @@ type SavedProps = {
   client: SupabaseClient;
   authUserId: string;
   recheck: () => void;
-  onChanged: () => void | Promise<void>;
+  disabled?: boolean;
+  onChanged: (signal?: AbortSignal) => void | Promise<void>;
 };
 
 type Change = {
@@ -106,6 +107,7 @@ export function SavedFunctions(props: SavedProps) {
       origin="saved"
       revision={event.revision}
       apply={apply}
+      disabled={props.disabled}
       refresh={onChanged}
     />
   );
@@ -146,6 +148,7 @@ function Functions({
   revision,
   apply,
   refresh,
+  disabled,
   editorHost,
 }: {
   value: FunctionItem[];
@@ -154,6 +157,7 @@ function Functions({
   editorHost?: DraftProps["editorHost"];
   apply: (change: Change, signal: AbortSignal) => number | Promise<number>;
   refresh?: SavedProps["onChanged"];
+  disabled?: boolean;
 }) {
   const [editing, setEditing] = useState<Editing>();
   const [undo, setUndo] = useState<Removal>();
@@ -164,6 +168,16 @@ function Functions({
   const list = useRef<HTMLDivElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
   useEffect(() => () => busy.current?.abort(), []);
+  const warnOnLeave = origin === "saved" && (!!editing || pending);
+  useEffect(() => {
+    if (!warnOnLeave) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [warnOnLeave]);
   function clearUndo() {
     // Park focus while the list controls are disabled during a restore.
     if (document.activeElement === undoButton.current) list.current?.focus({ preventScroll: true });
@@ -196,7 +210,7 @@ function Functions({
     busy.current = controller;
     setPending(true);
     try {
-      await bounded(controller, refresh);
+      await bounded(controller, () => refresh(controller.signal));
       setRecovery(undefined);
       setEditing(undefined);
       setError(undefined);
@@ -224,7 +238,7 @@ function Functions({
       setRecovery(undefined);
       if (refresh) {
         try {
-          await bounded(controller, refresh);
+          await bounded(controller, () => refresh(controller.signal));
         } catch {
           setRecovery("saved");
         }
@@ -289,7 +303,12 @@ function Functions({
     .join(" ");
   return (
     <div ref={list} tabIndex={-1}>
-      <FunctionList value={value} onEdit={open} onAdd={() => open()} pending={pending || !!recovery} />
+      <FunctionList
+        value={value}
+        onEdit={open}
+        onAdd={() => open()}
+        pending={disabled || pending || !!recovery}
+      />
       {!editing && message && (
         <div role="alert" className={s.error}>
           {message}

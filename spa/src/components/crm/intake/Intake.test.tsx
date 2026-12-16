@@ -116,6 +116,19 @@ it("checks matches, handles failure and cancellation, and saves only as a new pe
   expect(person.existing_person_id).toBeUndefined();
 });
 
+it("opens inquiry fields directly from review and keeps notes with budget", async () => {
+  const { click } = start();
+  await toReview(click);
+  await click("Edit inquiry");
+  change("Date received", "2026-12-11");
+  await click("Done");
+  expect(screen.getByText("11 Dec 2026")).toBeTruthy();
+  await click("Edit budget");
+  change("Event notes · Optional", "Call after four");
+  await click("Done");
+  expect(screen.getByText("Call after four").closest("section")?.textContent).toContain("Budget and quotes");
+});
+
 it("discards one edit, applies the next, appends reminders and replays identical bytes after a lost response", async () => {
   const { click, post, onSaved } = start();
   await toReview(click);

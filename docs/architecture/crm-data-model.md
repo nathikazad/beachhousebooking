@@ -187,3 +187,9 @@ ineligible and cleared on subsequent removals. History keeps the function
 ID, name and revision. When adding dependent choices, include their removal
 and restoration in this same transaction. A Booking reference is not a
 dependent choice and must never be removed by this command.
+
+The snapshot stores the composite row type of `crm_functions`. Keep
+per-function choices in child tables keyed by the function UUID. If changing
+the parent column types, migrate the private snapshot representation first.
+The early last-function check gives direct callers an immediate error. The
+deferred event constraint remains the final safeguard for all writers.

@@ -66,7 +66,8 @@ const key = string().trim().required();
 const text = string().transform((value) => value?.trim() || null);
 const label = text.matches(/\S/).required();
 const optional = text.nullable();
-const isDate = (value: string) => moment.utc(value, "YYYY-MM-DD", true).isValid();
+const isDate = (value: string) =>
+  !value.startsWith("0000-") && moment.utc(value, "YYYY-MM-DD", true).isValid();
 const date = optional.test("date", "Invalid date", (value) => !value?.trim() || isDate(value));
 const time = optional
   .matches(/^(?:([01]\d|2[0-3]):[0-5]\d(:00)?|\s*)$/)
@@ -128,27 +129,27 @@ export function parseFunction(input: unknown): FunctionInput {
   return validate(functionSchema, input);
 }
 
-const target = {
+const editTarget = {
   eventId: id,
   revision: number().integer().positive().max(2147483647).required(),
 };
 
 const changes = {
-  add: object({ ...target, action: mixed<"add">().oneOf(["add"]).required(), value: functionSchema })
+  add: object({ ...editTarget, action: mixed<"add">().oneOf(["add"]).required(), value: functionSchema })
     .noUnknown()
     .required(),
   edit: object({
-    ...target,
+    ...editTarget,
     action: mixed<"edit">().oneOf(["edit"]).required(),
     functionId: id,
     value: functionSchema,
   })
     .noUnknown()
     .required(),
-  delete: object({ ...target, action: mixed<"delete">().oneOf(["delete"]).required(), functionId: id })
+  delete: object({ ...editTarget, action: mixed<"delete">().oneOf(["delete"]).required(), functionId: id })
     .noUnknown()
     .required(),
-  restore: object({ ...target, action: mixed<"restore">().oneOf(["restore"]).required(), functionId: id })
+  restore: object({ ...editTarget, action: mixed<"restore">().oneOf(["restore"]).required(), functionId: id })
     .noUnknown()
     .required(),
 };
@@ -171,11 +172,14 @@ export function parseFunctionChange(input: unknown): FunctionChange {
   return command;
 }
 
+const receivedOn = string().required().test("date", "Invalid date", isDate);
+const channel = mixed<(typeof CHANNELS)[number]>().oneOf(CHANNELS).required();
+
 const createSchema = object({
   request_id: id,
   owner_staff_id: id,
-  received_on: string().required().test("date", "Invalid date", isDate),
-  channel: mixed<(typeof CHANNELS)[number]>().oneOf(CHANNELS).required(),
+  received_on: receivedOn,
+  channel,
   referral_source: optional,
   form_number: optional,
   bride_name: optional,
@@ -227,8 +231,7 @@ export function parseEvent(input: unknown): CreateEvent {
 }
 
 const notesSchema = object({
-  eventId: id,
-  revision: number().integer().positive().max(2147483647).required(),
+  ...editTarget,
   notes: label.nullable(),
 }).required();
 
@@ -245,3 +248,58 @@ const completionSchema = object({
 export function parseCompletion(eventId: unknown, workId: unknown, next?: unknown) {
   return validate(completionSchema, { eventId, workId, next: next ?? null });
 }
+
+// Edits replace one complete section. Missing keys cannot silently erase data.
+const contactEdit = object({
+  ...editTarget,
+  section: mixed<"contact">().oneOf(["contact"]).required(),
+  child_id: id,
+  full_name: label,
+  phone: string().required(),
+  relationship: optional.defined(),
+  responsibilities: optional.defined(),
+})
+  .noUnknown()
+  .required();
+const inquiryEdit = object({
+  ...editTarget,
+  section: mixed<"inquiry">().oneOf(["inquiry"]).required(),
+  received_on: receivedOn,
+  channel,
+  referral_source: optional.defined(),
+  form_number: optional.defined(),
+  bride_name: optional.defined(),
+})
+  .noUnknown()
+  .required();
+const functionEdit = object({
+  ...editTarget,
+  section: mixed<"function">().oneOf(["function"]).required(),
+  child_id: id,
+  name: functionFields.name,
+  event_date: functionFields.event_date.defined(),
+  start_time: functionFields.start_time.defined(),
+  end_time: functionFields.end_time.defined(),
+  guest_count: functionFields.guest_count.defined(),
+  notes: functionFields.notes.defined(),
+})
+  .noUnknown()
+  .required();
+
+export function parseSectionEdit(input: unknown) {
+  if (!input || typeof input !== "object" || !("section" in input)) throw new CrmInputError("section");
+  switch (input.section) {
+    case "contact": {
+      const edit = validate(contactEdit, input);
+      return { ...edit, phone: normalizePhone(edit.phone) };
+    }
+    case "function":
+      return validate(functionEdit, input);
+    case "inquiry":
+      return validate(inquiryEdit, input);
+    default:
+      throw new CrmInputError("section");
+  }
+}
+
+export type SectionEdit = ReturnType<typeof parseSectionEdit>;
