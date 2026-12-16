@@ -2,6 +2,7 @@
 import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { openedFromEvents } from "./returnPosition";
 import { EventsTimeline, estimateLabel } from "./EventsTimeline";
 import type { TimelineEvent } from "../../../utils/lib/crm/timeline";
 
@@ -109,6 +110,44 @@ it("shows only visible rows after filtering a shared-phone search", () => {
   rerender(<EventsTimeline {...props} events={[]} matchedNames={matchedNames} empty="Reset" />);
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.getByText("Reset")).toBeTruthy();
+});
+
+it("keeps the next event in place when the reviewed event leaves the owner filter", () => {
+  const scroll = React.createRef<HTMLDivElement>();
+  const next = { ...row, id: "next", functions: [{ ...row.functions[0], event_date: "2027-02-05" }] };
+  const list = (events: TimelineEvent[]) => (
+    <div ref={scroll}><EventsTimeline {...props} scroll={scroll} events={events} /></div>
+  );
+  history.replaceState({ key: "review" }, "");
+  const { rerender } = render(list([row, next]));
+  const [link, neighbor] = screen.getAllByRole("link");
+  link.getBoundingClientRect = () => ({ top: 80 }) as DOMRect;
+  neighbor.getBoundingClientRect = () => ({ top: 420 }) as DOMRect;
+  link.addEventListener("click", (e) => e.preventDefault());
+  fireEvent.click(link);
+  rerender(list([next]));
+  expect(document.activeElement).toBe(neighbor);
+  expect(scroll.current!.scrollTop).toBe(340);
+
+  // Forward can revisit a detail that is no longer in this filtered list.
+  const earlier = { ...row, id: "earlier" };
+  rerender(list([earlier, next]));
+  scroll.current!.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect;
+  screen.getAllByRole("link")[0].getBoundingClientRect = () => ({ top: 0, bottom: 70 }) as DOMRect;
+  neighbor.getBoundingClientRect = () => ({ top: 80, bottom: 160 }) as DOMRect;
+  history.replaceState({ key: "detail" }, "", link.getAttribute("href")!);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  expect(openedFromEvents(props.staffId, row.id)).toBe(true);
+  history.replaceState({ key: "review" }, "", "/crm/events");
+  neighbor.blur();
+  neighbor.getBoundingClientRect = () => ({ top: 420 }) as DOMRect;
+  scroll.current!.scrollTop = 0;
+  rerender(list([earlier, next]));
+  expect(document.activeElement).toBe(neighbor);
+  expect(scroll.current!.scrollTop).toBe(340);
+  scroll.current!.scrollTop = 0;
+  rerender(list([row, next]));
+  expect(scroll.current!.scrollTop).toBe(0);
 });
 
 it.each(["Price too high", "No response"])("shows %s on the Lost link", (lossReason) => {

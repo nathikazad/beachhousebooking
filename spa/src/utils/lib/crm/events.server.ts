@@ -1,7 +1,7 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { attachPhotos } from "./photos.server";
 import { QueryExecutor, withTransaction } from "../helper";
-import { type CreateEvent, parseEvent, parseNotes, parsePricingEdit, parseProgress, SaveResult } from "./contracts";
+import { type CreateEvent, parseEvent, parseNotes, parseOwnerChange, parsePricingEdit, parseProgress, SaveResult } from "./contracts";
 import { editQuotePricing } from "./quotes.server";
 import { applyInquiryPricing } from "./pricing.server";
 
@@ -170,5 +170,15 @@ export async function postProgress(token: string, input: unknown): Promise<{ id:
       event_id, request_id, body,
     ]);
     return result.rows[0].saved;
+  });
+}
+
+export async function changeOwner(token: string, input: unknown): Promise<{ revision: number }> {
+  const { event_id, revision, owner_staff_id, request_id } = parseOwnerChange(input);
+  return asStaff(token, async (db) => {
+    const result = await db.query("select crm_private.change_owner($1,$2,$3,$4) as revision", [
+      event_id, revision, owner_staff_id, request_id,
+    ]);
+    return result.rows[0];
   });
 }

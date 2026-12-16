@@ -14,7 +14,10 @@ import { PricingSummary } from "../../components/crm/pricing/PricingFields";
 import { SavedPricing } from "../../components/crm/pricing/SavedPricing";
 import { effectiveEstimate } from "../../utils/lib/crm/pricing";
 import { SavedFunctions, dismissFunctionDialog } from "../../components/crm/functions";
-import { NextSteps } from "../../components/crm/follow-ups";
+import { OwnerEditor } from "../../components/crm/events/OwnerEditor";
+import { LatestUpdates } from "../../components/crm/progress/LatestUpdates";
+import { dismissAssignment } from "../../components/crm/follow-ups/Assignment";
+import { NextSteps, type EditingState } from "../../components/crm/follow-ups";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
 import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
 import { saveSection } from "../../components/crm/events/save";
@@ -73,7 +76,7 @@ export default function EventPage() {
   );
 }
 
-type EditableSection = Section | "pricing";
+type EditableSection = Section | "pricing" | "owner";
 
 function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: () => boolean) => void }) {
   const router = useRouter();
@@ -180,6 +183,9 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [assignment, setAssignment] = useState<EditingState>("closed");
+  const [posts, setPosts] = useState(0);
+  const onPosted = useCallback(() => setPosts((count) => count + 1), []);
   const [progress, setProgress] = useState<ProgressLeaveState>("clean");
   // Refresh on verified return. Keep an open editor on its original revision.
   useEffect(() => {
@@ -224,6 +230,8 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   }, [dirty, pending, progress]);
   useEffect(() => {
     function warn(event: BeforeUnloadEvent) {
+      if (!(dirty || pending || contactDraft || section || progress !== "clean" || unresolvedVisit ||
+        assignment === "dirty" || assignment === "pending")) return;
       if (
         section === "pricing" &&
         !findOpenQuoteDialog() &&
@@ -236,12 +244,20 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       event.preventDefault();
       event.returnValue = true;
     }
-    if (dirty || pending || contactDraft || section || progress !== "clean" || unresolvedVisit)
-      window.addEventListener("beforeunload", warn);
+    window.addEventListener("beforeunload", warn);
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       if (handoff) {
         setHandoff(undefined);
+        history.forward();
+        return false;
+      }
+      // The private document is detached during a staff check. The form
+      // still owns its draft and any in-flight save while it is hidden.
+      if (assignment !== "closed" || section === "owner") {
+        const question = section === "owner" ? "Discard this owner change?" : "Discard unsaved follow-up changes?";
+        if (visible && assignment !== "pending" && (assignment !== "dirty" || window.confirm(question)))
+          dismissAssignment();
         history.forward();
         return false;
       }
@@ -266,7 +282,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       router.beforePopState(() => true);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection, handoff, unresolvedVisit]);
+  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection, handoff, unresolvedVisit, assignment, visible]);
   async function save() {
     if (pending || draft === null) return;
     // A function refresh can advance the record while a notes draft is open.
@@ -354,6 +370,24 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         visit: visits.indicator,
         estimatePaise: effectiveEstimate(record),
       }}
+      onOwner={isOpenStage(record.stage) ? (e) => {
+        trigger.current = e.currentTarget;
+        setConfirmed(false);
+        setSaved(false);
+        setSection("owner");
+      } : undefined}
+      ownerDisabled={draft !== null || refresh !== "ready"}
+      review={(active) => (
+        <>
+          <NextSteps
+            event={record}
+            disabled={draft !== null || refresh !== "ready"}
+            onChanged={refreshAfterEdit}
+            onEditingChange={setAssignment}
+          />
+          {active && <LatestUpdates event={record} posts={posts} readLatest={readLatest} />}
+        </>
+      )}
       onReturnToDetails={visits.reload}
       progress={(active) => (
         <ProgressUpdates
@@ -362,6 +396,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           staff={staff}
           client={client}
           recheck={recheck}
+          onPosted={onPosted}
           onLeaveStateChange={setProgress}
         />
       )}
@@ -466,13 +501,6 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
             />
           </>
         }
-        nextSteps={
-          <NextSteps
-            event={record}
-            disabled={draft !== null || refresh !== "ready"}
-            onChanged={refreshAfterEdit}
-          />
-        }
       />
       {handoff && (
         <BookingHandoff
@@ -510,7 +538,15 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           }}
         />
       )}
-      {section && section !== "pricing" && section !== "loss" && (
+      {section === "owner" && (
+        <OwnerEditor
+          event={record}
+          onEditingChange={setAssignment}
+          onDismiss={() => setSection(undefined)}
+          onChanged={refreshAfterEdit}
+        />
+      )}
+      {section && section !== "pricing" && section !== "owner" && section !== "loss" && (
         <SectionEditor
           key={section}
           section={section}

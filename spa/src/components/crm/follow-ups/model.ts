@@ -2,7 +2,7 @@ import { orderFunctions } from "../../../utils/lib/crm/functions";
 import type { useCrmSession } from "../session";
 import { actionLabels } from "../../../utils/lib/crm/labels";
 export { actionLabel as actionName } from "../../../utils/lib/crm/labels";
-import type { FollowUpChange, Replacement } from "../../../utils/lib/crm/contracts";
+import type { Replacement } from "../../../utils/lib/crm/contracts";
 import type { CrmRows } from "../../../utils/lib/crm/database.types";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { india } from "../../../utils/lib/crm/today";
@@ -37,34 +37,4 @@ export function reminder(draft: Draft, original?: Work): Replacement {
   // Changing only the rep must preserve any sub-minute precision from intake.
   const unchanged = original && india(original.due_at).format("YYYY-MM-DDTHH:mm") === date + "T" + time;
   return { ...fields, due_at: unchanged ? original.due_at : date + "T" + time + "+05:30" };
-}
-
-export type Result = "saved" | "invalid" | "stale" | "needs_follow_up" | "denied" | "retry";
-export async function save(session: Session, command: FollowUpChange): Promise<Result> {
-  try {
-    const { data, error } = await session.client.auth.getSession();
-    if (error) return "retry";
-    if (!data.session || data.session.user.id !== session.staff.auth_user_id) return "denied";
-    const response = await fetch("/api/crm/follow-ups", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + data.session.access_token },
-      body: JSON.stringify(command),
-      signal: AbortSignal.timeout(15000),
-    });
-    const result = await response.json();
-    if (response.ok && Number.isInteger(result.revision)) return "saved";
-    switch (result.kind) {
-      case "invalid":
-      case "denied":
-      case "needs_follow_up":
-        return result.kind;
-      case "changed_retry":
-      case "stale":
-        return "stale";
-      default:
-        return "retry";
-    }
-  } catch {
-    return "retry";
-  }
 }
