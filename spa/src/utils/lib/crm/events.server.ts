@@ -1,6 +1,6 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { QueryExecutor, withTransaction } from "../helper";
-import { parseCompletion, parseEvent, parseNotes, SaveResult } from "./contracts";
+import { parseCompletion, parseEvent, parseNotes, SaveResult, type CreateEvent } from "./contracts";
 
 type Failure =
   | { kind: "invalid"; path?: string }
@@ -68,10 +68,29 @@ async function asStaff<T>(token: string, operation: (db: QueryExecutor) => Promi
   });
 }
 
+// Both creation and matched intake append consecutive positions under the event lock.
+// Use that insertion order, independent of dates, repeated names and gaps after deletions.
+export async function insertFunctionStays(
+  db: QueryExecutor,
+  saved: SaveResult,
+  items: CreateEvent["functions"],
+) {
+  if (saved.replayed || !items.some((item) => item.stays?.length)) return;
+  await db.query(
+    `select crm_private.write_function_stays($1, f.id, i.value)
+       from jsonb_array_elements($2::jsonb) with ordinality i
+       left join public.crm_functions f on f.event_id=$1 and f.position =
+         (select max(position) from public.crm_functions where event_id=$1) - $3::integer + i.ordinality
+      where jsonb_array_length(i.value) > 0`,
+    [saved.event_id, JSON.stringify(items.map((item) => item.stays ?? [])), items.length],
+  );
+}
+
 export async function createEvent(token: string, input: unknown): Promise<SaveResult> {
   const event = parseEvent(input);
   return asStaff(token, async (db) => {
     const result = await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(event)]);
+    await insertFunctionStays(db, result.rows[0].saved, event.functions);
     return result.rows[0].saved;
   });
 }

@@ -33,7 +33,7 @@ export async function findPeopleByPhone(
 export type EventRecord = CrmRows["crm_events"] & {
   owner: Pick<Staff, "display_name">;
   contacts: (CrmRows["crm_event_contacts"] & { person: CrmRows["crm_people"] })[];
-  functions: CrmRows["crm_functions"][];
+  functions: (CrmRows["crm_functions"] & { stays: CrmRows["crm_stays"][] })[];
   follow_ups: CrmRows["crm_follow_ups"][];
   history: CrmRows["crm_event_history"][];
 };
@@ -43,7 +43,7 @@ export async function getEvent(client: SupabaseClient, id: string) {
     .from("crm_events")
     .select(
       `
-    *, owner:crm_staff!owner_staff_id(display_name), contacts:crm_event_contacts(*,person:crm_people(*)), functions:crm_functions(*),
+    *, owner:crm_staff!owner_staff_id(display_name), contacts:crm_event_contacts(*,person:crm_people(*)), functions:crm_functions(*,stays:crm_stays(*)),
     follow_ups:crm_follow_ups(*), history:crm_event_history(*)
   `,
     )
@@ -51,6 +51,7 @@ export async function getEvent(client: SupabaseClient, id: string) {
     .order("is_primary", { referencedTable: "contacts", ascending: false })
     .order("id", { referencedTable: "contacts" })
     .order("position", { referencedTable: "functions" })
+    .order("position", { referencedTable: "functions.stays" })
     .order("due_at", { referencedTable: "follow_ups" })
     .order("occurred_at", { referencedTable: "history" })
     .order("id", { referencedTable: "history" })

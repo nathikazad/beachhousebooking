@@ -72,4 +72,15 @@ export interface CrmRows {
     display_name: string;
     active: boolean;
   };
+  crm_stays: {
+    function_id: string;
+    position: number;
+    property: string | null;
+    guest_count: number | null;
+    arrival_date: string | null;
+    arrival_time: string | null;
+    departure_date: string | null;
+    departure_time: string | null;
+    notes: string | null;
+  };
 }
