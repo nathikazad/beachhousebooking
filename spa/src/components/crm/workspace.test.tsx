@@ -8,6 +8,7 @@ import { confirmSave } from "./intake/SaveConfirmation";
 import { EventsView } from "./events/EventsView";
 import { Workspace } from "./Workspace";
 import { getEvent, listActiveStaff, type EventRecord } from "../../utils/lib/crm/reads";
+import { listSearchContacts } from "../../utils/lib/crm/searchContacts";
 import { listTimeline } from "../../utils/lib/crm/timeline";
 import { rememberPosition } from "./events/returnPosition";
 import { stubDialog } from "./ui/stubDialog";
@@ -31,6 +32,7 @@ const { router, session } = vi.hoisted(() => ({
     listVersion: 0,
   },
 }));
+vi.mock("../../utils/lib/crm/searchContacts", () => ({ listSearchContacts: vi.fn() }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
 vi.mock("./session", () => ({ useCrmSession: () => session }));
 vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn() }));
@@ -294,4 +296,29 @@ it("moves completed days into Past across midnight in India without another list
   });
   expect(screen.getByText("Past · December 2026")).toBeTruthy();
   expect(listTimeline).toHaveBeenCalledOnce();
+});
+
+it("restores a searched row once, without refocusing it when search clears", async () => {
+  stubDialog();
+  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  vi.mocked(listTimeline).mockResolvedValue([event, { ...event, id: "another" }]);
+  vi.mocked(listSearchContacts).mockResolvedValue([{
+    id: "secondary", event_id: record.id, is_primary: false,
+    person: { full_name: "Family Contact", phone_e164: "+919123456780" },
+  }]);
+  const list = <Workspace tab="events" />;
+  const view = render(list, { wrapper: EventsView });
+  await userEvent.type(await screen.findByRole("searchbox"), "FAmi");
+  const row = await screen.findByRole("link", { name: /Family Contact/ });
+  expect(screen.getAllByRole("link")).toHaveLength(1);
+  expect(row.getAttribute("href")).toBe("/crm/event?id=" + record.id + "&from=events");
+  row.addEventListener("click", (event) => event.preventDefault());
+  await userEvent.click(row);
+  view.rerender(<div>Details</div>);
+  view.rerender(list);
+  expect(await screen.findByRole("link", { name: /Family Contact/ })).toBe(document.activeElement);
+  expect(screen.getByDisplayValue("FAmi")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(screen.getAllByRole("link")).toHaveLength(2);
+  expect(document.activeElement).toBe(screen.getByRole("searchbox"));
 });
