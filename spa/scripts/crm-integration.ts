@@ -1,8 +1,5 @@
-<<<<<<< HEAD
 import { verifyReview } from "./crm-review";
-=======
 import { verifyStays } from "./crm-stays";
->>>>>>> 8e2e6a5cd50b221aeb3f9384792e7900e611d4fe
 import { verifyVisits } from "./crm-visits";
 import { quoteIntegration } from "./crm-quotes";
 import { testFunctionChoices } from "./crm-function-choices";
