@@ -1,4 +1,6 @@
-import React from "react";
+import React, { type ReactNode } from "react";
+import { DraftFunctions, FunctionList } from "../functions";
+import { functionDraft } from "../../../utils/lib/crm/functions";
 import moment from "moment-timezone";
 import { mobile, budgetPaise, type IntakeDraft } from "../../../utils/lib/crm/intake";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
@@ -7,7 +9,6 @@ import { channelLabels, actionLabel, repLabels } from "../../../utils/lib/crm/la
 
 export type Section = "contact" | "function" | "budget";
 const day = (date: string) => moment.utc(date).format("D MMM YYYY");
-const time = (value: string) => moment.utc(value, "HH:mm").format("h:mm a");
 
 function amount(paise: number | null) {
   if (paise === null) return "Budget unknown";
@@ -21,22 +22,21 @@ function amount(paise: number | null) {
 
 type ReviewData = {
   contacts: { key: string; name: string; phone: string; relationship?: string | null; is_primary: boolean }[];
-  functions: {
-    key: string;
-    name: string;
-    event_date: string | null;
-    start_time: string | null;
-    end_time: string | null;
-    guest_count: number | null;
-    notes: string | null;
-  }[];
   channel: string;
   received_on: string;
   referral_source: string | null;
   budget_paise: number | null;
 };
 
-function Summary({ value, onEdit }: { value: ReviewData; onEdit?: (section: Section) => void }) {
+function Summary({
+  value,
+  functions,
+  onEdit,
+}: {
+  value: ReviewData;
+  functions: ReactNode;
+  onEdit?: (section: Section) => void;
+}) {
   const edit = (section: Section) =>
     onEdit && (
       <TextAction aria-label={"Edit " + section} onClick={() => onEdit(section)}>
@@ -58,28 +58,7 @@ function Summary({ value, onEdit }: { value: ReviewData; onEdit?: (section: Sect
         <ReviewRow label="Received" value={day(value.received_on) + " · " + value.channel} />
         <ReviewRow label="Referral" value={value.referral_source || "Unknown"} />
       </ReviewSection>
-      <ReviewSection
-        title={value.functions.length === 1 ? "Function" : "Functions"}
-        action={edit("function")}
-      >
-        {value.functions.map((f) => (
-          <React.Fragment key={f.key}>
-            <ReviewRow label={f.name} value={f.event_date ? day(f.event_date) : "Date pending"} />
-            <ReviewRow
-              label="Time (IST)"
-              value={
-                f.start_time || f.end_time
-                  ? [f.start_time && "From " + time(f.start_time), f.end_time && "until " + time(f.end_time)]
-                      .filter(Boolean)
-                      .join(" ")
-                  : "Time pending"
-              }
-            />
-            <ReviewRow label="Guests" value={f.guest_count ?? "Unknown"} />
-            {f.notes && <ReviewRow label="Schedule" value={f.notes} />}
-          </React.Fragment>
-        ))}
-      </ReviewSection>
+      {functions}
       <ReviewSection title="Budget" action={edit("budget")}>
         <ReviewRow label="Budget" value={amount(value.budget_paise)} />
       </ReviewSection>
@@ -87,11 +66,26 @@ function Summary({ value, onEdit }: { value: ReviewData; onEdit?: (section: Sect
   );
 }
 
-export function EventReview({ value, onEdit }: { value: IntakeDraft; onEdit?: (section: Section) => void }) {
+export function EventReview({
+  value,
+  onEdit,
+  onFunctionsChange,
+}: {
+  value: IntakeDraft;
+  onFunctionsChange?: (items: IntakeDraft["functions"]) => void;
+  onEdit?: (section: Section) => void;
+}) {
   return (
     <>
       <Summary
         onEdit={onEdit}
+        functions={
+          onFunctionsChange ? (
+            <DraftFunctions origin="review" value={value.functions} onChange={onFunctionsChange} />
+          ) : (
+            <FunctionList value={value.functions} />
+          )
+        }
         value={{
           ...value,
           channel: channelLabels[value.channel],
@@ -101,10 +95,6 @@ export function EventReview({ value, onEdit }: { value: IntakeDraft; onEdit?: (s
             name: c.full_name,
             phone: mobile(c.phone) ?? c.phone,
           })),
-          functions: value.functions.map((f) => ({
-            ...f,
-            guest_count: f.guest_count.trim() ? Number(f.guest_count) : null,
-          })),
         }}
       />
       {value.notes && <ReviewRow label="Notes" value={value.notes} />}
@@ -112,7 +102,7 @@ export function EventReview({ value, onEdit }: { value: IntakeDraft; onEdit?: (s
   );
 }
 
-export function SavedEventSummary({ event }: { event: EventRecord }) {
+export function SavedEventSummary({ event, functions }: { event: EventRecord; functions?: ReactNode }) {
   const outstanding = event.follow_ups.filter((f) => !f.completed_at);
   const label = repLabels([
     { id: event.owner_staff_id, ...event.owner },
@@ -142,6 +132,7 @@ export function SavedEventSummary({ event }: { event: EventRecord }) {
         })}
       </ReviewSection>
       <Summary
+        functions={functions ?? <FunctionList value={event.functions.map(functionDraft)} />}
         value={{
           ...event,
           channel: channelLabels[event.channel as keyof typeof channelLabels] ?? event.channel,
@@ -151,7 +142,6 @@ export function SavedEventSummary({ event }: { event: EventRecord }) {
             name: c.person.full_name,
             phone: c.person.phone_e164,
           })),
-          functions: event.functions.map((f) => ({ ...f, key: f.id })),
         }}
       />
     </>

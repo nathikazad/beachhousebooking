@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import type { FunctionChange } from "../../../utils/lib/crm/contracts";
 import { functionInput, functionDraft } from "../../../utils/lib/crm/functions";
-import { Toast } from "../ui";
+import { Toast, TextAction } from "../ui";
 import { FunctionEditor, type Origin } from "./FunctionEditor";
 import { FunctionList, type FunctionItem } from "./FunctionList";
 import s from "./functions.module.css";
@@ -17,6 +17,7 @@ type DraftProps = {
 type SavedProps = {
   event: EventRecord;
   client: SupabaseClient;
+  authUserId: string;
   recheck: () => void;
   onChanged: () => void | Promise<void>;
 };
@@ -51,9 +52,9 @@ export function DraftFunctions({ value, onChange, origin }: DraftProps) {
   return <Functions value={value} origin={origin} apply={apply} revision={0} />;
 }
 
-async function submit(client: SupabaseClient, command: FunctionChange, recheck: () => void) {
+async function submit({ client, authUserId, recheck }: SavedProps, command: FunctionChange) {
   const { data } = await client.auth.getSession();
-  if (!data.session) {
+  if (!data.session || data.session.user.id !== authUserId) {
     recheck();
     throw new Error("denied");
   }
@@ -76,17 +77,16 @@ async function submit(client: SupabaseClient, command: FunctionChange, recheck: 
   return result.revision as number;
 }
 
-export function SavedFunctions({ event, client, recheck, onChanged }: SavedProps) {
+export function SavedFunctions(props: SavedProps) {
+  const { event, onChanged } = props;
   function apply({ action, item, revision }: Change) {
     const target = { eventId: event.id, revision };
     const functionId = item.key;
-    if (action === "delete" || action === "restore")
-      return submit(client, { ...target, action, functionId }, recheck);
+    if (action === "delete" || action === "restore") return submit(props, { ...target, action, functionId });
     const value = functionInput(item);
     return submit(
-      client,
+      props,
       action === "add" ? { ...target, action, value } : { ...target, action, value, functionId },
-      recheck,
     );
   }
   return (
@@ -126,6 +126,7 @@ function Functions({
   const [undo, setUndo] = useState<Removal>();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const busy = useRef(false);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -144,6 +145,14 @@ function Functions({
     const host = list.current!.closest("form")?.parentElement ?? list.current!;
     setEditing({ host, original: item, value: item ? { ...item } : functionDraft(), revision });
   }
+  async function reload() {
+    try {
+      await refresh?.();
+      setRefreshFailed(false);
+    } catch {
+      setRefreshFailed(true);
+    }
+  }
   async function commit(change: Change) {
     if (busy.current) return;
     busy.current = true;
@@ -155,11 +164,7 @@ function Functions({
       const next = await apply(change);
       if (!list.current) return;
       setUndo(undefined);
-      try {
-        await refresh?.();
-      } catch {
-        setError("Saved. Reload the event to see the latest details.");
-      }
+      await reload();
       setEditing(undefined);
       if (action === "delete") {
         setUndo({ item, index, revision: next, until: Date.now() + 5000 });
@@ -208,7 +213,15 @@ function Functions({
   }
   return (
     <div ref={list} tabIndex={-1}>
-      <FunctionList value={value} onEdit={open} onAdd={() => open()} pending={pending} />
+      <FunctionList value={value} onEdit={open} onAdd={() => open()} pending={pending || refreshFailed} />
+      {refreshFailed && (
+        <div role="alert" className={s.error}>
+          Saved. Reload the event to see the latest details.
+          <TextAction disabled={pending} onClick={reload}>
+            Reload event
+          </TextAction>
+        </div>
+      )}
       {!editing && error && (
         <p className={s.error} role="alert">
           {error}

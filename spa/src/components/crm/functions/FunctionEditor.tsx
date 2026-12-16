@@ -1,3 +1,4 @@
+import { ModalVisibility } from "../ui/feedback";
 import React, { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FiTrash2 } from "react-icons/fi";
 import {
@@ -73,6 +74,15 @@ function DeleteFunctionSheet({
   );
 }
 
+// Host routes intercept hardware Back. Dismiss the top layer before leaving its section.
+export function dismissFunctionDialog() {
+  const editor = document.querySelector("dialog[data-function-editor][open]");
+  if (!editor) return false;
+  const top = editor.querySelector("dialog[open]") ?? editor;
+  top.dispatchEvent(new Event("cancel", { cancelable: true }));
+  return true;
+}
+
 export function FunctionEditor({
   origin,
   original,
@@ -87,6 +97,7 @@ export function FunctionEditor({
 }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [invalid, setInvalid] = useState<string>();
+  const visible = React.useContext(ModalVisibility);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const formId = useId();
@@ -94,13 +105,25 @@ export function FunctionEditor({
   useEffect(() => {
     const el = dialog.current!;
     const trigger = document.activeElement;
-    el.showModal();
-    titleRef.current?.focus({ preventScroll: true });
+
     return () => {
       el.close();
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
     };
   }, []);
+  useEffect(() => {
+    // A staff recheck detaches the private tree and closes native dialogs.
+    // Keep the draft but require a fresh delete confirmation on return.
+    if (!visible) {
+      setConfirming(false);
+      return;
+    }
+    const el = dialog.current;
+    if (el?.isConnected && !el.open) {
+      el.showModal();
+      titleRef.current?.focus({ preventScroll: true });
+    }
+  }, [visible]);
   function field(key: "name" | "guest_count" | "start_time" | "end_time" | "event_date" | "notes") {
     return {
       value: value[key],
@@ -123,6 +146,7 @@ export function FunctionEditor({
           : "Add function";
   return (
     <dialog
+      data-function-editor=""
       className={s.editor}
       ref={dialog}
       aria-label={original ? "Edit function" : "Add function"}
@@ -184,13 +208,11 @@ export function FunctionEditor({
                 label="Guests"
                 inputMode="numeric"
                 {...field("guest_count")}
-                error={
-                  invalid === "guest_count" ? "Use a whole number from 0 to 2,147,483,647." : undefined
-                }
+                error={invalid === "guest_count" ? "Use a whole number from 0 to 2,147,483,647." : undefined}
               />
             </div>
             <datalist id={names}>
-              {["Haldi", "Mehendi", "Sangeet", "Wedding", "Reception"].map((name) => (
+              {["Haldi", "Mehendi", "Sangeet", "Wedding", "Reception", "Engagement"].map((name) => (
                 <option key={name} value={name} />
               ))}
             </datalist>
@@ -198,6 +220,7 @@ export function FunctionEditor({
               <TextField
                 label="Date"
                 type="date"
+                max="9999-12-31"
                 {...field("event_date")}
                 error={invalid === "event_date" ? "Check the date." : undefined}
               />

@@ -138,7 +138,7 @@ it("reads the saved owner and assigned reminder with its recipient and India dat
   await screen.findByText("Tejas");
   expect(screen.getByText(/Sample · Demo One/).textContent).toContain("18 Dec 2026 · 12:05 am IST");
   expect(screen.getByText("+919876543210")).toBeTruthy();
-  for (const label of ["From 6:00 pm", "0", "₹0"]) expect(screen.getByText(label)).toBeTruthy();
+  for (const label of [/Date pending · From 6 pm/, "0 guests", "₹0"]) expect(screen.getByText(label)).toBeTruthy();
 });
 
 it("offers the exact saved event once and only to the saving rep", async () => {

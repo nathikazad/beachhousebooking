@@ -1,6 +1,8 @@
 import { useRouter } from "next/router";
 import React, { useCallback, useEffect, useState } from "react";
 import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
+import { SavedFunctions } from "../../components/crm/functions";
+import { dismissFunctionDialog } from "../../components/crm/functions/FunctionEditor";
 import { SavedEventSummary } from "../../components/crm/intake/Review";
 import { useCrmSession } from "../../components/crm/session";
 import { useRead } from "../../components/crm/useRead";
@@ -60,14 +62,13 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
     [dirty, pending],
   );
   useEffect(() => {
-    if (!dirty && !pending) return;
     function warn(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = true;
     }
-    window.addEventListener("beforeunload", warn);
+    if (dirty || pending) window.addEventListener("beforeunload", warn);
     router.beforePopState(({ as }) => {
-      if (as === router.asPath || mayLeave()) return true;
+      if (as === router.asPath || (!dismissFunctionDialog() && mayLeave())) return true;
       // popstate has already moved the browser. Restore this entry on Cancel.
       history.forward();
       return false;
@@ -77,6 +78,14 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
       window.removeEventListener("beforeunload", warn);
     };
   }, [dirty, pending, mayLeave, router]);
+  async function refresh() {
+    const latest = await getEvent(client, record.id);
+    if (!latest) {
+      await recheck();
+      throw Error("Event unavailable");
+    }
+    setRecord((current) => (latest.revision >= current.revision ? latest : current));
+  }
   async function save() {
     if (pending || draft === null) return;
     setPending(true);
@@ -132,7 +141,18 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
         />
       }
     >
-      <SavedEventSummary event={record} />
+      <SavedEventSummary
+        event={record}
+        functions={
+          <SavedFunctions
+            event={record}
+            authUserId={staff.auth_user_id}
+            client={client}
+            recheck={recheck}
+            onChanged={refresh}
+          />
+        }
+      />
       <ReviewSection
         title="Event notes"
         action={

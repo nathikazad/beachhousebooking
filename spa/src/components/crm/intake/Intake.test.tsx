@@ -37,7 +37,7 @@ const id = crypto.randomUUID();
 const field = (label: string, index = 0) => screen.getAllByLabelText(label)[index] as HTMLInputElement;
 const change = (label: string, value: string, index = 0) =>
   fireEvent.change(field(label, index), { target: { value } });
-const button = (name: string) => screen.getByRole("button", { name });
+const button = (name: string) => screen.getAllByRole("button", { name }).at(-1)!;
 function start() {
   stubDialog();
   vi.mocked(listActiveStaff).mockResolvedValue([staff, other]);
@@ -75,8 +75,10 @@ async function toReview(click: (name: string) => Promise<void>) {
   change("Full name", "Demo Caller");
   change("Mobile number", "98765 43210");
   await click("Next");
+  await click("Add function");
   change("Function", "Wedding");
   change("Guests", "0");
+  await click("Save function");
   await click("Next");
   await click("Review");
 }
@@ -101,7 +103,9 @@ it("checks matches, handles failure and cancellation, and saves only as a new pe
   expect(field("Mobile number").value).toBe("00447911123456");
   await click("Next");
   await click("Create a separate person");
+  await click("Add function");
   change("Function", "Reception");
+  await click("Save function");
   await click("Next");
   await click("Review");
   await click("Continue");
@@ -115,12 +119,12 @@ it("checks matches, handles failure and cancellation, and saves only as a new pe
 it("discards one edit, applies the next, appends reminders and replays identical bytes after a lost response", async () => {
   const { click, post, onSaved } = start();
   await toReview(click);
-  expect(screen.getByText("Date pending")).toBeTruthy();
+  expect(screen.getByText(/Date pending · Time pending/)).toBeTruthy();
   expect(screen.getByText("Budget unknown")).toBeTruthy();
-  await click("Edit function");
+  await click("Edit Wedding, function 1");
   change("Guests", "30");
   await click("Back");
-  expect(screen.getByText("0")).toBeTruthy();
+  expect(screen.getByText("0 guests")).toBeTruthy();
   await click("Edit budget");
   change("Customer budget (₹)", "1.05");
   await click("Done");
@@ -182,7 +186,7 @@ it("recovers a conflicting save without silently dropping new edits", async () =
   post.mockResolvedValue(Response.json({ kind: "changed_retry" }, { status: 409 }));
   vi.mocked(findSubmission).mockResolvedValue(id);
   await click("Save event");
-  expect(screen.getByText("Wedding", { selector: "dt" })).toBeTruthy();
+  expect(screen.getByText("Wedding", { selector: "h3" })).toBeTruthy();
   expect(onSaved).not.toHaveBeenCalled();
   vi.stubGlobal("confirm", () => true);
   await click("Open saved event");
@@ -308,4 +312,53 @@ it("never submits as a newly signed-in user", async () => {
   await click("Save event");
   expect(post).not.toHaveBeenCalled();
   expect(recheck).toHaveBeenCalledOnce();
+});
+
+it("keeps the whole wedding across intake, review, browser Back and submission", async () => {
+  const { click, post, router } = start();
+  change("Full name", "Wedding Caller");
+  change("Mobile number", "9876543210");
+  await click("Next");
+  expect(button("Next").hasAttribute("disabled")).toBe(true);
+  for (const [name, day, guests] of [
+    ["Wedding", "14", "120"],
+    ["Haldi", "12", "60"],
+    ["Sangeet", "13", "100"],
+  ]) {
+    await click("Add function");
+    expect(field("Function").value).toBe("");
+    change("Function", name);
+    change("Guests", guests);
+    change("Date", "2027-02-" + day);
+    change("Schedule notes · Optional", name + " plans");
+    await click("Save function");
+  }
+  const names = () => screen.getAllByRole("listitem").map((item) => item.querySelector("h3")?.textContent);
+  expect(names()).toEqual(["Haldi", "Sangeet", "Wedding"]);
+  await click("Next");
+  await click("Review");
+  await click("Edit Sangeet, function 2");
+  change("Guests", "110");
+  await click("Delete");
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  act(() => {
+    router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" });
+  });
+  expect(forward).toHaveBeenCalledOnce();
+  expect(field("Guests").value).toBe("110");
+  await click("Done");
+  expect(names()).toEqual(["Haldi", "Sangeet", "Wedding"]);
+  await click("Continue");
+  expect(screen.getByText("Haldi, Sangeet, Wedding")).toBeTruthy();
+  post.mockResolvedValue(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  const data = JSON.parse(post.mock.calls[0][1].body);
+  expect(data.functions).toHaveLength(3);
+  expect(data.functions).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: "Haldi", guest_count: 60, notes: "Haldi plans" }),
+      expect.objectContaining({ name: "Wedding", guest_count: 120, notes: "Wedding plans" }),
+      expect.objectContaining({ name: "Sangeet", guest_count: 110, notes: "Sangeet plans" }),
+    ]),
+  );
 });

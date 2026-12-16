@@ -171,7 +171,7 @@ it("restores the identical item and its choices only within five seconds", async
 });
 
 const client = {
-  auth: { getSession: async () => ({ data: { session: { access_token: "test" } } }) },
+  auth: { getSession: async () => ({ data: { session: { access_token: "test", user: { id: "demo" } } } }) },
 } as unknown as SupabaseClient;
 const event = {
   id: crypto.randomUUID(),
@@ -184,7 +184,7 @@ it("locks a double tap to the opened revision, retains input on conflicts and cl
   const fetch = vi.fn().mockResolvedValue({ status: 409, ok: false });
   vi.stubGlobal("fetch", fetch);
   const view = (record: EventRecord) => (
-    <SavedFunctions client={client} event={record} recheck={vi.fn()} onChanged={refresh} />
+    <SavedFunctions authUserId="demo" client={client} event={record} recheck={vi.fn()} onChanged={refresh} />
   );
   const { rerender } = render(view(event));
   edit();
@@ -217,7 +217,7 @@ it("refreshes after confirmed delete and sends only the selected ID and returned
     .mockResolvedValueOnce({ ok: true, json: async () => ({ revision: 8 }) });
   vi.stubGlobal("fetch", fetch);
   const view = (record: EventRecord) => (
-    <SavedFunctions client={client} event={record} recheck={vi.fn()} onChanged={refresh} />
+    <SavedFunctions authUserId="demo" client={client} event={record} recheck={vi.fn()} onChanged={refresh} />
   );
   const { rerender } = render(view(event));
   edit();
@@ -225,9 +225,7 @@ it("refreshes after confirmed delete and sends only the selected ID and returned
   await act(async () => {
     confirm();
   });
-  rerender(
-    view({ ...event, revision: 7, functions: event.functions.filter((f) => f.id !== sangeet.key) }),
-  );
+  rerender(view({ ...event, revision: 7, functions: event.functions.filter((f) => f.id !== sangeet.key) }));
   await act(async () => {
     click("Undo");
   });
@@ -263,7 +261,9 @@ it("rechecks approval on denied deletion without claiming success or losing edit
   const recheck = vi.fn();
   const refresh = vi.fn();
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status: 403, ok: false }));
-  render(<SavedFunctions event={event} client={client} recheck={recheck} onChanged={refresh} />);
+  render(
+    <SavedFunctions authUserId="demo" event={event} client={client} recheck={recheck} onChanged={refresh} />,
+  );
   edit();
   change("Guests", "130");
   click("Delete");
@@ -280,9 +280,11 @@ it("rechecks approval on denied deletion without claiming success or losing edit
 });
 
 it("warns after a committed save if refreshing the record fails", async () => {
-  const refresh = vi.fn().mockRejectedValue(new Error("offline"));
+  const refresh = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined);
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ revision: 7 }) }));
-  render(<SavedFunctions event={event} client={client} recheck={vi.fn()} onChanged={refresh} />);
+  render(
+    <SavedFunctions authUserId="demo" event={event} client={client} recheck={vi.fn()} onChanged={refresh} />,
+  );
   edit();
   change("Guests", "120");
   await act(async () => {
@@ -290,4 +292,30 @@ it("warns after a committed save if refreshing the record fails", async () => {
   });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getByRole("alert").textContent).toContain("Saved. Reload");
+  await act(async () => {
+    click("Reload event");
+  });
+  expect(refresh).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("never forwards an edit under a replacement session", async () => {
+  const recheck = vi.fn();
+  vi.stubGlobal("fetch", vi.fn());
+  render(
+    <SavedFunctions
+      authUserId="former"
+      event={event}
+      client={client}
+      recheck={recheck}
+      onChanged={vi.fn()}
+    />,
+  );
+  edit();
+  await act(async () => {
+    click("Save changes");
+  });
+  expect(fetch).not.toHaveBeenCalled();
+  expect(recheck).toHaveBeenCalledOnce();
 });

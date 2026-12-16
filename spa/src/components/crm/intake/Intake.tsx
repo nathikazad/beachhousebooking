@@ -7,7 +7,6 @@ import {
   mobile,
   newIntake,
   toCreateEvent,
-  validGuests,
   type IntakeDraft,
 } from "../../../utils/lib/crm/intake";
 import { findPeopleByPhone, listActiveStaff, getCurrentStaff } from "../../../utils/lib/crm/reads";
@@ -22,7 +21,8 @@ import {
   TextAreaField,
 } from "../ui";
 import { ContactEditor } from "./ContactEditor";
-import { FunctionEditor } from "./FunctionEditor";
+import { DraftFunctions } from "../functions";
+import { dismissFunctionDialog } from "../functions/FunctionEditor";
 import { FollowUpForm, type Staff } from "./FollowUpForm";
 import { EventReview, type Section } from "./Review";
 import { submitEvent } from "./save";
@@ -32,7 +32,7 @@ const steps = ["contact", "function", "budget", "review", "follow"] as const;
 type Step = (typeof steps)[number];
 const titles = {
   contact: "Primary contact",
-  function: "Add function",
+  function: "Functions",
   budget: "Event budget",
   review: "Review the event",
   follow: "Plan follow-up",
@@ -133,20 +133,24 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   if (saved) action = "Open Events";
   if (pending) action = step === "follow" ? "Saving…" : "Checking…";
   const primary = draft.contacts.find((c) => c.is_primary)!;
-  const fn = draft.functions[0];
+  const hasFunctions = draft.functions.length > 0;
+  function updateFunctions(functions: IntakeDraft["functions"]) {
+    setDraft((current) => ({ ...current, functions }));
+  }
   const locked = pending || submission.kind !== "editing";
   const assigned = [draft.owner_staff_id, ...draft.follow_ups.map((f) => f.assignee_staff_id)].every((id) =>
     team.some((rep) => rep.id === id),
   );
   const valid = {
     contact: !!(primary.full_name.trim() && mobile(primary.phone) && draft.received_on),
-    function: !!fn.name.trim() && validGuests(fn.guest_count),
+    function: hasFunctions,
     budget: !budgetError(draft.budget),
-    review: true,
+    review: hasFunctions,
     follow:
       !!saved ||
       !!retry ||
-      (saveReady &&
+      (hasFunctions &&
+        saveReady &&
         assigned &&
         draft.follow_ups.length > 0 &&
         draft.follow_ups.every((f) => f.due_date && f.due_time)),
@@ -182,7 +186,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       history.forward();
-      back();
+      if (!dismissFunctionDialog()) back();
       return false;
     });
     return () => {
@@ -316,10 +320,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         <fieldset disabled={locked} className={s.stack}>
           {step === "contact" && <ContactEditor value={draft} onChange={setDraft} />}
           {step === "function" && (
-            <FunctionEditor
-              value={fn}
-              onChange={(next) => setDraft({ ...draft, functions: [next, ...draft.functions.slice(1)] })}
-            />
+            <DraftFunctions origin="intake" value={draft.functions} onChange={updateFunctions} />
           )}
           {step === "budget" && (
             <>
@@ -340,7 +341,9 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
               />
             </>
           )}
-          {step === "review" && <EventReview value={draft} onEdit={edit} />}
+          {step === "review" && (
+            <EventReview value={draft} onEdit={edit} onFunctionsChange={updateFunctions} />
+          )}
           {step === "follow" && (
             <>
               {teamError && (

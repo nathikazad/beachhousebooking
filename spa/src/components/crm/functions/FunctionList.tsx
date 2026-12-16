@@ -13,8 +13,8 @@ export type FunctionItem = FunctionDraft & { venueNames?: readonly string[]; ser
 
 type Props = {
   value: readonly FunctionItem[];
-  onEdit: (item: FunctionItem) => void;
-  onAdd: () => void;
+  onEdit?: (item: FunctionItem) => void;
+  onAdd?: () => void;
   pending?: boolean;
 };
 
@@ -29,14 +29,16 @@ function FunctionRow({
       <div className={s.title}>
         <span>{number}</span>
         <h3>{item.name}</h3>
-        <TextAction
-          disabled={pending}
-          aria-label={`Edit ${item.name}, function ${number}`}
-          onClick={() => onEdit(item)}
-        >
-          <FiEdit2 aria-hidden />
-          Edit
-        </TextAction>
+        {onEdit && (
+          <TextAction
+            disabled={pending}
+            aria-label={`Edit ${item.name}, function ${number}`}
+            onClick={() => onEdit(item)}
+          >
+            <FiEdit2 aria-hidden />
+            Edit
+          </TextAction>
+        )}
       </div>
       <p>
         <FiCalendar aria-hidden />
@@ -80,9 +82,11 @@ export function FunctionList({ value, onAdd, onEdit, pending }: Props) {
           <p>Add at least one function. Each can have its own date, time and guest count.</p>
         </>
       )}
-      <Button disabled={pending} onClick={onAdd}>
-        Add function
-      </Button>
+      {onAdd && (
+        <Button disabled={pending} onClick={onAdd}>
+          Add function
+        </Button>
+      )}
     </section>
   );
 }
