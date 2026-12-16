@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import EventPage from "../../pages/crm/event";
 import { confirmSave } from "./intake/SaveConfirmation";
 import { Workspace } from "./Workspace";
-import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
+import { getEvent, listActiveStaff, type EventRecord } from "../../utils/lib/crm/reads";
 import { listTimeline } from "../../utils/lib/crm/timeline";
 import { rememberPosition } from "./events/returnPosition";
 import { stubDialog } from "./ui/stubDialog";
@@ -32,7 +32,7 @@ const { router, session } = vi.hoisted(() => ({
 }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
 vi.mock("./session", () => ({ useCrmSession: () => session }));
-vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn() }));
+vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn() }));
 vi.mock("../../utils/lib/crm/timeline", async (original) => ({
   ...(await original<typeof import("../../utils/lib/crm/timeline")>()),
   listTimeline: vi.fn(),
@@ -49,6 +49,7 @@ afterEach(() => {
 const record = {
   id: router.query.id,
   revision: 1,
+  stage: "new_inquiry",
   contacts: [
     { id: "contact", is_primary: true, person: { full_name: "Sample", phone_e164: "+919876543210" } },
   ],
@@ -195,6 +196,68 @@ it("refreshes only the read after a committed edit and a failed reload", async (
   expect(post).toHaveBeenCalledOnce();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit contact" }));
   expect(getEvent).toHaveBeenCalledTimes(3);
+});
+
+const afterFollowUp = {
+  ...record,
+  revision: 3,
+  notes: "Other rep confirmed the venue",
+  follow_ups: [{ ...record.follow_ups[0], note: "Call after lunch" }],
+};
+
+async function editFollowUp() {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValueOnce(record);
+  vi.mocked(listActiveStaff).mockResolvedValueOnce([
+    { id: "second", display_name: "Demo One", active: true, auth_user_id: "other" },
+  ]);
+  const post = vi.fn().mockResolvedValueOnce(Response.json({ revision: 2 }));
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  await userEvent.click(await screen.findByRole("button", { name: /Sample · Demo One/ }));
+  await userEvent.type(await screen.findByLabelText("Note · Optional"), "Call after lunch");
+  return post;
+}
+
+it("waits for the follow-up refresh before editing notes and saves against the latest revision", async () => {
+  const post = await editFollowUp();
+  const refresh = Promise.withResolvers<EventRecord>();
+  vi.mocked(getEvent).mockReturnValueOnce(refresh.promise);
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await screen.findByText("Refreshing event…");
+  expect(post).toHaveBeenCalledWith("/api/crm/follow-ups", expect.objectContaining({ method: "POST" }));
+  expect(screen.getByRole("button", { name: "Edit notes" }).hasAttribute("disabled")).toBe(true);
+
+  await act(async () => refresh.resolve(afterFollowUp));
+  await userEvent.click(screen.getByRole("button", { name: "Edit notes" }));
+  const notes = screen.getByLabelText("Your notes");
+  expect(notes).toBe(screen.getByDisplayValue(afterFollowUp.notes));
+  await userEvent.type(notes, " today");
+  post.mockResolvedValueOnce(Response.json({ revision: 4 }));
+  await userEvent.click(screen.getByRole("button", { name: "Save notes" }));
+  await screen.findByText("Notes saved");
+  expect(post).toHaveBeenNthCalledWith(2, "/api/crm/notes", expect.objectContaining({ method: "POST" }));
+  expect(JSON.parse(post.mock.calls[1][1].body)).toEqual({
+    id: record.id,
+    revision: afterFollowUp.revision,
+    notes: afterFollowUp.notes + " today",
+  });
+});
+
+it("rechecks access and retries only the event read after a follow-up refresh is denied", async () => {
+  const post = await editFollowUp();
+  session.recheck.mockResolvedValue(true);
+  vi.mocked(getEvent).mockRejectedValueOnce({ code: "42501" }).mockResolvedValueOnce(afterFollowUp);
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Couldn’t refresh");
+  expect(session.recheck).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Edit notes" }).hasAttribute("disabled")).toBe(true);
+  expect(getEvent).toHaveBeenCalledTimes(3);
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("Call after lunch");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(getEvent).toHaveBeenCalledTimes(4);
+  expect(post).toHaveBeenCalledOnce();
 });
 
 it("asks once before discarding notes on Back to Events", async () => {

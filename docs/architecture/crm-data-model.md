@@ -111,12 +111,19 @@ Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
   `findSubmission(client, requestId)` to open the caller's committed event.
   Preserve any new edits separately until reviewed.
 - `editNotes(token, eventId, revision, notes)` rejects stale edits and returns
-  the next revision. `completeFollowUp(token, eventId, workId, replacement?)`
-  returns { next_id, revision }. Pass null or omit replacement for none.
-  A replacement uses recipient_contact_id. The revision covers the whole event,
+  the next revision. Use `changeFollowUp(token, command)` for add, edit and
+  complete. Send the current event revision and a fresh request_id. Retry the
+  identical command on a lost response to retrieve the original revision.
+  On completion pass item=null for no replacement. A replacement uses
+  recipient_contact_id. The revision covers the whole event,
   including completions. Keep the notes draft across conflicts and reload the
   event before reconciling edits. An omitted notes edit is invalid. Use explicit
   null to clear notes. Contact order is primary first then stable ID.
+- Stage writers must use `asStaff` and update the stage, updated_by and revision
+  together. Closing an open event requires an active authenticated staff claim.
+  The trigger records that actor and the new revision in `follow_ups_closed`,
+  marks outstanding rows `closed_by_event` and leaves prior outcomes intact.
+  Reopening needs new work. Never count retired rows as completed actions.
 - Map failures with `classifyCrmError`. Return only its safe category and
   optional field path. Distinguish invalid input, denied access, changed retry,
   stale revision, missing next step, retryable outage and unexpected failure.
