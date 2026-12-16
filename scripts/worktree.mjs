@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { resolve } from "node:path";
 import { database } from "./worktree-db.mjs";
@@ -48,10 +48,8 @@ async function dev() {
   if (existsSync(socket)) throw Error("A server already owns this checkout. Run Stop first.");
   if (!existsSync("spa/node_modules/next/dist/bin/next")) throw Error("Run Setup first.");
   const env = appEnvironment();
-  if (option !== "--offline") {
-    Object.assign(env, db.start());
-    watchArchive(db);
-  } else console.log("Database and sign-in disabled.");
+  if (option !== "--offline") Object.assign(env, startDatabase());
+  else console.log("Database and sign-in disabled.");
 
   // A relative Unix socket is exclusive to this checkout, even on long paths.
   // Only the parent that started Next can stop it. Never kill a PID by port.
@@ -88,8 +86,14 @@ async function stop() {
     await once(client, "close");
   } catch (error) {
     if (!["ECONNREFUSED", "ENOENT"].includes(error.code)) throw error;
+    if (lstatSync(socket, { throwIfNoEntry: false })?.isSocket()) unlinkSync(socket);
   }
   console.log("Worktree server stopped.");
+}
+
+function startDatabase() {
+  // Arm cleanup before launching Docker, even when a migration fails.
+  return db.start(() => watchArchive(db));
 }
 
 async function main() {
@@ -112,8 +116,7 @@ async function main() {
       if (existsSync(socket)) throw Error("Stop this worktree's server before reinstalling.");
       run("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund");
       if (!process.exitCode) {
-        db.start();
-        watchArchive(db);
+        startDatabase();
         console.log("Local database ready. Run Dev to start the app.");
       }
       break;

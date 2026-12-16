@@ -54,7 +54,6 @@ services:
       KONG_DECLARATIVE_CONFIG: /etc/kong/local.yml
       KONG_NGINX_WORKER_PROCESSES: "1"
       KONG_DNS_ORDER: LAST,A,CNAME
-      KONG_ROUTER_FLAVOR: traditional
       LOCAL_CONFIG_REVISION: ${LOCAL_CONFIG_REVISION}
     healthcheck:
       interval: 2s

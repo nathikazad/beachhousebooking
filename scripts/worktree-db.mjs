@@ -44,7 +44,7 @@ export function database(id, origin) {
     return result;
   }
 
-  function start() {
+  function start(onPrepared) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     for (const name of ["compose.yaml", "roles.sql"]) {
       copyFileSync(join(import.meta.dirname, "local-db", name), join(dir, name));
@@ -57,6 +57,7 @@ export function database(id, origin) {
         { flag: "wx", mode: 0o600 });
     }
     connect();
+    onPrepared();
     try {
       docker(["info", "--format", "{{.ServerVersion}}"], { stdio: "ignore" });
     } catch (error) {
