@@ -91,6 +91,7 @@ async function submit(
     throw new Error("denied");
   }
   if (res.status === 409) throw new Error("stale");
+  if (res.status === 413) throw new Error("too_large");
   if (!res.ok) throw new Error("failed");
   const result = await res.json();
   if (result.revision !== command.revision + 1) throw new Error("failed");
@@ -123,6 +124,11 @@ export function SavedFunctions(props: SavedProps) {
       refresh={onChanged}
     />
   );
+}
+
+function comparableInput(item: FunctionItem) {
+  // Compare absent and empty stays alike, but still send [] to clear saved rows.
+  return JSON.stringify(functionInput({ ...item, stays: item.stays ?? [] }));
 }
 
 function deletionMessage(name: string) {
@@ -267,6 +273,8 @@ function Functions({
       setUndo(undefined);
       if (cause instanceof Error && cause.message === "denied") {
         setError("You no longer have access. Check your staff sign-in.");
+      } else if (cause instanceof Error && cause.message === "too_large") {
+        setError("This function is too large. Shorten the notes or remove extra stays and try again.");
       } else if (cause instanceof Error && cause.message === "stale") {
         setRecovery(action === "restore" ? "undo" : "stale");
       } else {
@@ -292,9 +300,7 @@ function Functions({
             guest_count: working.guest_count.trim(),
           };
     if (origin === "saved" && original && !remove) {
-      const before = functionInput(original);
-      const after = functionInput(item);
-      if (JSON.stringify(before) === JSON.stringify(after)) {
+      if (comparableInput(original) === comparableInput(item)) {
         setEditing(undefined);
         return;
       }

@@ -52,7 +52,7 @@ export async function findPeopleByPhone(
 export type EventRecord = CrmRows["crm_events"] & {
   owner: Pick<Staff, "display_name">;
   contacts: (CrmRows["crm_event_contacts"] & { person: CrmRows["crm_people"] })[];
-  functions: (CrmRows["crm_functions"] & { choices: CrmRows["crm_function_choices"] | null })[];
+  functions: (CrmRows["crm_functions"] & { choices: CrmRows["crm_function_choices"] | null; stays: CrmRows["crm_stays"][] })[];
   packages: SavedPackage[];
   quotes?: ReturnType<typeof quoteBook>;
   follow_ups: (CrmRows["crm_follow_ups"] & { assignee: Pick<Staff, "display_name"> })[];
@@ -61,6 +61,8 @@ export type EventRecord = CrmRows["crm_events"] & {
 const packageFields =
   "packages:crm_quote_options(id,versions:crm_quote_versions(*,actor:crm_staff(display_name)),version_total:crm_quote_versions(count))";
 type PackagePage = SavedPackage & { version_total: { count: number }[] };
+
+type FunctionPage = EventRecord["functions"][number] & { stay_total: { count: number }[] };
 
 type Counts = {
   package_total: { count: number }[];
@@ -74,7 +76,7 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     .select(
       `
     *, owner:crm_staff!owner_staff_id(display_name), contacts:crm_event_contacts(*,person:crm_people(*)),
-    functions:crm_functions(*,choices:crm_function_choices(function_id,venues,dj,kitchen,valet,beach_setup,stay_requested,service_notes)),
+    functions:crm_functions(*,stays:crm_stays(*),stay_total:crm_stays(count),choices:crm_function_choices(function_id,venues,dj,kitchen,valet,beach_setup,stay_requested,service_notes)),
     ${packageFields}, package_total:crm_quote_options(count),
     follow_ups:crm_follow_ups(*,assignee:crm_staff!assignee_staff_id(display_name)),
     contact_total:crm_event_contacts(count), work_total:crm_follow_ups(count)
@@ -84,6 +86,7 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     .order("is_primary", { referencedTable: "contacts", ascending: false })
     .order("id", { referencedTable: "contacts" })
     .order("position", { referencedTable: "functions" })
+    .order("position", { referencedTable: "functions.stays" })
     .order("position", { referencedTable: "packages" })
     .order("version", { referencedTable: "packages.versions" })
     .limit(100, { referencedTable: "packages.versions" })
@@ -91,10 +94,10 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     .order("id", { referencedTable: "follow_ups" })
     .limit(100, { referencedTable: "follow_ups" });
   if (signal) query.abortSignal(signal);
-  const { data, error } = await query.maybeSingle<Omit<EventRecord, "packages"> & Counts & { packages: PackagePage[] }>();
+  const { data, error } = await query.maybeSingle<Omit<EventRecord, "packages" | "functions"> & Counts & { packages: PackagePage[]; functions: FunctionPage[] }>();
   if (error) throw error;
   if (!data) return null;
-  const { contact_total, work_total, package_total, packages, ...record } = data;
+  const { contact_total, work_total, package_total, packages, functions, ...record } = data;
   // An embedded list can stop at the API row limit. Never show an incomplete
   // set of transfer choices or reminders, or splice two revisions together.
   while (record.contacts.length < contact_total[0].count || record.follow_ups.length < work_total[0].count) {
@@ -120,6 +123,25 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
       throw Error("Incomplete event. Reload to see the latest contacts and follow-ups.");
     record.contacts.push(...next.data.contacts);
     record.follow_ups.push(...next.data.follow_ups);
+  }
+  // A function edit replaces its entire stay list. Never offer an incomplete
+  // draft for editing if PostgREST capped the embedded rows.
+  for (const fn of functions) {
+    while (fn.stays.length < fn.stay_total[0].count) {
+      const page = client.from("crm_events")
+        .select("functions:crm_functions(id,stays:crm_stays(*))")
+        .eq("id", id)
+        .eq("revision", record.revision)
+        .eq("functions.id", fn.id)
+        .order("position", { referencedTable: "functions.stays" })
+        .range(fn.stays.length, fn.stays.length + 499, { referencedTable: "functions.stays" });
+      if (signal) page.abortSignal(signal);
+      const next = await page.maybeSingle<Pick<EventRecord, "functions">>();
+      if (next.error) throw next.error;
+      const row = next.data?.functions[0];
+      if (row?.id !== fn.id || !row.stays.length) throw Error("Incomplete stays. Reload the event.");
+      fn.stays.push(...row.stays);
+    }
   }
   // The same cap applies independently to options and their nested versions.
   // Load long histories in batches across all packages on the same revision.
@@ -157,5 +179,10 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     }
   }
   const complete = packages.map(({ id, versions }) => ({ id, versions }));
-  return { ...record, packages: complete, quotes: quoteBook(complete, record.current_quote_version_id) };
+  return {
+    ...record,
+    functions: functions.map(({ stay_total, ...fn }) => fn),
+    packages: complete,
+    quotes: quoteBook(complete, record.current_quote_version_id),
+  };
 }

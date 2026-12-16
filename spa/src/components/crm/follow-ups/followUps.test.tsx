@@ -65,6 +65,7 @@ const functions = [
     guest_count: null,
     notes: null,
     choices: null,
+    stays: [],
     name: "Wedding",
     event_date: "2027-02-10",
   },
