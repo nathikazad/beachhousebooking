@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { changeContact } from "../src/utils/lib/crm/contacts.server";
 import { createEvent } from "../src/utils/lib/crm/events.server";
+import { searchEvents } from "../src/utils/lib/crm/eventSearch";
+import { listSearchContacts } from "../src/utils/lib/crm/searchContacts";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 
@@ -231,6 +233,20 @@ export async function contactChecks(
   await changeContact(secondRep, { ...correction, revision: 10, phone: "+919660012349" });
   await assert.rejects(changeContact(token, selected), { code: "CR003" });
   assert.deepEqual(await load(other), shared);
+  // A new read sees the other rep's correction. Sharing a phone neither
+  // combines events nor drops the second matching person on the same event.
+  const links = await listSearchContacts(client, actor);
+  const events = [{ id: event_id }, { id: other }];
+  for (const query of [correction.full_name, "9660012349"]) {
+    const result = searchEvents(events, links, query);
+    assert.deepEqual(result.events, [{ id: event_id }]);
+    assert.deepEqual(result.matchedNames.get(event_id), [correction.full_name]);
+  }
+  assert.deepEqual(searchEvents(events, links, fresh.phone).events, []);
+  const byPhone = searchEvents(events, links, phone);
+  assert.deepEqual(byPhone.events, events);
+  assert.deepEqual(byPhone.matchedNames.get(event_id)?.sort(), ["Corrected locally", add.full_name]);
+  assert.deepEqual(byPhone.matchedNames.get(other), [planner.full_name]);
   // A rep editing an outstanding reminder must not resurrect the former
   // recipient or overwrite a transfer made since they opened the editor.
   const staleTask = {
