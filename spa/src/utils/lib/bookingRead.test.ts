@@ -26,6 +26,7 @@ function currentBooking(): BookingDB {
     securityDeposit: {
       originalSecurityAmount: 0,
       paymentMethod: "Cash",
+      dateReturned: undefined,
       amountReturned: 0,
     },
     createdDateTime: "2026-07-01T10:00:00.000Z",

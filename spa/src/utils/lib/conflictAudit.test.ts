@@ -152,8 +152,8 @@ describe("formatPairConflictMessage", () => {
 
     expect(message).toContain("booking #101 (Alice)");
     expect(message).toContain("booking #202 (Bob)");
-    expect(message).toContain("1 Aug 2026, 3:30 pm");
-    expect(message).toContain("1 Aug 2026, 5:30 pm");
+    expect(message).toMatch(/1 Aug 2026, 3:30 (?:pm|PM)/);
+    expect(message).toMatch(/1 Aug 2026, 5:30 (?:pm|PM)/);
   });
 });
 

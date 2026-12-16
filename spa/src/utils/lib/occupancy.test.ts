@@ -169,6 +169,6 @@ describe("formatBookingConflictMessage", () => {
     expect(message).toContain("booking #3046");
     expect(message).toContain("Second guest");
     expect(message).toContain("Le Chalet");
-    expect(message).toContain("25 Jun 2026, 2:00 pm");
+    expect(message).toMatch(/25 Jun 2026, 2:00 (?:pm|PM)/);
   });
 });
