@@ -30,6 +30,7 @@ Run from the repository root. Outside T3, start with **Setup** followed by **Dev
 | --- | --- | --- |
 | Setup | `node scripts/worktree.mjs setup` | Install dependencies, migrate and seed the database. |
 | Dev | `node scripts/worktree.mjs dev` | Apply pending migrations and start Next.js. |
+| Local PWA | `node scripts/worktree.mjs dev --pwa` | Build and serve on loopback with this checkout’s synthetic database. See [CRM verification](spa/src/components/crm/README.md). |
 | Check | `node scripts/worktree.mjs check` | Run lifecycle tests, Vitest, TypeScript and lint. |
 | Build | `node scripts/worktree.mjs build` | Build locally. Google Fonts needs internet access. |
 | Stop | `node scripts/worktree.mjs stop` | Stop the app and keep its database. |

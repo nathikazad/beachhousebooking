@@ -48,12 +48,19 @@ async function launchDev() {
   if (existsSync(socket)) throw Error("A server already owns this checkout. Run Stop first.");
   if (!existsSync("spa/node_modules/next/dist/bin/next")) throw Error("Run Setup first.");
   const env = appEnvironment();
+  const preview = option === "--pwa";
   const reservation = createServer(client => client.destroy());
   try {
     reservation.listen(port, host);
     await once(reservation, "listening");
     if (option !== "--offline") Object.assign(env, startDatabase());
     else console.log("Database and sign-in disabled.");
+    if (preview) {
+      const build = spawnSync(process.execPath, ["node_modules/next/dist/bin/next", "build"], {
+        cwd: "spa", stdio: "inherit", env,
+      });
+      if (build.status !== 0) throw Error("Local PWA build failed.");
+    }
   } catch (error) {
     if (error.code === "EADDRINUSE") throw Error(`Port ${port} is busy. Set WORKTREE_PORT to a free port.`);
     throw error;
@@ -68,8 +75,8 @@ async function launchDev() {
   await once(control, "listening");
   try {
     const child = spawn(process.execPath, [
-      "node_modules/next/dist/bin/next", "dev", "-H", host, "-p", String(port),
-    ], { cwd: "spa", stdio: "inherit", env: { ...env, T3_WORKTREE_DEV: "1" } });
+      "node_modules/next/dist/bin/next", preview ? "start" : "dev", "-H", host, "-p", String(port),
+    ], { cwd: "spa", stdio: "inherit", env: preview ? env : { ...env, T3_WORKTREE_DEV: "1" } });
     const stop = () => child.kill("SIGTERM");
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, stop);
     control.on("connection", client => {
@@ -162,9 +169,10 @@ async function main() {
       break;
     case "build":
       run("npm", "run", "build");
+      if (!process.exitCode) run(process.execPath, "scripts/check-crm-pwa.mjs");
       break;
     default:
-      throw Error("Usage: node scripts/worktree.mjs setup|dev [--offline]|check|build|stop|archive");
+      throw Error("Usage: node scripts/worktree.mjs setup|dev [--offline|--pwa]|check|build|stop|archive");
   }
 }
 
