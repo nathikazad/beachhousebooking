@@ -526,3 +526,46 @@ it("retries only a failed read and preserves Undo across saved details refreshes
   expect(JSON.parse(post.mock.calls[2][1].body)).toMatchObject({ revision: 3, estimate_paise: 0 });
   expect(screen.getByLabelText("Edit Haldi, function 1")).toBeTruthy();
 });
+
+it("prepares a hold without a quote or write, retries reads and handles Back on the event", async () => {
+  stubDialog();
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockRejectedValueOnce(Error()).mockResolvedValue(record);
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  const before = structuredClone(record);
+  render(<EventPage />);
+  const trigger = await screen.findByText("Prepare a hold in Booking");
+  await userEvent.click(trigger);
+  await screen.findByText(/Couldn’t check the latest/);
+  expect(screen.queryByRole("link", { name: /Open Booking/ })).toBeNull();
+  await userEvent.click(screen.getAllByText("Try again").at(-1)!);
+  const link = await screen.findByRole("link", { name: /Open Booking/ });
+  expect(link.getAttribute("href")).toBe("/protected/booking/create");
+  expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(screen.getByText(/Customer: Sample/).textContent).toContain("Agreed quote for selected functions: Unknown");
+  act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+  });
+  expect(forward).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(record).toEqual(before);
+});
+
+it.each(["lost", "converted"])("withdraws the handoff when an event becomes %s on return", async (stage) => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValueOnce(record)
+    .mockResolvedValue({...record, revision: 2, stage});
+  const {rerender} = render(<EventPage />);
+  await userEvent.click(await screen.findByText("Prepare a hold in Booking"));
+  await screen.findByRole("link", { name: /Open Booking/ });
+  session.listVersion++;
+  rerender(<EventPage />);
+  await screen.findByText(/no longer open/);
+  expect(screen.queryByRole("link", { name: /Open Booking/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", {name: "Close"}));
+  expect(screen.queryByText("Prepare a hold in Booking")).toBeNull();
+});
