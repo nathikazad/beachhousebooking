@@ -71,14 +71,18 @@ export function functionChoices(row?: CrmRows["crm_function_choices"] | null): F
 type FunctionWithChoices = { name: string; choices?: FunctionChoices };
 const list = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
+function shortLabel({ key, label }: (typeof SERVICES)[number]) {
+  return key === "valet" ? "Valet" : label;
+}
+
 export function serviceLine(value?: FunctionChoices) {
   const requested = SERVICES.filter(({ key }) => value?.[key] === "yes");
   if (!requested.length) {
     return SERVICES.every(({ key }) => value?.[key] === "no") ? "No services requested" : "Services pending";
   }
   return list.format(
-    requested.map(({ key, label }, index) => {
-      const name = key === "valet" ? "Valet" : label;
+    requested.map((service, index) => {
+      const name = shortLabel(service);
       return index === 0 ? name : name.toLowerCase();
     }),
   );
@@ -93,7 +97,8 @@ export function combinedServices(items: readonly FunctionWithChoices[]) {
   const labels = items.map((item, i) =>
     counts.get(names[i]) === 1 ? item.name : `${item.name} (#${i + 1})`,
   );
-  return SERVICES.map(({ key, label }) => {
+  return SERVICES.map((service) => {
+    const { key } = service;
     const named = (answer: Answer | null) =>
       labels.filter((_, i) => (items[i].choices?.[key] ?? null) === answer);
     const yes = named("yes");
@@ -122,6 +127,6 @@ export function combinedServices(items: readonly FunctionWithChoices[]) {
         .filter(Boolean)
         .join(" · ");
     }
-    return { key, label: key === "valet" ? "Valet" : label, value: summary() };
+    return { key, label: shortLabel(service), value: summary() };
   });
 }

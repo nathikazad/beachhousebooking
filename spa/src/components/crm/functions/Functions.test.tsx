@@ -208,6 +208,9 @@ it("locks a double tap to the opened revision, retains input on conflicts and cl
     value: { guest_count: 110 },
   });
   expect(screen.getByRole("alert").textContent).toContain("event changed");
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
+  await userEvent.setup().tab();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Reopen latest" }));
   expect((screen.getByLabelText("Guests") as HTMLInputElement).value).toBe("110");
   expect(screen.getByRole("button", { name: "Save changes" }).hasAttribute("disabled")).toBe(true);
   expect(screen.getByRole("button", { name: "Delete" }).hasAttribute("disabled")).toBe(true);
@@ -376,6 +379,36 @@ it("closes a normalized no-op without posting or refreshing", async () => {
   expect(refresh).not.toHaveBeenCalled();
 });
 
+it("clears one saved answer to Not asked by keyboard and preserves the rest of the edit", async () => {
+  const user = userEvent.setup();
+  const fetch = vi.fn().mockResolvedValue(success(7));
+  vi.stubGlobal("fetch", fetch);
+  render(saved());
+  edit();
+  change("Guests", "103");
+  change("Service notes · Optional", "Sound check");
+  const dj = within(screen.getByRole("group", { name: "DJ" }));
+  const yes = dj.getByRole("radio", { name: "Yes", checked: true });
+  yes.focus();
+  await user.tab();
+  expect(document.activeElement).toBe(dj.getByRole("button", { name: "Clear DJ answer" }));
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(yes);
+  expect(dj.queryByRole("button")).toBeNull();
+  expect(dj.queryByRole("radio", { checked: true })).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+  await submitEdit();
+  expect(parseFunctionChange(JSON.parse(fetch.mock.calls[0][1].body))).toMatchObject({
+    action: "edit",
+    functionId: sangeet.key,
+    value: {
+      guest_count: 103,
+      notes: sangeet.notes,
+      choices: { ...sangeet.choices, dj: null, service_notes: "Sound check" },
+    },
+  });
+});
+
 it("posts complete replacements including clears, and adds without a client-generated ID", async () => {
   const fetch = vi.fn().mockResolvedValueOnce(success(7)).mockResolvedValueOnce(success(8));
   vi.stubGlobal("fetch", fetch);
@@ -462,6 +495,8 @@ it("bounds a stalled POST, retains the draft and requires a read before another 
   });
   expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
   expect(screen.getByRole("alert").textContent).toContain("Couldn’t confirm");
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
+  expect(within(screen.getByRole("alert")).getByRole("button", { name: "Reload event" })).toBeTruthy();
   expect(screen.getByDisplayValue("99")).toBeTruthy();
   click("Back");
   expect(screen.getByRole("button", { name: "Add function" }).hasAttribute("disabled")).toBe(true);

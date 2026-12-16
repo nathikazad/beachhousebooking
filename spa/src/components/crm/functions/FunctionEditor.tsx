@@ -101,6 +101,7 @@ export function FunctionEditor({
   const visible = React.useContext(ModalVisibility);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const saveAlert = useRef<HTMLDivElement>(null);
   const formId = useId();
   const names = useId();
   useEffect(() => {
@@ -137,6 +138,11 @@ export function FunctionEditor({
   useEffect(() => {
     if (invalid) dialog.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [invalid]);
+  useEffect(() => {
+    if (!visible || pending || confirming || !error) return;
+    saveAlert.current?.focus({ preventScroll: true });
+    saveAlert.current?.scrollIntoView?.({ block: "center" });
+  }, [visible, pending, confirming, error]);
   const saveLabel =
     origin === "review"
       ? "Done"
@@ -250,7 +256,7 @@ export function FunctionEditor({
         </form>
         {original && !onDelete && <p className={s.context}>Keep at least one function on this event.</p>}
         {error && !confirming && (
-          <div role="alert" className={s.error}>
+          <div ref={saveAlert} tabIndex={-1} role="alert" className={s.error}>
             {error}
             {recovery && (
               <TextAction disabled={pending} onClick={recovery.onClick}>

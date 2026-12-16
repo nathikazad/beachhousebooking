@@ -52,6 +52,9 @@ it("keeps notes and sibling selections intact through checkbox, touch and keyboa
   await user.keyboard(" ");
   expect(answer("Kitchen", "Unsure").checked).toBe(true);
   await user.click(answer("Overnight stay", "No"));
+  await user.click(answer("Beach setup", "Unsure"));
+  await user.click(screen.getByRole("button", { name: "Clear Beach setup answer" }));
+  expect(answer("Beach setup", "Unsure").checked).toBe(false);
   await user.click(screen.getByLabelText("Villa Armati"));
   await user.click(screen.getByLabelText("Villa Armati"));
   expect(save).not.toHaveBeenCalled();
@@ -95,8 +98,22 @@ it("shows the requested services on each card and across all three functions", (
   );
   expect(screen.getByText("Sangeet only")).toBeTruthy();
   expect(screen.getByText("All three functions")).toBeTruthy();
+  expect(screen.getByText("Valet")).toBeTruthy();
   expect(screen.getByText("Sangeet and Wedding")).toBeTruthy();
   expect(screen.getAllByText("Not asked")).toHaveLength(2);
+});
+
+it("numbers duplicate names in card order even when the later function was added first", () => {
+  render(
+    <ServicesSummary
+      items={[
+        { name: "Wedding", event_date: "2027-02-14", start_time: "18:00", choices: sangeet },
+        { name: "Wedding", event_date: "2027-02-14", start_time: "09:00", choices: haldi },
+        { name: "Haldi", event_date: "2027-02-13", choices: haldi },
+      ]}
+    />,
+  );
+  expect(screen.getAllByText("Wedding (#3) only")).toHaveLength(2);
 });
 
 it("avoids claiming exclusivity when answers are missing and distinguishes repeated names", () => {

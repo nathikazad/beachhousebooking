@@ -1,6 +1,6 @@
 import { DraftFunctions, FunctionList } from "../functions";
 import { ServicesSummary } from "../functions/FunctionChoices";
-import { functionDraft, orderFunctions } from "../../../utils/lib/crm/functions";
+import { functionDraft } from "../../../utils/lib/crm/functions";
 import { RecordSections } from "../events/RecordSections";
 import React from "react";
 import moment from "moment-timezone";
@@ -45,7 +45,7 @@ export function EventReview({
   return (
     <RecordSections
       actions={editActions(onEdit, budgetAction)}
-      services={<ServicesSummary items={orderFunctions(value.functions)} />}
+      services={<ServicesSummary items={value.functions} />}
       functions={
         onFunctionsChange ? (
           <DraftFunctions
@@ -116,7 +116,7 @@ export function SavedEventSummary({ event, ...sections }: SavedProps) {
         </ReviewSection>
       }
       functions={<FunctionList value={functions} />}
-      services={<ServicesSummary items={orderFunctions(functions)} />}
+      services={<ServicesSummary items={functions} />}
       {...sections}
       value={{
         ...event,

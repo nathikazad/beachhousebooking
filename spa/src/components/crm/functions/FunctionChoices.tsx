@@ -1,5 +1,7 @@
 import React from "react";
 import { CheckboxTile, ReviewRow, ReviewSection, SegmentedControl, TextAreaField } from "../ui";
+import type { FunctionInput } from "../../../utils/lib/crm/contracts";
+import { orderFunctions } from "../../../utils/lib/crm/functions";
 import {
   ANSWERS,
   combinedServices,
@@ -45,6 +47,7 @@ export function FunctionChoices({ value, onChange }: { value: Choices; onChange:
             options={ANSWERS}
             value={value[key]}
             onChange={(answer) => onChange({ ...value, [key]: answer })}
+            onClear={() => onChange({ ...value, [key]: null })}
           />
         ))}
       </section>
@@ -58,11 +61,13 @@ export function FunctionChoices({ value, onChange }: { value: Choices; onChange:
   );
 }
 
-export function ServicesSummary({ items }: { items: readonly { name: string; choices?: Choices }[] }) {
+type SummaryItem = Pick<FunctionInput, "name" | "event_date" | "start_time" | "choices">;
+
+export function ServicesSummary({ items }: { items: readonly SummaryItem[] }) {
   if (!items.length) return null;
   return (
     <ReviewSection title="Services">
-      {combinedServices(items).map(({ key, label, value }) => (
+      {combinedServices(orderFunctions(items)).map(({ key, label, value }) => (
         <ReviewRow key={key} label={label} value={value} />
       ))}
     </ReviewSection>

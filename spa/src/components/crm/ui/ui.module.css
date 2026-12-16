@@ -427,20 +427,27 @@
 /* Compact, side-by-side service answers retain native fieldset and radio behavior. */
 .segment[data-inline="true"] {
   min-width: 0;
+  --answer-width: 172px;
+  --answer-columns: 48px 48px 68px;
+}
+/* Reserve Clear even when unanswered so tapping a radio never moves the row. */
+.segment[data-inline="true"][data-clearable="true"] {
+  --answer-width: 220px;
+  --answer-columns: 48px 48px 68px var(--crm-target);
 }
 .segment[data-inline="true"] legend {
   float: left;
   display: flex;
   align-items: center;
   min-height: var(--crm-target);
-  max-width: calc(100% - 172px);
+  max-width: calc(100% - var(--answer-width));
   margin: 0;
   font-size: var(--crm-body);
   font-weight: 510;
 }
 .segment[data-inline="true"] > div {
   display: grid;
-  grid-template-columns: 48px 48px 68px;
+  grid-template-columns: var(--answer-columns);
   justify-content: end;
   gap: var(--crm-xs);
   padding: 0;
@@ -458,6 +465,10 @@
   font-weight: 610;
 }
 @media (max-width: 360px) {
+  .segment[data-inline="true"][data-clearable="true"] {
+    --answer-width: 200px;
+    --answer-columns: 44px 44px 56px var(--crm-target);
+  }
   .segment[data-inline="true"] legend {
     font-size: 14px;
   }
