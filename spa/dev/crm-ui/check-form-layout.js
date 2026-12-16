@@ -3,16 +3,111 @@
 (async () => {
   await document.fonts.ready;
   const root = [...document.querySelectorAll("dialog:modal")].at(-1) ?? document.body;
-  const visible = (selector) => [...root.querySelectorAll(selector)].filter((e) => e.offsetWidth);
-  const inputs = visible("input[type=date], input[type=time]");
-  const radios = visible("input[type=radio]");
-  if (!inputs.length && !radios.length) throw Error("Open a CRM form first");
+  const title = root.querySelector("header h1, header h2")?.textContent.trim();
+  const form = root === document.body ? root.querySelector("form#intake") : root;
+  if (!form) throw Error("Open a CRM form first");
+  const laidOut = () => [...root.querySelectorAll("*")].filter((e) => e.offsetWidth);
+
+  function visible(node) {
+    if (!node) return false;
+    const { width, height } = node.getBoundingClientRect();
+    // Segmented controls put a transparent native radio over the visible option.
+    return width > 0 && height > 0 && node.checkVisibility({
+      visibilityProperty: true,
+      opacityProperty: !node.matches("input[type=radio]"),
+    });
+  }
+
+  function requiredControls(fail) {
+    const inputs = [];
+    const radios = [];
+    function requireFields(scope, type, names, group) {
+      const fields = [...scope.querySelectorAll(`input[type=${type}]`)].filter(
+        (input) => !group || input.closest("fieldset")?.querySelector("legend")?.textContent.trim() === group
+      );
+      if (fields.length > names.length) fail(`Unexpected extra controls in ${group ?? type}`);
+      for (const name of names) {
+        const description = [scope.getAttribute("aria-label"), group, name].filter(Boolean).join(" · ");
+        const field = fields.find((input) => input.labels[0]?.textContent.trim() === name);
+        if (!field) {
+          fail(`Missing ${description}`);
+          continue;
+        }
+        const label = field.labels[0];
+        if (!visible(field) || !visible(label) || !visible(label.querySelector("span"))) {
+          fail(`Hidden ${description}`);
+          continue;
+        }
+        if (type === "radio") radios.push(field);
+        else inputs.push(field);
+      }
+    }
+
+    function reminder(scope) {
+      requireFields(scope, "date", ["Reminder date"]);
+      requireFields(scope, "time", ["Time (IST)"]);
+      requireFields(scope, "radio", ["Call", "Send quote", "Visit", "Other"], "What happens next?");
+      requireFields(scope, "radio", ["Today", "Tomorrow", "Pick date"], "When?");
+    }
+
+    const answers = ["Yes", "No", "Unsure"];
+    switch (title) {
+      case "Primary contact":
+      case "Event contacts":
+        requireFields(form, "date", ["Date received"]);
+        requireFields(form, "radio", ["Call", "WhatsApp", "Walk-in", "Other"], "How did they contact us?");
+        break;
+      case "Edit inquiry details":
+        requireFields(form, "date", ["Date received"]);
+        if (!visible(form.querySelector('select[name="channel"]'))) fail("Missing or hidden Channel");
+        break;
+      case "Add function":
+      case "Edit function":
+        requireFields(form, "date", ["Date"]);
+        requireFields(form, "time", ["Start time (IST)", "End time (IST)"]);
+        for (const service of ["DJ", "Kitchen", "Valet parking", "Beach setup", "Overnight stay"]) {
+          requireFields(form, "radio", answers, service);
+        }
+        break;
+      case "Overnight stay": {
+        requireFields(form, "radio", answers, "Staying overnight?");
+        const stays = form.querySelectorAll("fieldset[data-stay]");
+        if (!stays.length) fail("Missing stay details (choose Yes)");
+        for (const stay of stays) {
+          requireFields(stay, "date", ["Check-in", "Check-out"]);
+          requireFields(stay, "time", ["Arrival time", "Departure time"]);
+        }
+        break;
+      }
+      case "Plan follow-up": {
+        const rows = form.querySelectorAll('section[aria-label^="Follow-up "]');
+        if (!rows.length) fail("Missing follow-up");
+        for (const row of rows) reminder(row);
+        break;
+      }
+      case "Add follow-up":
+      case "Follow-up":
+      case "Plan the next follow-up":
+      case "Reopen inquiry?":
+      case "Reopen event":
+        reminder(form);
+        break;
+      case "Schedule a visit":
+        requireFields(form, "date", ["Planned date"]);
+        requireFields(form, "time", ["Planned time"]);
+        break;
+      default:
+        throw Error("Open a supported CRM form first");
+    }
+    return { inputs, radios };
+  }
 
   const failures = [];
   function check(scale) {
     const fail = (message) => failures.push(`${scale}×: ${message}`);
+    const { inputs, radios } = requiredControls(fail);
     if (document.documentElement.scrollWidth > innerWidth) fail("Page overflow");
-    for (const node of [root, ...visible("*")]) {
+    for (const node of [root, ...laidOut()]) {
       // Visible content may use a parent's padding (e.g. the sheet close button).
       if (getComputedStyle(node).overflowX === "visible" || node.matches("input, textarea, select")) continue;
       if (node.clientWidth > 1 && node.scrollWidth > node.clientWidth + 1) {
@@ -33,7 +128,9 @@
       probe.remove();
       const label = input.labels[0].innerText;
       if (input.clientWidth < needed) fail(`${label} needs ${needed}px, got ${input.clientWidth}px`);
-      if (parseFloat(getComputedStyle(input).fontSize) < 16 * scale) fail(`${label} text too small`);
+      if (parseFloat(getComputedStyle(input).fontSize) < 16 * scale) {
+        fail(scale === 1 ? `${label} text too small` : `${label} font simulation below ${16 * scale}px`);
+      }
     }
 
     for (const radio of radios) {
@@ -49,10 +146,11 @@
         }
       }
     }
+    return { inputs: inputs.length, radios: radios.length };
   }
 
-  check(1);
-  const sizes = visible("*").map((node) => {
+  const counts = check(1);
+  const sizes = laidOut().map((node) => {
     const style = getComputedStyle(node);
     return [node, node.style.cssText, parseFloat(style.fontSize), parseFloat(style.lineHeight)];
   });
@@ -68,5 +166,5 @@
     for (const [node, css] of sizes) node.style.cssText = css;
   }
   if (failures.length) throw Error([...new Set(failures)].join("\n"));
-  return { width: innerWidth, height: innerHeight, inputs: inputs.length, radios: radios.length };
+  return { width: innerWidth, height: innerHeight, ...counts };
 })();
