@@ -51,8 +51,10 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
   const quotes = putOption(putOption(undefined, plainOption(85000000, "Other")), first);
   quotes.current_option_id = first.option_id;
   const pricing = { budget_paise: 123456, next_promise: "Private promise" };
+  const stayNote = "Staff only · check late arrival with the night manager";
   const eventId = await create({
     ...pricing,
+    functions: [{ name: "Reception", stays: [{ property: "Glass House", guest_count: 8, notes: stayNote }] }],
     notes: "Private notes",
     quotes,
     estimate_paise: first.amount_paise,
@@ -63,6 +65,10 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
     return event;
   };
   const initial = await read();
+  assert.equal(initial.functions[0].stays[0].notes, stayNote);
+  const shown = await recordSentQuote(rep.token, { mode: "preview", eventId, revision: initial.revision });
+  assert.equal(shown.kind, "preview");
+  assert(!JSON.stringify(shown).includes(stayNote));
   const confirm = await preview(eventId, initial.revision);
   await assert.rejects(recordSentQuote(owner.token, confirm), { code: "CR003" });
   // Knowing the event, actor and exact terms cannot replace a signed preview.
@@ -172,6 +178,8 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
   const final = await read();
   const sends = final.history.filter((h) => h.kind === "quote_sent");
   assert.equal(sends.length, 3);
+  assert(!JSON.stringify(sends).includes(stayNote));
+  assert.deepEqual(final.functions, initial.functions);
   assert.deepEqual(sends[0], entry);
   assert.deepEqual(
     (sends[1].details as { snapshot: unknown }).snapshot,
