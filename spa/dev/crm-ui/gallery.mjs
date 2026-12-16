@@ -18,14 +18,15 @@ const types = {
   woff2: "font/woff2",
 };
 const server = createServer((req, res) => {
-  const path = req.url === "/" ? "dev/crm-ui/index.html" : req.url.slice(1);
+  const [pathname] = req.url.split("?", 1);
+  const path = pathname === "/" ? "dev/crm-ui/index.html" : pathname.slice(1);
   const file = result.output.find((item) => item.fileName === path);
   if (!file) {
     res.writeHead(404).end();
     return;
   }
   res.writeHead(200, {
-    "Content-Type": types[path.split(".").pop()],
+    "Content-Type": types[path.split(".").pop()] ?? "application/octet-stream",
     "Cache-Control": "no-store",
   });
   res.end(file.type === "chunk" ? file.code : file.source);

@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "next lint --dir src dev",
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
     "test:watch": "vitest",
