@@ -1,3 +1,4 @@
+import { orderFunctions } from "../../../utils/lib/crm/functions";
 import type { useCrmSession } from "../session";
 import { actionLabels } from "../../../utils/lib/crm/labels";
 export { actionLabel as actionName } from "../../../utils/lib/crm/labels";
@@ -13,8 +14,8 @@ export const actions = (Object.keys(actionLabels) as (keyof typeof actionLabels)
   value,
   label: actionLabels[value],
 }));
-export const context = (functions: Pick<CrmRows["crm_functions"], "name" | "event_date">[]) =>
-  functions
+export const context = (functions: Pick<CrmRows["crm_functions"], "name" | "event_date" | "start_time">[]) =>
+  orderFunctions(functions)
     .map((f) => f.name + " · " + (f.event_date ? india(f.event_date).format("D MMM YYYY") : "Date pending"))
     .join(" / ");
 

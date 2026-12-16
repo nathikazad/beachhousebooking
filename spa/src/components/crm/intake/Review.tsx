@@ -1,50 +1,79 @@
+import { DraftFunctions, FunctionList } from "../functions";
+import { functionDraft } from "../../../utils/lib/crm/functions";
 import { RecordSections } from "../events/RecordSections";
 import React from "react";
 import moment from "moment-timezone";
-import { mobile, budgetPaise, type IntakeDraft } from "../../../utils/lib/crm/intake";
+import { pricingAnswers } from "../../../utils/lib/crm/pricing";
+import { mobile, type IntakeDraft } from "../../../utils/lib/crm/intake";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { ReviewRow, ReviewSection, TextAction } from "../ui";
 import { channelLabels, actionLabel, repLabels } from "../../../utils/lib/crm/labels";
 
-export type Section = "contact" | "function" | "budget";
-function editActions(onEdit?: (section: Section) => void) {
+export type Section = "contact" | "budget";
+function editActions(onEdit?: (section: Section) => void, budgetAction?: React.Ref<HTMLButtonElement>) {
   const edit = (section: Section, label: string = section) =>
     onEdit && (
-      <TextAction aria-label={"Edit " + label} onClick={() => onEdit(section)}>
+      <TextAction
+        ref={section === "budget" ? budgetAction : undefined}
+        aria-label={"Edit " + label}
+        onClick={() => onEdit(section)}
+      >
         Edit
       </TextAction>
     );
   return {
     contact: edit("contact"),
     inquiry: edit("contact", "inquiry"),
-    function: edit("function"),
     budget: edit("budget"),
   };
 }
 
-export function EventReview({ value, onEdit }: { value: IntakeDraft; onEdit?: (section: Section) => void }) {
+export function EventReview({
+  value,
+  onEdit,
+  budgetAction,
+  onFunctionsChange,
+  editorHost,
+}: {
+  value: IntakeDraft;
+  budgetAction?: React.Ref<HTMLButtonElement>;
+  editorHost?: React.RefObject<HTMLDivElement>;
+  onFunctionsChange?: (items: IntakeDraft["functions"]) => void;
+  onEdit?: (section: Section) => void;
+}) {
   return (
     <RecordSections
-      actions={editActions(onEdit)}
+      actions={editActions(onEdit, budgetAction)}
+      functions={
+        onFunctionsChange ? (
+          <DraftFunctions
+            editorHost={editorHost}
+            origin="review"
+            value={value.functions}
+            onChange={onFunctionsChange}
+          />
+        ) : (
+          <FunctionList value={value.functions} />
+        )
+      }
       value={{
         ...value,
         channel: channelLabels[value.channel],
-        budget_paise: budgetPaise(value.budget),
+        ...pricingAnswers(value),
         contacts: value.contacts.map((c) => ({
           ...c,
           name: c.full_name,
           phone: mobile(c.phone) ?? c.phone,
-        })),
-        functions: value.functions.map((f) => ({
-          ...f,
-          guest_count: f.guest_count.trim() ? Number(f.guest_count) : null,
         })),
       }}
     />
   );
 }
 
-type SavedProps = { event: EventRecord } & Omit<React.ComponentProps<typeof RecordSections>, "value">;
+type SavedProps = { event: EventRecord } & Omit<
+  React.ComponentProps<typeof RecordSections>,
+  "value" | "functions"
+> & { functions?: React.ReactNode };
 
 export function eventStaff(event: EventRecord) {
   return repLabels([
@@ -83,6 +112,7 @@ export function SavedEventSummary({ event, ...sections }: SavedProps) {
           })}
         </ReviewSection>
       }
+      functions={<FunctionList value={event.functions.map(functionDraft)} />}
       {...sections}
       value={{
         ...event,
@@ -94,7 +124,6 @@ export function SavedEventSummary({ event, ...sections }: SavedProps) {
           name: c.person.full_name,
           phone: c.person.phone_e164,
         })),
-        functions: event.functions.map((f) => ({ ...f, key: f.id })),
       }}
     />
   );

@@ -1,7 +1,8 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { attachPhotos } from "./photos.server";
 import { QueryExecutor, withTransaction } from "../helper";
-import { parseEvent, parseNotes, SaveResult } from "./contracts";
+import { parseEvent, parseNotes, parsePricingEdit, SaveResult } from "./contracts";
+import { applyInquiryPricing } from "./pricing.server";
 
 type Failure =
   | { kind: "invalid"; path?: string }
@@ -83,7 +84,14 @@ export async function staffTransactions(token: string) {
   return <T>(operation: (db: QueryExecutor) => Promise<T>) =>
     withTransaction(async (db) => {
       await db.query("select set_config('request.jwt.claims',$1,true)", [claims]);
-      await db.query("select crm_private.require_active(public.crm_current_staff_id())");
+      try {
+        await db.query("select crm_private.require_active(public.crm_current_staff_id())");
+      } catch (error) {
+        // A revocation can win the row lock after identity lookup. Only this
+        // membership check concerns the caller. Preserve assignment errors below.
+        if (error && typeof error === "object" && "code" in error && error.code === "CR004") throw denied();
+        throw error;
+      }
       return operation(db);
     });
 }
@@ -94,8 +102,23 @@ export async function createEvent(token: string, input: unknown): Promise<SaveRe
   return asStaff(token, async (db) => {
     const result = await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(event)]);
     const saved: SaveResult = result.rows[0].saved;
+    await applyInquiryPricing(db, event, saved);
     await attachPhotos(db, event.photos, saved);
     return saved;
+  });
+}
+
+export async function editPricing(token: string, input: unknown): Promise<number> {
+  const edit = parsePricingEdit(input);
+  return asStaff(token, async (db) => {
+    const result = await db.query("select crm_private.edit_pricing($1,$2,$3,$4,$5) as revision", [
+      edit.eventId,
+      edit.revision,
+      edit.budget_paise,
+      edit.estimate_paise,
+      edit.next_promise,
+    ]);
+    return result.rows[0].revision;
   });
 }
 

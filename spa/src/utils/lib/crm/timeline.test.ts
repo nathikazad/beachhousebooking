@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { groupEvents, type TimelineEvent } from "./timeline";
+import { describeFunctions, groupEvents, type TimelineEvent } from "./timeline";
 
 const event = (id: string, ...dates: (string | null)[]): TimelineEvent => ({
   id,
@@ -40,4 +40,15 @@ it("groups once by the earliest known day, including weddings already underway",
   });
   expect(events[4].functions[0].event_date).toBe("2027-01-02");
   expect(groupEvents([], "2027-01-01")).toEqual([]);
+});
+
+it("uses the earliest scheduled name for non-weddings and recalculates the date range", () => {
+  const morning = { position: 3, name: "Haldi", event_date: "2027-02-12", start_time: "08:30" };
+  const night = { position: 1, name: "Sangeet", event_date: "2027-02-12", start_time: "19:00" };
+  expect(describeFunctions([night, morning])).toMatchObject({ name: "Haldi", count: 2 });
+  expect(describeFunctions([night, { ...morning, event_date: "2027-02-13" }])).toMatchObject({
+    name: "Sangeet",
+    first: "2027-02-12",
+    last: "2027-02-13",
+  });
 });

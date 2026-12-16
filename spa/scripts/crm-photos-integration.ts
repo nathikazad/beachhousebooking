@@ -208,17 +208,48 @@ export async function photoIntegration(
   // attach must roll back the entire inquiry, including its revision.
   const contacts = [{ key: "a", full_name: "Paper caller", phone: "9876523023", is_primary: true }];
   const intake = { ...input, contacts, follow_ups: [input.follow_ups[0]], request_id: randomUUID() };
-  const initial = { ...intake, photos: { draft_id: await single(), front: 1 } };
+  const initial = {
+    ...intake,
+    budget_paise: 12000000,
+    estimate_paise: 13000005,
+    photos: { draft_id: await single(), front: 1 },
+  };
+  await assert.rejects(
+    saveInquiry(token, { ...initial, photos: { ...initial.photos, front: 2 } }),
+    unavailable,
+  );
+  assert.deepEqual((await checkInquiry(token, contacts)).people, []);
   const created = await saveInquiry(token, initial);
   assert.deepEqual(await saveInquiry(token, initial), { ...created, replayed: true });
   await assert.rejects(saveInquiry(token, { ...initial, photos: undefined }), { code: "CR002" });
   const review = await checkInquiry(token, contacts);
   const target = review.events.find((row) => row.id === created.event_id)!;
+  const state = async () =>
+    (
+      await db.query(
+        `select budget_paise, estimate_paise, next_promise, revision, stage,
+              (select count(*)::int from crm_functions where event_id = e.id) as functions
+       from crm_events e where e.id = $1`,
+        [target.id],
+      )
+    ).rows[0];
+  const original = {
+    budget_paise: "12000000",
+    estimate_paise: "13000005",
+    next_promise: null,
+    revision: target.revision,
+    stage: "new_inquiry",
+    functions: intake.functions.length,
+  };
+  assert.deepEqual(await state(), original);
   const next = await single();
   const append = {
     ...intake,
     request_id: randomUUID(),
     photos: { draft_id: next, front: 1 },
+    budget_paise: 5000,
+    estimate_paise: 6000,
+    next_promise: "Share menu",
     match: {
       snapshot: review.snapshot,
       event: { kind: "update", eventId: target.id, revision: target.revision },
@@ -228,11 +259,19 @@ export async function photoIntegration(
   await asStaff(token, (tx) => putPage(tx, next, "front", 2, backPage));
   await assert.rejects(saveInquiry(token, append), unavailable);
   assert.deepEqual(await checkInquiry(token, contacts), review);
+  assert.deepEqual(await state(), original);
   const corrected = { ...append, photos: { draft_id: next, front: 2 } };
   const resultsForUpdate = await Promise.all([saveInquiry(token, corrected), saveInquiry(token, corrected)]);
   assert.notEqual(resultsForUpdate[0].replayed, resultsForUpdate[1].replayed);
   assert(resultsForUpdate.every((row) => row.event_id === target.id));
+  assert.deepEqual(await state(), {
+    ...original,
+    next_promise: "Share menu",
+    revision: target.revision + 1,
+    functions: original.functions + append.functions.length,
+  });
   await assert.rejects(saveInquiry(token, append), { code: "CR002" });
+  await assert.rejects(saveInquiry(token, { ...corrected, estimate_paise: 0 }), { code: "CR002" });
   const originals = await asStaff(colleague, (tx) => listOriginals(tx, target.id));
   assert.deepEqual(
     originals.map((row) => row.draft_id),
