@@ -1,4 +1,4 @@
-import moment from "moment-timezone";
+import { india } from "./today";
 import type { EventRecord } from "./reads";
 
 type Message = {
@@ -49,7 +49,6 @@ export function historyFor(event: Pick<EventRecord, "id" | "contacts">, examples
   return result;
 }
 
-const india = (at: string) => moment.tz(at, "Asia/Kolkata");
 export const messageTime = (at: string) => india(at).format("h:mm a");
 export const messageDay = (at: string) => india(at).format("ddd, D MMM YYYY");
 const stamp = (at: string) => india(at).format("D MMM YYYY · h:mm a");

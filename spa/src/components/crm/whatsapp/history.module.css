@@ -24,23 +24,6 @@
   font-size: var(--crm-caption);
   font-weight: 520;
 }
-button.open {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  border-radius: 8px;
-  color: var(--crm-muted);
-}
-button.open:active:enabled {
-  background: #5057c910;
-}
-@media (hover: hover) and (pointer: fine) {
-  button.open.open:hover:enabled {
-    background: #5057c910;
-  }
-}
 .dialog[open] {
   display: flex;
   flex-direction: column;

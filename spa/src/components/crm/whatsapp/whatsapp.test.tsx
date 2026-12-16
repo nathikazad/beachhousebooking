@@ -100,3 +100,24 @@ it("keeps separate shared-number transcripts and removes an open thread on ident
   expect(screen.queryByRole("button", { name: /WhatsApp/ })).toBeNull();
   expect(screen.getAllByRole("link")).toHaveLength(3);
 });
+
+it("suspends the open dialog during verification, restores matching history and drops it on failure", async () => {
+  const props = wedding();
+  const { rerender } = render(<ContactSection {...props} />);
+  await userEvent.click(button("Meera"));
+  await userEvent.click(dialog().getByText("Load earlier messages"));
+  rerender(<ContactSection {...props} checkingHistory stale />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getAllByText("Checking history…")).toHaveLength(3);
+  expect(button("Meera").hasAttribute("disabled")).toBe(true);
+  rerender(<ContactSection {...props} />);
+  expect(dialog().getByText(/garden entrance/)).toBeTruthy();
+  rerender(<ContactSection {...props} checkingHistory stale />);
+  rerender(<ContactSection {...props} stale />);
+  expect(screen.queryByText(/garden entrance/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /WhatsApp/ })).toBeNull();
+  expect(screen.getByText("Rohan Iyer")).toBeTruthy();
+  rerender(<ContactSection {...props} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(button("Meera").hasAttribute("disabled")).toBe(false);
+});

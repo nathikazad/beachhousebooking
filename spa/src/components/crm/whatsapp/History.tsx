@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { FiChevronRight, FiLock } from "react-icons/fi";
 import { FaWhatsapp } from "react-icons/fa";
-import type { ContactHistory } from "../contacts/controls";
+import { ContactDialog, type ContactHistory } from "../contacts/controls";
 import {
   messageDay,
   messageTime,
@@ -10,24 +10,23 @@ import {
   localExamples,
 } from "../../../utils/lib/crm/whatsapp";
 import { IconButton, TextAction } from "../ui";
-import { Modal, ModalVisibility } from "../ui/feedback";
-import contacts from "../contacts/contacts.module.css";
+import { ModalVisibility } from "../ui/feedback";
 import s from "./history.module.css";
 
 type Props = { name: string; detail: string; summary: HistorySummary };
 
 export function demoHistory(examples = localExamples()): ContactHistory {
-  return (event) => {
+  return (event, checking) => {
     const history = historyFor(event, examples);
     return {
       heading: history.size > 0 && <small>WhatsApp demo · Synthetic messages</small>,
-      row(id, name, detail, disabled) {
+      row(id, name, detail) {
         const summary = history.get(id);
         if (!summary) return;
         return {
           shared: summary.shared,
-          caption: <HistoryCaption summary={summary} />,
-          button: <HistoryButton name={name} detail={detail} summary={summary} disabled={disabled} />,
+          caption: checking ? "Checking history…" : <HistoryCaption summary={summary} />,
+          button: <HistoryButton name={name} detail={detail} summary={summary} checking={checking} />,
         };
       },
     };
@@ -47,20 +46,20 @@ function HistoryCaption({ summary }: { summary: HistorySummary }) {
   );
 }
 
-function HistoryButton({ disabled, ...props }: Props & { disabled: boolean }) {
+function HistoryButton({ checking, ...props }: Props & { checking: boolean }) {
   const [open, setOpen] = useState(false);
+  const visible = React.useContext(ModalVisibility);
   const { status, warning } = props.summary;
   return (
     <>
       <button
         type="button"
-        className={s.open}
-        disabled={disabled}
+        disabled={checking}
         aria-label={[
           `WhatsApp history for ${props.name}`,
           props.summary.shared && "Shared number",
-          status,
-          warning,
+          !checking && status,
+          !checking && warning,
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -68,7 +67,11 @@ function HistoryButton({ disabled, ...props }: Props & { disabled: boolean }) {
       >
         <FiChevronRight aria-hidden />
       </button>
-      {open && <ConversationScreen {...props} onBack={() => setOpen(false)} />}
+      {open && (
+        <ModalVisibility.Provider value={visible && !checking}>
+          <ConversationScreen {...props} onBack={() => setOpen(false)} />
+        </ModalVisibility.Provider>
+      )}
     </>
   );
 }
@@ -76,15 +79,11 @@ function HistoryButton({ disabled, ...props }: Props & { disabled: boolean }) {
 function ConversationScreen({ name, detail, summary, onBack }: Props & { onBack: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
   return (
-    <Modal
-      data-contact-screen=""
-      className={contacts.screen + " " + s.dialog}
-      initialFocus={heading}
-      aria-label={"WhatsApp history for " + name}
-      onCancel={(event) => {
-        event.preventDefault();
-        onBack();
-      }}
+    <ContactDialog
+      title={"WhatsApp history for " + name}
+      heading={heading}
+      className={s.dialog}
+      onBack={onBack}
     >
       <header className={s.header}>
         <IconButton icon="back" label="Back" onClick={onBack} />
@@ -117,7 +116,7 @@ function ConversationScreen({ name, detail, summary, onBack }: Props & { onBack:
           <p>This demo only shows synthetic messages.</p>
         </div>
       )}
-    </Modal>
+    </ContactDialog>
   );
 }
 
@@ -125,25 +124,34 @@ const pageSize = 6;
 function Messages({ summary: { messages, multipleLines } }: { summary: HistorySummary }) {
   const list = useRef<HTMLDivElement>(null);
   const shown = React.useContext(ModalVisibility);
-  const fromBottom = useRef<number | null>(0);
+  const fromBottom = useRef(0);
   const [count, setCount] = useState(pageSize);
   const visible = messages.slice(-count);
   // Day headings and the paging control can change height too. Measure the
   // complete scroll range on both sides of the prepend, before paint.
   useLayoutEffect(() => {
-    if (!shown || fromBottom.current === null) return;
+    if (!shown) return;
     const el = list.current!;
     el.scrollTop = el.scrollHeight - el.clientHeight - fromBottom.current;
-    fromBottom.current = null;
   }, [shown, count]);
-  function earlier() {
+  function remember() {
     const el = list.current!;
-    fromBottom.current = el.scrollHeight - el.clientHeight - el.scrollTop;
-    el.focus({ preventScroll: true });
+    if (shown && el.clientHeight) fromBottom.current = el.scrollHeight - el.clientHeight - el.scrollTop;
+  }
+  function earlier() {
+    remember();
+    list.current!.focus({ preventScroll: true });
     setCount(count + pageSize);
   }
   return (
-    <div className={s.messages} role="region" aria-label="Messages" tabIndex={0} ref={list}>
+    <div
+      className={s.messages}
+      role="region"
+      aria-label="Messages"
+      tabIndex={0}
+      ref={list}
+      onScroll={remember}
+    >
       {count < messages.length && <TextAction onClick={earlier}>Load earlier messages</TextAction>}
       {visible.map((message, index) => {
         const day = messageDay(message.at);

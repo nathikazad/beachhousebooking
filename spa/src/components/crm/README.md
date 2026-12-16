@@ -79,3 +79,8 @@ together match a fixture. Editing an identity can therefore hide its example.
 The callback for staff access changes is the standard CRM recheck on focus.
 Only synthetic examples belong in this demo. Their text is bundled into the
 opted-in local UI and has no confidentiality guarantees outside the UI.
+
+For an installable local preview, use `node scripts/worktree.mjs dev --pwa --whatsapp`.
+That opt-in build includes the synthetic demo in this worktree’s local Next.js
+output. A normal `node scripts/worktree.mjs build` rebuilds without it.
+Offline mode cannot be combined with either option.

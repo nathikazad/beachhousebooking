@@ -68,13 +68,15 @@ export function ContactFields({
   );
 }
 
-export type ContactHistory = (event: EventRecord) => {
+export type ContactHistory = (
+  event: EventRecord,
+  checking: boolean,
+) => {
   heading: ReactNode;
   row: (
     id: string,
     name: string,
     detail: string,
-    disabled: boolean,
   ) => { shared: boolean; caption: ReactNode; button: ReactNode } | undefined;
 };
 
@@ -101,7 +103,7 @@ export function ContactList({
         ]
           .filter(Boolean)
           .join(" · ");
-        const summary = history?.(key, label(key), detail, !call);
+        const summary = history?.(key, label(key), detail);
         return (
           <div key={key} className={s.row} data-history={!!summary}>
             <PersonRow
@@ -168,9 +170,31 @@ export function ContactScreen({
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   return (
+    <ContactDialog title={title} heading={heading} onBack={onBack}>
+      <MobileLayout header={<Header titleRef={heading} title={title} onBack={onBack} />} bottom={bottom}>
+        {children}
+      </MobileLayout>
+    </ContactDialog>
+  );
+}
+
+export function ContactDialog({
+  title,
+  heading,
+  onBack,
+  className = "",
+  children,
+}: {
+  title: string;
+  heading: React.RefObject<HTMLHeadingElement>;
+  onBack?: () => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
     <Modal
       data-contact-screen=""
-      className={s.screen}
+      className={s.screen + " " + className}
       initialFocus={heading}
       aria-label={title}
       onCancel={(e) => {
@@ -179,9 +203,7 @@ export function ContactScreen({
         onBack?.();
       }}
     >
-      <MobileLayout header={<Header titleRef={heading} title={title} onBack={onBack} />} bottom={bottom}>
-        {children}
-      </MobileLayout>
+      {children}
     </Modal>
   );
 }

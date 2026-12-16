@@ -1,6 +1,6 @@
 import type { ContactHistory } from "./controls";
 import { actionLabel } from "../../../utils/lib/crm/labels";
-import React, { ReactNode, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { contactResult, type ContactChange, type ContactResult } from "../../../utils/lib/crm/contacts";
 import type { ContactDraft } from "../../../utils/lib/crm/contactDraft";
@@ -16,7 +16,7 @@ type Props = {
   onDraftChange?: (active: boolean) => void;
   onEdit?: (trigger: HTMLButtonElement | null) => void;
   onChanged: (saved: boolean) => void;
-  historyAction?: (contact: EventRecord["contacts"][number]) => ReactNode;
+  checkingHistory?: boolean;
 };
 
 const when = new Intl.DateTimeFormat("en-IN", {
@@ -75,7 +75,7 @@ export function ContactSection({
   stale,
   onDraftChange,
   onEdit,
-  historyAction,
+  checkingHistory = false,
   history,
   save,
 }: Props & { history?: ContactHistory; save: (change: ContactChange) => Promise<ContactResult> }) {
@@ -96,7 +96,8 @@ export function ContactSection({
       is_primary: c.is_primary,
     }),
   );
-  const preview = history?.(record);
+  const preview =
+    (stale && !checkingHistory) || editing?.conflict ? undefined : history?.(record, checkingHistory);
   const person = editing?.person;
   useEffect(() => {
     if (!person) return;
@@ -133,12 +134,7 @@ export function ContactSection({
       }
     >
       {preview?.heading}
-      <ContactList
-        history={preview?.row}
-        contacts={contacts}
-        call={!stale && !editing?.conflict}
-        action={historyAction && ((p) => historyAction(record.contacts.find((c) => c.id === p.key)!))}
-      />
+      <ContactList history={preview?.row} contacts={contacts} call={!stale && !editing?.conflict} />
       {record.bride_name && <ReviewRow label="Bride" value={record.bride_name} />}
       {editing && (
         <ContactScreen
