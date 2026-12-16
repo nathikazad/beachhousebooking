@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useCrmSession } from "./session";
 
-export function useRead<T>(load: () => Promise<T>) {
+export function useRead<T>(load: () => Promise<T>, version = 0) {
   const { recheck } = useCrmSession();
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<
@@ -11,7 +11,13 @@ export function useRead<T>(load: () => Promise<T>) {
     let current = true;
     setResult(undefined);
     load()
-      .then((data) => {
+      .then(async (data) => {
+        if (!current) return;
+        // RLS hides rows from revoked accounts without raising a permission error.
+        if ((data === null || (Array.isArray(data) && !data.length)) && !(await recheck())) {
+          if (current) setResult({ load, failed: true });
+          return;
+        }
         if (current) setResult({ load, data });
       })
       .catch((error) => {
@@ -22,6 +28,6 @@ export function useRead<T>(load: () => Promise<T>) {
     return () => {
       current = false;
     };
-  }, [load, retry, recheck]);
+  }, [load, retry, recheck, version]);
   return { result: result?.load === load ? result : undefined, reload: () => setRetry((n) => n + 1) };
 }

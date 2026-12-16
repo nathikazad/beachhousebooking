@@ -118,6 +118,7 @@ export async function integration(db: Client) {
   assert.equal(await findSubmission(outsider.client, input.request_id), null);
   for (const rep of [a, b]) {
     const events = await listEvents(rep.client);
+    assert.equal(events[0].contacts.length, 1);
     assert.equal(events[0].contacts[0].person.full_name, "Demo Bride");
     assert.equal(events[0].owner.display_name, a.staff.display_name);
     assert.equal(events[0].functions[0].event_date, "2027-02-12");
@@ -133,6 +134,7 @@ export async function integration(db: Client) {
   await assert.rejects(editNotes(outsider.token, id, 1, "Denied"), { code: "42501" });
   const record = await getEvent(b.client, id);
   assert(record);
+  assert.equal(record.owner.display_name,a.staff.display_name);
   assert.equal(record.contacts.length, 2);
   assert(record.contacts[0].is_primary);
   assert.equal(record.functions[0].start_time, "18:30:00");

@@ -18,7 +18,7 @@ import {
   listEvents,
   listReminders,
   staffLabel,
-  type Reminder,
+  groupReminders,
 } from "../../utils/lib/crm/workspace";
 import { useCrmSession } from "./session";
 import { useRead } from "./useRead";
@@ -118,20 +118,16 @@ const initials = (name: string) =>
     .join("")
     .toUpperCase();
 function Today() {
-  const { client, staff } = useCrmSession();
+  const { client, staff, listVersion } = useCrmSession();
   const [today, setToday] = useState(() => indiaDate(new Date()));
   useEffect(() => {
     const timer = setInterval(() => setToday(indiaDate(new Date())), 30000);
     return () => clearInterval(timer);
   }, []);
   const load = useCallback(() => listReminders(client, staff.id, today), [client, staff.id, today]);
-  const { result, reload } = useRead(load);
+  const { result, reload } = useRead(load, listVersion);
   if (!result || "failed" in result) return <LoadStatus failed={!!result} reload={reload} />;
-  const groups: Record<string, Reminder[]> = { Overdue: [], "Follow up today": [], "Site visit": [] };
-  for (const item of result.data) {
-    const past = indiaDate(new Date(item.due_at)) < today;
-    groups[past ? "Overdue" : item.action === "visit" ? "Site visit" : "Follow up today"].push(item);
-  }
+  const groups = groupReminders(result.data, today);
   return (
     <>
       <p className={s.muted}>{dateLabel(today, { weekday: "long", day: "numeric", month: "long" })}</p>
@@ -148,7 +144,11 @@ function Today() {
               {items.map((item) => {
                 const name = item.recipient.person.full_name;
                 return (
-                  <Link className={s.row} key={item.id} href={"/crm/event?id=" + item.event_id}>
+                  <Link
+                    className={s.row}
+                    key={item.id}
+                    href={"/crm/event?id=" + item.event_id + "&from=today"}
+                  >
                     <Avatar initials={initials(name)} />
                     <span>
                       <strong>{name}</strong>
@@ -174,9 +174,9 @@ function Today() {
   );
 }
 function Events() {
-  const { client } = useCrmSession();
+  const { client, listVersion } = useCrmSession();
   const load = useCallback(() => listEvents(client), [client]);
-  const { result, reload } = useRead(load);
+  const { result, reload } = useRead(load, listVersion);
   if (!result || "failed" in result) return <LoadStatus failed={!!result} reload={reload} />;
   if (!result.data.length)
     return (
@@ -195,7 +195,7 @@ function Events() {
         return (
           <React.Fragment key={event.id}>
             {heading && <h2>{month}</h2>}
-            <Link className={s.row} href={"/crm/event?id=" + event.id}>
+            <Link className={s.row} href={"/crm/event?id=" + event.id + "&from=events"}>
               <span className={s.date}>
                 {date ? date.slice(-2) : "–"}
                 <small>{date && dateLabel(date, { weekday: "short" })}</small>

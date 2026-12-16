@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
-import { indiaDate, staffLabel } from "./workspace";
+import { createClient } from "@supabase/supabase-js";
+import { indiaDate, staffLabel, groupReminders, listEvents, listReminders, type Reminder } from "./workspace";
 import { ensureCrmWorker } from "./browser";
 import manifest from "../../../../public/crm/manifest.json";
 import booking from "../../../../public/manifest.json";
@@ -37,4 +38,44 @@ it("keeps the original Booking launch and takes over from an installed root befo
   workers.dispatchEvent(new Event("controllerchange"));
   await pending;
   expect(ready).toHaveBeenCalledOnce();
+});
+
+
+it("fetches all event and reminder pages before sorting, including an early wedding after the cap", async () => {
+  const requests: URL[] = [];
+  const client = createClient("http://127.0.0.1:1", "fixture", {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: {
+      fetch: async (input) => {
+        const url = new URL(String(input));
+        requests.push(url);
+        const offset = Number(url.searchParams.get("offset"));
+        const limit = Number(url.searchParams.get("limit"));
+        const data = Array.from({ length: Math.min(1001 - offset, limit) }, (_, i) => ({
+          id: String(offset + i),
+          functions: [{ event_date: offset + i === 1000 ? "2026-12-18" : null }],
+        }));
+        return new Response(JSON.stringify(data), { headers: { "Content-Type": "application/json" } });
+      },
+    },
+  });
+  const events = await listEvents(client);
+  expect(events).toHaveLength(1001);
+  expect(events[0].id).toBe("1000");
+  expect(await listReminders(client, "staff", "2026-12-17")).toHaveLength(1001);
+  expect(requests.map((r) => r.searchParams.get("offset"))).toEqual(["0", "500", "1000", "0", "500", "1000"]);
+  expect(requests[3].searchParams.get("order")).toBe("due_at.asc,id.asc");
+  expect(requests[3].searchParams.get("due_at")).toBe("lt.2026-12-17T18:30:00.000Z");
+});
+it("groups past visits as overdue at India midnight", () => {
+  const reminders = [
+    { due_at: "2026-12-17T18:29:59Z", action: "visit" },
+    { due_at: "2026-12-17T18:30:00Z", action: "call" },
+    { due_at: "2026-12-17T18:31:00Z", action: "visit" },
+  ] as Reminder[];
+  expect(groupReminders(reminders, "2026-12-18")).toEqual({
+    Overdue: [reminders[0]],
+    "Follow up today": [reminders[1]],
+    "Site visit": [reminders[2]],
+  });
 });

@@ -32,6 +32,8 @@ it("requires POST with a bearer and never accepts actor or owner from a caller",
 it.each([
   ["42501", 403, "denied"],
   ["CR003", 409, "stale"],
+  ["CR002", 409, "changed_retry"],
+  ["CR001", 409, "needs_follow_up"],
   ["invalid_input", 400, "invalid"],
   ["auth_unavailable", 503, "retry"],
   ["unknown", 500, "unexpected"],
