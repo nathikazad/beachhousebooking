@@ -101,6 +101,10 @@ export function FunctionEditor({
   const [invalid, setInvalid] = useState<string>();
   const visible = React.useContext(ModalVisibility);
   const form = useRef<HTMLFormElement>(null);
+  const choices = useRef<HTMLFieldSetElement>(null);
+  const stayAnswerName = useId();
+  const focusStayAnswer = useRef(false);
+  const ignoreSaveTapUntil = useRef(0);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const saveAlert = useRef<HTMLDivElement>(null);
   const formId = useId();
@@ -108,6 +112,11 @@ export function FunctionEditor({
   useEffect(() => {
     if (!visible) setDeleteRequested(false);
   }, [visible]);
+  useEffect(() => {
+    if (!visible || !focusStayAnswer.current) return;
+    focusStayAnswer.current = false;
+    choices.current?.querySelector<HTMLInputElement>(`input[name="${stayAnswerName}"]:checked`)?.focus();
+  }, [visible, stayAnswerName, value.choices.stay_requested]);
   function field(key: "name" | "guest_count" | "start_time" | "end_time" | "event_date" | "notes") {
     return {
       value: value[key],
@@ -168,6 +177,10 @@ export function FunctionEditor({
             disabled={confirming || !!recovery}
             form={formId}
             type="submit"
+            onClick={(event) => {
+              // Done uncovers Save in the same spot. Keyboard clicks have zero detail.
+              if (event.detail > 0 && Date.now() < ignoreSaveTapUntil.current) event.preventDefault();
+            }}
           >
             {saveLabel}
           </Button>
@@ -190,7 +203,7 @@ export function FunctionEditor({
             onSave();
           }}
         >
-          <fieldset className={s.fields} disabled={pending}>
+          <fieldset className={s.fields} disabled={pending || !!recovery}>
             <div className={s.pair}>
               <TextField
                 label="Function"
@@ -235,20 +248,26 @@ export function FunctionEditor({
             <TextAreaField label="Schedule notes · Optional" rows={2} {...field("notes")} />
           </fieldset>
         </form>
-        <fieldset className={s.fields} disabled={pending || !!recovery}>
-          <FunctionChoices value={value.choices} onChange={(choices) => onChange({ ...value, choices })}>
+        <fieldset ref={choices} className={s.fields} disabled={pending || !!recovery}>
+          <FunctionChoices
+            value={value.choices}
+            stayAnswerName={stayAnswerName}
+            onChange={(choices) => onChange({ ...value, choices })}
+          >
             <StayEditor
               name={value.name}
               eventDate={value.event_date}
               answer={value.choices.stay_requested}
               stays={value.stays ?? []}
-              onDone={({ answer, stays }) =>
+              onDone={({ answer, stays }) => {
+                ignoreSaveTapUntil.current = Date.now() + 400;
+                focusStayAnswer.current = answer !== "yes";
                 onChange({
                   ...value,
                   stays,
                   choices: { ...value.choices, stay_requested: answer },
-                })
-              }
+                });
+              }}
             />
           </FunctionChoices>
           {children}

@@ -18,7 +18,9 @@ export type FunctionDraft = {
 export function functionDraft(row?: EventRecord["functions"][number]): FunctionDraft {
   return {
     choices: functionChoices(row?.choices),
-    stays: row?.stays?.length ? row.stays.map(stayDraft) : undefined,
+    stays: row?.stays?.length
+      ? row.stays.map((stay) => stayDraft(stay, `${row.id}:${stay.position}`))
+      : undefined,
     key: row?.id ?? crypto.randomUUID(),
     name: row?.name ?? "",
     guest_count: row?.guest_count?.toString() ?? "",

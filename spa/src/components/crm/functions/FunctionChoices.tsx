@@ -14,10 +14,12 @@ import s from "./choices.module.css";
 export function FunctionChoices({
   value,
   onChange,
+  stayAnswerName,
   children,
 }: {
   value: Choices;
   onChange: (next: Choices) => void;
+  stayAnswerName?: string;
   children?: React.ReactNode;
 }) {
   return (
@@ -51,6 +53,7 @@ export function FunctionChoices({
           <SegmentedControl
             inline
             key={key}
+            name={key === "stay_requested" ? stayAnswerName : undefined}
             label={label}
             options={ANSWERS}
             value={value[key]}

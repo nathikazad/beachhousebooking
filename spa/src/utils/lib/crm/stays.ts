@@ -3,9 +3,9 @@ import { CrmInputError, parseStay, type StayInput } from "./contracts";
 export type StayDraft = { key: string } & Record<keyof StayInput, string>;
 export type StayAnswer = "yes" | "no" | "unsure" | null;
 
-export function stayDraft(row?: StayInput): StayDraft {
+export function stayDraft(row?: StayInput, key: string = crypto.randomUUID()): StayDraft {
   return {
-    key: crypto.randomUUID(),
+    key,
     property: row?.property ?? "",
     guest_count: row?.guest_count?.toString() ?? "",
     arrival_date: row?.arrival_date ?? "",
