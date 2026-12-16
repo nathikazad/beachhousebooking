@@ -1,3 +1,6 @@
+import { ModalVisibility } from "../../components/crm/ui/feedback";
+import { BookingHandoff } from "../../components/crm/events/BookingHandoff";
+import { isOpenStage } from "../../utils/lib/crm/contracts";
 import { dismissContactScreen } from "../../components/crm/contacts/controls";
 import { SavedContacts } from "../../components/crm/contacts";
 import { OriginalPhotos } from "../../components/crm/photos/OriginalPhotos";
@@ -77,6 +80,9 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
     "This event changed. Compare the latest notes below with your draft before saving again.";
   const alert = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const visible = React.useContext(ModalVisibility);
+  const [handoff, setHandoff] = useState<"open" | "suspended">();
   const [contactDraft, setContactDraft] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
   const [section, setSection] = useState<EditableSection>();
@@ -95,15 +101,18 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   );
 
   useEffect(() => {
-    if (section || refresh === "loading") return;
+    if (section || handoff || refresh === "loading") return;
     if (refresh === "failed") {
       alert.current?.focus();
       alert.current?.scrollIntoView?.({ block: "center" });
     } else {
-      trigger.current?.focus();
+      if (trigger.current) {
+        // A newly lost or converted inquiry no longer has a handoff button.
+        (trigger.current.isConnected ? trigger.current : heading.current)?.focus();
+      }
       trigger.current = null;
     }
-  }, [section, refresh]);
+  }, [section, refresh, handoff]);
 
   // Keep all sections mounted during a refresh so their local state survives.
   const readLatest = useCallback(
@@ -163,6 +172,19 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const [progress, setProgress] = useState<ProgressLeaveState>("clean");
   // Refresh on verified return. Keep an open editor on its original revision.
   useEffect(() => {
+    // A retry after failed staff verification can restore the private tree
+    // without advancing listVersion. Don't expose the old handoff on return.
+    if (handoff && !visible) {
+      setHandoff("suspended");
+      return;
+    }
+    if (handoff === "suspended") {
+      setHandoff("open");
+      // A denied event read can itself trigger verification. Keep the explicit
+      // retry in that case instead of repeating a failing read in a loop.
+      if (refresh !== "failed") reloadSection();
+      return;
+    }
     if (
       contactsOpen ||
       section ||
@@ -173,7 +195,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       return;
     setConfirmed(false);
     reloadSection();
-  }, [contactsOpen, section, draft, refresh, listVersion, reloadSection]);
+  }, [contactsOpen, section, draft, refresh, listVersion, reloadSection, handoff, visible]);
   const dirty = draft !== null && draft.text !== (record.notes ?? "");
   const mayLeave = useCallback(() => {
     if (pending || progress === "posting") return false;
@@ -192,6 +214,11 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       window.addEventListener("beforeunload", warn);
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
+      if (handoff) {
+        setHandoff(undefined);
+        history.forward();
+        return false;
+      }
       if (dismissContactScreen()) {
         history.forward();
         return false;
@@ -213,7 +240,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       router.beforePopState(() => true);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection]);
+  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection, handoff]);
   async function save() {
     if (pending || draft === null) return;
     // A function refresh can advance the record while a notes draft is open.
@@ -285,6 +312,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   );
   return (
     <EventDetailsScreen
+      titleRef={heading}
       event={record}
       owner={eventStaff(record)(record.owner_staff_id)}
       indicators={{
@@ -303,8 +331,8 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       )}
       onBack={() => back(mayLeave)}
     >
-      {refresh === "loading" && <p role="status">Refreshing event…</p>}
-      {refresh === "failed" && (
+      {!handoff && refresh === "loading" && <p role="status">Refreshing event…</p>}
+      {!handoff && refresh === "failed" && (
         <div role="alert" ref={alert} tabIndex={-1}>
           <p>{confirmed && "Changes saved. "}Couldn’t refresh. Showing the previous record.</p>
           <Button onClick={reloadSection}>Try again</Button>
@@ -341,14 +369,30 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         }
         actions={{ inquiry: edit("inquiry") }}
         functions={
-          <SavedFunctions
-            event={record}
-            client={client}
-            authUserId={staff.auth_user_id}
-            recheck={recheck}
-            onChanged={onChanged}
-            disabled={refresh !== "ready"}
-          />
+          <>
+            <SavedFunctions
+              event={record}
+              client={client}
+              authUserId={staff.auth_user_id}
+              recheck={recheck}
+              onChanged={onChanged}
+              disabled={refresh !== "ready"}
+            />
+            {isOpenStage(record.stage) && (
+              <Button
+                tone="secondary"
+                disabled={draft !== null || refresh !== "ready"}
+                onClick={(e) => {
+                  trigger.current = e.currentTarget;
+                  setConfirmed(false);
+                  setHandoff("open");
+                  reloadSection();
+                }}
+              >
+                Prepare a hold in Booking
+              </Button>
+            )}
+          </>
         }
         nextSteps={
           <NextSteps
@@ -358,6 +402,16 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           />
         }
       />
+      {handoff && (
+        <BookingHandoff
+          event={record}
+          // BH-22 will supply active verified IDs with the same refresh and retry as the event.
+          coveredFunctionIds={[]}
+          refresh={handoff === "suspended" ? "loading" : refresh}
+          onRetry={reloadSection}
+          onDismiss={() => setHandoff(undefined)}
+        />
+      )}
       <OriginalPhotos eventId={record.id} revision={record.revision} session={session} />
       {section === "pricing" && (
         <SavedPricing
