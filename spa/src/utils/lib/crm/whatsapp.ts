@@ -28,7 +28,7 @@ export type Example = {
 };
 
 export function historyFor(event: Pick<EventRecord, "id" | "contacts">, examples: readonly Example[]) {
-  const result = new Map<string, Conversation>();
+  const result = new Map<string, HistorySummary>();
   for (const example of examples) {
     if (example.eventId !== event.id) continue;
     const contact = event.contacts.find((row) => row.id === example.contactId);
@@ -37,8 +37,14 @@ export function historyFor(event: Pick<EventRecord, "id" | "contacts">, examples
       contact?.person_id === example.personId &&
       contact.person.full_name === example.name &&
       contact.person.phone_e164 === example.phone
-    )
-      result.set(contact.id, example.conversation);
+    ) {
+      // Remember that the number was shared even if a relative is later unlinked.
+      const shared =
+        event.contacts.some(
+          (other) => other.id !== contact.id && other.person.phone_e164 === example.phone,
+        ) || examples.some((other) => other.personId !== example.personId && other.phone === example.phone);
+      result.set(contact.id, { ...readConversation(example.conversation), shared });
+    }
   }
   return result;
 }
@@ -47,6 +53,8 @@ const india = (at: string) => moment.tz(at, "Asia/Kolkata");
 export const messageTime = (at: string) => india(at).format("h:mm a");
 export const messageDay = (at: string) => india(at).format("ddd, D MMM YYYY");
 const stamp = (at: string) => india(at).format("D MMM YYYY · h:mm a");
+
+export type HistorySummary = ReturnType<typeof readConversation> & { shared: boolean };
 
 export function readConversation(thread: Conversation) {
   const messages = thread.messages

@@ -48,7 +48,7 @@ it("binds only the original event, membership, person and unchanged identity", (
     person: { full_name: asha.name, phone_e164: asha.phone },
   } as EventRecord["contacts"][number];
   const event = { id: "e", contacts: [contact] };
-  expect(historyFor(event, [example]).get("c")).toBe(asha.conversation);
+  expect(historyFor(event, [example]).get("c")?.messages).toEqual(asha.conversation.messages);
   for (const change of [
     { eventId: "x" },
     { contactId: "x" },

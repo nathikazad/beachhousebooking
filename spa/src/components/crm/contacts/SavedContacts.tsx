@@ -1,3 +1,4 @@
+import { historyFor, localExamples, type Example } from "../../../utils/lib/crm/whatsapp";
 import { actionLabel } from "../../../utils/lib/crm/labels";
 import React, { ReactNode, useEffect, useState } from "react";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
@@ -29,6 +30,7 @@ const when = new Intl.DateTimeFormat("en-IN", {
 
 export function SavedContacts(props: Props) {
   const session = useCrmSession();
+  const [examples] = useState(localExamples);
   async function save(change: ContactChange): Promise<ContactResult> {
     const { data } = await session.client.auth.getSession();
     if (!data.session || data.session.user.id !== session.staff.auth_user_id) {
@@ -56,7 +58,9 @@ export function SavedContacts(props: Props) {
       clearTimeout(timer);
     }
   }
-  return <ContactSection key={session.staff.id + props.event.id} {...props} save={save} />;
+  return (
+    <ContactSection key={session.staff.id + props.event.id} {...props} examples={examples} save={save} />
+  );
 }
 
 export function ContactSection({
@@ -67,8 +71,9 @@ export function ContactSection({
   onDraftChange,
   onEdit,
   historyAction,
+  examples = [],
   save,
-}: Props & { save: (change: ContactChange) => Promise<ContactResult> }) {
+}: Props & { examples?: readonly Example[]; save: (change: ContactChange) => Promise<ContactResult> }) {
   const [editing, setEditing] = useState<{
     record: EventRecord;
     person?: ContactDraft | "add";
@@ -86,6 +91,7 @@ export function ContactSection({
       is_primary: c.is_primary,
     }),
   );
+  const history = historyFor(record, examples);
   const person = editing?.person;
   useEffect(() => {
     if (!person) return;
@@ -121,7 +127,9 @@ export function ContactSection({
         </TextAction>
       }
     >
+      {history.size > 0 && <small>WhatsApp demo · Synthetic messages</small>}
       <ContactList
+        history={history}
         contacts={contacts}
         call={!stale && !editing?.conflict}
         action={historyAction && ((p) => historyAction(record.contacts.find((c) => c.id === p.key)!))}

@@ -54,3 +54,28 @@ phone to check OS installation and link capture with overlapping scopes.
 on disposable fixtures. Run `node scripts/worktree.mjs check` and
 `node scripts/worktree.mjs build` separately. Stop only your server with
 `node scripts/worktree.mjs stop`.
+
+## Read-only WhatsApp demo
+
+From this checkout, stop its Dev server first. After normal Setup run
+`node scripts/worktree.mjs dev --whatsapp` and open `/crm` at the printed
+loopback origin. Sign in with either approved [local CRM account](../../../../supabase/README.md#crm-development).
+In **Events**, open February 2027 or search for the wedding by name.
+
+- **Meera Iyer** has six recent messages and two earlier pages. The team's
+  last message was at 4:30 pm IST on 15 December 2026. The following morning's
+  replies don't change that time. Rohan has a separate thread and Nisha has none.
+- **Asha Rao** shares a fictional number with Leela. Asha has partial history
+  across two business lines. Leela has a stale snapshot after a simulated
+  sync failure. Dev Anand has incoming messages only, with no outbound visibility.
+
+Tap a contact to read. Back or Escape returns to the row. Inspect the separate
+phone links without dialing. No WhatsApp connection, import or sending is involved.
+
+The flag creates the two local sample events once. They remain editable in
+this worktree. Restarting without the flag keeps the events and removes the
+mock history. Only the original event, membership, person, name and phone
+together match a fixture. Editing an identity can therefore hide its example.
+The callback for staff access changes is the standard CRM recheck on focus.
+Only synthetic examples belong in this demo. Their text is bundled into the
+opted-in local UI and has no confidentiality guarantees outside the UI.

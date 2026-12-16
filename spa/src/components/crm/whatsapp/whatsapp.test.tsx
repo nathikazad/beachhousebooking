@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+import React from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { weddings } from "../../../../scripts/crm-chat-examples";
+import type { EventRecord } from "../../../utils/lib/crm/reads";
+import { ContactSection } from "../contacts/SavedContacts";
+import { dismissContactScreen } from "../contacts/controls";
+import { stubDialog } from "../ui/stubDialog";
+
+beforeEach(stubDialog);
+afterEach(cleanup);
+
+function wedding(index = 0) {
+  const examples = weddings[index].map((p, i) => ({
+    ...p,
+    eventId: "wedding",
+    contactId: "contact" + i,
+    personId: "person" + i,
+  }));
+  const event = {
+    id: "wedding",
+    contacts: examples.map((p, i) => ({
+      id: p.contactId,
+      person_id: p.personId,
+      is_primary: !i,
+      relationship: p.role,
+      person: { full_name: p.name, phone_e164: p.phone },
+    })),
+    follow_ups: [],
+  } as unknown as EventRecord;
+  return { event, examples, onChanged: vi.fn(), save: vi.fn() };
+}
+
+const button = (name: string) =>
+  screen.getByRole("button", { name: new RegExp("WhatsApp history for " + name) });
+const dialog = () => within(screen.getByRole("dialog"));
+
+it("shows only the chosen thread, paging across a day, with independent dialing and focus return", async () => {
+  const props = wedding();
+  render(<ContactSection {...props} />);
+  const trigger = button("Meera");
+  const phone = screen.getByRole("link", { name: "Call Meera Iyer" });
+  expect(phone.getAttribute("href")).toBe("tel:" + props.examples[0].phone);
+  expect(trigger.contains(phone)).toBe(false);
+  await userEvent.click(trigger);
+  expect(dialog().getByText(/4:30 pm/, { selector: "span" })).toBeTruthy();
+  expect(dialog().getByText(/both evenings/)).toBeTruthy();
+  expect(dialog().queryByText(/garden entrance/)).toBeNull();
+  expect(dialog().queryByRole("textbox")).toBeNull();
+  expect(dialog().queryByRole("button", { name: /send/i })).toBeNull();
+  await userEvent.click(dialog().getByText("Load earlier messages"));
+  expect(dialog().getByText(/garden entrance/)).toBeTruthy();
+  expect(dialog().getAllByText(/Mon, 14 Dec/)).toHaveLength(1);
+  await userEvent.click(dialog().getByText("Load earlier messages"));
+  expect(dialog().queryByText("Load earlier messages")).toBeNull();
+  act(() => {
+    expect(dismissContactScreen()).toBe(true);
+  });
+  expect(document.activeElement).toBe(trigger);
+  await userEvent.click(button("Rohan"));
+  expect(dialog().getByText(/brother Rohan/)).toBeTruthy();
+  expect(dialog().queryByText(/both evenings/)).toBeNull();
+  await userEvent.click(dialog().getByRole("button", { name: "Back" }));
+  await userEvent.click(button("Nisha"));
+  expect(dialog().getByText("No messages yet")).toBeTruthy();
+  expect(dialog().queryByText(/Last contacted/)).toBeNull();
+  expect(props.save).not.toHaveBeenCalled();
+  expect(props.onChanged).not.toHaveBeenCalled();
+});
+
+it("keeps separate shared-number transcripts and removes an open thread on identity or access change", async () => {
+  const props = wedding(1);
+  const { rerender } = render(<ContactSection {...props} />);
+  expect(screen.getAllByText("Shared number")).toHaveLength(2);
+  await userEvent.click(button("Asha"));
+  expect(dialog().getByText(/can’t tell who sent/)).toBeTruthy();
+  expect(dialog().getByText(/Recipient unconfirmed · Visits/)).toBeTruthy();
+  expect(dialog().queryByText(/tasting/)).toBeNull();
+  const [first] = props.event.contacts;
+  rerender(<ContactSection {...props} event={{ ...props.event, contacts: [first] }} />);
+  expect(dialog().getByText(/can’t tell who sent/)).toBeTruthy();
+  rerender(
+    <ContactSection
+      {...props}
+      event={{ ...props.event, contacts: [{ ...first, person_id: "replacement" }] }}
+    />,
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText(/Last contacted/)).toBeNull();
+  rerender(<ContactSection {...props} />);
+  await userEvent.click(button("Leela"));
+  expect(dialog().getByText(/tasting/)).toBeTruthy();
+  expect(dialog().getByText(/Sync failed/)).toBeTruthy();
+  rerender(<ContactSection {...props} examples={[]} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText(/tasting/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /WhatsApp/ })).toBeNull();
+  expect(screen.getAllByRole("link")).toHaveLength(3);
+});

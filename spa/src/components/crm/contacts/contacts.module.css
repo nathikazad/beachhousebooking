@@ -75,3 +75,27 @@
 .center {
   text-align: center;
 }
+.shared {
+  display: block;
+  color: var(--crm-check);
+  font-size: var(--crm-caption);
+  font-weight: 560;
+}
+.list .row[data-history="true"] {
+  position: relative;
+  padding-right: 28px;
+}
+.list .row[data-history="true"] > div {
+  min-height: 100px;
+}
+.row[data-history="true"] + .row[data-history="true"] {
+  border-top: none;
+}
+.row[data-history="true"] .call {
+  position: relative;
+  z-index: 1;
+  background: var(--crm-paper);
+}
+.row[data-history="true"] .call:active {
+  background: var(--crm-tint);
+}

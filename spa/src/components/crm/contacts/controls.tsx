@@ -1,5 +1,7 @@
 import { contactLabels } from "../../../utils/lib/crm/labels";
 import React, { ReactNode, useId, useRef } from "react";
+import { HistoryButton, HistoryCaption } from "../whatsapp/History";
+import type { HistorySummary } from "../../../utils/lib/crm/whatsapp";
 import { FiPhone } from "react-icons/fi";
 import { mobile, type ContactDraft } from "../../../utils/lib/crm/contactDraft";
 import { Header, MobileLayout, PersonRow, TextField } from "../ui";
@@ -70,10 +72,12 @@ export function ContactFields({
 export function ContactList({
   contacts,
   action,
+  history,
   call = false,
 }: {
   contacts: ContactDraft[];
   action?: (person: ContactDraft, label: string) => ReactNode;
+  history?: ReadonlyMap<string, HistorySummary>;
   call?: boolean;
 }) {
   const label = contactLabels(contacts, "row");
@@ -82,8 +86,15 @@ export function ContactList({
       {contacts.map((person) => {
         const { key, full_name, phone, is_primary, relationship, responsibilities } = person;
         const number = mobile(phone);
+        const summary = history?.get(key);
+        const detail = [
+          relationship,
+          number ? (number.startsWith("+91") ? "+91 " : "") + "••••• ••" + number.slice(-3) : "Check mobile",
+        ]
+          .filter(Boolean)
+          .join(" · ");
         return (
-          <div key={key} className={s.row}>
+          <div key={key} className={s.row} data-history={!!summary}>
             <PersonRow
               name={
                 <>
@@ -100,17 +111,20 @@ export function ContactList({
                 .toUpperCase()}
               detail={
                 <span>
-                  {[
-                    relationship,
-                    number
-                      ? (number.startsWith("+91") ? "+91 " : "") + "••••• ••" + number.slice(-3)
-                      : "Check mobile",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {detail}
+                  {summary?.shared && <span className={s.shared}>Shared number</span>}
                 </span>
               }
-              caption={responsibilities}
+              caption={
+                summary ? (
+                  <>
+                    {responsibilities}
+                    <HistoryCaption summary={summary} />
+                  </>
+                ) : (
+                  responsibilities
+                )
+              }
               action={
                 <span className={s.actions}>
                   {call && number && (
@@ -122,6 +136,15 @@ export function ContactList({
                 </span>
               }
             />
+            {summary && (
+              <HistoryButton
+                key={person.existing_person_id}
+                name={label(key)}
+                detail={detail}
+                summary={summary}
+                disabled={!call}
+              />
+            )}
           </div>
         );
       })}
