@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import EventPage from "../../pages/crm/event";
+import { confirmSave } from "./intake/SaveConfirmation";
 import { Workspace } from "./Workspace";
 import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
 import { listEvents } from "../../utils/lib/crm/workspace";
@@ -12,6 +13,7 @@ const { router, session } = vi.hoisted(() => ({
   router: {
     query: { id: "12345678-0000-4567-b123-000000000001", from: "today" },
     replace: vi.fn(),
+    push: vi.fn(),
     isReady: true,
     beforePopState: vi.fn(),
   },
@@ -21,7 +23,7 @@ const { router, session } = vi.hoisted(() => ({
         getSession: async () => ({ data: { session: { access_token: "fixture", user: { id: "test" } } } }),
       },
     },
-    staff: { auth_user_id: "test", display_name:"Rep" },
+    staff: { id: "rep", auth_user_id: "test", display_name: "Rep" },
     recheck: vi.fn(),
     listVersion: 0,
   },
@@ -42,9 +44,35 @@ afterEach(() => {
 const record = {
   id: router.query.id,
   revision: 1,
-  contacts: [{ person: { full_name: "Sample" } }],
+  contacts: [
+    { id: "contact", is_primary: true, person: { full_name: "Sample", phone_e164: "+919876543210" } },
+  ],
+  follow_ups: [
+    {
+      id: "reminder",
+      assignee_staff_id: "second",
+      recipient_contact_id: "contact",
+      assignee: { display_name: "Demo One" },
+      action: "call",
+      due_at: "2026-12-17T18:35:00Z",
+    },
+  ],
+  owner_staff_id: "first",
+  budget_paise: 0,
+  received_on: "2026-12-17",
+  channel: "call",
   owner: { display_name: "Thejas" },
-  functions: [],
+  functions: [
+    {
+      id: "f",
+      name: "Reception",
+      event_date: null,
+      start_time: "18:00:00",
+      end_time: null,
+      guest_count: 0,
+      notes: null,
+    },
+  ],
   notes: null,
 } as unknown as EventRecord;
 
@@ -83,7 +111,7 @@ it("recognizes a committed retry without another revision", async () => {
   await screen.findByText("Notes saved");
   expect(fetch).toHaveBeenCalledOnce();
 });
-it("checks approval on empty, refreshes on return and shows undated events and both guides", async () => {
+it("checks approval on empty, refreshes on return and shows undated events and opens manual entry alongside the paper guide", async () => {
   stubDialog();
   session.recheck.mockResolvedValue(true);
   vi.mocked(listEvents)
@@ -101,5 +129,30 @@ it("checks approval on empty, refreshes on return and shows undated events and b
   await userEvent.click(screen.getByText("Scan a paper form"));
   await screen.findByText(/Keep both sides/);
   await userEvent.click(screen.getByText("Enter details"));
-  await screen.findByText(/Note the customer/);
+  expect(router.push).toHaveBeenCalledWith("/crm/new");
+});
+
+it("reads the saved owner and assigned reminder with its recipient and India date", async () => {
+  vi.mocked(getEvent).mockResolvedValueOnce(record);
+  render(<EventPage />);
+  await screen.findByText("Tejas");
+  expect(screen.getByText(/Sample · Demo One/).textContent).toContain("18 Dec 2026 · 12:05 am IST");
+  expect(screen.getByText("+919876543210")).toBeTruthy();
+  for (const label of ["From 6:00 pm", "0", "₹0"]) expect(screen.getByText(label)).toBeTruthy();
+});
+
+it("offers the exact saved event once and only to the saving rep", async () => {
+  session.recheck.mockResolvedValue(true);
+  vi.mocked(listEvents).mockResolvedValue([]);
+  confirmSave("rep", record.id);
+  const view = render(<Workspace tab="events" />);
+  await screen.findByText("No events yet");
+  await userEvent.click(screen.getByText("Open"));
+  expect(router.push).toHaveBeenCalledWith({ pathname: "/crm/event", query: { id: record.id } });
+  view.unmount();
+  confirmSave("someone else", record.id);
+  render(<Workspace tab="events" />);
+  await screen.findByText("No events yet");
+  expect(screen.queryByText("Event saved")).toBeNull();
+  expect(listEvents).toHaveBeenCalledTimes(2);
 });
