@@ -1,5 +1,5 @@
 import type { CrmRows } from "./database.types";
-import type { QuoteBook, QuoteOption } from "./quotes";
+import { plainOption, putOption, type QuoteBook, type QuoteOption } from "./quotes";
 
 type Version = CrmRows["crm_quote_versions"] &
   Pick<QuoteOption, "gst" | "extras"> & {
@@ -56,7 +56,7 @@ export function matchesQuotes(saved?: QuoteBook, submitted?: QuoteBook) {
   });
 }
 
-function sameTerms(current: QuoteOption, item: QuoteOption) {
+export function sameTerms(current: QuoteOption, item: QuoteOption) {
   return (
     current.name === item.name &&
     current.amount_paise === item.amount_paise &&
@@ -72,22 +72,47 @@ function sameTerms(current: QuoteOption, item: QuoteOption) {
   );
 }
 
-// Keep deliberate local changes while carrying forward untouched packages and
-// a colleague's new alternatives. The rep still reviews the conflict before saving.
-export function reconcileQuotes(base?: QuoteBook, local?: QuoteBook, saved?: QuoteBook) {
-  if (!local || matchesQuotes(base, local)) return saved;
+// A temporary estimate gets a local id when the editor first opens. Compare
+// against that same id, so a concurrent conversion consumes it exactly once.
+// An independently named or edited alternative still survives the conflict.
+export function estimateBase(amount: number | null, optionId?: string) {
+  if (amount === null || !optionId) return undefined;
+  return putOption(undefined, plainOption(amount, "Original estimate", optionId));
+}
+
+export type QuoteEdits = { options: Set<string>; selection: boolean };
+
+export function quoteEdits(base?: QuoteBook, local?: QuoteBook, prior?: QuoteEdits): QuoteEdits {
+  const options = new Set(prior?.options);
+  for (const item of local?.options ?? []) {
+    const previous = base?.options.find((row) => row.option_id === item.option_id);
+    if (!previous || !sameTerms(previous, item)) options.add(item.option_id);
+  }
+  return {
+    options,
+    selection: !!prior?.selection || local?.current_option_id !== base?.current_option_id,
+  };
+}
+
+// Remember deliberate changes through successive conflicts, even if an
+// intermediate revision happens to match the rep's proposal.
+export function reconcileQuotes(
+  base?: QuoteBook,
+  local?: QuoteBook,
+  saved?: QuoteBook,
+  edits = quoteEdits(base, local),
+) {
+  if (!local) return saved;
   if (!saved) return local;
   const options = [...saved.options];
   for (const item of local.options) {
-    const previous = base?.options.find((row) => row.option_id === item.option_id);
-    if (previous && sameTerms(previous, item)) continue;
+    if (!edits.options.has(item.option_id)) continue;
     const index = options.findIndex((row) => row.option_id === item.option_id);
     if (index === -1) options.push(item);
     else options[index] = item;
   }
   return {
     options,
-    current_option_id:
-      local.current_option_id === base?.current_option_id ? saved.current_option_id : local.current_option_id,
+    current_option_id: edits.selection ? local.current_option_id : saved.current_option_id,
   };
 }

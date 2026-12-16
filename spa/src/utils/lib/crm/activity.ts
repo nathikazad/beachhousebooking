@@ -28,6 +28,14 @@ const fields = (input: unknown): Detail =>
   input && typeof input === "object" && !Array.isArray(input) ? (input as Detail) : {};
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 const join = (...parts: string[]) => parts.filter(Boolean).join(" · ");
+function pricingChanges(value: unknown) {
+  const changed = Array.isArray(value) ? value : [];
+  return join(
+    changed.includes("budget_paise") ? "Customer budget" : "",
+    changed.includes("estimate_paise") ? "Estimate" : "",
+    changed.includes("next_promise") ? "Next step" : "",
+  );
+}
 const when = (value: unknown) => {
   const date = local(text(value));
   return date.isValid() ? date.format("D MMM YYYY, h:mm a") : "";
@@ -74,20 +82,22 @@ export function presentActivity(
         return change("Event created", actor + " created this event.");
       case "notes_edited":
         return change("Event notes", actor + " edited the event notes.");
-      case "quote_edited":
-        return change("Quote updated", actor + " updated the event pricing.");
-      case "pricing_edited": {
-        const changed = Array.isArray(d.fields) ? d.fields : [];
-        return change(
-          "Pricing updated",
-          join(
-            actor,
-            changed.includes("budget_paise") ? "Customer budget" : "",
-            changed.includes("estimate_paise") ? "Estimate" : "",
-            changed.includes("next_promise") ? "Next step" : "",
-          ),
+      case "quote_edited": {
+        const count = Array.isArray(d.version_ids) ? d.version_ids.length : 0;
+        if (d.source === "inquiry" && count) {
+          const options = count === 1 ? "1 option" : count + " options";
+          return change("Quote updated", join(actor, options + " added from inquiry"));
+        }
+        const current = text(d.current_version_id);
+        const changes = join(
+          count ? (count === 1 ? "1 new version" : count + " new versions") : "",
+          current && current !== text(d.previous_version_id) ? "Current quote changed" : "",
+          pricingChanges(d.fields),
         );
+        return change("Quote updated", changes ? join(actor, changes) : actor + " updated the event pricing.");
       }
+      case "pricing_edited":
+        return change("Pricing updated", join(actor, pricingChanges(d.fields)));
       case "contact_edited":
         return change("Contact edited", actor + " updated the contact details.");
       case "inquiry_edited":

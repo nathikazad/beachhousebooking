@@ -1,6 +1,6 @@
 import { QuoteOptions } from "../quotes/QuoteOptions";
 import { QuoteSummary } from "../quotes/QuoteSummary";
-import { currentOption } from "../../../utils/lib/crm/quotes";
+import type { QuoteBook } from "../../../utils/lib/crm/quotes";
 import React, { type ReactNode } from "react";
 import {
   effectiveEstimate,
@@ -14,14 +14,15 @@ import { FormHint, ReviewRow, ReviewSection, TextAreaField, TextField } from "..
 
 type Props = {
   value: PricingDraft;
+  savedQuotes?: QuoteBook;
   onChange: (value: PricingDraft) => void;
   disabled?: boolean;
   showNotes?: boolean;
 };
 
-export function PricingFields({ value, onChange, disabled, showNotes = true }: Props) {
+export function PricingFields({ value, savedQuotes, onChange, disabled, showNotes = true }: Props) {
   const errors = pricingErrors(value);
-  function field(key: Exclude<keyof PricingDraft, "quotes">) {
+  function field(key: Exclude<keyof PricingDraft, "quotes" | "estimateOptionId">) {
     return {
       value: value[key],
       disabled,
@@ -51,10 +52,15 @@ export function PricingFields({ value, onChange, disabled, showNotes = true }: P
       )}
       <QuoteOptions
         book={value.quotes}
+        saved={savedQuotes}
         disabled={disabled || !!errors.estimate}
         estimate={errors.estimate ? null : parseRupees(value.estimate, "estimate_paise")}
-        onChange={(quotes) =>
-          onChange({ ...value, quotes, estimate: formatRupees(currentOption(quotes).amount_paise) })
+        onChange={(quotes, estimateOptionId) =>
+          onChange({
+            ...value,
+            quotes,
+            estimateOptionId: estimateOptionId ?? value.estimateOptionId,
+          })
         }
       />
       <FormHint>This estimate covers the whole event. It won’t mark a quote as sent.</FormHint>

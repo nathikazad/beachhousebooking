@@ -8,6 +8,8 @@ export type Pricing = Pick<
   "budget_paise" | "estimate_paise" | "next_promise" | "notes"
 > & { quotes?: QuoteBook; packages?: SavedPackage[] };
 export type PricingDraft = {
+  // Local provenance only. A new alternative must never inherit an unrelated price.
+  estimateOptionId?: string;
   quotes?: QuoteBook;
   budget: string;
   estimate: string;

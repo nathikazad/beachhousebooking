@@ -200,3 +200,41 @@ it("names only the pricing fields changed, never their values or a quote decisio
     visit: false,
   });
 });
+
+it("distinguishes quote revisions, selections and matched additions without showing private values", () => {
+  const entries = presentActivity(
+    event,
+    [
+      entry("quote_edited", {
+        version_ids: ["new"],
+        previous_version_id: "same",
+        current_version_id: "same",
+        fields: ["budget_paise", "next_promise", "unexpected"],
+        budget_paise: 500000,
+        next_promise: "Private",
+        revision_note: "Private",
+      }),
+      entry("quote_edited", {
+        version_ids: [],
+        previous_version_id: "old",
+        current_version_id: "new",
+        fields: ["estimate_paise"],
+        amount_paise: 123,
+      }),
+      entry("quote_edited", {
+        source: "inquiry",
+        version_ids: ["one", "two"],
+        previous_version_id: null,
+        current_version_id: "preserved",
+      }),
+      entry("quote_edited"),
+    ],
+    names,
+  );
+  expect(entries.map((e) => e.content.type === "change" && e.content.description)).toEqual([
+    "Yasmin · 1 new version · Customer budget · Next step",
+    "Yasmin · Current quote changed · Estimate",
+    "Yasmin · 2 options added from inquiry",
+    "Yasmin updated the event pricing.",
+  ]);
+});

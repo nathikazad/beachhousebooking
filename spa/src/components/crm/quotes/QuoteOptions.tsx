@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import { sameTerms } from "../../../utils/lib/crm/quoteHistory";
+import React, { useRef, useState } from "react";
 import { FiChevronRight, FiFileText } from "react-icons/fi";
 import { formatRupees } from "../../../utils/lib/crm/pricing";
 import {
@@ -14,13 +15,21 @@ import styles from "./quotes.module.css";
 
 type Props = {
   book?: QuoteBook;
+  saved?: QuoteBook;
   estimate: number | null;
-  onChange: (book: QuoteBook) => void;
+  onChange: (book: QuoteBook, estimateOptionId?: string) => void;
   disabled?: boolean;
 };
 
-export function QuoteOptions({ book, estimate, onChange, disabled }: Props) {
-  const [editing, setEditing] = useState<{ base?: QuoteBook; item?: QuoteOption; number: number }>();
+export function QuoteOptions({ book, saved, estimate, onChange, disabled }: Props) {
+  const [editing, setEditing] = useState<{
+    base?: QuoteBook;
+    item?: QuoteOption;
+    number: number;
+  }>();
+  const focusAfterConversion = useRef<string | undefined>(undefined);
+  const previous = saved?.options.find((row) => row.option_id === editing?.item?.option_id);
+  const unchanged = previous && editing?.item && sameTerms(previous, editing.item);
   function open(item?: QuoteOption) {
     const base =
       book ??
@@ -55,7 +64,18 @@ export function QuoteOptions({ book, estimate, onChange, disabled }: Props) {
       )}
       {book?.options.map((item) => (
         <div key={item.option_id} className={styles.option}>
-          <button type="button" className={styles.open} disabled={disabled} onClick={() => open(item)}>
+          <button
+            type="button"
+            ref={(el) => {
+              if (el && focusAfterConversion.current === item.option_id) {
+                focusAfterConversion.current = undefined;
+                el.focus({ preventScroll: true });
+              }
+            }}
+            className={styles.open}
+            disabled={disabled}
+            onClick={() => open(item)}
+          >
             <FiFileText aria-hidden />
             <span>
               <strong>
@@ -86,11 +106,26 @@ export function QuoteOptions({ book, estimate, onChange, disabled }: Props) {
       ))}
       {editing && (
         <QuoteOptionForm
-          option={editing.item}
+          option={unchanged ? { ...previous, revision_note: null } : editing.item}
           number={editing.number}
           onCancel={close}
           onDone={(item) => {
-            onChange(putOption(editing.base, item));
+            // An untouched saved option keeps its existing note. A new revision starts blank.
+            const next =
+              unchanged &&
+              !item.revision_note &&
+              sameTerms(previous, {
+                ...item,
+                revision_note: previous.revision_note,
+              })
+                ? previous
+                : item;
+            const conversion = !book && estimate !== null;
+            if (conversion && editing.item) focusAfterConversion.current = item.option_id;
+            onChange(
+              putOption(editing.base, next),
+              conversion ? editing.base?.current_option_id ?? item.option_id : undefined,
+            );
             close();
           }}
         />

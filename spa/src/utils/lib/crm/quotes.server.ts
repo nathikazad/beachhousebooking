@@ -37,6 +37,7 @@ export async function editQuotePricing(
     estimate_paise: number | null;
     next_promise: string | null;
     quotes: QuoteBook;
+    estimate_option_id?: string;
   },
 ): Promise<number> {
   const { rows } = await db.query("select crm_private.edit_quote_pricing($1,$2,$3) as revision", [

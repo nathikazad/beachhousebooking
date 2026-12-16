@@ -75,9 +75,13 @@ export function putOption(book: QuoteBook | undefined, option: QuoteOption): Quo
   return { ...book, options };
 }
 
-export function plainOption(amount_paise: number, name: string): QuoteOption {
+export function plainOption(
+  amount_paise: number,
+  name: string,
+  option_id: string = crypto.randomUUID(),
+): QuoteOption {
   return {
-    option_id: crypto.randomUUID(),
+    option_id,
     name,
     amount_paise,
     gst: null,

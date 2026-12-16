@@ -5,6 +5,7 @@ import { getEvent } from "../../../utils/lib/crm/reads";
 
 export type PricingEdit = Omit<Pricing, "notes" | "packages"> & {
   eventId: string;
+  estimate_option_id?: string;
   revision: number;
 };
 type Outcome =
@@ -37,6 +38,7 @@ export async function savePricing(
       estimate_paise,
       next_promise,
       quotes: edit.quotes,
+      estimate_option_id: edit.estimate_option_id,
     }),
     signal,
   });

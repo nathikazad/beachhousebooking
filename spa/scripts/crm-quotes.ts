@@ -92,6 +92,9 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   assert.equal(await save(edit), 2);
   assert.deepEqual(await snapshot(), first);
   assert.equal(await save({ ...edit, revision: 2 }), 2);
+  // The SQL boundary compares terms, ignoring any extra version metadata.
+  const withMetadata = edit.quotes.options.map((item) => ({ ...item, version: 99 }));
+  assert.equal(await save({ ...edit, revision: 2, quotes: { ...edit.quotes, options: withMetadata } }), 2);
   assert.equal((await versions()).length, 3);
   const revised = { ...glass, amount_paise: 32500005, deposit_paise: 0, inclusions: "Kitchen" };
   const next = {
@@ -116,6 +119,10 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   assert.equal(current?.gst, "extra_18");
   assert.deepEqual(current?.extras, glass.extras);
   assert.equal(
+    (await listTimeline(a.client, a.staff.id)).find((row) => row.id === eventId)?.estimatePaise,
+    revised.amount_paise,
+  );
+  assert.equal(
     await save({
       ...next,
       revision: 3,
@@ -136,6 +143,51 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   assert.equal(record.packages[0].versions[0].actor.display_name, a.staff.display_name);
   assert.equal(record.history.at(-1)?.kind, "quote_edited");
   assert.equal(record.history.at(-1)?.actor_staff_id, b.staff.id);
+  assert.equal(
+    (await listTimeline(a.client, a.staff.id)).find((row) => row.id === eventId)?.estimatePaise,
+    lawn.amount_paise,
+  );
+  assert.deepEqual(
+    record.history.map((row) => row.kind),
+    ["created", "quote_edited", "quote_edited", "quote_edited"],
+  );
+  assert.equal(record.history[1].actor_staff_id, b.staff.id);
+  assert.deepEqual(record.history[1].details, {
+    revision: 2,
+    fields: ["budget_paise", "next_promise"],
+    version_ids: [changed[2].id],
+    previous_version_id: first.version_id,
+    current_version_id: first.version_id,
+    previous_estimate_paise: glass.amount_paise,
+    amount_paise: glass.amount_paise,
+  });
+  assert.deepEqual(record.history[3].details, {
+    revision: 4,
+    fields: ["estimate_paise"],
+    version_ids: [],
+    previous_version_id: current?.version_id,
+    current_version_id: changed[2].id,
+    previous_estimate_paise: revised.amount_paise,
+    amount_paise: lawn.amount_paise,
+  });
+  assert(record.quotes);
+  const pricingOnly = {
+    eventId,
+    revision: record.revision,
+    quotes: record.quotes,
+    estimate_paise: lawn.amount_paise,
+    budget_paise: 12345,
+    next_promise: "Private next step",
+  };
+  assert.equal(await editPricing(b.token, pricingOnly), 5);
+  assert.equal(await editPricing(b.token, { ...pricingOnly, revision: 5 }), 5);
+  const repriced = await getEvent(a.client, eventId);
+  assert(repriced && repriced.history.length === 5);
+  assert.equal(repriced.current_quote_version_id, record.current_quote_version_id);
+  assert.deepEqual(await versions(), changed);
+  assert.equal(repriced.history[4].kind, "pricing_edited");
+  assert.equal(repriced.history[4].actor_staff_id, b.staff.id);
+  assert.deepEqual(repriced.history[4].details, { revision: 5, fields: ["budget_paise", "next_promise"] });
   assert.deepEqual(await createEvent(a.token, input), { ...saved, replayed: true });
   await assert.rejects(createEvent(a.token, { ...input, quotes: next.quotes }), { code: "CR002" });
   await assert.rejects(db.query("update crm_events set estimate_paise=0 where id=$1", [eventId]), {
@@ -158,14 +210,20 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   assert.equal((await readOther())?.amount_paise, 105);
   assert.equal((await readOther())?.version_id, null);
   const option = plainOption(0, "Revised");
-  await save({
+  const conversion = {
     ...edit,
     eventId: otherId,
     revision: 2,
     estimate_paise: 0,
+    estimate_option_id: option.option_id,
     quotes: putOption(undefined, option),
-  });
+  };
+  await assert.rejects(save({ ...conversion, estimate_option_id: crypto.randomUUID() }), { code: "22023" });
+  assert.equal(await editPricing(b.token, conversion), 3);
   const converted = await getEvent(a.client, otherId);
+  assert(converted && converted.packages.length === 1);
+  assert.equal(converted.packages[0].id, option.option_id);
+  assert.equal(converted.packages[0].versions[0].name, "Original estimate");
   assert.deepEqual(
     converted?.packages[0].versions.map((row) => row.amount_paise),
     [105, 0],
@@ -181,6 +239,9 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
     asStaff(a.token, (tx) => tx.query("select crm_private.edit_pricing($1,3,null,105,null)", [otherId])),
     { code: "23503" },
   );
+
+  await checkPlainEstimateOptions(a, b, input);
+
   // Photos and pricing use the same receipt. Rejecting a photo must roll
   // back even an already appended quote, then allow a corrected retry.
   const page = await preparePage(
@@ -203,6 +264,7 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   const manual = await saveInquiry(a.token, incoming);
   const existing = await getEvent(a.client, manual.event_id);
   assert(existing && existing.estimate_paise === 405 && existing.quotes);
+  assert(!existing.history.some((row) => row.kind === "quote_edited"));
   const match = await checkInquiry(b.token, incoming.contacts);
   const update = {
     ...incoming,
@@ -223,6 +285,17 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   assert((await saveInquiry(b.token, update)).replayed);
   const combined = await getEvent(a.client, existing.id);
   assert(combined && combined.packages.length === 2 && combined.estimate_paise === 405);
+  assert.equal(combined.current_quote_version_id, existing.current_quote_version_id);
+  const additions = combined.history.filter((row) => row.kind === "quote_edited");
+  assert.equal(additions.length, 1);
+  assert.equal(additions[0].actor_staff_id, b.staff.id);
+  assert.deepEqual(additions[0].details, {
+    revision: combined.revision,
+    source: "inquiry",
+    version_ids: [combined.packages[1].versions[0].id],
+    previous_version_id: existing.current_quote_version_id,
+    current_version_id: existing.current_quote_version_id,
+  });
   assert.doesNotMatch(JSON.stringify(combined.history), /Confidential|revision_note|quote_options/);
   const forms = await asStaff(a.token, (tx) => listOriginals(tx, existing.id));
   assert.deepEqual(
@@ -256,4 +329,95 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   console.log(
     "Quote isolation, original terms, selection, rollback, concurrent edits and unchanged Booking finances passed",
   );
+}
+
+async function checkPlainEstimateOptions(a: Session, b: Session, input: CreateEvent) {
+  assert(b.staff);
+  const edit = { revision: 1, budget_paise: input.budget_paise, next_promise: null };
+  // A new selection need not be a revision of the original estimate.
+  const plain = { ...input, quotes: undefined, estimate_paise: 0 };
+  const separate = await createEvent(a.token, { ...plain, request_id: crypto.randomUUID() });
+  const alternative = plainOption(220, "Alternative");
+  const selectNew = {
+    ...edit,
+    eventId: separate.event_id,
+    estimate_paise: alternative.amount_paise,
+    quotes: putOption(undefined, alternative),
+  };
+  assert.equal(await editPricing(b.token, selectNew), 2);
+  assert.equal(await editPricing(b.token, { ...selectNew, revision: 2 }), 2);
+  const independent = await getEvent(a.client, separate.event_id);
+  assert(independent && independent.packages.length === 2);
+  assert.equal(independent.quotes?.current_option_id, alternative.option_id);
+  assert.deepEqual(
+    independent.packages.map((pkg) => pkg.versions.map((v) => [v.name, v.amount_paise])),
+    [[["Original estimate", 0]], [["Alternative", 220]]],
+  );
+
+  // Put the selected alternative first and the continuing option second.
+  const reorder = await createEvent(a.token, { ...plain, request_id: crypto.randomUUID() });
+  const selected = plainOption(300, "New selection");
+  const continuing = plainOption(400, "Revised original");
+  assert.equal(
+    await editPricing(b.token, {
+      ...edit,
+      eventId: reorder.event_id,
+      estimate_paise: selected.amount_paise,
+      estimate_option_id: continuing.option_id,
+      quotes: putOption(putOption(undefined, selected), continuing),
+    }),
+    2,
+  );
+  const reordered = await getEvent(a.client, reorder.event_id);
+  assert(reordered && reordered.packages.length === 2);
+  assert.equal(reordered.quotes?.current_option_id, selected.option_id);
+  assert.deepEqual(
+    reordered.packages.map((pkg) => [pkg.id, pkg.versions.map((v) => v.amount_paise)]),
+    [[continuing.option_id, [0, 400]], [selected.option_id, [300]]],
+  );
+
+  // A matched inquiry adds its own offer while keeping the plain estimate current.
+  const intake = {
+    ...plain,
+    request_id: crypto.randomUUID(),
+    contacts: [{ key: "q", full_name: "Plain Estimate", phone: "9850001113", is_primary: true }],
+  };
+  const original = await saveInquiry(a.token, intake);
+  const prior = await getEvent(a.client, original.event_id);
+  assert(prior && prior.current_quote_version_id === null && prior.estimate_paise === 0);
+  const offered = plainOption(650, "New offer");
+  const addOffer = {
+    ...intake,
+    request_id: crypto.randomUUID(),
+    estimate_paise: offered.amount_paise,
+    quotes: putOption(undefined, offered),
+    match: {
+      snapshot: (await checkInquiry(b.token, intake.contacts)).snapshot,
+      people: [{ key: "q", kind: "existing", personId: prior.contacts[0].person_id }],
+      event: { kind: "update", eventId: prior.id, revision: prior.revision },
+    },
+  };
+  assert.deepEqual(await saveInquiry(b.token, addOffer), { event_id: prior.id, replayed: false });
+  assert((await saveInquiry(b.token, addOffer)).replayed);
+  const matched = await getEvent(a.client, prior.id);
+  assert(matched && matched.revision === 2 && matched.estimate_paise === 0);
+  assert.equal(matched.packages.length, 2);
+  const incomingVersion = matched.packages.find((pkg) => pkg.id === offered.option_id)?.versions[0];
+  const retained = matched.packages.find((pkg) => pkg.id === matched.quotes?.current_option_id);
+  assert(incomingVersion && retained && retained.id !== offered.option_id);
+  assert.equal(incomingVersion.amount_paise, offered.amount_paise);
+  assert.equal(matched.current_quote_version_id, retained.versions[0].id);
+  assert.deepEqual(retained.versions.map((v) => v.amount_paise), [0]);
+  assert.deepEqual(
+    matched.history.map((row) => row.kind),
+    ["created", "inquiry_added", "quote_edited"],
+  );
+  assert.equal(matched.history[2].actor_staff_id, b.staff.id);
+  assert.deepEqual(matched.history[2].details, {
+    revision: 2,
+    source: "inquiry",
+    version_ids: [incomingVersion.id],
+    previous_version_id: null,
+    current_version_id: retained.versions[0].id,
+  });
 }

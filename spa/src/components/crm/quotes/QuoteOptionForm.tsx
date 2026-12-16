@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { parseRupees, formatRupees } from "../../../utils/lib/crm/pricing";
 import { GST_LABELS, type Gst, type QuoteOption } from "../../../utils/lib/crm/quotes";
+import { ModalVisibility } from "../ui/feedback";
 import {
   Button,
   FormHint,
@@ -23,8 +24,12 @@ function amount(value: string) {
 }
 const invalid = "Enter ₹0 or more with up to two decimal places.";
 
+export function findOpenQuoteDialog() {
+  return document.querySelector<HTMLDialogElement>("dialog[data-quote-editor][open]");
+}
+
 export function dismissQuoteDialog() {
-  const dialog = document.querySelector("dialog[data-quote-editor][open]");
+  const dialog = findOpenQuoteDialog();
   if (!dialog) return false;
   dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
   return true;
@@ -40,6 +45,7 @@ type Props = {
 // Keep the budget and any surrounding edit sheet mounted and inert. Only
 // Done can replace this one option in the working draft.
 export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
+  const visible = React.useContext(ModalVisibility);
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [name, setName] = useState(option?.name ?? "");
@@ -60,14 +66,31 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
 
   useEffect(() => {
     const el = dialog.current!;
-    const trigger = document.activeElement;
-    el.showModal();
-    heading.current?.focus({ preventScroll: true });
+    const trigger = el.isConnected ? document.activeElement : null;
     return () => {
       el.close();
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
     };
   }, []);
+
+  useEffect(() => {
+    const el = dialog.current!;
+    if (!visible || !el.isConnected) return;
+    const sheet = el.parentElement?.closest("dialog");
+    let cancelled = false;
+    function show() {
+      if (cancelled || !el.isConnected || el.open || (sheet && !sheet.open)) return;
+      el.showModal();
+      heading.current?.focus({ preventScroll: true });
+    }
+    // After a staff check, child effects run first. Let the sheet reopen
+    // before putting the editor back on top.
+    if (sheet && !sheet.open) queueMicrotask(show);
+    else show();
+    return () => {
+      cancelled = true;
+    };
+  }, [visible]);
 
   function done() {
     setSubmitted(true);

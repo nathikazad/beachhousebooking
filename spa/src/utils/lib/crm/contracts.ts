@@ -139,11 +139,12 @@ const pricing = {
 };
 
 const pricingEdit = object({
+  estimate_option_id: id.lowercase().optional(),
   quotes: quotesSchema,
   eventId: id,
   revision: number().integer().positive().max(2147483647).required(),
   budget_paise: pricing.budget_paise.defined(),
-  estimate_paise: pricing.estimate_paise.defined(),
+  estimate_paise: pricing.estimate_paise,
   next_promise: pricing.next_promise.defined(),
 })
   .noUnknown()
@@ -154,11 +155,25 @@ export function parseProgress(input: unknown): ProgressCommand {
   return validate(progressSchema, input);
 }
 
+// A package determines its own estimate on both intake and saved edits.
+function checkedEstimate({ quotes, estimate_paise }: Pick<CreateEvent, "quotes" | "estimate_paise">) {
+  if (!quotes) {
+    if (estimate_paise === undefined) throw new CrmInputError("estimate_paise");
+    return estimate_paise;
+  }
+  const amount = currentOption(quotes).amount_paise;
+  if (estimate_paise != null && estimate_paise !== amount) throw new CrmInputError("estimate_paise");
+  return amount;
+}
+
 export function parsePricingEdit(input: unknown) {
   const edit = validate(pricingEdit, input);
-  if (edit.quotes && currentOption(edit.quotes).amount_paise !== edit.estimate_paise)
-    throw new CrmInputError("estimate_paise");
-  return edit;
+  if (
+    edit.estimate_option_id &&
+    !edit.quotes?.options.some((item) => item.option_id === edit.estimate_option_id)
+  )
+    throw new CrmInputError("estimate_option_id");
+  return { ...edit, estimate_paise: checkedEstimate(edit) };
 }
 
 const functionFields = {
@@ -183,7 +198,11 @@ const editTarget = {
 };
 
 const functionChanges = {
-  add: object({ ...editTarget, action: mixed<"add">().oneOf(["add"]).required(), value: functionSchema })
+  add: object({
+    ...editTarget,
+    action: mixed<"add">().oneOf(["add"]).required(),
+    value: functionSchema,
+  })
     .noUnknown()
     .required(),
   edit: object({
@@ -194,10 +213,18 @@ const functionChanges = {
   })
     .noUnknown()
     .required(),
-  delete: object({ ...editTarget, action: mixed<"delete">().oneOf(["delete"]).required(), functionId: id })
+  delete: object({
+    ...editTarget,
+    action: mixed<"delete">().oneOf(["delete"]).required(),
+    functionId: id,
+  })
     .noUnknown()
     .required(),
-  restore: object({ ...editTarget, action: mixed<"restore">().oneOf(["restore"]).required(), functionId: id })
+  restore: object({
+    ...editTarget,
+    action: mixed<"restore">().oneOf(["restore"]).required(),
+    functionId: id,
+  })
     .noUnknown()
     .required(),
 };
@@ -224,7 +251,11 @@ const receivedOn = string().required().test("date", "Invalid date", isDate);
 const channel = mixed<(typeof CHANNELS)[number]>().oneOf(CHANNELS).required();
 
 const pageVersion = number().integer().positive().max(2147483647);
-const photoSelection = object({ draft_id: id, front: pageVersion, back: pageVersion })
+const photoSelection = object({
+  draft_id: id,
+  front: pageVersion,
+  back: pageVersion,
+})
   .noUnknown()
   .test("page", "Select a page", (v) => !v || !!(v.front || v.back))
   .default(undefined)
@@ -265,12 +296,7 @@ export type SaveResult = { event_id: string; replayed: boolean };
 
 export function parseEvent(input: unknown): CreateEvent {
   let event = validate(createSchema, input);
-  if (event.quotes) {
-    const amount = currentOption(event.quotes).amount_paise;
-    if (event.estimate_paise != null && event.estimate_paise !== amount)
-      throw new CrmInputError("estimate_paise");
-    event = { ...event, estimate_paise: amount };
-  }
+  if (event.quotes) event = { ...event, estimate_paise: checkedEstimate(event) };
   const keys = new Set<string>();
   const people = new Set<string>();
   const contacts = event.contacts.map((contact, index): Contact => {
@@ -372,7 +398,11 @@ const change = {
   revision: number().integer().positive().max(2147483647).required(),
 };
 const changes = {
-  add: object({ ...change, operation: mixed<"add">().oneOf(["add"]).required(), item: replacementSchema })
+  add: object({
+    ...change,
+    operation: mixed<"add">().oneOf(["add"]).required(),
+    item: replacementSchema,
+  })
     .noUnknown()
     .required(),
   edit: object({
