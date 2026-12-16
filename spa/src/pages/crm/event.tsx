@@ -1,5 +1,7 @@
+import { ReopenSheet } from "../../components/crm/reopen";
+import type { DecisionChange } from "../../components/crm/outcomes/submit";
+import { QuoteOutcomeSheet, LostDecision, OutcomeToast, dismissOutcome } from "../../components/crm/outcomes";
 import { Bookings, dismissBookingDialog, useBookingLinks } from "../../components/crm/bookings/Bookings";
-import { QuoteOutcomeSheet, LostDecision, LossToast, dismissOutcome } from "../../components/crm/outcomes";
 import { MarkQuoteSent, dismissSentQuote } from "../../components/crm/quote-sent";
 import { SiteVisits, dismissVisitDialog, useVisitHistory } from "../../components/crm/visits";
 import { ModalVisibility } from "../../components/crm/ui/feedback";
@@ -97,8 +99,8 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const [handoff, setHandoff] = useState<"open" | "suspended">();
   const [contactDraft, setContactDraft] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
-  const [section, setSection] = useState<EditableSection | "loss">();
-  const [lost, setLost] = useState(false);
+  const [section, setSection] = useState<EditableSection | "loss" | "reopen">();
+  const [outcome, setOutcome] = useState<string | null>(null);
   const [refresh, setRefresh] = useState<"ready" | "loading" | "failed">("ready");
   const [confirmed, setConfirmed] = useState(false);
   const pricingDirty = useRef(false);
@@ -261,7 +263,8 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         history.forward();
         return false;
       }
-      if (dismissBookingDialog() || dismissOutcome() || dismissSentQuote() || dismissContactScreen()) {
+      if ((!visible && (section === "loss" || section === "reopen")) ||
+          dismissBookingDialog() || dismissOutcome() || dismissSentQuote() || dismissContactScreen()) {
         history.forward();
         return false;
       }
@@ -338,6 +341,11 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
     setSaved(false);
     reloadSection();
   }
+  function refreshDecision(change: DecisionChange) {
+    const saved = section === "reopen" ? "Inquiry reopened" : "Marked as lost";
+    setOutcome(change === "refresh" ? null : change === "replayed" ? "Earlier save confirmed" : saved);
+    refreshAfterEdit(change !== "refresh");
+  }
   const edit = (key: EditableSection) => (
     <TextAction
       aria-label={key === "pricing" ? "Edit budget and quote" : "Edit " + key}
@@ -358,7 +366,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       outcomeDisabled={draft !== null || refresh !== "ready"}
       onOutcome={isOpenStage(record.stage) ? (e) => {
         trigger.current = e.currentTarget;
-        setLost(false);
+        setOutcome(null);
         setConfirmed(false);
         setSaved(false);
         setSection("loss");
@@ -409,8 +417,36 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           <Button onClick={reloadSection}>Try again</Button>
         </div>
       )}
-      <LossToast saved={lost} />
-      {record.stage === "lost" && record.loss && <LostDecision loss={record.loss} />}
+      <OutcomeToast message={outcome} />
+      {record.stage === "lost" && record.loss && (
+        <LostDecision
+          loss={record.loss}
+          action={
+            <TextAction
+              disabled={draft !== null || refresh !== "ready"}
+              onClick={(e) => {
+                trigger.current = e.currentTarget;
+                setOutcome(null);
+                setConfirmed(false);
+                setSaved(false);
+                setSection("reopen");
+              }}
+            >
+              Reopen
+            </TextAction>
+          }
+        />
+      )}
+      {section === "reopen" && (
+        <ReopenSheet
+          event={record}
+          onPending={(value) => {
+            editing.current = value;
+          }}
+          onDismiss={() => setSection(undefined)}
+          onChanged={refreshDecision}
+        />
+      )}
       {section === "loss" && (
         <QuoteOutcomeSheet
           event={record}
@@ -418,10 +454,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           onPending={(value) => {
             editing.current = value;
           }}
-          onChanged={(committed) => {
-            setLost(committed);
-            refreshAfterEdit(committed);
-          }}
+          onChanged={refreshDecision}
         />
       )}
       <SavedEventSummary
@@ -546,7 +579,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           onChanged={refreshAfterEdit}
         />
       )}
-      {section && section !== "pricing" && section !== "owner" && section !== "loss" && (
+      {section && section !== "pricing" && section !== "owner" && section !== "loss" && section !== "reopen" && (
         <SectionEditor
           key={section}
           section={section}

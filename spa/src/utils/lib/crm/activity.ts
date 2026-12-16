@@ -209,6 +209,14 @@ export function presentActivity(
           join(actor, amount, tax(d.gst), text(d.terms), decision),
         );
       }
+      case "inquiry_reopened": {
+        const owner = names.get(text(d.owner_staff_id));
+        return change(
+          "Inquiry reopened",
+          join(actor, d.stage === "new_inquiry" ? "New inquiry" : stageLabel(text(d.stage)),
+            owner ? "Owner " + owner : "", reminder(d.follow_up_id, d.work)),
+        );
+      }
       case "booking_released":
         return change("Booking coverage released", join(actor, "#" + text(d.booking_id)));
       case "booking_linked":

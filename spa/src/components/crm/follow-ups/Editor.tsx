@@ -1,22 +1,17 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CurrentAssignment, recipientLabels, type Assignment } from "./Assignment";
-import { eventStaff } from "../intake/Review";
+import { CurrentAssignment, type Assignment } from "./Assignment";
+import { FollowUpFields } from "./FollowUpFields";
 import Link from "next/link";
 import {
   BottomSheet,
   Button,
   FormHint,
-  SegmentedControl,
-  SelectField,
-  TextAreaField,
-  TextField,
   TextAction,
 } from "../ui";
 import { getEvent, listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
-import { belongsOnToday, india } from "../../../utils/lib/crm/today";
+import { belongsOnToday } from "../../../utils/lib/crm/today";
 import { isOpenStage, type FollowUpChange } from "../../../utils/lib/crm/contracts";
 import {
-  actions,
   actionName,
   context,
   initialDraft,
@@ -185,12 +180,7 @@ function Form({
   const busy = useRef(false);
   const [retry, setRetry] = useState<FollowUpChange>();
   const [problem, setProblem] = useState<"invalid" | "stale" | "denied" | "unverified">();
-  const today = india(new Date());
-  const dates = [today.format("YYYY-MM-DD"), today.clone().add(1, "day").format("YYYY-MM-DD")];
-  const [pick, setPick] = useState(!dates.includes(initial.date));
   const frozen = pending || !!retry || (!!problem && problem !== "invalid");
-  const contactLabel = recipientLabels(event);
-  const repLabel = eventStaff(event, team);
   const recipient = event.contacts.find((c) => c.id === draft.recipient_contact_id);
   // Keep edits on their opening revision, but never offer the phone number from a superseded record.
   const safeToCall =
@@ -213,7 +203,6 @@ function Form({
     return () => window.removeEventListener("beforeunload", warn);
   }, [fromToday, state]);
   const form = useRef<HTMLFormElement>(null);
-  const dateField = useRef<HTMLInputElement>(null);
 
   const validRep = team.some((member) => member.id === draft.assignee_staff_id);
   const [reviewed, setReviewed] = useState(false);
@@ -240,7 +229,6 @@ function Form({
     onReview({ ...current, work: latest });
     setInitial(baseline);
     setDraft(merged);
-    setPick(!dates.includes(merged.date));
     setProblem(undefined);
     setReviewed(true);
     form.current?.closest("dialog")?.scrollTo?.(0, 0);
@@ -248,7 +236,6 @@ function Form({
 
   function planNext() {
     onReplace();
-    setPick(false);
     setDraft({ ...initial, date: "", note: "" });
     form.current?.closest("dialog")?.scrollTo?.(0, 0);
   }
@@ -322,114 +309,16 @@ function Form({
           Only this follow-up changes. The event owner stays the same.
         </p>
       )}
-      <fieldset disabled={frozen} className={s.fields}>
-        <SelectField
-          required
-          label="Who should we contact?"
-          value={draft.recipient_contact_id}
-          onChange={(e) => setDraft({ ...draft, recipient_contact_id: e.target.value })}
-        >
-          {!recipient && (
-            <option disabled value={draft.recipient_contact_id}>
-              Contact removed · Choose another
-            </option>
-          )}
-          {event.contacts.map((c) => (
-            <option key={c.id} value={c.id}>
-              {[contactLabel(c.id), c.relationship, c.is_primary ? "Primary" : null]
-                .filter(Boolean)
-                .join(" · ")}
-            </option>
-          ))}
-        </SelectField>
-        {recipient && safeToCall && (
-          <a className={s.link} href={"tel:" + recipient.person.phone_e164}>
-            Call {recipient.person.full_name} · {recipient.person.phone_e164}
-          </a>
-        )}
-        <SelectField
-          required
-          label="Who will follow up?"
-          value={draft.assignee_staff_id}
-          onChange={(e) => setDraft({ ...draft, assignee_staff_id: e.target.value })}
-        >
-          {!validRep && (
-            <option disabled value={draft.assignee_staff_id}>
-              Unavailable rep · Choose another
-            </option>
-          )}
-          {team.map((member) => (
-            <option key={member.id} value={member.id}>
-              {repLabel(member.id)}
-              {member.id === session.staff.id ? " (you)" : ""}
-            </option>
-          ))}
-        </SelectField>
-        <SegmentedControl
-          label="What happens next?"
-          options={actions}
-          value={draft.action}
-          onChange={(action) => setDraft({ ...draft, action })}
-        />
-        <SegmentedControl
-          label="When?"
-          options={
-            [
-              { value: "today", label: "Today" },
-              { value: "tomorrow", label: "Tomorrow" },
-              { value: "pick", label: "Pick date" },
-            ] as const
-          }
-          value={
-            !draft.date && !pick
-              ? null
-              : pick || !dates.includes(draft.date)
-                ? "pick"
-                : draft.date === dates[0]
-                  ? "today"
-                  : "tomorrow"
-          }
-          onChange={(day) => {
-            setPick(day === "pick");
-            if (day === "pick") {
-              dateField.current?.focus();
-              dateField.current?.showPicker?.();
-            } else
-              setDraft({
-                ...draft,
-                date: india(new Date())
-                  .add(day === "today" ? 0 : 1, "day")
-                  .format("YYYY-MM-DD"),
-              });
-          }}
-        />
-        <div className={s.when}>
-          <TextField
-            required
-            ref={dateField}
-            type="date"
-            label="Reminder date"
-            value={draft.date}
-            onChange={(e) => {
-              setPick(true);
-              setDraft({ ...draft, date: e.target.value });
-            }}
-          />
-          <TextField
-            required
-            type="time"
-            label="Time (IST)"
-            value={draft.time}
-            onChange={(e) => setDraft({ ...draft, time: e.target.value })}
-          />
-        </div>
-        <TextAreaField
-          label="Note · Optional"
-          rows={2}
-          value={draft.note}
-          onChange={(e) => setDraft({ ...draft, note: e.target.value })}
-        />
-      </fieldset>
+      <FollowUpFields
+        key={event.revision + (replacing ? "-replacement" : "-current")}
+        event={event}
+        team={team}
+        staffId={session.staff.id}
+        showCallLink={safeToCall}
+        draft={draft}
+        onDraft={setDraft}
+        disabled={frozen}
+      />
       {!pending && (retry || problem) && (
         <CurrentAssignment
           session={session}

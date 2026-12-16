@@ -1,3 +1,4 @@
+import { testReopen } from "./crm-reopen";
 import { verifyReview, verifyOwnerDeactivation } from "./crm-review";
 import { verifyBookingLinks } from "./crm-booking-links";
 import { testOutcomes } from "./crm-outcomes";
@@ -449,6 +450,7 @@ export async function integration(db: Client) {
   await verifyBookingLinks(db, input, a, b, outsider);
   await testSentQuotes(db, input, a, b, outsider);
   await testOutcomes(db, input, a, b, outsider);
+  await testReopen(db, input, a, b, outsider);
   await verifyVisits(db, a, b, outsider, browser(), input, race);
   await verifyReview(a, b, outsider, input, race, db);
   await verifyAppointments(db, a, b, outsider, browser(), input, race);

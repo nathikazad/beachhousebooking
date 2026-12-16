@@ -45,6 +45,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
     `)
       .eq("contacts.is_primary", true)
       .in("losses.kind", LOSS_KINDS)
+      .eq("losses.details->>stage", "lost")
       .order("details->revision", { referencedTable: "losses", ascending: false })
       .limit(1, { referencedTable: "losses" })
       .order("event_date", { referencedTable: "functions", nullsFirst: false })
