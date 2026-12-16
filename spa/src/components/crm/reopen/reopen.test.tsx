@@ -78,6 +78,50 @@ afterEach(() => {
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
+it("reveals the whole recipient outline above sticky actions and the owner on reverse Tab", async () => {
+  let resize = () => {};
+  const disconnect = vi.fn();
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: () => void) { resize = callback; }
+    observe() {}
+    unobserve() {}
+    disconnect = disconnect;
+  });
+  const user = userEvent.setup();
+  const owner = await open();
+  const recipient = screen.getByLabelText("Who should we contact?");
+  const sheet = screen.getByRole("dialog");
+  const actions = button().closest<HTMLElement>("[data-sheet-actions]")!;
+  actions.style.position = "sticky";
+  Object.defineProperty(actions, "offsetHeight", { value: 62 });
+  // jsdom has no layout. Model the 390 × 320 sheet with the native select at y=298–320.
+  const viewport = vi.spyOn(sheet, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 32, 390, 288));
+  const ownerLabel = owner.closest("label")!;
+  const recipientLabel = recipient.closest("label")!;
+  let ownerTop = 100;
+  ownerLabel.getBoundingClientRect = () => new DOMRect(24, ownerTop - sheet.scrollTop, 342, 66);
+  recipientLabel.getBoundingClientRect = () => new DOMRect(24, 267 - sheet.scrollTop, 342, 66);
+  function expectVisible(label: HTMLElement) {
+    const box = label.getBoundingClientRect();
+    const bounds = sheet.getBoundingClientRect();
+    expect(box.top).toBeGreaterThanOrEqual(bounds.top + 3);
+    expect(box.bottom).toBeLessThanOrEqual(bounds.bottom - actions.offsetHeight - 3);
+  }
+  owner.focus();
+  expect(sheet.scrollTop).toBe(0);
+  await user.tab();
+  expect(document.activeElement).toBe(recipient);
+  expectVisible(recipientLabel);
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(owner);
+  expectVisible(ownerLabel);
+  viewport.mockReturnValue(new DOMRect(0, 24, 390, 216));
+  ownerTop = 194;
+  resize();
+  expectVisible(ownerLabel);
+  cleanup();
+  expect(disconnect).toHaveBeenCalled();
+});
 it("shows the original zero, requires an explicit date and cancels silently", async () => {
   expect((await open()).value).toBe(second.id);
   expect(screen.getByText(/Asha.*₹0/)).toBeTruthy();
