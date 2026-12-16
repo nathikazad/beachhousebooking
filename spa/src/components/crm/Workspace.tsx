@@ -1,4 +1,4 @@
-import React, { ReactNode, useCallback, useEffect, useState } from "react";
+import React, { ReactNode, useCallback, useState } from "react";
 import { useRouter } from "next/router";
 import Link from "next/link";
 import { FiCamera, FiUser } from "react-icons/fi";
@@ -13,14 +13,8 @@ import {
   Avatar,
   type Destination,
 } from "./ui";
-import {
-  indiaDate,
-  listEvents,
-  listReminders,
-  staffLabel,
-  groupReminders,
-} from "../../utils/lib/crm/workspace";
-import {actionLabel} from "../../utils/lib/crm/labels";
+import { listEvents, staffLabel } from "../../utils/lib/crm/workspace";
+import { TodayList } from "./follow-ups/TodayList";
 import { useCrmSession } from "./session";
 import { SaveConfirmation } from "./intake/SaveConfirmation";
 import { useRead } from "./useRead";
@@ -28,7 +22,8 @@ import s from "./workspace.module.css";
 
 const paths = { today: "/crm", events: "/crm/events" };
 export function Workspace({ tab }: { tab: Destination }) {
-  const { staff, signOut } = useCrmSession();
+  const session = useCrmSession();
+  const { staff, signOut } = session;
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [account, setAccount] = useState(false);
@@ -51,7 +46,7 @@ export function Workspace({ tab }: { tab: Destination }) {
       }
     >
       {tab === "today" ? (
-        <Today />
+        <TodayList session={session} />
       ) : (
         <>
           <SaveConfirmation staffId={staff.id} />
@@ -122,62 +117,6 @@ const initials = (name: string) =>
     .map((w) => w[0])
     .join("")
     .toUpperCase();
-function Today() {
-  const { client, staff, listVersion } = useCrmSession();
-  const [today, setToday] = useState(() => indiaDate(new Date()));
-  useEffect(() => {
-    const timer = setInterval(() => setToday(indiaDate(new Date())), 30000);
-    return () => clearInterval(timer);
-  }, []);
-  const load = useCallback(() => listReminders(client, staff.id, today), [client, staff.id, today]);
-  const { result, reload } = useRead(load, listVersion);
-  if (!result || "failed" in result) return <LoadStatus failed={!!result} reload={reload} />;
-  const groups = groupReminders(result.data, today);
-  return (
-    <>
-      <p className={s.muted}>{dateLabel(today, { weekday: "long", day: "numeric", month: "long" })}</p>
-      {!result.data.length && (
-        <Empty title="You’re all caught up">
-          No overdue work or follow-ups due today. Open Events to see the team’s inquiries.
-        </Empty>
-      )}
-      {Object.entries(groups).map(
-        ([title, items]) =>
-          items.length > 0 && (
-            <section key={title} className={s.group}>
-              <h2 data-urgent={title === "Overdue"}>{title}</h2>
-              {items.map((item) => {
-                const name = item.recipient.person.full_name;
-                return (
-                  <Link
-                    className={s.row}
-                    key={item.id}
-                    href={"/crm/event?id=" + item.event_id + "&from=today"}
-                  >
-                    <Avatar initials={initials(name)} />
-                    <span>
-                      <strong>{name}</strong>
-                      <small>{item.event.functions.map((f) => f.name).join(", ")}</small>
-                      {item.note || actionLabel(item.action)}
-                    </span>
-                    <small data-urgent={title === "Overdue"}>
-                      {title === "Overdue"
-                        ? dateLabel(item.due_at, { day: "numeric", month: "short" })
-                        : new Date(item.due_at).toLocaleTimeString("en-IN", {
-                            hour: "numeric",
-                            minute: "2-digit",
-                            timeZone: "Asia/Kolkata",
-                          })}
-                    </small>
-                  </Link>
-                );
-              })}
-            </section>
-          ),
-      )}
-    </>
-  );
-}
 function Events() {
   const { client, listVersion } = useCrmSession();
   const load = useCallback(() => listEvents(client), [client]);

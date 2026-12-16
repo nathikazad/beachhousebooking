@@ -109,9 +109,16 @@ export async function testFollowUps(
   assert.equal(change.actor_staff_id, planner);
   assert.equal(change.kind, "follow_up_rescheduled");
   assert(Number.isFinite(Date.parse(change.occurred_at)));
-  const details = change.details as { before: typeof quote; after: typeof quote };
-  assert.deepEqual(details.before, quote);
-  assert.deepEqual(details.after, moved.follow_ups[1]);
+  const details = change.details as {
+    before: Omit<typeof quote, "assignee">;
+    after: Omit<typeof quote, "assignee">;
+  };
+  const { assignee: previousRep, ...before } = quote;
+  const { assignee: currentRep, ...after } = moved.follow_ups[1];
+  assert.equal(previousRep.display_name, b.staff.display_name);
+  assert.equal(currentRep.display_name, a.staff.display_name);
+  assert.deepEqual(details.before, before);
+  assert.deepEqual(details.after, after);
   const complete = { ...finish, work_id: call.id, revision: 3 };
   await changeFollowUp(b.token, complete);
   const finished = await reload();

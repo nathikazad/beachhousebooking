@@ -16,10 +16,10 @@ export type Reminder = Pick<CrmRows["crm_follow_ups"], "id" | "event_id" | "acti
 
 // Keep the exact recipient association even when the event has several people
 // sharing a phone. The open-stage join filters the parent reminder as well.
-export async function listToday(client: SupabaseClient, staffId: string, now: Date) {
+export async function listReminders(client: SupabaseClient, staffId: string, day: string | Date) {
+  const now = typeof day === "string" ? india(day).toDate() : day;
   const rows: Reminder[] = [];
-  let total: number;
-  do {
+  for (;;) {
     const { data, error, count } = await client
       .from("crm_follow_ups")
       .select(
@@ -37,13 +37,17 @@ export async function listToday(client: SupabaseClient, staffId: string, now: Da
       .order("due_at")
       .order("id")
       .order("position", { referencedTable: "event.functions" })
-      .range(rows.length, rows.length + 199)
+      .range(rows.length, rows.length + 499)
       .returns<Reminder[]>();
     if (error) throw error;
-    if (count === null || (!data.length && count > rows.length)) throw new Error("Incomplete Today list");
-    total = count;
+    if (count !== null && !data.length && count > rows.length) throw new Error("Incomplete Today list");
     rows.push(...data);
-  } while (rows.length < total);
+    if (count === null ? data.length < 500 : rows.length >= count) return rows;
+  }
+}
+
+export async function listToday(client: SupabaseClient, staffId: string, now: Date) {
+  const rows = await listReminders(client, staffId, now);
   if (!rows.length && (await getCurrentStaff(client))?.id !== staffId) {
     throw Object.assign(new Error("Check CRM access"), { code: "42501" });
   }
@@ -66,4 +70,17 @@ export function groupToday(items: Reminder[], now: Date) {
     }
   }
   return { overdue, today, wakeAt };
+}
+
+export function groupReminders(items: Reminder[], today: string | Date) {
+  const groups = groupToday(items, typeof today === "string" ? india(today).toDate() : today);
+  return sections(groups);
+}
+
+export function sections(groups: ReturnType<typeof groupToday>) {
+  return {
+    Overdue: groups.overdue,
+    "Follow up today": groups.today.filter((item) => item.action !== "visit"),
+    "Site visit": groups.today.filter((item) => item.action === "visit"),
+  };
 }

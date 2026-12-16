@@ -30,15 +30,7 @@ export type Summary = {
   contacts: Person[];
   functions: FunctionSummary[];
 };
-export type Reminder = {
-  id: string;
-  event_id: string;
-  due_at: string;
-  action: string;
-  note: string | null;
-  recipient: Person;
-  event: { functions: FunctionSummary[] };
-};
+export { listReminders, groupReminders, type Reminder } from "./today";
 
 // Fetch smaller pages than the PostgREST cap. Apply the date sort only
 // once all pages have arrived, so the first wedding cannot be hidden by UUID.
@@ -53,15 +45,6 @@ async function allPages<T>(
     rows.push(...data);
     if (data.length < pageSize) return rows;
   }
-}
-
-export function groupReminders(items: Reminder[], today: string) {
-  const groups: Record<string, Reminder[]> = { Overdue: [], "Follow up today": [], "Site visit": [] };
-  for (const item of items) {
-    const past = indiaDate(new Date(item.due_at)) < today;
-    groups[past ? "Overdue" : item.action === "visit" ? "Site visit" : "Follow up today"].push(item);
-  }
-  return groups;
 }
 
 export async function listEvents(client: SupabaseClient) {
@@ -80,24 +63,5 @@ export async function listEvents(client: SupabaseClient) {
   );
   return data.sort((a, b) =>
     (a.functions[0]?.event_date ?? "Z").localeCompare(b.functions[0]?.event_date ?? "Z"),
-  );
-}
-
-export async function listReminders(client: SupabaseClient, staffId: string, today: string) {
-  const tomorrow = new Date(Date.parse(today + "T00:00:00+05:30") + 86400000);
-  return allPages<Reminder>((from, to) =>
-    client
-      .from("crm_follow_ups")
-      .select(
-        "id,event_id,due_at,action,note,recipient:crm_event_contacts(person:crm_people(full_name)),event:crm_events(functions:crm_functions(name,event_date))",
-      )
-      .eq("assignee_staff_id", staffId)
-      .is("completed_at", null)
-      .lt("due_at", tomorrow.toISOString())
-      .order("due_at")
-      .order("id")
-      .order("position", { referencedTable: "event.functions" })
-      .range(from, to)
-      .returns<Reminder[]>(),
   );
 }

@@ -1,6 +1,7 @@
 import { useRouter } from "next/router";
 import React, { useCallback, useEffect, useState } from "react";
 import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
+import { NextSteps } from "../../components/crm/follow-ups";
 import { SavedEventSummary } from "../../components/crm/intake/Review";
 import { useCrmSession } from "../../components/crm/session";
 import { useRead } from "../../components/crm/useRead";
@@ -77,6 +78,14 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
       window.removeEventListener("beforeunload", warn);
     };
   }, [dirty, pending, mayLeave, router]);
+  async function refreshSteps() {
+    const latest = await getEvent(client, record.id);
+    if (!latest) {
+      void recheck();
+      throw Error("Event unavailable");
+    }
+    setRecord((current) => (current.revision > latest.revision ? current : latest));
+  }
   async function save() {
     if (pending || draft === null) return;
     setPending(true);
@@ -132,7 +141,10 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
         />
       }
     >
-      <SavedEventSummary event={record} />
+      <SavedEventSummary
+        event={record}
+        nextSteps={draft === null ? <NextSteps event={record} onChanged={refreshSteps} /> : undefined}
+      />
       <ReviewSection
         title="Event notes"
         action={

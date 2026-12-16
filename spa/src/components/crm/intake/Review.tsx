@@ -112,7 +112,7 @@ export function EventReview({ value, onEdit }: { value: IntakeDraft; onEdit?: (s
   );
 }
 
-export function SavedEventSummary({ event }: { event: EventRecord }) {
+export function SavedEventSummary({ event, nextSteps }: { event: EventRecord; nextSteps?: React.ReactNode }) {
   const outstanding = event.follow_ups.filter((f) => !f.completed_at);
   const label = repLabels([
     { id: event.owner_staff_id, ...event.owner },
@@ -122,24 +122,25 @@ export function SavedEventSummary({ event }: { event: EventRecord }) {
     <>
       <ReviewSection title={event.contacts[0].person.full_name}>
         <ReviewRow label="Owner" value={label(event.owner_staff_id)} />
-        {outstanding.map((f) => {
-          const person = event.contacts.find((c) => c.id === f.recipient_contact_id)?.person;
-          const action = actionLabel(f.action);
-          return (
-            <ReviewRow
-              key={f.id}
-              label={action}
-              value={
-                <>
-                  {person?.full_name} · {label(f.assignee_staff_id)}
-                  <br />
-                  {moment.tz(f.due_at, "Asia/Kolkata").format("D MMM YYYY · h:mm a")} IST
-                  {f.note && <p>{f.note}</p>}
-                </>
-              }
-            />
-          );
-        })}
+        {!nextSteps &&
+          outstanding.map((f) => {
+            const person = event.contacts.find((c) => c.id === f.recipient_contact_id)?.person;
+            const action = actionLabel(f.action);
+            return (
+              <ReviewRow
+                key={f.id}
+                label={action}
+                value={
+                  <>
+                    {person?.full_name} · {label(f.assignee_staff_id)}
+                    <br />
+                    {moment.tz(f.due_at, "Asia/Kolkata").format("D MMM YYYY · h:mm a")} IST
+                    {f.note && <p>{f.note}</p>}
+                  </>
+                }
+              />
+            );
+          })}
       </ReviewSection>
       <Summary
         value={{
@@ -154,6 +155,7 @@ export function SavedEventSummary({ event }: { event: EventRecord }) {
           functions: event.functions.map((f) => ({ ...f, key: f.id })),
         }}
       />
+      {nextSteps}
     </>
   );
 }

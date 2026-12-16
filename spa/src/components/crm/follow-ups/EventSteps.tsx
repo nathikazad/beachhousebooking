@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { ReviewSection, TextAction } from "../ui";
-import { listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
+import { type EventRecord } from "../../../utils/lib/crm/reads";
 import { india } from "../../../utils/lib/crm/today";
-import { actionName, type Session, type Staff } from "./model";
+import { repLabels } from "../../../utils/lib/crm/labels";
+import { actionName, type Session } from "./model";
 import { Editor } from "./Editor";
 import s from "./work.module.css";
 
@@ -12,28 +13,35 @@ export function EventSteps(props: StepsProps & { session: Session }) {
 }
 function Steps({ event, session, onChanged }: StepsProps & { session: Session }) {
   const [editing, setEditing] = useState<{ workId?: string; revision: number }>();
-  const [team, setTeam] = useState<Staff[]>();
-  const [failed, setFailed] = useState(false);
-  const [retry, setRetry] = useState(0);
-  const { client, recheck } = session;
-  useEffect(() => {
-    let current = true;
-    listActiveStaff(client)
-      .then((rows) => {
-        if (current) {
-          setTeam(rows);
-          setFailed(false);
-        }
-      })
-      .catch((error) => {
-        if (!current) return;
-        if (["42501", "PGRST301", "PGRST303"].includes(error?.code)) recheck();
-        setFailed(true);
-      });
-    return () => {
-      current = false;
-    };
-  }, [client, retry, recheck, event.revision]);
+  const [refresh, setRefresh] = useState<"ready" | "loading" | "failed">("ready");
+  async function refreshSaved() {
+    setEditing(undefined);
+    setRefresh("loading");
+    try {
+      await onChanged();
+      setRefresh("ready");
+    } catch {
+      setRefresh("failed");
+    }
+  }
+  const outstanding = event.follow_ups.filter((f) => !f.completed_at);
+  const label = repLabels([
+    { id: event.owner_staff_id, ...event.owner },
+    ...outstanding.map((f) => ({ id: f.assignee_staff_id, ...f.assignee })),
+  ]);
+  if (refresh !== "ready")
+    return (
+      <ReviewSection title="Next steps">
+        {refresh === "loading" ? (
+          <p role="status">Saved. Refreshing next steps…</p>
+        ) : (
+          <>
+            <p role="alert">Saved, but couldn’t refresh the event.</p>
+            <TextAction onClick={refreshSaved}>Retry refresh</TextAction>
+          </>
+        )}
+      </ReviewSection>
+    );
   const open = ["new_inquiry", "quote_sent"].includes(event.stage);
   return (
     <ReviewSection
@@ -48,38 +56,30 @@ function Steps({ event, session, onChanged }: StepsProps & { session: Session })
         <p>No open follow-ups.</p>
       ) : (
         <>
-          {failed && (
-            <p role="alert">
-              Couldn’t load assignees. <TextAction onClick={() => setRetry((r) => r + 1)}>Retry</TextAction>
-            </p>
-          )}
-          {event.follow_ups
-            .filter((f) => !f.completed_at)
-            .map((work) => {
-              const contact = event.contacts.find((c) => c.id === work.recipient_contact_id);
-              const rep = team?.find((member) => member.id === work.assignee_staff_id);
-              return (
-                <button
-                  key={work.id}
-                  type="button"
-                  className={s.row}
-                  aria-haspopup="dialog"
-                  onClick={() => setEditing({ workId: work.id, revision: event.revision })}
-                >
-                  <span className={s.summary}>
-                    <strong>
-                      {actionName(work.action)} · {contact?.person.full_name}
-                    </strong>
-                    <span className={s.edit}>Edit</span>
-                    <small>
-                      {india(work.due_at).format("D MMM YYYY · h:mm a")} ·{" "}
-                      {rep?.display_name ?? (team ? "Check assignee" : "Loading assignee…")}
-                    </small>
-                    {work.note && <span>{work.note}</span>}
-                  </span>
-                </button>
-              );
-            })}
+          {outstanding.map((work) => {
+            const contact = event.contacts.find((c) => c.id === work.recipient_contact_id);
+
+            return (
+              <button
+                key={work.id}
+                type="button"
+                className={s.row}
+                aria-haspopup="dialog"
+                onClick={() => setEditing({ workId: work.id, revision: event.revision })}
+              >
+                <span className={s.summary}>
+                  <strong>{actionName(work.action)}</strong>
+                  <span className={s.edit}>Edit</span>
+                  <small>
+                    {contact?.person.full_name} · {label(work.assignee_staff_id)}
+                    <br />
+                    {india(work.due_at).format("D MMM YYYY · h:mm a")} IST
+                  </small>
+                  {work.note && <span>{work.note}</span>}
+                </span>
+              </button>
+            );
+          })}
         </>
       )}
       {editing && (
@@ -88,10 +88,7 @@ function Steps({ event, session, onChanged }: StepsProps & { session: Session })
           session={session}
           eventId={event.id}
           onDismiss={() => setEditing(undefined)}
-          onSaved={() => {
-            setEditing(undefined);
-            void onChanged();
-          }}
+          onSaved={refreshSaved}
         />
       )}
     </ReviewSection>

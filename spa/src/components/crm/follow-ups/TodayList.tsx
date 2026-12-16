@@ -1,11 +1,27 @@
 import React, { useEffect, useState } from "react";
 import { Avatar, Button } from "../ui";
-import { dayEnd, groupToday, india, listToday, type Reminder } from "../../../utils/lib/crm/today";
+import {
+  dayEnd,
+  groupToday,
+  sections as splitSections,
+  india,
+  listToday,
+  type Reminder,
+} from "../../../utils/lib/crm/today";
 import { Editor } from "./Editor";
 import { actionName, context, type Session } from "./model";
 import s from "./work.module.css";
 
-function useToday({ client, staff, recheck }: Session) {
+function promise(row: Reminder) {
+  const action = actionName(row.action);
+  if (!row.note) return action;
+  const note = row.note.toLowerCase();
+  return note === action.toLowerCase() || note.startsWith(action.toLowerCase() + " ")
+    ? row.note
+    : action + " · " + row.note;
+}
+
+function useToday({ client, staff, recheck, listVersion }: Session) {
   const [items, setItems] = useState<Reminder[]>();
   const [failed, setFailed] = useState(false);
   const [version, setVersion] = useState(0);
@@ -46,17 +62,17 @@ function useToday({ client, staff, recheck }: Session) {
       if (id === latest) timer = setTimeout(refresh, 15000);
     }
     void refresh();
-    window.addEventListener("focus", refresh);
+
     window.addEventListener("online", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       latest++;
       clearTimeout(timer);
-      window.removeEventListener("focus", refresh);
+
       window.removeEventListener("online", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [client, staff.id, recheck, version, end]);
+  }, [client, staff.id, recheck, version, listVersion, end]);
   return {
     now,
     groups,
@@ -76,11 +92,11 @@ export function TodayList({ session }: { session: Session }) {
 function Day({ session }: { session: Session }) {
   const { groups, now, loaded, failed, reload } = useToday(session);
   const [selected, setSelected] = useState<Reminder>();
-  const sections = [
-    { title: "Overdue", rows: groups.overdue, urgent: true },
-    { title: "Follow up today", rows: groups.today.filter((item) => item.action !== "visit"), urgent: false },
-    { title: "Site visit", rows: groups.today.filter((item) => item.action === "visit"), urgent: false },
-  ];
+  const sections = Object.entries(splitSections(groups)).map(([title, rows]) => ({
+    title,
+    rows,
+    urgent: title === "Overdue",
+  }));
   return (
     <>
       <p className={s.date}>{india(now).format("dddd, D MMMM")}</p>
@@ -135,10 +151,7 @@ function Day({ session }: { session: Session }) {
                         {due.format("h:mm a")}
                       </time>
                       <small>{context(row.event.functions)}</small>
-                      <span>
-                        {actionName(row.action)}
-                        {row.note && " · " + row.note}
-                      </span>
+                      <span>{promise(row)}</span>
                     </span>
                   </button>
                 );

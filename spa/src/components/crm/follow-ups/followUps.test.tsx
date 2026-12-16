@@ -22,9 +22,14 @@ const session: Session = {
     auth: { getSession: async () => ({ data: { session: { user: { id: "user" }, access_token: "test" } } }) },
   } as Session["client"],
   recheck: vi.fn(),
+  listVersion: 0,
 };
 const now = new Date();
+const created = { created_by: staff.id, created_at: now.toISOString() };
 const work = {
+  ...created,
+  completed_by: null,
+  closed_by_event: false,
   id: "call",
   event_id: "event",
   recipient_contact_id: "bride",
@@ -33,29 +38,62 @@ const work = {
   action: "call",
   note: "Confirm details",
   completed_at: null,
+  assignee: { display_name: "Demo Rep" },
 };
-const functions = [{ name: "Wedding", event_date: "2027-02-10" }];
-const event = {
+const functions = [
+  {
+    id: "f",
+    event_id: "event",
+    position: 1,
+    start_time: null,
+    end_time: null,
+    guest_count: null,
+    notes: null,
+    name: "Wedding",
+    event_date: "2027-02-10",
+  },
+];
+const event: EventRecord = {
+  ...created,
+  updated_by: staff.id,
+  updated_at: created.created_at,
+  received_on: "2026-12-17",
+  channel: "call",
+  referral_source: null,
+  form_number: null,
+  bride_name: null,
+  budget_paise: null,
+  notes: null,
+  request_id: "sample",
+  request_hash: "sample",
+  history: [],
   id: "event",
   revision: 2,
   stage: "new_inquiry",
+  owner_staff_id: staff.id,
+  owner: staff,
   functions,
   contacts: ["Bride", "Planner"].map((full_name, i) => ({
     id: full_name.toLowerCase(),
     is_primary: i === 0,
-    person: { full_name, phone_e164: "+919876543210" },
+    event_id: "event",
+    person_id: full_name,
+    relationship: full_name,
+    responsibilities: null,
+    person: { ...created, id: full_name, full_name, phone_e164: "+919876543210" },
   })),
   follow_ups: [
     work,
     {
       ...work,
       id: "quote",
+      assignee: { display_name: "Other rep" },
       action: "send_quote",
       recipient_contact_id: "planner",
       assignee_staff_id: "second",
     },
   ],
-} as EventRecord;
+};
 const row: Reminder = { ...work, recipient: event.contacts[0], event: { revision: 2, functions } };
 const post = vi.fn();
 const ok = () => new Response(JSON.stringify({ revision: 3 }));
@@ -217,7 +255,7 @@ it("clears a private draft on staff change and ignores the previous staff's late
       }),
     )
     .mockResolvedValue([]);
-  fireEvent.focus(window);
+  fireEvent(window, new Event("online"));
   view.rerender(
     <CrmRoot>
       <TodayList session={{ ...session, staff: { ...staff, id: "new" } }} />
@@ -236,5 +274,22 @@ it("asks for a replacement if the server reports this is the last step", async (
   fireEvent.click(screen.getByText("Mark complete"));
   const next = await screen.findByText("Complete and schedule");
   fireEvent.click(next);
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it("retries just the read after a saved edit when refresh fails", async () => {
+  const onChanged = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(undefined);
+  post.mockResolvedValue(ok());
+  render(
+    <CrmRoot>
+      <EventSteps session={session} event={event} onChanged={onChanged} />
+    </CrmRoot>,
+  );
+  fireEvent.click(screen.getByText("Add follow-up"));
+  const dialog = await screen.findByRole("dialog", { name: "Add follow-up" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Add follow-up" }));
+  fireEvent.click(await screen.findByText("Retry refresh"));
+  await screen.findByText("Add follow-up");
+  expect(onChanged).toHaveBeenCalledTimes(2);
   expect(post).toHaveBeenCalledTimes(1);
 });

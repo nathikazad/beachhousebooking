@@ -44,6 +44,7 @@ afterEach(() => {
 const record = {
   id: router.query.id,
   revision: 1,
+  stage: "new_inquiry",
   contacts: [
     { id: "contact", is_primary: true, person: { full_name: "Sample", phone_e164: "+919876543210" } },
   ],

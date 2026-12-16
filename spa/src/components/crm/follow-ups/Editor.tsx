@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { repLabels } from "../../../utils/lib/crm/labels";
 import Link from "next/link";
 import {
   BottomSheet,
@@ -125,6 +126,7 @@ function Form({
   const dates = [today.format("YYYY-MM-DD"), today.clone().add(1, "day").format("YYYY-MM-DD")];
   const [pick, setPick] = useState(!dates.includes(initial.date));
   const frozen = pending || !!retry || (!!problem && problem !== "invalid");
+  const repLabel = repLabels(team);
   const recipient = event.contacts.find((c) => c.id === draft.recipient_contact_id);
   const last = event.follow_ups.filter((f) => !f.completed_at).length === 1;
   const changed = JSON.stringify(draft) !== JSON.stringify(initial);
@@ -243,7 +245,7 @@ function Form({
           >
             {team.map((member) => (
               <option key={member.id} value={member.id}>
-                {member.display_name}
+                {repLabel(member.id)}
                 {member.id === session.staff.id ? " (you)" : ""}
               </option>
             ))}

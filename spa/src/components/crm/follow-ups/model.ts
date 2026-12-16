@@ -1,20 +1,18 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { useCrmSession } from "../session";
+import { actionLabels } from "../../../utils/lib/crm/labels";
+export { actionLabel as actionName } from "../../../utils/lib/crm/labels";
 import type { FollowUpChange, Replacement } from "../../../utils/lib/crm/contracts";
 import type { CrmRows } from "../../../utils/lib/crm/database.types";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { india } from "../../../utils/lib/crm/today";
 
 export type Staff = CrmRows["crm_staff"];
-export type Session = { client: SupabaseClient; staff: Staff; recheck: () => void };
+export type Session = Pick<ReturnType<typeof useCrmSession>, "client" | "staff" | "recheck" | "listVersion">;
 export type Work = CrmRows["crm_follow_ups"];
-export const actions = [
-  { value: "call", label: "Call" },
-  { value: "send_quote", label: "Send quote" },
-  { value: "visit", label: "Visit" },
-  { value: "other", label: "Other" },
-] as const;
-export const actionName = (action: string) =>
-  actions.find((option) => option.value === action)?.label ?? action;
+export const actions = (Object.keys(actionLabels) as (keyof typeof actionLabels)[]).map((value) => ({
+  value,
+  label: actionLabels[value],
+}));
 export const context = (functions: Pick<CrmRows["crm_functions"], "name" | "event_date">[]) =>
   functions
     .map((f) => f.name + " · " + (f.event_date ? india(f.event_date).format("D MMM YYYY") : "Date pending"))
