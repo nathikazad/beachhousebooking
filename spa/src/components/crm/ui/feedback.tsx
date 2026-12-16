@@ -121,6 +121,7 @@ export function Modal({
 export function BottomSheet({
   open,
   title,
+  headerAction,
   onDismiss,
   pending,
   footer,
@@ -128,6 +129,7 @@ export function BottomSheet({
 }: {
   open: boolean;
   title: string;
+  headerAction?: ReactNode;
   onDismiss: () => void;
   pending?: boolean;
   footer?: ReactNode;
@@ -155,7 +157,7 @@ export function BottomSheet({
       }}
     >
       <div>
-        <header>
+        <header data-action={headerAction ? "" : undefined}>
           <h2 ref={titleRef} tabIndex={-1} id={heading}>
             {title}
           </h2>
@@ -165,6 +167,7 @@ export function BottomSheet({
             disabled={pending}
             onClick={onDismiss}
           />
+          {headerAction}
         </header>
         {children}
         {footer}
