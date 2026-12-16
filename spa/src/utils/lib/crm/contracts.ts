@@ -136,7 +136,7 @@ const editTarget = {
   revision: number().integer().positive().max(2147483647).required(),
 };
 
-const changes = {
+const functionChanges = {
   add: object({ ...editTarget, action: mixed<"add">().oneOf(["add"]).required(), value: functionSchema })
     .noUnknown()
     .required(),
@@ -156,7 +156,7 @@ const changes = {
     .required(),
 };
 
-export type FunctionChange = InferType<(typeof changes)[keyof typeof changes]>;
+export type FunctionChange = InferType<(typeof functionChanges)[keyof typeof functionChanges]>;
 
 export function parseFunctionChange(input: unknown): FunctionChange {
   if (!input || typeof input !== "object" || !("action" in input)) throw new CrmInputError("action");
@@ -164,7 +164,7 @@ export function parseFunctionChange(input: unknown): FunctionChange {
   if (action !== "add" && action !== "edit" && action !== "delete" && action !== "restore") {
     throw new CrmInputError("action");
   }
-  const command = validate(changes[action], input);
+  const command = validate(functionChanges[action], input);
   // An omitted field in a replacement must not silently erase a saved answer.
   if (command.action === "edit") {
     for (const key of Object.keys(functionFields)) {
