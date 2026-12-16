@@ -1,3 +1,4 @@
+import { optionalChoices } from "./functionChoices";
 import { parsePhoneNumberFromString } from "libphonenumber-js/core";
 import metadata from "libphonenumber-js/metadata.max.json";
 import moment from "moment-timezone";
@@ -163,7 +164,7 @@ const functionFields = {
   guest_count: number().integer().min(0).max(2147483647).nullable(),
   notes: optional,
 };
-const functionSchema = object(functionFields).noUnknown().required();
+const functionSchema = object({ ...functionFields, choices: optionalChoices }).noUnknown().required();
 
 export type FunctionInput = InferType<typeof functionSchema>;
 
