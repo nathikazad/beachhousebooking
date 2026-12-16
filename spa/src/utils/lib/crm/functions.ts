@@ -96,5 +96,5 @@ export function scheduleLabel({ event_date, start_time, end_time }: FunctionDraf
         : end_time
           ? "Until " + clock(end_time)
           : "Time pending";
-  return date + " · " + time;
+  return date + " · " + time + (start_time || end_time ? " IST" : "");
 }

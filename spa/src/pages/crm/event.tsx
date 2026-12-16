@@ -1,8 +1,7 @@
 import { useRouter } from "next/router";
 import React, { useCallback, useEffect, useState } from "react";
 import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
-import { SavedFunctions } from "../../components/crm/functions";
-import { dismissFunctionDialog } from "../../components/crm/functions/FunctionEditor";
+import { SavedFunctions, dismissFunctionDialog } from "../../components/crm/functions";
 import { SavedEventSummary } from "../../components/crm/intake/Review";
 import { useCrmSession } from "../../components/crm/session";
 import { useRead } from "../../components/crm/useRead";
@@ -52,11 +51,13 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
   const router = useRouter();
   const { client, staff, recheck } = useCrmSession();
   const [record, setRecord] = useState(initial);
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ text: string; baseline: string | null } | null>(null);
+  const conflictMessage =
+    "This event changed. Compare the latest notes below with your draft before saving again.";
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
-  const dirty = draft !== null && draft !== (record.notes ?? "");
+  const dirty = draft !== null && draft.text !== (record.notes ?? "");
   const mayLeave = useCallback(
     () => !pending && (!dirty || window.confirm("Discard unsaved notes?")),
     [dirty, pending],
@@ -79,15 +80,26 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
     };
   }, [dirty, pending, mayLeave, router]);
   async function refresh() {
-    const latest = await getEvent(client, record.id);
+    const latest = await getEvent(client, record.id).catch((cause) => {
+      if (["42501", "PGRST301", "PGRST303"].includes(cause?.code)) void recheck();
+      throw cause;
+    });
     if (!latest) {
       await recheck();
       throw Error("Event unavailable");
     }
     setRecord((current) => (latest.revision >= current.revision ? latest : current));
+    return latest;
   }
   async function save() {
     if (pending || draft === null) return;
+    // A function refresh can advance the record while a notes draft is open.
+    // Only carry it forward silently if its original text still matches.
+    if (record.notes !== draft.baseline) {
+      setDraft({ ...draft, baseline: record.notes });
+      setError(conflictMessage);
+      return;
+    }
     setPending(true);
     setError("");
     try {
@@ -95,7 +107,7 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
         data: { session },
       } = await client.auth.getSession();
       if (!session || session.user.id !== staff.auth_user_id) return recheck();
-      const notes = draft.trim() || null;
+      const notes = draft.text.trim() || null;
       const response = await fetch("/api/crm/notes", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
@@ -107,21 +119,20 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
         return;
       }
       if (response.status === 409 && (await response.json()).kind === "stale") {
-        const latest = await getEvent(client, record.id);
-        if (!latest) throw Error();
-        setRecord(latest);
+        const latest = await refresh();
         if (latest.notes === notes) {
           // A successful commit can outlive the first HTTP response.
           setDraft(null);
           setSaved(true);
           return;
         }
-        setError("This event changed. Compare the latest notes below with your draft before saving again.");
+        setDraft({ ...draft, baseline: latest.notes });
+        setError(conflictMessage);
         return;
       }
       if (!response.ok) throw Error();
       const { revision } = await response.json();
-      setRecord({ ...record, notes, revision });
+      setRecord((current) => (revision >= current.revision ? { ...current, notes, revision } : current));
       setDraft(null);
       setSaved(true);
     } catch {
@@ -149,7 +160,9 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
             authUserId={staff.auth_user_id}
             client={client}
             recheck={recheck}
-            onChanged={refresh}
+            onChanged={async () => {
+              await refresh();
+            }}
           />
         }
       />
@@ -159,7 +172,7 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
           draft === null ? (
             <TextAction
               onClick={() => {
-                setDraft(record.notes ?? "");
+                setDraft({ text: record.notes ?? "", baseline: record.notes });
                 setSaved(false);
               }}
             >
@@ -172,9 +185,9 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
           <>
             <TextAreaField
               label="Your notes"
-              value={draft}
+              value={draft.text}
               disabled={pending}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => setDraft({ ...draft, text: e.target.value })}
             />
             {error && <p role="alert">{error}</p>}
           </>

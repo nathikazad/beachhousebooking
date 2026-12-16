@@ -11,6 +11,7 @@ import s from "./functions.module.css";
 
 type DraftProps = {
   origin: Exclude<Origin, "saved">;
+  editorHost?: React.RefObject<HTMLDivElement>;
   value: FunctionItem[];
   onChange: (next: FunctionItem[]) => void;
 };
@@ -29,7 +30,7 @@ type Change = {
   revision: number;
 };
 
-export function DraftFunctions({ value, onChange, origin }: DraftProps) {
+export function DraftFunctions({ value, onChange, origin, editorHost }: DraftProps) {
   function apply({ action, item, index }: Change) {
     const next = [...value];
     switch (action) {
@@ -49,23 +50,30 @@ export function DraftFunctions({ value, onChange, origin }: DraftProps) {
     onChange(next);
     return 0;
   }
-  return <Functions value={value} origin={origin} apply={apply} revision={0} />;
+  return <Functions value={value} origin={origin} editorHost={editorHost} apply={apply} revision={0} />;
 }
 
-async function submit({ client, authUserId, recheck }: SavedProps, command: FunctionChange) {
+async function submit(
+  { client, authUserId, recheck }: SavedProps,
+  command: FunctionChange,
+  signal: AbortSignal,
+) {
   const { data } = await client.auth.getSession();
+  signal.throwIfAborted();
   if (!data.session || data.session.user.id !== authUserId) {
     recheck();
     throw new Error("denied");
   }
   const res = await fetch("/api/crm/functions", {
     method: "POST",
+    signal,
     headers: {
       "Content-Type": "application/json",
       Authorization: "Bearer " + data.session.access_token,
     },
     body: JSON.stringify(command),
   });
+  signal.throwIfAborted();
   if (res.status === 401 || res.status === 403) {
     recheck();
     throw new Error("denied");
@@ -79,19 +87,21 @@ async function submit({ client, authUserId, recheck }: SavedProps, command: Func
 
 export function SavedFunctions(props: SavedProps) {
   const { event, onChanged } = props;
-  function apply({ action, item, revision }: Change) {
+  function apply({ action, item, revision }: Change, signal: AbortSignal) {
     const target = { eventId: event.id, revision };
     const functionId = item.key;
-    if (action === "delete" || action === "restore") return submit(props, { ...target, action, functionId });
+    if (action === "delete" || action === "restore")
+      return submit(props, { ...target, action, functionId }, signal);
     const value = functionInput(item);
     return submit(
       props,
       action === "add" ? { ...target, action, value } : { ...target, action, value, functionId },
+      signal,
     );
   }
   return (
     <Functions
-      key={event.id}
+      key={props.authUserId + ":" + event.id}
       value={event.functions.map(functionDraft)}
       origin="saved"
       revision={event.revision}
@@ -109,91 +119,137 @@ function deletionMessage(name: string) {
 type Editing = { host: HTMLElement; original?: FunctionItem; value: FunctionItem; revision: number };
 type Removal = { item: FunctionItem; index: number; revision: number; until: number };
 
+// Session lookup and the parent read may not support cancellation. Stop waiting
+// for them too, and never start a POST after its deadline or a session switch.
+async function bounded<T>(controller: AbortController, work: () => T | Promise<T>): Promise<T> {
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const aborted = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+    });
+    return await Promise.race([work(), aborted]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const recoveryMessages = {
+  stale: "This event changed. Check the latest details before saving again.",
+  undo: "This event changed. Couldn’t undo the removal. Reload to check the latest details.",
+  uncertain: "Couldn’t confirm the change. Reload to check the event before trying again.",
+  saved: "Saved. Reload the event to see the latest details.",
+};
+
 function Functions({
   value,
   origin,
   revision,
   apply,
   refresh,
+  editorHost,
 }: {
   value: FunctionItem[];
   origin: Origin;
   revision: number;
-  apply: (change: Change) => number | Promise<number>;
+  editorHost?: DraftProps["editorHost"];
+  apply: (change: Change, signal: AbortSignal) => number | Promise<number>;
   refresh?: SavedProps["onChanged"];
 }) {
   const [editing, setEditing] = useState<Editing>();
   const [undo, setUndo] = useState<Removal>();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
-  const [refreshFailed, setRefreshFailed] = useState(false);
-  const busy = useRef(false);
+  const [recovery, setRecovery] = useState<keyof typeof recoveryMessages>();
+  const busy = useRef<AbortController>();
   const list = useRef<HTMLDivElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => () => busy.current?.abort(), []);
+  function clearUndo() {
+    // Park focus while the list controls are disabled during a restore.
+    if (document.activeElement === undoButton.current) list.current?.focus({ preventScroll: true });
+    setUndo(undefined);
+  }
+
   useEffect(() => {
     if (!undo) return;
-    const timer = setTimeout(() => setUndo(undefined), Math.max(0, undo.until - Date.now()));
+    undoButton.current?.focus({ preventScroll: true });
+    const timer = setTimeout(clearUndo, Math.max(0, undo.until - Date.now()));
     return () => clearTimeout(timer);
   }, [undo]);
 
   useEffect(() => {
-    if (undo && !editing) list.current?.focus({ preventScroll: true });
-  }, [undo, editing]);
+    if (!pending && !undo && document.activeElement === list.current) {
+      list.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus();
+    }
+  }, [pending, undo]);
 
   function open(item?: FunctionItem) {
     setError(undefined);
-    // Intake owns the outer form. Keep the editor form beside it in the CRM root.
-    const host = list.current!.closest("form")?.parentElement ?? list.current!;
+    setRecovery(undefined);
+    const host = editorHost?.current ?? list.current!;
     setEditing({ host, original: item, value: item ? { ...item } : functionDraft(), revision });
   }
+
   async function reload() {
+    if (!refresh || busy.current) return;
+    const controller = new AbortController();
+    busy.current = controller;
+    setPending(true);
     try {
-      await refresh?.();
-      setRefreshFailed(false);
+      await bounded(controller, refresh);
+      setRecovery(undefined);
+      setEditing(undefined);
+      setError(undefined);
     } catch {
-      setRefreshFailed(true);
+      setError("Couldn’t reload the event. Check your connection and try again.");
+    } finally {
+      busy.current = undefined;
+      setPending(false);
     }
   }
+
   async function commit(change: Change) {
-    if (busy.current) return;
-    busy.current = true;
+    if (busy.current || (recovery && change.action !== "restore")) return;
+    const controller = new AbortController();
+    busy.current = controller;
     setPending(true);
     setError(undefined);
+    const { item, action, index } = change;
+    if (action === "restore") clearUndo();
     try {
-      const { item, action, index } = change;
       if (index < 0) throw new Error("stale");
-      const next = await apply(change);
+      const next = await bounded(controller, () => apply(change, controller.signal));
       if (!list.current) return;
       setUndo(undefined);
-      await reload();
+      setRecovery(undefined);
+      if (refresh) {
+        try {
+          await bounded(controller, refresh);
+        } catch {
+          setRecovery("saved");
+        }
+      }
       setEditing(undefined);
       if (action === "delete") {
         setUndo({ item, index, revision: next, until: Date.now() + 5000 });
       }
     } catch (cause) {
+      setUndo(undefined);
       if (cause instanceof Error && cause.message === "denied") {
         setError("You no longer have access. Check your staff sign-in.");
       } else if (cause instanceof Error && cause.message === "stale") {
-        setError(
-          change.action === "restore"
-            ? "This event changed. Couldn’t undo the removal. Check the latest details."
-            : "This event changed. Go back and reopen the function to check the latest details.",
-        );
-        setUndo(undefined);
-        try {
-          await refresh?.();
-        } catch {
-          setError("This event changed. Reload the event to check the latest details.");
-        }
+        setRecovery(action === "restore" ? "undo" : "stale");
       } else {
-        setError("Couldn’t confirm the change. Check your connection and reload the event.");
+        setRecovery("uncertain");
       }
     } finally {
-      busy.current = false;
+      busy.current = undefined;
       setPending(false);
     }
   }
+
   function finish(remove: boolean) {
-    if (!editing) return;
+    if (!editing || recovery || busy.current) return;
     const { original, value: working, revision } = editing;
     const item =
       remove && original
@@ -204,6 +260,15 @@ function Functions({
             notes: working.notes.trim(),
             guest_count: working.guest_count.trim(),
           };
+    if (origin === "saved" && original && !remove) {
+      const before = functionInput(original);
+      const after = functionInput(item);
+      const fields = Object.keys(before) as (keyof typeof before)[];
+      if (fields.every((key) => before[key] === after[key])) {
+        setEditing(undefined);
+        return;
+      }
+    }
     void commit({
       item,
       revision,
@@ -211,25 +276,34 @@ function Functions({
       index: original ? value.findIndex((row) => row.key === original.key) : value.length,
     });
   }
+  const latest =
+    recovery === "stale" && editing?.original && revision > editing.revision
+      ? value.find((item) => item.key === editing.original?.key)
+      : undefined;
+  const message = [
+    recovery && recoveryMessages[recovery],
+    editing && recovery && "Loading the latest details will discard your edits.",
+    error,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
     <div ref={list} tabIndex={-1}>
-      <FunctionList value={value} onEdit={open} onAdd={() => open()} pending={pending || refreshFailed} />
-      {refreshFailed && (
+      <FunctionList value={value} onEdit={open} onAdd={() => open()} pending={pending || !!recovery} />
+      {!editing && message && (
         <div role="alert" className={s.error}>
-          Saved. Reload the event to see the latest details.
-          <TextAction disabled={pending} onClick={reload}>
-            Reload event
-          </TextAction>
+          {message}
+          {recovery && (
+            <TextAction disabled={pending} onClick={reload}>
+              Reload event
+            </TextAction>
+          )}
         </div>
-      )}
-      {!editing && error && (
-        <p className={s.error} role="alert">
-          {error}
-        </p>
       )}
       {editing &&
         createPortal(
           <FunctionEditor
+            key={editing.revision}
             origin={origin}
             original={editing.original}
             value={editing.value}
@@ -238,10 +312,18 @@ function Functions({
             onBack={() => {
               setEditing(undefined);
               setError(undefined);
+              if (latest) setRecovery(undefined);
             }}
             onDelete={origin === "saved" && value.length === 1 ? undefined : () => finish(true)}
             pending={pending}
-            error={error}
+            error={message}
+            recovery={
+              latest
+                ? { label: "Reopen latest", onClick: () => open(latest) }
+                : recovery
+                  ? { label: "Reload event", onClick: reload }
+                  : undefined
+            }
           />,
           editing.host,
         )}
@@ -251,6 +333,7 @@ function Functions({
           undo
             ? {
                 label: "Undo",
+                ref: undoButton,
                 onClick: () => {
                   if (Date.now() < undo.until) void commit({ ...undo, action: "restore" });
                 },

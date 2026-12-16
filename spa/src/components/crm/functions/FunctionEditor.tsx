@@ -27,6 +27,7 @@ type Props = {
   onDelete?: () => void;
   pending: boolean;
   error?: string;
+  recovery?: { label: string; onClick: () => void };
   children?: ReactNode;
 };
 
@@ -93,9 +94,15 @@ export function FunctionEditor({
   onDelete,
   pending,
   error,
+  recovery,
   children,
 }: Props) {
-  const [confirming, setConfirming] = useState(false);
+  const [deleteRequested, setDeleteRequested] = useState(false);
+  const canDelete = !!original && !!onDelete && !recovery;
+  const confirming = deleteRequested && canDelete;
+  useEffect(() => {
+    if (!canDelete) setDeleteRequested(false);
+  }, [canDelete]);
   const [invalid, setInvalid] = useState<string>();
   const visible = React.useContext(ModalVisibility);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -115,7 +122,7 @@ export function FunctionEditor({
     // A staff recheck detaches the private tree and closes native dialogs.
     // Keep the draft but require a fresh delete confirmation on return.
     if (!visible) {
-      setConfirming(false);
+      setDeleteRequested(false);
       return;
     }
     const el = dialog.current;
@@ -166,7 +173,7 @@ export function FunctionEditor({
             actions={
               original &&
               onDelete && (
-                <TextAction danger disabled={pending} onClick={() => setConfirming(true)}>
+                <TextAction danger disabled={pending || !!recovery} onClick={() => setDeleteRequested(true)}>
                   <FiTrash2 aria-hidden /> Delete
                 </TextAction>
               )
@@ -174,7 +181,12 @@ export function FunctionEditor({
           />
         }
         bottom={
-          <Button pending={pending && !confirming} disabled={confirming} form={formId} type="submit">
+          <Button
+            pending={pending && !confirming}
+            disabled={confirming || !!recovery}
+            form={formId}
+            type="submit"
+          >
             {saveLabel}
           </Button>
         }
@@ -185,7 +197,7 @@ export function FunctionEditor({
           onSubmit={(e) => {
             e.preventDefault();
             e.stopPropagation();
-            if (pending || confirming) return;
+            if (pending || confirming || recovery) return;
             try {
               functionInput(value);
             } catch (cause) {
@@ -225,13 +237,13 @@ export function FunctionEditor({
                 error={invalid === "event_date" ? "Check the date." : undefined}
               />
               <TextField
-                label="Start time"
+                label="Start time (IST)"
                 type="time"
                 {...field("start_time")}
                 error={invalid === "start_time" ? "Check the time." : undefined}
               />
               <TextField
-                label="End time"
+                label="End time (IST)"
                 type="time"
                 {...field("end_time")}
                 error={invalid === "end_time" ? "Check the time." : undefined}
@@ -243,15 +255,20 @@ export function FunctionEditor({
         </form>
         {original && !onDelete && <p className={s.context}>Keep at least one function on this event.</p>}
         {error && !confirming && (
-          <p role="alert" className={s.error}>
+          <div role="alert" className={s.error}>
             {error}
-          </p>
+            {recovery && (
+              <TextAction disabled={pending} onClick={recovery.onClick}>
+                {recovery.label}
+              </TextAction>
+            )}
+          </div>
         )}
       </MobileLayout>
       {confirming && original && onDelete && (
         <DeleteFunctionSheet
           item={original}
-          onDismiss={() => setConfirming(false)}
+          onDismiss={() => setDeleteRequested(false)}
           onDelete={onDelete}
           pending={pending}
           error={error}

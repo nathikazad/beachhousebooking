@@ -7,7 +7,7 @@ import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { ReviewRow, ReviewSection, TextAction } from "../ui";
 import { channelLabels, actionLabel, repLabels } from "../../../utils/lib/crm/labels";
 
-export type Section = "contact" | "function" | "budget";
+export type Section = "contact" | "budget";
 const day = (date: string) => moment.utc(date).format("D MMM YYYY");
 
 function amount(paise: number | null) {
@@ -70,8 +70,10 @@ export function EventReview({
   value,
   onEdit,
   onFunctionsChange,
+  editorHost,
 }: {
   value: IntakeDraft;
+  editorHost?: React.RefObject<HTMLDivElement>;
   onFunctionsChange?: (items: IntakeDraft["functions"]) => void;
   onEdit?: (section: Section) => void;
 }) {
@@ -81,7 +83,12 @@ export function EventReview({
         onEdit={onEdit}
         functions={
           onFunctionsChange ? (
-            <DraftFunctions origin="review" value={value.functions} onChange={onFunctionsChange} />
+            <DraftFunctions
+              editorHost={editorHost}
+              origin="review"
+              value={value.functions}
+              onChange={onFunctionsChange}
+            />
           ) : (
             <FunctionList value={value.functions} />
           )

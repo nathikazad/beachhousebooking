@@ -139,7 +139,7 @@ export async function integration(db: Client) {
   await assert.rejects(editNotes(outsider.token, id, 1, "Denied"), { code: "42501" });
   const record = await getEvent(b.client, id);
   assert(record);
-  assert.equal(record.owner.display_name,a.staff.display_name);
+  assert.equal(record.owner.display_name, a.staff.display_name);
   assert.equal(record.contacts.length, 2);
   assert(record.contacts[0].is_primary);
   assert.equal(record.functions[0].start_time, "18:30:00");
@@ -211,7 +211,10 @@ export async function integration(db: Client) {
   assert.equal(shared?.contacts[0].relationship, "Planner");
   assert.equal((await findPeopleByPhone(b.client, "9876543210")).length, 2);
 
-  const other = await createEvent(b.token, { ...reuse(record.contacts[0].person_id), owner_staff_id: b.staff.id });
+  const other = await createEvent(b.token, {
+    ...reuse(record.contacts[0].person_id),
+    owner_staff_id: b.staff.id,
+  });
   assert.equal(await editNotes(a.token, other.event_id, 1, "Confirmed"), 2);
   const reopened = await getEvent(b.client, other.event_id);
   assert.equal(reopened?.owner_staff_id, b.staff.id);
@@ -264,9 +267,20 @@ export async function integration(db: Client) {
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
     await db.query(
-      "insert into crm_staff(auth_user_id,display_name,active) select id,'Temporary',true from auth.users where id not in (select auth_user_id from crm_staff) returning id",
+      "insert into crm_staff(auth_user_id,display_name,active) select id,'Temporary',true from auth.users where id not in (select auth_user_id from crm_staff) returning id, auth_user_id",
     )
   ).rows[0];
+  // Deactivate the actor after the lookup, before the shared row lock.
+  const [, membershipError] = await race(
+    staff.auth_user_id,
+    "update crm_staff set active=false where id=$1 returning active as result",
+    [staff.id],
+    [],
+    "select crm_private.require_active(public.crm_current_staff_id()) as result",
+  );
+  assert.equal(membershipError, "CR004");
+  await db.query("update crm_staff set active=true where id=$1", [staff.id]);
+  console.log("Concurrent actor revocation rejected at the membership lock");
   const assign = parseEvent({
     ...input,
     request_id: randomUUID(),

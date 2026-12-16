@@ -22,7 +22,7 @@ const day = new Intl.DateTimeFormat("sv-SE", {
 export const indiaDate = (date: Date) => day.format(date);
 
 type Person = { person: { full_name: string } };
-type FunctionSummary = { name: string; event_date: string | null };
+type FunctionSummary = { name: string; event_date: string | null; start_time?: string | null };
 export type Summary = {
   id: string;
   stage: string;
@@ -69,7 +69,7 @@ export async function listEvents(client: SupabaseClient) {
     client
       .from("crm_events")
       .select(
-        "id,stage,owner:crm_staff!owner_staff_id(display_name),contacts:crm_event_contacts(person:crm_people(full_name)),functions:crm_functions(name,event_date)",
+        "id,stage,owner:crm_staff!owner_staff_id(display_name),contacts:crm_event_contacts(person:crm_people(full_name)),functions:crm_functions(name,event_date,start_time)",
       )
       .eq("contacts.is_primary", true)
       .order("event_date", { referencedTable: "functions", nullsFirst: false })
@@ -89,7 +89,7 @@ export async function listReminders(client: SupabaseClient, staffId: string, tod
     client
       .from("crm_follow_ups")
       .select(
-        "id,event_id,due_at,action,note,recipient:crm_event_contacts(person:crm_people(full_name)),event:crm_events(functions:crm_functions(name,event_date))",
+        "id,event_id,due_at,action,note,recipient:crm_event_contacts(person:crm_people(full_name)),event:crm_events(functions:crm_functions(name,event_date,start_time))",
       )
       .eq("assignee_staff_id", staffId)
       .is("completed_at", null)

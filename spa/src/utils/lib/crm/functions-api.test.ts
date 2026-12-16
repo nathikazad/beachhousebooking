@@ -41,6 +41,8 @@ it("returns the committed revision to the caller", async () => {
 it.each([
   ["42501", 403, "denied"],
   ["invalid_input", 400, "invalid"],
+  ["23514", 400, "invalid"],
+  ["22023", 400, "invalid"],
   ["CR003", 409, "stale"],
   ["auth_unavailable", 503, "retry"],
   ["unknown", 500, "unexpected"],

@@ -362,3 +362,16 @@ it("keeps the whole wedding across intake, review, browser Back and submission",
     ]),
   );
 });
+
+it("requires a replacement or Undo when the only draft function is removed in review", async () => {
+  const { click } = start();
+  await toReview(click);
+  await click("Edit Wedding, function 1");
+  await click("Delete");
+  await click("Delete");
+  expect(button("Continue").hasAttribute("disabled")).toBe(true);
+  expect(screen.getByText("What’s planned?")).toBeTruthy();
+  expect(button("Add function")).toBeTruthy();
+  await click("Undo");
+  expect(button("Continue").hasAttribute("disabled")).toBe(false);
+});

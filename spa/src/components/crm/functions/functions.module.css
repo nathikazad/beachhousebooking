@@ -108,6 +108,8 @@
   margin-top: var(--crm-md);
 }
 .error {
+  display: grid;
+  justify-items: start;
   color: var(--crm-danger);
   font-size: 14px;
 }

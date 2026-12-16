@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import React, { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { parseFunctionChange } from "../../../utils/lib/crm/contracts";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import {
   functionDraft,
@@ -29,15 +31,18 @@ const haldi = { ...functionDraft(), name: "Haldi", guest_count: "0", event_date:
 const initial = [wedding, sangeet, haldi];
 function Draft({
   items = initial,
+  editorHost,
   onChange = vi.fn(),
 }: {
   items?: FunctionItem[];
+  editorHost?: React.RefObject<HTMLDivElement>;
   onChange?: (items: FunctionItem[]) => void;
 }) {
   const [value, set] = useState<FunctionItem[]>(items);
   return (
     <DraftFunctions
       origin="review"
+      editorHost={editorHost}
       value={value}
       onChange={(next) => {
         onChange(next);
@@ -90,7 +95,7 @@ it("shows schedule and zeroes, edits one stable key and returns to the reordered
   const changed = vi.fn();
   render(<Draft onChange={changed} />);
   expect(cards()[0]).toContain("0 guests");
-  expect(cards()[1]).toContain("6 pm – 10 pm");
+  expect(cards()[1]).toContain("6 pm – 10 pm IST");
   expect(cards()[1]).toContain(sangeet.notes);
   edit();
   change("Guests", "110");
@@ -189,7 +194,9 @@ it("locks a double tap to the opened revision, retains input on conflicts and cl
   const { rerender } = render(view(event));
   edit();
   change("Guests", "110");
-  rerender(view({ ...event, revision: 7 }));
+  rerender(
+    view({ ...event, revision: 7, functions: event.functions.map((row) => ({ ...row, guest_count: 145 })) }),
+  );
   await act(async () => {
     click("Save changes");
     click("Save changes");
@@ -203,6 +210,21 @@ it("locks a double tap to the opened revision, retains input on conflicts and cl
   });
   expect(screen.getByRole("alert").textContent).toContain("event changed");
   expect((screen.getByLabelText("Guests") as HTMLInputElement).value).toBe("110");
+  expect(screen.getByRole("button", { name: "Save changes" }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: "Delete" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.submit(screen.getByLabelText("Guests").closest("form")!);
+  expect(fetch).toHaveBeenCalledOnce();
+  click("Reopen latest");
+  expect(screen.getByDisplayValue("145")).toBeTruthy();
+  change("Guests", "150");
+  await act(async () => {
+    click("Save changes");
+  });
+  expect(parseFunctionChange(JSON.parse(fetch.mock.calls[1][1].body))).toMatchObject({
+    revision: 7,
+    functionId: sangeet.key,
+    value: { guest_count: 150 },
+  });
   rerender(view({ ...event, id: crypto.randomUUID(), functions: [event.functions[1]] }));
   expect(screen.queryByRole("dialog")).toBeNull();
   edit();
@@ -225,10 +247,10 @@ it("refreshes after confirmed delete and sends only the selected ID and returned
   await act(async () => {
     confirm();
   });
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Undo" }));
   rerender(view({ ...event, revision: 7, functions: event.functions.filter((f) => f.id !== sangeet.key) }));
-  await act(async () => {
-    click("Undo");
-  });
+  await userEvent.setup().keyboard("{Enter}");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /Edit Haldi/ }));
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
     action: "restore",
     revision: 7,
@@ -240,10 +262,11 @@ it("refreshes after confirmed delete and sends only the selected ID and returned
 
 it("keeps the editor form independent from the intake form", async () => {
   const advance = vi.fn((e) => e.preventDefault());
+  const editorHost = React.createRef<HTMLDivElement>();
   render(
-    <div>
+    <div ref={editorHost}>
       <form onSubmit={advance}>
-        <Draft />
+        <Draft editorHost={editorHost} />
       </form>
     </div>,
   );
@@ -313,9 +336,255 @@ it("never forwards an edit under a replacement session", async () => {
     />,
   );
   edit();
+  change("Guests", "90");
   await act(async () => {
     click("Save changes");
   });
   expect(fetch).not.toHaveBeenCalled();
   expect(recheck).toHaveBeenCalledOnce();
 });
+
+function saved(record = event, refresh: () => void | Promise<void> = vi.fn()) {
+  return (
+    <SavedFunctions authUserId="demo" event={record} client={client} recheck={vi.fn()} onChanged={refresh} />
+  );
+}
+
+const success = (revision: number) => ({ ok: true, json: async () => ({ revision }) });
+const submitEdit = () =>
+  act(async () => {
+    click("Save changes");
+  });
+async function deleteSangeet() {
+  edit();
+  click("Delete");
+  await act(async () => {
+    confirm();
+  });
+}
+
+it("closes a normalized no-op without posting or refreshing", async () => {
+  const refresh = vi.fn();
+  vi.stubGlobal("fetch", vi.fn());
+  render(saved(event, refresh));
+  edit();
+  change("Function", "  Sangeet ");
+  change("Guests", " 0100 ");
+  change("Schedule notes · Optional", "  " + sangeet.notes + " ");
+  await submitEdit();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+it("posts complete replacements including clears, and adds without a client-generated ID", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(success(7)).mockResolvedValueOnce(success(8));
+  vi.stubGlobal("fetch", fetch);
+  const { rerender } = render(saved());
+  edit();
+  for (const field of ["Guests", "Date", "Start time (IST)", "End time (IST)", "Schedule notes · Optional"]) {
+    change(field, "");
+  }
+  await submitEdit();
+  const cleared = { guest_count: null, event_date: null, start_time: null, end_time: null, notes: null };
+  expect(parseFunctionChange(JSON.parse(fetch.mock.calls[0][1].body))).toEqual({
+    action: "edit",
+    revision: 6,
+    eventId: event.id,
+    functionId: sangeet.key,
+    value: { name: "Sangeet", ...cleared },
+  });
+  rerender(saved({ ...event, revision: 7 }));
+  click("Add function");
+  change("Function", "  Dinner ");
+  change("Guests", "0");
+  await act(async () => {
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add function" }));
+  });
+  expect(parseFunctionChange(JSON.parse(fetch.mock.calls[1][1].body))).toEqual({
+    action: "add",
+    revision: 7,
+    eventId: event.id,
+    value: { ...cleared, name: "Dinner", guest_count: 0 },
+  });
+});
+
+it("ends confirmation when another staff member removes the other function", () => {
+  const { rerender } = render(saved({ ...event, functions: event.functions.slice(0, 2) }));
+  edit();
+  change("Guests", "99");
+  click("Delete");
+  rerender(saved({ ...event, revision: 7, functions: [event.functions[1]] }));
+  expect(screen.queryByRole("dialog", { name: "Delete Sangeet?" })).toBeNull();
+  expect(screen.getByDisplayValue("99")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Save changes" }).hasAttribute("disabled")).toBe(false);
+  rerender(saved({ ...event, revision: 8 }));
+  expect(screen.queryByRole("dialog", { name: "Delete Sangeet?" })).toBeNull();
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("requires a read after a delete conflict and keeps the draft if that read fails", async () => {
+  const refresh = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValue(undefined);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status: 409 }));
+  render(saved(event, refresh));
+  edit();
+  change("Guests", "99");
+  click("Delete");
+  await act(async () => {
+    confirm();
+  });
+  expect(screen.queryByText("Cancel")).toBeNull();
+  expect(screen.getByRole("alert").textContent).toContain("event changed");
+  await act(async () => {
+    click("Reload event");
+  });
+  expect(screen.getByDisplayValue("99")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("Couldn’t reload");
+  await act(async () => {
+    click("Reload event");
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(refresh).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("bounds a stalled POST, retains the draft and requires a read before another write", async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn().mockReturnValue(new Promise(() => {}));
+  vi.stubGlobal("fetch", fetch);
+  const refresh = vi.fn();
+  render(saved(event, refresh));
+  edit();
+  change("Guests", "99");
+  await submitEdit();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(20_000);
+  });
+  expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+  expect(screen.getByRole("alert").textContent).toContain("Couldn’t confirm");
+  expect(screen.getByDisplayValue("99")).toBeTruthy();
+  click("Back");
+  expect(screen.getByRole("button", { name: "Add function" }).hasAttribute("disabled")).toBe(true);
+  await act(async () => {
+    click("Reload event");
+  });
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("bounds a stalled refresh separately from the write and retries only the read", async () => {
+  vi.useFakeTimers();
+  const refresh = vi
+    .fn()
+    .mockReturnValueOnce(new Promise(() => {}))
+    .mockResolvedValue(undefined);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(success(7)), 15_000))),
+  );
+  render(saved(event, refresh));
+  edit();
+  change("Guests", "99");
+  await submitEdit();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(34_999);
+  });
+  expect(screen.getByRole("button", { name: "Save changes" }).getAttribute("aria-busy")).toBe("true");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("alert").textContent).toContain("Saved. Reload");
+  await act(async () => {
+    click("Reload event");
+  });
+  expect(refresh).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it.each([false, true])("expires saved Undo at five seconds and respects moved focus (%s)", async (move) => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(success(7)));
+  render(saved());
+  await deleteSangeet();
+  const undo = screen.getByRole("button", { name: "Undo" });
+  expect(document.activeElement).toBe(undo);
+  const add = screen.getByRole("button", { name: "Add function" });
+  if (move) add.focus();
+  act(() => vi.advanceTimersByTime(4999));
+  expect(undo.isConnected).toBe(true);
+  act(() => vi.advanceTimersByTime(1));
+  expect(undo.isConnected).toBe(false);
+  expect(document.activeElement).toBe(move ? add : screen.getByRole("button", { name: /Edit Haldi/ }));
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("does not claim a restore after a stale Undo or retry the old revision", async () => {
+  const refresh = vi.fn();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(success(7)).mockResolvedValueOnce({ status: 409 }));
+  const { rerender } = render(saved(event, refresh));
+  await deleteSangeet();
+  rerender(
+    saved(
+      { ...event, revision: 7, functions: event.functions.filter((row) => row.id !== sangeet.key) },
+      refresh,
+    ),
+  );
+  await act(async () => {
+    click("Undo");
+  });
+  expect(screen.getByRole("alert").textContent).toContain("Couldn’t undo");
+  expect(screen.queryByText("Undo")).toBeNull();
+  expect(screen.queryByText("Sangeet")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Reload event" }));
+  await act(async () => {
+    click("Reload event");
+  });
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it.each(["timeout", "staff change"])(
+  "never posts after a late session lookup following %s",
+  async (reason) => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn());
+    let resume!: () => void;
+    const delayed = {
+      auth: {
+        getSession: async () => {
+          await new Promise<void>((resolve) => {
+            resume = resolve;
+          });
+          return client.auth.getSession();
+        },
+      },
+    } as unknown as SupabaseClient;
+    const view = (user: string) => (
+      <SavedFunctions
+        authUserId={user}
+        event={event}
+        client={delayed}
+        recheck={vi.fn()}
+        onChanged={vi.fn()}
+      />
+    );
+    const { rerender } = render(view("demo"));
+    edit();
+    change("Guests", "99");
+    await submitEdit();
+    if (reason === "timeout") {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(screen.getByRole("alert").textContent).toContain("Couldn’t confirm");
+    } else {
+      rerender(view("other"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
+    await act(async () => {
+      resume();
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  },
+);

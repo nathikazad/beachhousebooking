@@ -21,8 +21,7 @@ import {
   TextAreaField,
 } from "../ui";
 import { ContactEditor } from "./ContactEditor";
-import { DraftFunctions } from "../functions";
-import { dismissFunctionDialog } from "../functions/FunctionEditor";
+import { DraftFunctions, dismissFunctionDialog } from "../functions";
 import { FollowUpForm, type Staff } from "./FollowUpForm";
 import { EventReview, type Section } from "./Review";
 import { submitEvent } from "./save";
@@ -320,7 +319,12 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         <fieldset disabled={locked} className={s.stack}>
           {step === "contact" && <ContactEditor value={draft} onChange={setDraft} />}
           {step === "function" && (
-            <DraftFunctions origin="intake" value={draft.functions} onChange={updateFunctions} />
+            <DraftFunctions
+              editorHost={layout}
+              origin="intake"
+              value={draft.functions}
+              onChange={updateFunctions}
+            />
           )}
           {step === "budget" && (
             <>
@@ -342,7 +346,12 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
             </>
           )}
           {step === "review" && (
-            <EventReview value={draft} onEdit={edit} onFunctionsChange={updateFunctions} />
+            <EventReview
+              editorHost={layout}
+              value={draft}
+              onEdit={edit}
+              onFunctionsChange={updateFunctions}
+            />
           )}
           {step === "follow" && (
             <>

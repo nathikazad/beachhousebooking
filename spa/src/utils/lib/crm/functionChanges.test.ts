@@ -40,6 +40,11 @@ it.each([
   { ...target, action: "delete", functionId: "" },
   { ...target, action: "toString" },
   null,
-])("rejects malformed changes", (input) =>
-  expect(() => parseFunctionChange(input)).toThrow("invalid_input"),
-);
+])("rejects malformed changes", (input) => expect(() => parseFunctionChange(input)).toThrow("invalid_input"));
+
+it.each(Object.keys(value))("rejects an edit missing only %s", (field) => {
+  const incomplete = Object.fromEntries(Object.entries(value).filter(([name]) => name !== field));
+  expect(() => parseFunctionChange({ ...target, action: "edit", value: incomplete })).toThrow(
+    "invalid_input",
+  );
+});

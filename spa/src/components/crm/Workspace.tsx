@@ -1,3 +1,4 @@
+import { functionSummary } from "../../utils/lib/crm/functions";
 import React, { ReactNode, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import Link from "next/link";
@@ -20,7 +21,7 @@ import {
   staffLabel,
   groupReminders,
 } from "../../utils/lib/crm/workspace";
-import {actionLabel} from "../../utils/lib/crm/labels";
+import { actionLabel } from "../../utils/lib/crm/labels";
 import { useCrmSession } from "./session";
 import { SaveConfirmation } from "./intake/SaveConfirmation";
 import { useRead } from "./useRead";
@@ -157,7 +158,7 @@ function Today() {
                     <Avatar initials={initials(name)} />
                     <span>
                       <strong>{name}</strong>
-                      <small>{item.event.functions.map((f) => f.name).join(", ")}</small>
+                      <small>{functionSummary(item.event.functions).names.join(", ")}</small>
                       {item.note || actionLabel(item.action)}
                     </span>
                     <small data-urgent={title === "Overdue"}>
@@ -207,7 +208,7 @@ function Events() {
               </span>
               <span>
                 <strong>{event.contacts[0]?.person.full_name}</strong>
-                <small>{event.functions.map((f) => f.name).join(", ")}</small>
+                <small>{functionSummary(event.functions).names.join(", ")}</small>
                 <small>
                   {event.stage.replace("_", " ")} · {staffLabel(event.owner.display_name)}
                 </small>

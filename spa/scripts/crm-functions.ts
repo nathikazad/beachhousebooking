@@ -58,6 +58,24 @@ export async function testFunctions(
   const restored = await getEvent(a.client, shared.id);
   assert(restored);
   assert.deepEqual(restored.functions, edited.functions);
+  for (const key of [
+    "stage",
+    "owner_staff_id",
+    "received_on",
+    "channel",
+    "referral_source",
+    "form_number",
+    "bride_name",
+    "budget_paise",
+    "notes",
+    "created_by",
+    "request_id",
+  ] as const) {
+    assert.equal(restored[key], shared[key]);
+  }
+  restored.history.slice(1).forEach((entry, index) => {
+    assert.deepEqual(entry.details, { revision: index + 2, function_id: functionId, name: value.name });
+  });
   assert.deepEqual(restored.contacts, shared.contacts);
   assert.deepEqual(restored.follow_ups, shared.follow_ups);
   assert.deepEqual(
@@ -83,8 +101,32 @@ export async function testFunctions(
   );
   const last = await getEvent(b.client, shared.id);
   assert.deepEqual(last?.functions, [shared.functions[1]]);
-  assert.equal(last?.revision, 7);
-  console.log(
-    "Function access, cross-event rejection, edits, restore, audit and concurrent removals passed",
-  );
+  assert(last && last.revision === 7);
+  const remaining = last.functions[0];
+  const cleared = {
+    name: remaining.name,
+    guest_count: 0,
+    event_date: null,
+    start_time: null,
+    end_time: null,
+    notes: null,
+  };
+  await changeFunction(a.token, {
+    ...edit,
+    functionId: remaining.id,
+    revision: 7,
+    value: { ...value, name: remaining.name },
+  });
+  await changeFunction(a.token, { ...edit, functionId: remaining.id, revision: 8, value: cleared });
+  const zero = await getEvent(b.client, shared.id);
+  assert.deepEqual(zero?.functions, [{ ...remaining, ...cleared }]);
+  await changeFunction(a.token, {
+    ...edit,
+    functionId: remaining.id,
+    revision: 9,
+    value: { ...cleared, guest_count: null },
+  });
+  const unknown = await getEvent(b.client, shared.id);
+  assert.equal(unknown?.functions[0].guest_count, null);
+  console.log("Function access, cross-event rejection, edits, restore, audit and concurrent removals passed");
 }

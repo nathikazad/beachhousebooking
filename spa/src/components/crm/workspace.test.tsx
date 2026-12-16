@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import EventPage from "../../pages/crm/event";
 import { confirmSave } from "./intake/SaveConfirmation";
@@ -38,6 +38,7 @@ vi.mock("../../utils/lib/crm/workspace", async (original) => ({
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.resetAllMocks();
   session.listVersion = 0;
 });
@@ -138,7 +139,8 @@ it("reads the saved owner and assigned reminder with its recipient and India dat
   await screen.findByText("Tejas");
   expect(screen.getByText(/Sample · Demo One/).textContent).toContain("18 Dec 2026 · 12:05 am IST");
   expect(screen.getByText("+919876543210")).toBeTruthy();
-  for (const label of [/Date pending · From 6 pm/, "0 guests", "₹0"]) expect(screen.getByText(label)).toBeTruthy();
+  for (const label of [/Date pending · From 6 pm IST/, "0 guests", "₹0"])
+    expect(screen.getByText(label)).toBeTruthy();
 });
 
 it("offers the exact saved event once and only to the saving rep", async () => {
@@ -155,4 +157,79 @@ it("offers the exact saved event once and only to the saving rep", async () => {
   await screen.findByText("No events yet");
   expect(screen.queryByText("Event saved")).toBeNull();
   expect(listEvents).toHaveBeenCalledTimes(2);
+});
+
+async function editReception() {
+  await userEvent.click(await screen.findByLabelText("Edit Reception, function 1"));
+  const guests = screen.getByLabelText("Guests");
+  await userEvent.clear(guests);
+  await userEvent.type(guests, "120");
+  await userEvent.click(screen.getByText("Save changes"));
+}
+
+it("keeps a notes draft tied to the notes seen before a function conflict and handles browser Back", async () => {
+  stubDialog();
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  const fetch = await edit("Other rep");
+  await editReception();
+  await screen.findByText(/This event changed/);
+  act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+  });
+  expect(forward).toHaveBeenCalledOnce();
+  expect(router.replace).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  if (screen.queryByText("Reload event")) await userEvent.click(screen.getByText("Reload event"));
+  await screen.findByText("Other rep");
+  expect(screen.getByDisplayValue("My draft")).toBeTruthy();
+  await userEvent.click(screen.getByText("Save notes"));
+  expect(screen.getByText(/Compare the latest notes/)).toBeTruthy();
+  expect(fetch).toHaveBeenCalledOnce();
+  await userEvent.click(screen.getByText("Save notes"));
+  await screen.findByText("Notes saved");
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ id: record.id, revision: 2, notes: "My draft" });
+});
+
+it("shows a saved function change and carries an unrelated notes draft to its new revision", async () => {
+  stubDialog();
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(record)
+    .mockResolvedValueOnce({
+      ...record,
+      revision: 2,
+      functions: [{ ...record.functions[0], guest_count: 120 }],
+    });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ revision: 2 }))
+    .mockResolvedValueOnce(Response.json({ revision: 3 }));
+  vi.stubGlobal("fetch", fetch);
+  render(<EventPage />);
+  await userEvent.click(await screen.findByText("Edit notes"));
+  await userEvent.type(screen.getByRole("textbox"), "My draft");
+  await editReception();
+  await screen.findByText("120 guests");
+  expect(screen.getByDisplayValue("My draft")).toBeTruthy();
+  await userEvent.click(screen.getByText("Save notes"));
+  await screen.findByText("Notes saved");
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ id: record.id, revision: 2, notes: "My draft" });
+});
+
+it.each([
+  [200, "42501"],
+  [409, "PGRST301"],
+  [200, "PGRST303"],
+] as const)("rechecks access if the read after a %s write fails with %s", async (status, code) => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockRejectedValueOnce({ code });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(status === 409 ? { kind: "stale" } : { revision: 2 }, { status }));
+  vi.stubGlobal("fetch", fetch);
+  render(<EventPage />);
+  await editReception();
+  if (status === 409 && !session.recheck.mock.calls.length)
+    await userEvent.click(await screen.findByText("Reload event"));
+  await waitFor(() => expect(session.recheck).toHaveBeenCalledOnce());
+  expect(fetch).toHaveBeenCalledOnce();
 });
