@@ -186,14 +186,23 @@ link and have no write side effects.
 - Edit applies to one event. When correcting a shared name or number, keep
   the other events on the original person and keep this event's membership
   ID stable. A primary change preserves the previous member and every
-  reminder recipient.
+  reminder recipient. A corrected number can belong to someone else. It
+  never silently links to them. Use Add and confirm to reuse another identity.
+  The older primary-only HTTP section command also calls change_contact with
+  the primary guard enabled. New screens use the contact command directly.
 - Unlink rejects the primary. Supply a new same-event recipient for each
   outstanding reminder addressed to the departing contact. Their IDs must
   match the complete set under the parent lock. The transfer and removal
   commit together. Keep completed work unchanged. For a former recipient,
   join its original recipient_contact_id to the contact_id in the event's
   contact_unlinked history details. The before field retains the membership
-  including person ID and role, and moves records each replacement.
+  including person ID and role, and moves records each replacement. Read name
+  and before_phone_e164 from this entry for the identity at removal. A later
+  change to a remaining event can correct the person record in place. Do not
+  infer the number at the time of a call from the current phone.
+- The event read compares embedded contacts and reminders with their counts.
+  It retrieves any missing pages at the original revision. Do not submit a
+  transfer plan using a partial read or mixed revisions.
 - Each change checks event revision, increments it once and adds activity
   with the verified staff actor. A lost-response retry cannot duplicate an
   addition. On a stale response, retain the draft until staff reload and

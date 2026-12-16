@@ -1,15 +1,13 @@
-import { ContactFields } from "../contacts/controls";
-import type { ContactDraft } from "../../../utils/lib/crm/contactDraft";
 import { FunctionEditor } from "../intake/FunctionEditor";
 import type { FunctionDraft } from "../../../utils/lib/crm/intake";
 import { channelLabels } from "../../../utils/lib/crm/labels";
 import React, { useRef, useState } from "react";
 import { CrmInputError, parseSectionEdit, type SectionEdit } from "../../../utils/lib/crm/contracts";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
-import { BottomSheet, Button, FormHint, SelectField, TextAction, TextField } from "../ui";
+import { BottomSheet, Button, SelectField, TextAction, TextField } from "../ui";
 import s from "./events.module.css";
 
-export type Section = SectionEdit["section"];
+export type Section = Exclude<SectionEdit["section"], "contact">;
 type Props = {
   event: EventRecord;
   section: Section;
@@ -18,21 +16,12 @@ type Props = {
   onReload: () => void;
 };
 
-const titles = { contact: "Edit contact", inquiry: "Edit inquiry details", function: "Edit first function" };
+const titles = { inquiry: "Edit inquiry details", function: "Edit first function" };
 
 export function SectionEditor({ event: initial, section, save, onDismiss, onReload }: Props) {
   // Validate against the revision the user actually started editing.
   const [event] = useState(initial);
   const first = event.functions[0];
-  const contact = event.contacts[0];
-  const [person, setPerson] = useState<ContactDraft>(() => ({
-    key: contact.id,
-    full_name: contact.person.full_name,
-    phone: contact.person.phone_e164,
-    relationship: contact.relationship ?? "",
-    responsibilities: contact.responsibilities ?? "",
-    is_primary: contact.is_primary,
-  }));
   const [fn, setFn] = useState<FunctionDraft>(() => ({
     key: first.id,
     name: first.name,
@@ -63,7 +52,6 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
     return parseSectionEdit({
       ...target,
       ...Object.fromEntries(new FormData(form)),
-      ...(section === "contact" && { child_id: contact.id }),
     });
   }
 
@@ -74,12 +62,8 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
     let input: SectionEdit;
     try {
       input = edit(e.currentTarget);
-    } catch (err) {
-      setError(
-        err instanceof CrmInputError && err.path === "phone"
-          ? "Enter a valid mobile number."
-          : "Check your entries. Names can’t be blank and guests must be a whole number.",
-      );
+    } catch {
+      setError("Check your entries. Names can’t be blank and guests must be a whole number.");
       return;
     }
     saving.current = true;
@@ -106,12 +90,6 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
       <form onSubmit={submit} className={s.editor}>
         <fieldset disabled={pending}>
           {section === "function" && <FunctionEditor value={fn} onChange={setFn} />}
-          {section === "contact" && (
-            <>
-              <FormHint>Changes apply to this event only.</FormHint>
-              <ContactFields value={person} onChange={setPerson} />
-            </>
-          )}
           {section === "inquiry" && (
             <>
               <TextField
