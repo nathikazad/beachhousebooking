@@ -162,6 +162,10 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
     ],
     follow_ups: [input.follow_ups[0]],
     request_id: randomUUID(),
+    budget_paise: null,
+    estimate_paise: 0,
+    next_promise: "Send menu",
+    notes: "Original event details",
     progress_note: "Original handoff",
   };
   const created = await saveInquiry(owner.token, draft);
@@ -171,13 +175,24 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
     replayed: true,
   });
   await assert.rejects(saveInquiry(owner.token, { ...draft, progress_note: "Edited" }), { code: "CR002" });
+  await assert.rejects(saveInquiry(owner.token, { ...draft, estimate_paise: 1 }), { code: "CR002" });
   const original = await getEvent(owner.client, id);
   assert(original);
+  assert.equal(original.revision, 1);
+  assert.equal(original.budget_paise, null);
+  assert.equal(original.estimate_paise, draft.estimate_paise);
+  assert.equal(original.next_promise, draft.next_promise);
+  assert.equal(original.notes, draft.notes);
+  assert.deepEqual(original.history[1].details, { body: draft.progress_note });
   const review = await checkInquiry(editor.token, draft.contacts);
   const update = {
     ...draft,
     owner_staff_id: editor.staff.id,
     request_id: randomUUID(),
+    budget_paise: 12500000,
+    estimate_paise: 11000000,
+    next_promise: "Arrange tasting",
+    notes: "Later inquiry details",
     progress_note: "Matched handoff",
     match: {
       snapshot: review.snapshot,
@@ -231,9 +246,15 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
   assert(saves.every((s) => s.event_id === id));
   assert.equal(saves.filter((s) => s.replayed).length, 1);
   await assert.rejects(saveInquiry(editor.token, { ...update, progress_note: "Edited" }), { code: "CR002" });
+  await assert.rejects(saveInquiry(editor.token, { ...update, budget_paise: 1 }), { code: "CR002" });
   const record = await getEvent(owner.client, id);
   assert(record);
   assert.equal(record.owner_staff_id, owner.staff.id);
+  assert.equal(record.revision, original.revision + 1);
+  assert.equal(record.budget_paise, update.budget_paise);
+  assert.equal(record.estimate_paise, draft.estimate_paise);
+  assert.equal(record.next_promise, draft.next_promise);
+  assert.equal(record.notes, draft.notes);
   assert.deepEqual(
     record.history.map((h) => [h.kind, h.actor_staff_id]),
     [
@@ -246,6 +267,12 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
   assert.deepEqual(record.history[1].details, { body: draft.progress_note });
   assert.deepEqual(record.history[3].details, { body: update.progress_note });
   assert(!JSON.stringify(record.history[2].details).includes("handoff"));
+  const snapshot = record.history[2].details as { inquiry: { notes: string } };
+  assert.equal(snapshot.inquiry.notes, update.notes);
+  assert.doesNotMatch(
+    JSON.stringify(snapshot),
+    /progress_note|budget_paise|estimate_paise|next_promise|Send menu|Arrange tasting/,
+  );
   assert(!JSON.stringify(await getDetails(owner.client, id)).includes("handoff"));
 
   // Completing one of two identical reminders installs a new, independently

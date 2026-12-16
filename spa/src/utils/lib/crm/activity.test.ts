@@ -176,3 +176,21 @@ it("retains both historical recipients even before the details panel has the rep
     description: expect.stringMatching(/Current details.*Call.*Next.*Follow-up.*#missing2/),
   });
 });
+
+it("names only the pricing fields changed, never their values or a quote decision", () => {
+  const [item] = presentActivity(
+    event,
+    [entry("pricing_edited", {
+      fields: ["estimate_paise", "next_promise", "unexpected"],
+      next_promise: "Discuss options",
+      estimate_paise: 4100000,
+    })],
+    names,
+  );
+  expect(item.content).toEqual({
+    type: "change",
+    title: "Pricing updated",
+    description: "Yasmin · Estimate · Next step",
+    visit: false,
+  });
+});

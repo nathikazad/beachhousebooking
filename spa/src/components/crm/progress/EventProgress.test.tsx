@@ -2,6 +2,7 @@
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { stubDialog } from "../ui/stubDialog";
 import EventPage from "../../../pages/crm/event";
 import { getEvent, type EventRecord } from "../../../utils/lib/crm/reads";
 import { readProgress, sendProgress } from "../../../utils/lib/crm/progress";
@@ -45,6 +46,8 @@ beforeEach(async () => {
     follow_ups: [],
     functions: [{ id: "f", name: "Wedding", event_date: null }],
     budget_paise: null,
+    estimate_paise: null,
+    next_promise: null,
     received_on: "2026-12-17",
     channel: "call",
     notes: null,
@@ -117,4 +120,15 @@ it("still warns after clearing a rejected update and allows an explicit discard"
   expect(back()).toBe(true);
   expect(confirm).toHaveBeenCalledOnce();
   expect(history.forward).not.toHaveBeenCalled();
+});
+
+it("protects a hidden progress draft when the pricing editor has no changes", async () => {
+  stubDialog();
+  fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit budget and quote" }));
+  expect(await screen.findByRole("dialog", { name: "Budget and quote" })).toBeTruthy();
+  expect(reloadBlocked()).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  expect(screen.getByDisplayValue("Call tomorrow")).toBe(field());
 });

@@ -209,6 +209,7 @@ presenter and its tests alongside new writers. Unknown fields stay private.
 | Kind | Details used in Progress updates |
 |---|---|
 | created, notes_edited, inquiry_edited, contact_edited, inquiry_added | Actor and time are on the history row. |
+| pricing_edited | Changed field names only. Keep amounts, promises and notes in their own sections. |
 | function_added, function_edited, function_deleted, function_restored | function_id, name |
 | follow_up_added, follow_up_edited, follow_up_assigned, follow_up_rescheduled, follow_up_completed | follow_up_id, work, before and after for edits, next_id and next for a replacement |
 | follow_ups_closed | follow_up_ids, stage |
@@ -234,7 +235,7 @@ editable fields and revision unchanged.
 On intake, keep optional `progress_note` separate from event notes and from
 sales terms. Include it in the enclosing submission fingerprint. Call
 `saveIntakeProgress(db, saved, event.progress_note)` inside the existing
-transaction after the event write. Skip replays. Never copy the note into
+transaction after applying pricing and before recording the receipt. Skip replays. Never copy the note into
 an inquiry snapshot, Booking summary, external message or customer response.
 
 ### Individual functions

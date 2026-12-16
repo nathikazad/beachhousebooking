@@ -74,6 +74,18 @@ export function presentActivity(
         return change("Event created", actor + " created this event.");
       case "notes_edited":
         return change("Event notes", actor + " edited the event notes.");
+      case "pricing_edited": {
+        const changed = Array.isArray(d.fields) ? d.fields : [];
+        return change(
+          "Pricing updated",
+          join(
+            actor,
+            changed.includes("budget_paise") ? "Customer budget" : "",
+            changed.includes("estimate_paise") ? "Estimate" : "",
+            changed.includes("next_promise") ? "Next step" : "",
+          ),
+        );
+      }
       case "contact_edited":
         return change("Contact edited", actor + " updated the contact details.");
       case "inquiry_edited":
