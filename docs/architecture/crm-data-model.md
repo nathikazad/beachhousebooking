@@ -48,7 +48,7 @@ their own activity.
 |---|---|
 | crm_staff | Unique Auth UUID, display name and explicit active approval. Admin-provisioned. Spelling variants such as Tejas/Thejas cannot grant access. |
 | crm_people | Full name and indexed non-unique E.164 phone. Multiple people may share a number. |
-| crm_events | Owner staff ID, date received, channel, referral, optional form number, bride name, notes, budget in paise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
+| crm_events | Owner staff ID, date received, channel, referral, optional form number, bride name, notes, customer budget and working estimate in paise, next promise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
 | crm_event_contacts | Unique event/person pair with relationship, responsibilities and primary flag. Exactly one primary per saved event. |
 | crm_functions | At least one per event. Stable ID, display position, name, optional date, local times, guests and notes. Derive date range from known dates. Group by earliest date or show date pending if none. |
 | crm_follow_ups | One assignee, same-event contact, action, due instant and optional note per row. Completion records actor and time together. Outstanding means completed_at is null. |
@@ -111,12 +111,19 @@ Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
   `findSubmission(client, requestId)` to open the caller's committed event.
   Preserve any new edits separately until reviewed.
 - `editNotes(token, eventId, revision, notes)` rejects stale edits and returns
-  the next revision. `completeFollowUp(token, eventId, workId, replacement?)`
-  returns { next_id, revision }. Pass null or omit replacement for none.
-  A replacement uses recipient_contact_id. The revision covers the whole event,
+  the next revision. Use `changeFollowUp(token, command)` for add, edit and
+  complete. Send the current event revision and a fresh request_id. Retry the
+  identical command on a lost response to retrieve the original revision.
+  On completion pass item=null for no replacement. A replacement uses
+  recipient_contact_id. The revision covers the whole event,
   including completions. Keep the notes draft across conflicts and reload the
   event before reconciling edits. An omitted notes edit is invalid. Use explicit
   null to clear notes. Contact order is primary first then stable ID.
+- Stage writers must use `asStaff` and update the stage, updated_by and revision
+  together. Closing an open event requires an active authenticated staff claim.
+  The trigger records that actor and the new revision in `follow_ups_closed`,
+  marks outstanding rows `closed_by_event` and leaves prior outcomes intact.
+  Reopening needs new work. Never count retired rows as completed actions.
 - Map failures with `classifyCrmError`. Return only its safe category and
   optional field path. Distinguish invalid input, denied access, changed retry,
   stale revision, missing next step, retryable outage and unexpected failure.
@@ -137,6 +144,32 @@ and display all timestamptz values in Asia/Kolkata regardless of device zone.
 For example 18 Dec 00:05 IST falls on 17 Dec UTC. Store exact INR amounts in
 integer paise within JavaScript's safe range. ₹1.05 is 105 paise. Null means
 unknown, different from ₹0, zero guests or No.
+
+### Event pricing
+
+`pricing.ts` converts INR text to integer paise. An empty answer is null.
+Review, details and timeline read the working estimate through
+`effectiveEstimate`. Select only `estimate_paise` for list pricing. Never
+fall back to the customer’s budget. If a later quote option becomes the
+current offer, its selection must update that projection in the same
+transaction. Keep sent terms on the immutable version. Editing an estimate
+does not change the stage, book a date, take payment or schedule the promise.
+
+Staff intake uses `saveMatchedInquiry` for creates and confirmed updates.
+Both paths call `applyInquiryPricing(db, event, saved)` inside the same
+`asStaff` transaction after the parent write and before the submission
+receipt. The low-level `createEvent` command for resolved contacts also
+uses this hook. Keep the complete input in the create fingerprint.
+It skips replays and uses the private SQL operation to fill unanswered fields only.
+Keep budget, estimate and promise in the fingerprint and out of append history.
+Intake collects event notes alongside pricing. An appended inquiry keeps
+its own notes in staff history and leaves the original event notes alone.
+After creation only the separate notes editor can change saved notes.
+Use `editPricing` for deliberate replacements. POST budget, estimate and next promise with
+`eventId` and `revision` to `/api/crm/events/pricing`. Explicit null clears
+an answer. A changed edit increments the revision once and records the actor
+and changed keys. A stale editor must compare against the saved values
+before replacing them.
 
 ### Authority and concurrency
 
@@ -161,3 +194,78 @@ rechecks outstanding work after the competing transaction commits. Every
 future change affecting this invariant must lock the same parent first.
 Deferred constraint triggers check final membership, primary, function and
 work counts. No external effects occur during save.
+
+### Event activity and private notes
+
+Each writer inserts one `crm_event_history` row for its decision in the same
+transaction. Use the affected event, the current verified staff ID and the
+database default for `occurred_at`. Serialize changes under the event lock.
+For edits include the resulting revision and snapshot the values needed to
+explain the change later. Use stable IDs for the specific records involved.
+The [activity presenter](../../spa/src/utils/lib/crm/activity.ts) reads these
+details in ascending `occurred_at, id` order and shows India time. Extend the
+presenter and its tests alongside new writers. Unknown fields stay private.
+
+| Kind | Details used in Progress updates |
+|---|---|
+| created, notes_edited, inquiry_edited, contact_edited, inquiry_added | Actor and time are on the history row. |
+| pricing_edited | Changed field names only. Keep amounts, promises and notes in their own sections. |
+| function_added, function_edited, function_deleted, function_restored | function_id, name |
+| follow_up_added, follow_up_edited, follow_up_assigned, follow_up_rescheduled, follow_up_completed | follow_up_id, work, before and after for edits, next_id and next for a replacement |
+| follow_ups_closed | follow_up_ids, stage |
+| owner_changed | owner_staff_id |
+| visit_scheduled, visit_rescheduled | appointment_id, scheduled_at, previous_scheduled_at, note |
+| visits_closed | appointment_ids, stage |
+| visit_logged, visit_completed | visit_id, number, visited_at, note |
+| quote_sent, quote_declined | quote_id, amount_paise, terms as display text, reason, note |
+| stage_changed | stage, reason, note |
+| progress_note | body, request_id for standalone submissions |
+
+The history insert trigger captures the action, recipient name, assignee ID
+and due time in `work` and `next` before a later edit can change them. Earlier
+ID-only rows label any live reminder details as current. The paged
+`readHistory` query runs separately from ordinary event details.
+
+`POST /api/crm/progress` accepts only event_id, request_id and body. The staff
+member's request UUID identifies one attempt across retries. Reusing it with
+different text or another event returns CR002. Submitting the same words
+intentionally uses a fresh ID. Notes only append to history. They leave the
+editable fields and revision unchanged.
+
+On intake, keep optional `progress_note` separate from event notes and from
+sales terms. Include it in the enclosing submission fingerprint. Call
+`saveIntakeProgress(db, saved, event.progress_note)` inside the existing
+transaction after applying pricing and before recording the receipt. Skip replays. Never copy the note into
+an inquiry snapshot, Booking summary, external message or customer response.
+
+### Individual functions
+
+Intake keeps the whole keyed function in its draft until the event is saved.
+Use the stable key for editing. Use the ordered view for numbering only.
+Known dates sort first, with start time and insertion order breaking ties.
+A saved row's position is its insertion order and may have gaps.
+
+For a saved event, POST one change to `/api/crm/functions` with the staff
+bearer token, eventId, revision and action. Add takes a value. Edit takes a
+functionId and all six fields in value, including explicit nulls for cleared
+answers. Delete and restore take only the functionId alongside the event
+target and action. Use the returned revision for Undo. A stale revision
+requires reloading the event, including after an ambiguous network failure.
+Never retry an add with a newer revision without checking the saved list.
+
+The private operation serializes on the event and changes one function,
+the event audit fields and history together. The last saved function cannot
+be removed. Draft Undo reinstates the same object. Saved Undo offers five
+seconds after confirmation and restores the original UUID and position from
+a private snapshot. Only the deleting actor at that revision can restore it.
+The server allows a minute for delivery and refresh. Expired snapshots are
+ineligible and cleared on subsequent removals. History keeps the function
+ID, name and revision. When adding dependent choices, include their removal
+and restoration in this same transaction. A Booking reference is not a
+dependent choice and must never be removed by this command.
+
+The snapshot stores the composite row type of `crm_functions`. Keep
+per-function choices in child tables keyed by the function UUID. If changing
+the parent column types, migrate the private snapshot representation first.
+The early last-function check gives direct callers an immediate error. The
+deferred event constraint remains the final safeguard for all writers.
