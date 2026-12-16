@@ -55,6 +55,14 @@ async function launchDev() {
     await once(reservation, "listening");
     if (option !== "--offline") Object.assign(env, startDatabase());
     else console.log("Database and sign-in disabled.");
+    if (process.argv.slice(3).includes("--whatsapp") && option !== "--offline") {
+      const demo = spawnSync(process.execPath, ["--import", "tsx", "scripts/seed-chat-demo.ts"], {
+        cwd: "spa", env: { HOME: env.HOME, PATH: env.PATH, DATABASE_URL: env.DATABASE_URL },
+        stdio: ["ignore", "pipe", "inherit"], encoding: "utf8",
+      });
+      if (demo.status !== 0) throw Error("Local CRM chat demo unavailable.");
+      env.NEXT_PUBLIC_CRM_CHAT_DEMO = demo.stdout;
+    }
     if (preview) {
       const build = spawnSync(process.execPath, ["node_modules/next/dist/bin/next", "build"], {
         cwd: "spa", stdio: "inherit", env,
@@ -172,7 +180,7 @@ async function main() {
       if (!process.exitCode) run(process.execPath, "scripts/check-crm-pwa.mjs");
       break;
     default:
-      throw Error("Usage: node scripts/worktree.mjs setup|dev [--offline|--pwa]|check|build|stop|archive");
+      throw Error("Usage: node scripts/worktree.mjs setup|dev [--offline|--pwa] [--whatsapp]|check|build|stop|archive");
   }
 }
 
