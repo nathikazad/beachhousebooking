@@ -4,7 +4,8 @@ import type { Client } from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { createEvent } from "../src/utils/lib/crm/events.server";
-import { getCurrentStaff, getEvent } from "../src/utils/lib/crm/reads";
+import { getEventWithHistory as getEvent } from "./crm-record";
+import { getCurrentStaff } from "../src/utils/lib/crm/reads";
 import { logVisit } from "../src/utils/lib/crm/visits.server";
 import { loadVisitIndicators, readVisits } from "../src/utils/lib/crm/visits";
 
