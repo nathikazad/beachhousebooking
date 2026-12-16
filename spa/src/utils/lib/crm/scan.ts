@@ -1,6 +1,6 @@
 import moment from "moment-timezone";
 import { array, boolean, mixed, number, object, string, type InferType } from "yup";
-import { CHANNELS, CrmInputError, normalizePhone } from "./contracts";
+import { CHANNELS, CrmInputError, normalizePhone, parseStay } from "./contracts";
 import { SERVICES, ANSWERS, VENUES } from "./functionChoices";
 import { parseRupees } from "./pricing";
 import { sides, type PhotoSelection } from "./photos";
@@ -177,6 +177,28 @@ export function needsCheck(key: string, value: Reading) {
   );
 }
 
+// Each cell can be legible while the pair contradicts the stay rules.
+// Neither endpoint is more trustworthy. Keep both available for comparison.
+function checkStayOrder(stay: ScanDraftV1["functions"][number]["stays"][number]) {
+  const { arrival_date, departure_date, arrival_time, departure_time } = stay;
+  if (!arrival_date || arrival_date.uncertain || !departure_date || departure_date.uncertain) return;
+  try {
+    parseStay({
+      arrival_date: arrival_date.raw,
+      departure_date: departure_date.raw,
+      arrival_time: arrival_time?.uncertain ? null : arrival_time?.raw,
+      departure_time: departure_time?.uncertain ? null : departure_time?.raw,
+    });
+  } catch (error) {
+    if (!(error instanceof CrmInputError)) throw error;
+    if (error.path === "departure_date") {
+      arrival_date.uncertain = departure_date.uncertain = true;
+    } else if (error.path === "departure_time" && arrival_time && departure_time) {
+      arrival_time.uncertain = departure_time.uncertain = true;
+    } else throw error;
+  }
+}
+
 export function parseReading(input: unknown, photos: ScanSelection): ScanDraftV1 {
   // Reject the entire reading on structural failure. Keep ambiguous fragments
   // for comparison, but never let model confidence override semantic validity.
@@ -204,6 +226,7 @@ export function parseReading(input: unknown, photos: ScanSelection): ScanDraftV1
   value.progress = value.progress.filter(normalize);
   value.functions = value.functions.flatMap(({ stays, ...fn }) => {
     const kept = stays.filter(normalize);
+    kept.forEach(checkStayOrder);
     return normalize(fn) || kept.length ? [{ ...fn, stays: kept }] : [];
   });
   if (!hasReading) throw Error("Unreadable form");

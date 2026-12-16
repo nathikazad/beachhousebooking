@@ -12,6 +12,8 @@ Mark each illegible or unrelated page "unreadable" and extract nothing from it.
 Use these field keys and meanings: ${JSON.stringify(fields)}.
 Each group is a list of objects except inquiry. Every function must include a stays array.
 Keep distinct people, functions, properties, quote options, actions and progress entries in paper order.
+Keep each stay with its own function. Never infer a stay request from a property, venue or guest count.
+If a stay cannot be attributed to a function, leave its details in handwritten notes for staff to check.
 Every present field is {"raw":"transcription","side":"front" or "back","uncertain":true or false}.
 Omit unanswered fields. Never invent, calculate, complete digits, infer the year or identify staff.
 Use uncertain true only for genuine ambiguity such as unclear handwriting, conflicting ticks,

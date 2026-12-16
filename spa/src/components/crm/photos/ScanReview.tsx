@@ -179,9 +179,9 @@ export function ScanReview({ reading, draft, backRef, onBack, onContinue, canImp
           <p className={s.muted}>
             Continue to edit contacts, inquiry, functions, services and pricing. Unclear fields stay blank.
             Open each paper option in Budget to check its price and terms before adding it. Enter extras
-            and revised prices yourself. Stay details, written actions and updates are for comparison
-            only. The photos are
-            saved with the event. Set reminders yourself.
+            and revised prices yourself. Check stays under each function. Only Yes requests a stay.
+            Written actions and updates are for comparison only. The photos are saved with the event.
+            Set reminders yourself.
           </p>
         )}
       </ReviewSection>

@@ -2,6 +2,7 @@ import { GST_LABELS, type Gst, type QuoteSeed } from "./quotes";
 import { parseRupees } from "./pricing";
 import { CHANNELS } from "./contracts";
 import { functionDraft } from "./functions";
+import { stayDraft } from "./stays";
 import type { IntakeDraft } from "./intake";
 import { SERVICES, ANSWERS, functionChoices } from "./functionChoices";
 import { readVenues, type Reading, type ScanDraftV1 } from "./scan";
@@ -41,6 +42,22 @@ function choicesFromPaper(f: ScanDraftV1["functions"][number]) {
   return choices;
 }
 
+function staysFromPaper(rows: ScanDraftV1["functions"][number]["stays"]) {
+  const stays = rows
+    .filter((row) => Object.values(row).some(answer))
+    .map((row) => ({
+      ...stayDraft(),
+      property: answer(row.property),
+      guest_count: answer(row.guest_count),
+      arrival_date: answer(row.arrival_date),
+      arrival_time: answer(row.arrival_time),
+      departure_date: answer(row.departure_date),
+      departure_time: answer(row.departure_time),
+      notes: answer(row.notes),
+    }));
+  return stays.length ? stays : undefined;
+}
+
 export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV1, primary: number): IntakeDraft {
   const { inquiry, contacts, functions } = reading;
   const primaryKey = initial.contacts[0].key;
@@ -70,6 +87,7 @@ export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV1, p
       ...functionDraft(),
       name: answer(f.name),
       choices: choicesFromPaper(f),
+      stays: staysFromPaper(f.stays),
       event_date: answer(f.event_date),
       guest_count: answer(f.guest_count),
       start_time: answer(f.start_time),

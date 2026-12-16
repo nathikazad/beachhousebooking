@@ -31,7 +31,7 @@ functions by their array index across two reads.
 | Each person, mobile, role, duties | contacts[].full_name, phone, relationship, responsibilities | Creates local keys. Staff chooses the primary when multiple people appear. Shared phones require the normal match decision. |
 | Each function, schedule and guests | functions[].name, event_date, start_time, end_time, guest_count, notes | One keyed function per row. Zero guests stays zero. Times are local IST. |
 | Venues, tick boxes and notes | functions[].venues, dj, kitchen, valet, beach_setup, stay_requested, service_notes | Imports exact comma-separated venue labels and explicit yes, no or unsure. Unknown labels and doubtful marks stay visible in review and leave the editor unset. |
-| Each overnight property | functions[].stays[].property, guest_count, arrival_date, arrival_time, departure_date, departure_time, notes | Retains details for comparison under their function. |
+| Each overnight property | functions[].stays[].property, guest_count, arrival_date, arrival_time, departure_date, departure_time, notes | One editable row per stay with clear details under that function. Keep zero and partial rows. Only an explicit Yes requests a stay. No, Unsure or unanswered keeps details inactive. |
 | General budget (reverse), estimate | inquiry.budget, estimate | INR strings through the shared currency parser. No quote stage changes. |
 | Options, charges, deposits and revisions | quotes[].name, amount, gst, inclusions, extras, deposit, deposit_terms, revision, notes | Offers each original option in the quote editor. Done adds a checked option. An existing estimate remains a separate current option. Only exact GST labels, legible amounts, inclusions and deposit fields prefill. A revision leaves price blank. Free-text extras, notes and revisions stay in comparison. No sent status or history is inferred. |
 | What are next steps? (reverse) | inquiry.next_promise and next_steps[].action, recipient, assignee, due_date, due_time, note | Imports a clear promise. Written actions remain for comparison. Set the actual reminder date, time and recipient in intake. |
@@ -50,6 +50,12 @@ the originals requires a new comparison and match check before saving.
 A definitive rejection during reading re-uploads the local pages to a fresh
 draft without deleting a potentially newer pair. Reload loses unsaved work.
 Only explicit event save attaches the selected originals.
+
+The stay editor owns check-in and check-out rules. If a date range is reversed,
+both dates stay in review as unclear. For an invalid same-day time range, both
+times stay unclear. Staff can still edit the other fields. A row with no clear
+values remains in review only. Do not copy a function's venue or date into a
+stay, infer a request from a property, or create a Booking hold from the scan.
 
 ## Local provider and verification
 
@@ -78,6 +84,38 @@ reverse. Compare both sides before continuing. Run the worktree check and
 fresh CRM database suite. The adapter test runs an ephemeral loopback HTTP
 responder against generated images. Its answers are synthetic. No accuracy
 or compatibility with particular weights has been established.
+
+## Local evaluation before release
+
+The following evaluation is pending. Keep development synthetic until the
+data owner approves the form revision, three redacted examples, local processor
+and handling procedure. Never use an unredacted original. Never commit images,
+answer keys, transcriptions, screenshots or database exports.
+
+1. Have a staff reviewer read both sides of an approved blank. Record its
+   revision, exact labels, page and row positions, checkbox meanings and
+   repeating group boundaries against the table above. Resolve omissions and
+   ambiguous labels with the form owner and obtain their sign-off. Run the
+   blank through the reader and check for invented answers.
+2. Keep approved redacted inputs and independent expected answers outside
+   the checkout in a restricted local folder. Use a disposable isolated local
+   database, an approved loopback model with request logging disabled and
+   outbound access blocked. Confirm the model and projector versions. Do
+   not use the test responder for this evaluation.
+3. Upload both sides of the multi-function example in order. Compare the
+   reading with the answer key before editing. Check contact digits, dates,
+   guests, every tick and each stay's parent function. Compare quotes, actions
+   and handwritten notes separately. Check for missing and extra rows.
+4. For the ambiguous amount, confirm that the original mark is available,
+   the amount is flagged and the editor leaves it blank. Correct it, reread
+   and check the correction survives. For the unreadable page, check that
+   no values come from it, both photos remain accessible and retry or manual
+   completion works. Record any failure of the readable side too.
+5. Discard each draft before saving a live inquiry. Follow the approved
+   cleanup procedure for the local copies, database and any backups.
+   Record only the form and model revisions, aggregate correct, missed,
+   extra and falsely certain values by field, recovery outcomes and reviewer
+   sign-off. Keep release blocked until the owner accepts the results.
 
 ## Serverless deployment boundary
 

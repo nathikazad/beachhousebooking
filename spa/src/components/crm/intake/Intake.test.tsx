@@ -858,9 +858,25 @@ it("imports only clear answers once, then compares without overwriting clears, i
           kitchen: cell("yes"),
           valet: cell("unsure"),
           beach_setup: { ...cell("yes"), uncertain: true },
-          stays: [],
+          stays: [{ guest_count: cell("0") }],
         },
-        { name: cell("Dinner"), stays: [] },
+        {
+          name: cell("Dinner"),
+          stay_requested: cell("yes"),
+          stays: [
+            {
+              property: cell("Glass House"),
+              guest_count: cell("8"),
+              arrival_date: cell("2027-04-12"),
+              arrival_time: cell("18:00"),
+              departure_date: cell("2027-04-13"),
+              departure_time: cell("09:30"),
+              notes: cell("Family"),
+            },
+            { property: { ...cell("Blue House"), uncertain: true } },
+            { property: cell("Annex"), guest_count: { ...cell("4"), uncertain: true } },
+          ],
+        },
       ],
       quotes: [],
       next_steps: [],
@@ -916,6 +932,18 @@ it("imports only clear answers once, then compares without overwriting clears, i
   await click("Edit Sample One");
   change("Full name", "First corrected");
   await click("Save");
+  await click("Next");
+  await click("Edit Dinner, function 2");
+  await click("Edit stay details");
+  expect(screen.getAllByLabelText("Property")).toHaveLength(2);
+  expect(field("Property").value).toBe("Glass House");
+  expect(field("How many people?", 1).value).toBe("");
+  change("Property", "Garden House");
+  await click("Done");
+  await act(async () => {
+    fireEvent.click(button("Save changes"));
+  });
+  await click("Back");
   await click("Review photos");
   await click("Read both pages");
   await screen.findByText(/For comparison only/);
@@ -959,7 +987,20 @@ it("imports only clear answers once, then compares without overwriting clears, i
     beach_setup: null,
     stay_requested: null,
   });
-  expect(saved.functions[1].choices).toMatchObject({ venues: [], dj: null });
+  expect(saved.functions[0].stays).toMatchObject([{ guest_count: 0, property: null }]);
+  expect(saved.functions[1].choices).toMatchObject({ venues: [], dj: null, stay_requested: "yes" });
+  expect(saved.functions[1].stays).toMatchObject([
+    {
+      property: "Garden House",
+      guest_count: 8,
+      arrival_date: "2027-04-12",
+      arrival_time: "18:00",
+      departure_date: "2027-04-13",
+      departure_time: "09:30",
+      notes: "Family",
+    },
+    { property: "Annex", guest_count: null },
+  ]);
   expect(saved.estimate_paise).toBeNull();
 }, 15000);
 

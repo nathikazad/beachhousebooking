@@ -1,3 +1,6 @@
+import { functionInput } from "./functions";
+import { newIntake } from "./intake";
+import { startScannedIntake } from "./scanIntake";
 import { expect, it } from "vitest";
 import { needsCheck, parseReading, parseScanResponse, parseSelection, validReading } from "./scan";
 
@@ -180,4 +183,65 @@ it("rejects malformed, excessive or unrecognized data and non-versioned selectio
     expect(() => parseReading({ ...form, ...patch }, photos)).toThrow();
   expect(validReading("start_time", "24:00")).toBe(false);
   expect(validReading("event_date", "2028-02-29")).toBe(true);
+});
+
+it("keeps stays with their own function without inferring a request or choosing conflicting dates", () => {
+  const scan = parseReading(
+    {
+      ...form,
+      functions: [
+        {
+          name: front("Dinner"),
+          stay_requested: front("yes"),
+          stays: [
+            {
+              property: front("Annex"),
+              guest_count: front("0"),
+              arrival_date: front("2028-03-01"),
+              departure_date: front("2028-02-29"),
+              notes: back("Ground floor"),
+            },
+            {
+              property: front("Glass House"),
+              arrival_date: front("2028-02-29"),
+              departure_date: front("2028-02-29"),
+              arrival_time: front("18:00"),
+              departure_time: front("17:59"),
+            },
+            { guest_count: front("?") },
+          ],
+        },
+        ...["no", "unsure", "?", ""].map((mark) => ({
+          name: front("Dinner"),
+          ...(mark && { stay_requested: front(mark) }),
+          stays: [{ property: front("Second"), arrival_time: front("23:00"), departure_time: back("06:05") }],
+        })),
+      ],
+    },
+    photos,
+  );
+  const [first, second] = scan.functions[0].stays;
+  expect(first.arrival_date).toEqual({ ...front("2028-03-01"), uncertain: true });
+  expect(first.departure_date?.uncertain).toBe(true);
+  expect(second.arrival_time?.uncertain).toBe(true);
+  expect(second.departure_time?.uncertain).toBe(true);
+  expect(parseScanResponse(scan, photos)).toEqual(scan);
+  const draft = startScannedIntake(newIntake(new Date(), "staff"), scan, 0);
+  expect(draft.functions.map((f) => f.choices.stay_requested)).toEqual(["yes", "no", "unsure", null, null]);
+  const rows = draft.functions.flatMap((f) => f.stays ?? []);
+  expect(new Set(rows.map((r) => r.key)).size).toBe(6);
+  const [active, ...inactive] = draft.functions.map(functionInput);
+  expect(active.stays).toMatchObject([
+    { property: "Annex", guest_count: 0, arrival_date: null, departure_date: null, notes: "Ground floor" },
+    {
+      property: "Glass House",
+      arrival_date: "2028-02-29",
+      departure_date: "2028-02-29",
+      arrival_time: null,
+      departure_time: null,
+    },
+  ]);
+  for (const fn of inactive) {
+    expect(fn.stays).toMatchObject([{ property: "Second", arrival_time: "23:00", departure_time: "06:05" }]);
+  }
 });
