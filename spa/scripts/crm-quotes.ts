@@ -1,3 +1,5 @@
+import sharp from "sharp";
+import { beginPhotos, preparePage, putPage, listOriginals } from "../src/utils/lib/crm/photos.server";
 import { quoteBook } from "../src/utils/lib/crm/quoteHistory";
 import assert from "node:assert/strict";
 import type { Client } from "pg";
@@ -179,7 +181,20 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
     asStaff(a.token, (tx) => tx.query("select crm_private.edit_pricing($1,3,null,105,null)", [otherId])),
     { code: "23503" },
   );
+  // Photos and pricing use the same receipt. Rejecting a photo must roll
+  // back even an already appended quote, then allow a corrected retry.
+  const page = await preparePage(
+    await sharp({ create: { width: 24, height: 32, channels: 3, background: "#55aa33" } })
+      .png()
+      .toBuffer(),
+  );
+  async function photo(token: string) {
+    const draft_id = await asStaff(token, beginPhotos);
+    await asStaff(token, (tx) => putPage(tx, draft_id, "front", 1, page));
+    return { draft_id, front: 1 };
+  }
   const incoming = {
+    photos: await photo(a.token),
     ...input,
     request_id: crypto.randomUUID(),
     contacts: [{ key: "q", full_name: "Offer Sample", phone: "9850001112", is_primary: true }],
@@ -191,6 +206,7 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   const match = await checkInquiry(b.token, incoming.contacts);
   const update = {
     ...incoming,
+    photos: await photo(b.token),
     request_id: crypto.randomUUID(),
     quotes: putOption(undefined, { ...plainOption(500, "Outdoor"), revision_note: "Confidential" }),
     match: {
@@ -199,11 +215,21 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
       event: { kind: "update", eventId: existing.id, revision: existing.revision },
     },
   };
+  await assert.rejects(saveInquiry(b.token, { ...update, photos: { ...update.photos, front: 2 } }), {
+    code: "invalid_input",
+  });
+  assert.equal((await getEvent(a.client, existing.id))?.packages.length, 1);
   await saveInquiry(b.token, update);
   assert((await saveInquiry(b.token, update)).replayed);
   const combined = await getEvent(a.client, existing.id);
   assert(combined && combined.packages.length === 2 && combined.estimate_paise === 405);
   assert.doesNotMatch(JSON.stringify(combined.history), /Confidential|revision_note|quote_options/);
+  const forms = await asStaff(a.token, (tx) => listOriginals(tx, existing.id));
+  assert.deepEqual(
+    forms.map((form) => form.draft_id),
+    [update.photos.draft_id, incoming.photos.draft_id],
+  );
+  for (const form of forms) assert(!JSON.stringify(combined.history).includes(form.draft_id));
   const samePrice = putOption(combined.quotes!, {
     ...existing.quotes.options[0],
     gst: "included",
