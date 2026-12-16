@@ -8,6 +8,12 @@ export type EventIndicators = {
   ownerPhotoUrl: string | null;
 };
 
+export const unknownIndicators: EventIndicators = {
+  estimatePaise: null,
+  visit: null,
+  ownerPhotoUrl: null,
+};
+
 type FunctionSummary = Pick<CrmRows["crm_functions"], "name" | "event_date" | "position">;
 type Summary = Pick<CrmRows["crm_events"], "id" | "stage" | "owner_staff_id"> & {
   owner: { display_name: string };
@@ -42,7 +48,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string): Pro
     for (const event of data) {
       if (!event.owner || !event.contacts[0]?.person || !event.functions.length)
         throw new Error("Incomplete event");
-      rows.push({ ...event, estimatePaise: null, visit: null, ownerPhotoUrl: null });
+      rows.push({ ...event, ...unknownIndicators });
     }
   }
   // RLS can silently return zero rows after revocation. Never turn that into an empty list.

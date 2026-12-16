@@ -8,13 +8,18 @@ import { channelLabels, actionLabel, repLabels } from "../../../utils/lib/crm/la
 
 export type Section = "contact" | "function" | "budget";
 function editActions(onEdit?: (section: Section) => void) {
-  const edit = (section: Section) =>
+  const edit = (section: Section, label: string = section) =>
     onEdit && (
-      <TextAction aria-label={"Edit " + section} onClick={() => onEdit(section)}>
+      <TextAction aria-label={"Edit " + label} onClick={() => onEdit(section)}>
         Edit
       </TextAction>
     );
-  return { contact: edit("contact"), function: edit("function"), budget: edit("budget") };
+  return {
+    contact: edit("contact"),
+    inquiry: edit("contact", "inquiry"),
+    function: edit("function"),
+    budget: edit("budget"),
+  };
 }
 
 export function EventReview({ value, onEdit }: { value: IntakeDraft; onEdit?: (section: Section) => void }) {

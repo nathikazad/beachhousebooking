@@ -1,5 +1,5 @@
 import { staffLabel } from "../../../utils/lib/crm/workspace";
-import React, { ReactNode, RefObject, useLayoutEffect } from "react";
+import React, { ReactNode, RefObject, useLayoutEffect, useCallback } from "react";
 import Link from "next/link";
 import moment from "moment-timezone";
 import { Stage, Visit, Portrait } from "./EventIndicators";
@@ -82,6 +82,38 @@ type Props = {
 };
 
 export function EventsTimeline({ events, failed, retry, today, staffId, scroll, controls, empty }: Props) {
+  const remember = useCallback(
+    (link: HTMLAnchorElement, entry?: string) => {
+      const screen = scroll.current;
+      const month = link.closest<HTMLElement>("[data-month]")?.dataset.month;
+      if (!screen || !month || !link.dataset.event) return;
+      rememberPosition(
+        {
+          staffId,
+          id: link.dataset.event,
+          month,
+          top: screen.scrollTop,
+          offset: link.getBoundingClientRect().top - screen.getBoundingClientRect().top,
+        },
+        entry,
+      );
+    },
+    [staffId, scroll],
+  );
+
+  // Browser Forward opens the detail without clicking its link. Capture a
+  // fresh position before Next replaces the list, using the departing key.
+  useLayoutEffect(() => {
+    const entry = history.state?.key;
+    function onPop() {
+      const links = scroll.current?.querySelectorAll<HTMLAnchorElement>("a[data-event]");
+      const link = Array.from(links ?? []).find((item) => item.href === location.href);
+      if (link) remember(link, entry);
+    }
+    window.addEventListener("popstate", onPop, true);
+    return () => window.removeEventListener("popstate", onPop, true);
+  }, [remember, scroll, events]);
+
   // Store only an anchor and offset on this history entry. A different visit
   // to Events starts at the top. The list itself is always read afresh.
   useLayoutEffect(() => {
@@ -135,21 +167,7 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
             </span>
           </div>
           {group.rows.map((row) => (
-            <EventTimelineRow
-              key={row.id}
-              row={row}
-              remember={(link) => {
-                const screen = scroll.current;
-                if (!screen) return;
-                rememberPosition({
-                  staffId,
-                  id: row.id,
-                  month: group.key,
-                  top: screen.scrollTop,
-                  offset: link.getBoundingClientRect().top - screen.getBoundingClientRect().top,
-                });
-              }}
-            />
+            <EventTimelineRow key={row.id} row={row} remember={remember} />
           ))}
         </section>
       ))}

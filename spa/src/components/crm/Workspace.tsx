@@ -120,13 +120,17 @@ const initials = (name: string) =>
     .map((w) => w[0])
     .join("")
     .toUpperCase();
-function Today() {
-  const { client, staff, listVersion } = useCrmSession();
+function useIndiaDate() {
   const [today, setToday] = useState(() => indiaDate(new Date()));
   useEffect(() => {
     const timer = setInterval(() => setToday(indiaDate(new Date())), 30000);
     return () => clearInterval(timer);
   }, []);
+  return today;
+}
+function Today() {
+  const { client, staff, listVersion } = useCrmSession();
+  const today = useIndiaDate();
   const load = useCallback(() => listReminders(client, staff.id, today), [client, staff.id, today]);
   const { result, reload } = useRead(load, listVersion);
   if (!result || "failed" in result) return <LoadStatus failed={!!result} reload={reload} />;
@@ -178,13 +182,14 @@ function Today() {
 }
 function Events({ scroll }: { scroll: React.RefObject<HTMLDivElement> }) {
   const { client, staff, listVersion } = useCrmSession();
+  const today = useIndiaDate();
   const load = useCallback(() => listTimeline(client, staff.id), [client, staff.id]);
   const { result, reload } = useRead(load, listVersion);
   return (
     <EventsTimeline
       scroll={scroll}
       staffId={staff.id}
-      today={indiaDate(new Date())}
+      today={today}
       events={result && "data" in result ? result.data : undefined}
       failed={!!result && "failed" in result}
       retry={reload}

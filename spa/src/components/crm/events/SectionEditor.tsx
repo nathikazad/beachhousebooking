@@ -4,7 +4,7 @@ import { channelLabels } from "../../../utils/lib/crm/labels";
 import React, { useRef, useState } from "react";
 import { CrmInputError, parseSectionEdit, type SectionEdit } from "../../../utils/lib/crm/contracts";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
-import { BottomSheet, Button, FormHint, SelectField, TextAction, TextAreaField, TextField } from "../ui";
+import { BottomSheet, Button, FormHint, SelectField, TextAction, TextField } from "../ui";
 import s from "./events.module.css";
 
 export type Section = SectionEdit["section"];
@@ -149,7 +149,6 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
               />
               <TextField label="Form number" name="form_number" defaultValue={event.form_number ?? ""} />
               <TextField label="Bride’s name" name="bride_name" defaultValue={event.bride_name ?? ""} />
-              <TextAreaField label="Notes" name="notes" rows={3} defaultValue={event.notes ?? ""} />
             </>
           )}
         </fieldset>

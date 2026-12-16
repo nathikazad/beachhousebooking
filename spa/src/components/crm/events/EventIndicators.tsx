@@ -1,19 +1,14 @@
 import React, { useState } from "react";
 import { FiClock, FiMapPin } from "react-icons/fi";
 import type { EventIndicators } from "../../../utils/lib/crm/timeline";
+import { stageLabel } from "../../../utils/lib/crm/labels";
 import { Avatar } from "../ui";
 import s from "./events.module.css";
 
 export function Stage({ value }: { value: string }) {
-  const names: Record<string, string> = {
-    new_inquiry: "New",
-    quote_sent: "Quote sent",
-    lost: "Lost",
-    converted: "Converted",
-  };
   return (
     <span className={s.stage} data-stage={value}>
-      {names[value] ?? value}
+      {stageLabel(value)}
     </span>
   );
 }

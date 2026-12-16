@@ -120,6 +120,7 @@ export function RecordSections({ value, actions, functions, services, pricing, n
             label="Budget"
             value={value.budget_paise === null ? "Budget unknown" : formatInr(value.budget_paise)}
           />
+          {value.notes && <ReviewRow label="Notes" value={value.notes} />}
         </ReviewSection>
       )}
       {nextSteps}
@@ -128,7 +129,6 @@ export function RecordSections({ value, actions, functions, services, pricing, n
         <ReviewRow label="Received" value={day(value.received_on)} />
         <ReviewRow label="Channel" value={value.channel} />
         <ReviewRow label="Referral" value={value.referral_source || "Unknown"} />
-        {value.notes && <ReviewRow label="Notes" value={value.notes} />}
       </ReviewSection>
     </>
   );

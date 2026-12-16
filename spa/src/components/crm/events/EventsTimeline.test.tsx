@@ -88,4 +88,14 @@ it("restores the same row after a fresh read only for the staff and list entry t
   expect(document.activeElement).not.toBe(restored);
   expect(scroll.current!.scrollTop).toBe(12);
   expect(sessionStorage.getItem("crm-events-position")).toBeNull();
+
+  // Forward captures the current list position, even after earlier restoration.
+  history.replaceState({ key: "detail" }, "", restored.getAttribute("href")!);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  rerender(renderList("staff", false));
+  history.replaceState({ key: "first" }, "", "/crm/events");
+  scroll.current!.scrollTop = 0;
+  rerender(renderList("staff", true));
+  expect(document.activeElement).toBe(screen.getByRole("link"));
+  expect(sessionStorage.getItem("crm-events-position")).toBeNull();
 });

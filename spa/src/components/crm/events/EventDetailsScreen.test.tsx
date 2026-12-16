@@ -19,7 +19,6 @@ it("uses calendar days, distinguishes a zero estimate and keeps the same details
     event,
     owner: "Lee",
     indicators: { estimatePaise: 0, visit: null, ownerPhotoUrl: null },
-    scroll: React.createRef<HTMLDivElement>(),
     onBack: vi.fn(),
   };
   const { rerender } = render(<EventDetailsScreen {...props}>Inquiry</EventDetailsScreen>);

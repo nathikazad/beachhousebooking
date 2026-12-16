@@ -4,8 +4,8 @@ type Position = { staffId: string; month: string; id: string; top: number; offse
 const key = "crm-events-position";
 let memory: (Position & { entry: string }) | undefined;
 
-export function rememberPosition(position: Position) {
-  memory = { ...position, entry: history.state?.key };
+export function rememberPosition(position: Position, entry = history.state?.key) {
+  memory = { ...position, entry };
   try {
     sessionStorage.setItem(key, JSON.stringify(memory));
   } catch {

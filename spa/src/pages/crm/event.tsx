@@ -4,6 +4,7 @@ import { saveSection } from "../../components/crm/events/save";
 import { openedFromEvents } from "../../components/crm/events/returnPosition";
 import { useRouter } from "next/router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { unknownIndicators } from "../../utils/lib/crm/timeline";
 import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
 import { eventStaff, SavedEventSummary } from "../../components/crm/intake/Review";
 import { useCrmSession } from "../../components/crm/session";
@@ -30,16 +31,17 @@ export default function EventPage() {
     [client, id],
   );
   const { result, reload } = useRead(load);
-  const back = () => {
+  const back = (mayReplace?: () => boolean) => {
     if (router.query.from === "events" && typeof id === "string" && openedFromEvents(staff.id, id))
       router.back();
-    else void router.replace(router.query.from === "today" ? "/crm" : "/crm/events");
+    else if (!mayReplace || mayReplace())
+      void router.replace(router.query.from === "today" ? "/crm" : "/crm/events");
   };
   if (router.isReady && result && "data" in result && result.data) {
     return <Details key={result.data.id} initial={result.data} back={back} />;
   }
   return (
-    <MobileLayout header={<Header title="Event details" onBack={back} />}>
+    <MobileLayout header={<Header title="Event details" onBack={() => back()} />}>
       {!router.isReady || !result ? (
         <p role="status">Loading…</p>
       ) : "failed" in result ? (
@@ -54,15 +56,27 @@ export default function EventPage() {
   );
 }
 
-function Details({ initial, back }: { initial: EventRecord; back: () => void }) {
+function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: () => boolean) => void }) {
   const router = useRouter();
   const { client, staff, recheck } = useCrmSession();
   const [record, setRecord] = useState(initial);
-  const scroll = useRef<HTMLDivElement>(null);
+  const alert = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
   const [section, setSection] = useState<Section>();
   const [refresh, setRefresh] = useState<"ready" | "loading" | "failed">("ready");
   const [confirmed, setConfirmed] = useState(false);
   const editing = useRef(false);
+
+  useEffect(() => {
+    if (section || refresh === "loading") return;
+    if (refresh === "failed") {
+      alert.current?.focus();
+      alert.current?.scrollIntoView?.({ block: "center" });
+    } else {
+      trigger.current?.focus();
+      trigger.current = null;
+    }
+  }, [section, refresh]);
 
   // Keep all sections mounted during a refresh so their local state survives.
   async function onChanged(): Promise<void> {
@@ -175,7 +189,8 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
     <TextAction
       aria-label={"Edit " + key}
       disabled={draft !== null || refresh !== "ready"}
-      onClick={() => {
+      onClick={(e) => {
+        trigger.current = e.currentTarget;
         setSaved(false);
         setConfirmed(false);
         setSection(key);
@@ -188,15 +203,12 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
     <EventDetailsScreen
       event={record}
       owner={eventStaff(record)(record.owner_staff_id)}
-      indicators={{ estimatePaise: null, visit: null, ownerPhotoUrl: null }}
-      scroll={scroll}
-      onBack={() => {
-        if (mayLeave()) back();
-      }}
+      indicators={unknownIndicators}
+      onBack={() => back(mayLeave)}
     >
       {refresh === "loading" && <p role="status">Refreshing event…</p>}
       {refresh === "failed" && (
-        <div role="alert">
+        <div role="alert" ref={alert} tabIndex={-1}>
           <p>{confirmed && "Changes saved. "}Couldn’t refresh. Showing the previous record.</p>
           <Button onClick={reloadSection}>Try again</Button>
         </div>

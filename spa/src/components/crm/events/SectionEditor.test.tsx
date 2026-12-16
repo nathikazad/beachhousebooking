@@ -51,6 +51,7 @@ it("sends only inquiry fields and reloads once the update has committed", async 
   render(
     <SectionEditor section="inquiry" event={event} save={save} onReload={onReload} onDismiss={vi.fn()} />,
   );
+  expect(screen.queryByLabelText("Notes")).toBeNull();
   fireEvent.change(screen.getByLabelText("Referral source"), { target: { value: " Friend " } });
   fireEvent.click(screen.getByText("Save changes"));
   await vi.waitFor(() => expect(onReload).toHaveBeenCalledOnce());
@@ -63,6 +64,5 @@ it("sends only inquiry fields and reloads once the update has committed", async 
     referral_source: "Friend",
     form_number: null,
     bride_name: null,
-    notes: null,
   });
 });

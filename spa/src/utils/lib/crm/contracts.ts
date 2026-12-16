@@ -66,7 +66,8 @@ const key = string().trim().required();
 const text = string().transform((value) => value?.trim() || null);
 const label = text.matches(/\S/).required();
 const optional = text.nullable();
-const isDate = (value: string) => moment.utc(value, "YYYY-MM-DD", true).isValid();
+const isDate = (value: string) =>
+  !value.startsWith("0000-") && moment.utc(value, "YYYY-MM-DD", true).isValid();
 const date = optional.test("date", "Invalid date", (value) => !value?.trim() || isDate(value));
 const time = optional
   .matches(/^(?:([01]\d|2[0-3]):[0-5]\d(:00)?|\s*)$/)
@@ -219,7 +220,6 @@ const inquiryEdit = object({
   referral_source: optional.defined(),
   form_number: optional.defined(),
   bride_name: optional.defined(),
-  notes: optional.defined(),
 })
   .noUnknown()
   .required();

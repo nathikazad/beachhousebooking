@@ -1,4 +1,4 @@
-import React, { ReactNode, RefObject, useState } from "react";
+import React, { ReactNode, useState } from "react";
 import moment from "moment-timezone";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { describeFunctions, type EventIndicators } from "../../../utils/lib/crm/timeline";
@@ -21,12 +21,11 @@ type Props = {
   owner: string;
   indicators: EventIndicators;
   onBack: () => void;
-  scroll: RefObject<HTMLDivElement>;
   children: ReactNode;
   progress?: (active: boolean) => ReactNode;
 };
 
-export function EventDetailsScreen({ event, owner, indicators, onBack, scroll, children, progress }: Props) {
+export function EventDetailsScreen({ event, owner, indicators, onBack, children, progress }: Props) {
   const [tab, setTab] = useState<"details" | "progress">("details");
   const summary = describeFunctions(event.functions);
   const details = (
@@ -52,7 +51,7 @@ export function EventDetailsScreen({ event, owner, indicators, onBack, scroll, c
     </>
   );
   return (
-    <MobileLayout ref={scroll} header={<Header title={event.contacts[0].person.full_name} onBack={onBack} />}>
+    <MobileLayout header={<Header title={event.contacts[0].person.full_name} onBack={onBack} />}>
       {progress ? (
         <Tabs
           label="Event"
