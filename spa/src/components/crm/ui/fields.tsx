@@ -3,7 +3,9 @@ import React, {
   forwardRef,
   ReactNode,
   useId,
+  useRef,
 } from "react";
+import { TextAction } from "./feedback";
 import s from "./ui.module.css";
 
 type FieldProps = {
@@ -119,24 +121,35 @@ export function SegmentedControl<T extends string>({
   options,
   value,
   onChange,
+  onClear,
   disabled,
+  inline,
   name,
 }: {
   label: string;
   options: readonly { value: T; label: string; disabled?: boolean }[];
   value: T | null;
   onChange: (value: T) => void;
+  onClear?: () => void;
   disabled?: boolean;
+  inline?: boolean;
   name?: string;
 }) {
   const id = useId();
+  const selected = useRef<HTMLInputElement>(null);
   return (
-    <fieldset disabled={disabled} className={s.segment}>
+    <fieldset
+      disabled={disabled}
+      className={s.segment}
+      data-inline={inline}
+      data-clearable={!!onClear}
+    >
       <legend>{label}</legend>
       <div>
         {options.map((option) => (
           <label key={option.value}>
             <input
+              ref={option.value === value ? selected : undefined}
               type="radio"
               name={name ?? id}
               value={option.value}
@@ -147,6 +160,17 @@ export function SegmentedControl<T extends string>({
             <span>{option.label}</span>
           </label>
         ))}
+        {onClear && value !== null && (
+          <TextAction
+            aria-label={`Clear ${label} answer`}
+            onClick={() => {
+              selected.current?.focus({ preventScroll: true });
+              onClear();
+            }}
+          >
+            Clear
+          </TextAction>
+        )}
       </div>
     </fieldset>
   );

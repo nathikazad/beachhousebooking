@@ -1,3 +1,4 @@
+import { testFunctionChoices } from "./crm-function-choices";
 import { contactChecks } from "./crm-contacts";
 import { photoIntegration } from "./crm-photos-integration";
 import { getEventWithHistory as getEvent } from "./crm-record";
@@ -431,6 +432,7 @@ export async function integration(db: Client) {
 
   await testFollowUps(db, race, a, b, outsider, input);
   await verifyMatches(a, b, outsider, a.staff.auth_user_id, input);
+  await testFunctionChoices(input, a, b, outsider, race);
   await contactChecks(a.client, a.token, b.token, outsider.token, a.staff.id, a.staff.auth_user_id, race);
   await checkEventSearch(a.token, a.staff.id, b.client, b.staff.id, outsider.client, browser());
   await photoIntegration(db, input, a.token, b.token, outsider.token);
