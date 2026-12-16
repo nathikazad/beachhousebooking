@@ -133,14 +133,15 @@ export function presentActivity(
         const assigned = names.get(text(d.assignee_staff_id));
         const previous = text(fields(d.before).assignee_staff_id);
         const current = text(fields(d.after).assignee_staff_id);
-        const reassigned = previous && current && previous !== current;
+        const priorRep = previous && current && previous !== current && names.get(previous);
         const task = reminder(d.follow_up_id, d.work ?? d.after);
         return change(
-          reassigned ? "Follow-up reassigned" : "Follow-up " + row.kind.slice(10),
+          "Follow-up " + row.kind.slice(10),
           join(
             actor,
             assigned && !d.work && !d.after ? "Assigned to " + assigned : "",
             task,
+            priorRep ? "Previously assigned to " + priorRep : "",
             next ? "Next — " + next : "",
           ),
         );

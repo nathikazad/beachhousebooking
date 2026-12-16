@@ -275,7 +275,7 @@ it("names both people when a task changes rep and due time together", () => {
     follow_up_id: "abc12345", before: { ...work, assignee_staff_id: "two" }, after: work,
   })], names);
   expect(entryView.content).toMatchObject({
-    title: "Follow-up reassigned",
-    description: expect.stringMatching(/Yasmin.*Due.*Assigned to Tejas/),
+    title: "Follow-up rescheduled",
+    description: expect.stringMatching(/Yasmin.*Due.*Assigned to Tejas.*Previously assigned to Yasmin/),
   });
 });
