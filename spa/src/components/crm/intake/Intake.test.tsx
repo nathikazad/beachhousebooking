@@ -1,0 +1,161 @@
+// @vitest-environment jsdom
+import React from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { findPeopleByPhone, listActiveStaff, findSubmission } from "../../../utils/lib/crm/reads";
+import { stubDialog } from "../ui/stubDialog";
+import { Intake } from "./Intake";
+
+vi.mock("../../../utils/lib/crm/reads", () => ({
+  findPeopleByPhone: vi.fn(),
+  listActiveStaff: vi.fn(),
+  findSubmission: vi.fn(),
+}));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+const staff = {
+  id: crypto.randomUUID(),
+  auth_user_id: crypto.randomUUID(),
+  display_name: "Demo One",
+  active: true,
+};
+const other = { ...staff, id: crypto.randomUUID(), display_name: "Demo Two" };
+const id = crypto.randomUUID();
+const field = (label: string, index = 0) => screen.getAllByLabelText(label)[index] as HTMLInputElement;
+const change = (label: string, value: string, index = 0) =>
+  fireEvent.change(field(label, index), { target: { value } });
+const button = (name: string) => screen.getByRole("button", { name });
+function start() {
+  stubDialog();
+  vi.mocked(listActiveStaff).mockResolvedValue([staff, other]);
+  vi.mocked(findPeopleByPhone).mockResolvedValue([]);
+  const session = { user: { id: staff.auth_user_id }, access_token: "test" };
+  const client = { auth: { getSession: async () => ({ data: { session } }) } } as unknown as SupabaseClient;
+  const props = { client, staff, recheck: vi.fn(), onSaved: vi.fn(), onOpen: vi.fn(), onCancel: vi.fn() };
+  const post = vi.fn();
+  vi.stubGlobal("fetch", post);
+  const user = userEvent.setup();
+  const view = render(<Intake {...props} />);
+  return { ...props, post, view, click: (name: string) => user.click(button(name)) };
+}
+async function toReview(click: (name: string) => Promise<void>) {
+  change("Full name", "Demo Caller");
+  change("Mobile number", "98765 43210");
+  await click("Next");
+  change("Function", "Wedding");
+  change("Guests", "0");
+  await click("Next");
+  await click("Review");
+}
+it("checks matches, handles failure and cancellation, and saves only as a new person", async () => {
+  const { click, onCancel, post } = start();
+  change("Full name", "Demo Caller");
+  change("Mobile number", "123");
+  expect((button("Next") as HTMLButtonElement).disabled).toBe(true);
+  change("Mobile number", "00447911123456");
+  await click("Back");
+  await click("Keep editing");
+  expect(onCancel).not.toHaveBeenCalled();
+  vi.mocked(findPeopleByPhone)
+    .mockRejectedValueOnce(Error("private"))
+    .mockResolvedValue([
+      { id, phone_e164: "+447911123456", full_name: "Other", created_at: "", created_by: staff.id },
+    ]);
+  await click("Next");
+  expect(screen.getByRole("alert").textContent).toContain("Couldn’t check");
+  await click("Next");
+  await click("Check contact");
+  expect(field("Mobile number").value).toBe("00447911123456");
+  await click("Next");
+  await click("Create a separate person");
+  change("Function", "Reception");
+  await click("Next");
+  await click("Review");
+  await click("Continue");
+  post.mockResolvedValue(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  const [person] = JSON.parse(post.mock.calls[0][1].body).contacts;
+  expect(person.phone).toBe("+447911123456");
+  expect(person.existing_person_id).toBeUndefined();
+});
+
+it("discards one edit, applies the next, appends reminders and replays identical bytes after a lost response", async () => {
+  const { click, post, onSaved } = start();
+  await toReview(click);
+  expect(screen.getByText("Date pending")).toBeTruthy();
+  expect(screen.getByText("Budget unknown")).toBeTruthy();
+  await click("Edit function");
+  change("Guests", "30");
+  await click("Back");
+  expect(screen.getByText("0")).toBeTruthy();
+  await click("Edit budget");
+  change("Customer budget (₹)", "1.05");
+  await click("Done");
+  expect(screen.getByText("₹1.05")).toBeTruthy();
+  await click("Continue");
+  expect(field("Event owner").value).toBe(staff.id);
+  change("Event owner", other.id);
+  change("Note · Optional", "Call after lunch");
+  await click("+ Add another follow-up");
+  change("Who will follow up?", other.id, 1);
+  change("Time (IST)", "00:05", 1);
+  fireEvent.click(screen.getAllByLabelText("Send quote")[1]);
+  let reject!: () => void;
+  post.mockImplementationOnce(
+    () =>
+      new Promise((_, fail) => {
+        reject = fail;
+      }),
+  );
+  const save = button("Save event");
+  fireEvent.click(save);
+  fireEvent.click(save);
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  reject();
+  await screen.findByText("Retry save");
+  expect(field("Note · Optional").value).toBe("Call after lunch");
+  expect(onSaved).not.toHaveBeenCalled();
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: true }));
+  await click("Retry save");
+  expect(onSaved).toHaveBeenCalledOnce();
+  const request = post.mock.calls[0][1];
+  expect(post.mock.calls[1][1].body).toBe(request.body);
+  expect(request.headers.Authorization).toBe("Bearer test");
+  const command = JSON.parse(request.body);
+  expect(command).toMatchObject({
+    owner_staff_id: other.id,
+    budget_paise: 105,
+    follow_ups: [
+      {
+        assignee_staff_id: staff.id,
+        note: "Call after lunch",
+        recipient_key: command.contacts[0].key,
+        action: "call",
+      },
+      {
+        assignee_staff_id: other.id,
+        action: "send_quote",
+        due_at: expect.stringMatching(/T00:05:00\+05:30$/),
+      },
+    ],
+  });
+  expect(findPeopleByPhone).toHaveBeenCalledTimes(2);
+});
+
+it("recovers a conflicting save without silently dropping new edits", async () => {
+  const { click, post, onSaved, onOpen } = start();
+  await toReview(click);
+  await click("Continue");
+  post.mockResolvedValue(Response.json({ kind: "changed_retry" }, { status: 409 }));
+  vi.mocked(findSubmission).mockResolvedValue(id);
+  await click("Save event");
+  expect(screen.getByText("Wedding", { selector: "dt" })).toBeTruthy();
+  expect(onSaved).not.toHaveBeenCalled();
+  await click("Open saved event");
+  expect(onOpen).toHaveBeenCalledWith(id);
+});

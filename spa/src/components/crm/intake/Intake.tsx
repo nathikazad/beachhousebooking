@@ -1,0 +1,328 @@
+import React, { useEffect, useRef, useState } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { CreateEvent } from "../../../utils/lib/crm/contracts";
+import {
+  budgetPaise,
+  newIntake,
+  toCreateEvent,
+  validGuests,
+  type IntakeDraft,
+} from "../../../utils/lib/crm/intake";
+import { findPeopleByPhone, listActiveStaff } from "../../../utils/lib/crm/reads";
+import {
+  Button,
+  BottomSheet,
+  Header,
+  MobileLayout,
+  StepProgress,
+  FormHint,
+  TextField,
+  TextAreaField,
+} from "../ui";
+import { ContactEditor, mobile } from "./ContactEditor";
+import { FunctionEditor } from "./FunctionEditor";
+import { FollowUpForm, type Staff } from "./FollowUpForm";
+import { EventReview, type Section } from "./Review";
+import { submitEvent } from "./save";
+import s from "./intake.module.css";
+
+const steps = ["contact", "function", "budget", "review", "follow"] as const;
+type Step = (typeof steps)[number];
+const titles = {
+  contact: "Primary contact",
+  function: "Add function",
+  budget: "Event budget",
+  review: "Review the event",
+  follow: "Plan follow-up",
+};
+const nextLabels = {
+  contact: "Next",
+  function: "Next",
+  budget: "Review",
+  review: "Continue",
+  follow: "Save event",
+};
+
+type Props = {
+  staff: Staff;
+  client: SupabaseClient;
+  recheck: () => void;
+  onSaved: () => Promise<void>;
+  onCancel: () => void;
+  onOpen: (id: string) => void;
+};
+function budgetError(value: string) {
+  try {
+    budgetPaise(value);
+  } catch {
+    return "Enter rupees with up to two decimal places, without commas.";
+  }
+}
+
+export function Intake({ staff, client, recheck, onSaved, onCancel, onOpen }: Props) {
+  const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
+  const [step, setStep] = useState<Step>("contact");
+  const [beforeEdit, setBeforeEdit] = useState<IntakeDraft>();
+  const [team, setTeam] = useState<Staff[]>([staff]);
+  const [teamError, setTeamError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [discard, setDiscard] = useState(false);
+  const [match, setMatch] = useState<string>();
+  const [confirmed, setConfirmed] = useState<string>();
+  const [retry, setRetry] = useState<CreateEvent>();
+  const [conflict, setConflict] = useState<string>();
+  const [saved, setSaved] = useState(false);
+  const busy = useRef(false);
+  const active = useRef(true);
+  const title = useRef<HTMLHeadingElement>(null);
+  const layout = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    let current = true;
+    listActiveStaff(client)
+      .then((rows) => {
+        if (!current) return;
+        if (!rows.some((row) => row.id === staff.id)) {
+          setTeamError(true);
+          return;
+        }
+        setTeam(rows);
+        setTeamError(false);
+      })
+      .catch(() => {
+        if (current) setTeamError(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [client, staff.id, refresh]);
+  useEffect(() => {
+    title.current?.focus({ preventScroll: true });
+    if (layout.current) layout.current.scrollTop = 0;
+  }, [step]);
+
+  const index = steps.indexOf(step);
+  const primary = draft.contacts.find((c) => c.is_primary)!;
+  const fn = draft.functions[0];
+  const locked = pending || !!retry || !!conflict || saved;
+  const valid = {
+    contact: !!(primary.full_name.trim() && mobile(primary.phone) && draft.received_on),
+    function: !!fn.name.trim() && validGuests(fn.guest_count),
+    budget: !budgetError(draft.budget),
+    review: true,
+    follow: draft.follow_ups.length > 0 && draft.follow_ups.every((f) => f.due_date && f.due_time),
+  };
+
+  function go(next: Step) {
+    setStep(next);
+    setError("");
+  }
+  function edit(section: Section) {
+    setBeforeEdit(draft);
+    go(section);
+  }
+  function back() {
+    if (locked) return;
+    if (beforeEdit) {
+      setDraft(beforeEdit);
+      setBeforeEdit(undefined);
+      go("review");
+    } else if (index === 0) setDiscard(true);
+    else go(steps[index - 1]);
+  }
+
+  async function advance(acknowledged?: string) {
+    if (busy.current || !valid[step] || conflict) return;
+    busy.current = true;
+    setPending(true);
+    setError("");
+    try {
+      if (saved) return await onSaved();
+      if (!retry && (step === "contact" || step === "follow")) {
+        const phone = mobile(primary.phone)!;
+        const identity = JSON.stringify([primary.key, primary.full_name.trim(), phone]);
+        if (identity !== acknowledged && identity !== confirmed) {
+          const people = await findPeopleByPhone(client, phone);
+          if (!active.current) return;
+          if (people.length) {
+            setMatch(identity);
+            return;
+          }
+        }
+      }
+      if (step !== "follow") {
+        go(beforeEdit ? "review" : steps[index + 1]);
+        setBeforeEdit(undefined);
+        return;
+      }
+      const command = retry ?? toCreateEvent(draft);
+      // The response can be lost after commit. Never re-check our own newly
+      // created phone or change the command while the outcome is uncertain.
+      setRetry(command);
+      const outcome = await submitEvent(client, staff, command);
+      if (!active.current) return;
+      switch (outcome.kind) {
+        case "saved":
+          setSaved(true);
+          await onSaved();
+          break;
+        case "changed":
+          setConflict(outcome.id);
+          break;
+        case "denied":
+          setError("Check your staff access and try again.");
+          recheck();
+          break;
+        case "invalid":
+          setRetry(undefined);
+          setRefresh((n) => n + 1);
+          setError("Check the event details, owner and follow-up assignments, then try again.");
+          break;
+        case "uncertain":
+          setError("Couldn’t confirm the save. Retry to check this same event.");
+      }
+    } catch {
+      setError(
+        step === "contact"
+          ? "Couldn’t check this number. Check your connection and try again."
+          : "Couldn’t confirm the save. Check your connection and try again.",
+      );
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
+
+  return (
+    <MobileLayout
+      ref={layout}
+      header={<Header title={titles[step]} titleRef={title} onBack={locked ? undefined : back} />}
+      bottom={
+        <div className={s.stack}>
+          {conflict ? (
+            <>
+              <p className={s.notice} role="alert">
+                An earlier version was saved. Your latest changes are still here and haven’t been applied.
+              </p>
+              <Button onClick={() => onOpen(conflict)}>Open saved event</Button>
+            </>
+          ) : (
+            <>
+              {error && (
+                <p role="alert" className={s.error}>
+                  {saved ? "Event saved. Open Events to view it." : error}
+                </p>
+              )}
+              <Button type="submit" form="intake" disabled={!valid[step]} pending={pending}>
+                {pending
+                  ? step === "follow"
+                    ? "Saving…"
+                    : "Checking…"
+                  : saved
+                    ? "Open Events"
+                    : retry
+                      ? "Retry save"
+                      : beforeEdit
+                        ? "Done"
+                        : nextLabels[step]}
+              </Button>
+            </>
+          )}
+        </div>
+      }
+    >
+      {step !== "follow" && <StepProgress current={index + 1} total={4} />}
+      <form
+        id="intake"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void advance();
+        }}
+      >
+        <fieldset disabled={locked} className={s.stack}>
+          {step === "contact" && <ContactEditor value={draft} onChange={setDraft} />}
+          {step === "function" && (
+            <FunctionEditor
+              value={fn}
+              onChange={(next) => setDraft({ ...draft, functions: [next, ...draft.functions.slice(1)] })}
+            />
+          )}
+          {step === "budget" && (
+            <>
+              <FormHint>Leave the budget blank if you haven’t discussed pricing yet.</FormHint>
+              <TextField
+                label="Customer budget (₹)"
+                placeholder="Unknown"
+                inputMode="decimal"
+                error={budgetError(draft.budget)}
+                value={draft.budget}
+                onChange={(e) => setDraft({ ...draft, budget: e.target.value })}
+              />
+              <TextAreaField
+                label="Event notes · Optional"
+                rows={3}
+                value={draft.notes}
+                onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+              />
+            </>
+          )}
+          {step === "review" && <EventReview value={draft} onEdit={edit} />}
+          {step === "follow" && (
+            <>
+              {teamError && (
+                <>
+                  <p role="alert">Couldn’t load the team. Check your assignment before saving.</p>
+                  <Button tone="secondary" onClick={() => setRefresh((n) => n + 1)}>
+                    Reload team
+                  </Button>
+                </>
+              )}
+              <FollowUpForm value={draft} onChange={setDraft} staff={staff} team={team} />
+            </>
+          )}
+        </fieldset>
+      </form>
+      {conflict && <EventReview value={draft} />}
+      <BottomSheet open={discard} title="Discard this event?" onDismiss={() => setDiscard(false)}>
+        <p>Your entries haven’t been saved.</p>
+        <Button tone="secondary" onClick={() => setDiscard(false)}>
+          Keep editing
+        </Button>
+        <Button tone="danger" onClick={onCancel}>
+          Discard event
+        </Button>
+      </BottomSheet>
+      <BottomSheet open={!!match} title="Check this mobile number" onDismiss={() => setMatch(undefined)}>
+        <p>
+          {mobile(primary.phone)} is already on file. Only continue if {primary.full_name} is a different
+          person sharing this number.
+        </p>
+        <Button
+          onClick={() => {
+            setMatch(undefined);
+            go("contact");
+          }}
+        >
+          Check contact
+        </Button>
+        <Button
+          tone="secondary"
+          onClick={() => {
+            setConfirmed(match);
+            setMatch(undefined);
+            void advance(match);
+          }}
+        >
+          Create a separate person
+        </Button>
+      </BottomSheet>
+    </MobileLayout>
+  );
+}
