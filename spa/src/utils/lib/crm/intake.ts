@@ -1,4 +1,5 @@
 import moment from "moment-timezone";
+import type { MatchDecision } from "./matching";
 import { normalizePhone, CrmInputError, parseEvent, type CreateEvent } from "./contracts";
 
 export function mobile(value: string) {
@@ -15,6 +16,8 @@ export type ContactDraft = {
   phone: string;
   is_primary: boolean;
   relationship: string;
+  /** Legacy BH-31 conversion only. For fresh intake keep phone and name,
+   * and send explicit identities separately in MatchDecision. */
   existing_person_id?: string;
 };
 
@@ -142,3 +145,15 @@ export function toCreateEvent(draft: IntakeDraft): CreateEvent {
     ),
   });
 }
+
+// Intake keeps every number available for the transaction's final match check.
+// Only the server turns a confirmed person into a BH-31 ID-only contact.
+export function toInquiryCommand(draft: IntakeDraft, match?: MatchDecision) {
+  const event = toCreateEvent(draft);
+  const contacts = event.contacts.map((contact, index) => {
+    if ("existing_person_id" in contact) throw new CrmInputError(`contacts[${index}].existing_person_id`);
+    return contact;
+  });
+  return { ...event, contacts, match };
+}
+export type InquiryCommand = ReturnType<typeof toInquiryCommand>;

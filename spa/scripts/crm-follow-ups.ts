@@ -269,3 +269,35 @@ export async function testFollowUps(
     "Today paging, reassignment, replay, two-rep races, replacement, both closures and reopening passed",
   );
 }
+
+// Use the real matching-aware intake result, including its shared recipient.
+// A planner quote and a call remain independent after the first Today action.
+export async function verifyIntakeFollowUps(owner: Account, rep: Account, eventId: string) {
+  assert(owner.staff && rep.staff);
+  const at = new Date("2026-12-19T00:05:00+05:30");
+  const before = await getEvent(rep.client, eventId);
+  assert(before);
+  const [quote, call] = before.follow_ups;
+  const rows = await listToday(rep.client, rep.staff.id, at);
+  const assigned = rows.filter((row) => row.event_id === eventId);
+  assert.deepEqual(assigned.map((row) => row.id), [quote.id]);
+  assert.equal(assigned[0].recipient.person.full_name, "Sample Caller");
+  assert.equal(assigned[0].event.revision, before.revision);
+  await changeFollowUp(rep.token, {
+    event_id: eventId,
+    revision: assigned[0].event.revision,
+    request_id: randomUUID(),
+    work_id: assigned[0].id,
+    operation: "complete",
+    item: null,
+  });
+  const after = await getEvent(owner.client, eventId);
+  assert(after);
+  assert.equal(after.follow_ups[0].completed_by, rep.staff.id);
+  assert.deepEqual(after.follow_ups[1], call);
+  const remaining = (await listToday(owner.client, owner.staff.id, new Date("2026-12-20T00:00:00+05:30")))
+    .filter((row) => row.event_id === eventId);
+  assert.deepEqual(remaining.map((row) => row.id), [call.id]);
+  assert.equal(remaining[0].event.revision, after.revision);
+  console.log("Matching-aware intake to Today and saved next steps passed");
+}
