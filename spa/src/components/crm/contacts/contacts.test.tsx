@@ -255,6 +255,9 @@ it("distinguishes transfer recipients with the same name, shared number and comm
   };
   render(<ContactSection event={event} save={vi.fn()} onChanged={vi.fn()} />);
   await click("Edit contacts");
+  expect(screen.queryByText(/919876543211/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Edit Maya · aaaaaa1" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Edit Maya · aaaaaa2" })).toBeTruthy();
   await click("Edit Nisha");
   await click("Remove from event");
   const menu = within(screen.getAllByRole("combobox", { name: /Call/ })[0]);

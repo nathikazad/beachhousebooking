@@ -31,6 +31,7 @@ const { router, session } = vi.hoisted(() => ({
   },
 }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
+vi.mock("./photos/requests", () => ({ requestPhotos: async () => Response.json([]) }));
 vi.mock("./session", () => ({ useCrmSession: () => session }));
 vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn() }));
 vi.mock("../../utils/lib/crm/timeline", async (original) => ({
@@ -121,7 +122,7 @@ it("recognizes a committed retry without another revision", async () => {
   await screen.findByText("Notes saved");
   expect(fetch).toHaveBeenCalledOnce();
 });
-it("checks approval on empty, refreshes on return and shows undated events and opens manual entry alongside the paper guide", async () => {
+it("checks approval on empty, refreshes on return and shows undated events and opens both intake paths", async () => {
   stubDialog();
   session.recheck.mockResolvedValue(true);
   vi.mocked(listTimeline)
@@ -146,7 +147,7 @@ it("checks approval on empty, refreshes on return and shows undated events and o
   expect(screen.queryByText(/₹/)).toBeNull();
   await userEvent.click(screen.getByLabelText("Add event"));
   await userEvent.click(screen.getByText("Scan a paper form"));
-  await screen.findByText(/Keep both sides/);
+  expect(router.push).toHaveBeenCalledWith("/crm/new?scan=1");
   await userEvent.click(screen.getByText("Enter details"));
   expect(router.push).toHaveBeenCalledWith("/crm/new");
 });

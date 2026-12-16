@@ -149,7 +149,7 @@ export function FollowUpForm({
               value={item.recipient_key}
               display={(c) => ({
                 ...c,
-                full_name: recipient(c),
+                full_name: matchedName(c),
                 is_primary: target?.kind !== "update" && c.is_primary,
               })}
               onBack={() => setPicking(undefined)}

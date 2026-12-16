@@ -56,7 +56,10 @@ export function personLabel(person: NamedPerson, people: NamedPerson[]) {
 
 // Disambiguate only repeated names. Even a full mobile can belong to
 // several people, so fall back to a stable reference for those choices.
-export function contactLabels(rows: { key: string; full_name: string; phone: string }[]) {
+export function contactLabels(
+  rows: { key: string; full_name: string; phone: string }[],
+  format: "row" | "option" = "option",
+) {
   const choices = rows.map((row) => ({ id: row.key, name: row.full_name, phone: row.phone }));
   const names = new Map<string, number>();
   for (const person of choices) {
@@ -67,11 +70,9 @@ export function contactLabels(rows: { key: string; full_name: string; phone: str
     choices.map((person) => {
       const repeated = names.get(person.name.trim().toLowerCase())! > 1;
       if (!repeated) return [person.id, person.name] as const;
-      const label = personLabel(
-        person,
-        choices.filter((other) => other.phone === person.phone),
-      );
-      return [person.id, label + " · " + person.phone] as const;
+      // Rows already have a masked number. A select option has one line.
+      const label = person.name + " · " + reference(person.id, choices);
+      return [person.id, format === "row" ? label : label + " · " + person.phone] as const;
     }),
   );
   return (key: string) => labels.get(key)!;

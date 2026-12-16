@@ -76,7 +76,7 @@ export function ContactList({
   action?: (person: ContactDraft, label: string) => ReactNode;
   call?: boolean;
 }) {
-  const label = contactLabels(contacts);
+  const label = contactLabels(contacts, "row");
   return (
     <div className={s.list}>
       {contacts.map((person) => {

@@ -57,6 +57,12 @@ it("keeps server order across Indian midnight and attributes changes to the edit
   expect(entries[4].content.type).toBe("change");
 });
 
+it("attributes an attached form without exposing its private references", () => {
+  const [item] = presentActivity(event, [entry("photos_attached", { draft_id: "private" })], names);
+  expect(item.content).toMatchObject({ title: "Original photos", description: "Yasmin attached a paper form." });
+  expect(JSON.stringify(item)).not.toContain("private");
+});
+
 it("distinguishes identical reminders, their replacements and historical assignments", () => {
   const entries = presentActivity(
     event,
