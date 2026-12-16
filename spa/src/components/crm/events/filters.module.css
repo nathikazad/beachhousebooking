@@ -1,0 +1,166 @@
+button.trigger {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--crm-target);
+  height: var(--crm-target);
+  margin-right: -5px;
+  border-radius: var(--crm-field-radius);
+}
+.trigger > span {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--crm-gap);
+  background: var(--crm-subtle);
+}
+.trigger > span:has(span) {
+  background: var(--crm-tint);
+  color: var(--crm-active);
+}
+.trigger > span > span {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  background: var(--crm-active);
+  color: var(--crm-paper);
+  border-radius: 10px;
+  min-width: 17px;
+  padding: 0 4px;
+  font: 600 11px/17px var(--font-family-base);
+}
+.trigger > span svg {
+  width: 16px;
+  height: 16px;
+}
+.groups {
+  display: grid;
+  gap: var(--crm-md);
+  margin: -10px -16px 4px;
+  padding: 0 12px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 4px;
+  align-content: start;
+}
+dialog > div > .groups {
+  flex: 1 1 auto;
+  min-height: 92px;
+}
+.group > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: var(--crm-target);
+}
+.group h3 {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--crm-sm);
+}
+.options button[aria-pressed] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--crm-xs);
+  min-height: var(--crm-target);
+  border: 1px solid transparent;
+  border-radius: var(--crm-field-radius);
+  background: var(--crm-subtle);
+  padding: 6px 4px;
+  font-size: 14px;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+.options button[aria-pressed="true"] {
+  color: var(--crm-pressed);
+  background: var(--crm-tint);
+  border-color: #bcbfe8;
+  font-weight: 570;
+}
+.options button svg,
+.active .chip svg {
+  width: 12px;
+  height: 12px;
+}
+.photo {
+  flex: none;
+}
+.photo > span[role="img"] > :is(img, span) {
+  width: 22px;
+  height: 22px;
+  font-size: 10px;
+}
+.group > div button[aria-label],
+.active button:last-child {
+  font-size: 14px;
+}
+.active,
+.people {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.active {
+  gap: var(--crm-xs) var(--crm-sm);
+  min-height: var(--crm-target);
+}
+.active button:last-child {
+  margin-left: auto;
+}
+.people {
+  margin-right: var(--crm-xs);
+  padding-left: 5px;
+}
+.people > span {
+  display: grid;
+  place-items: center;
+  margin-left: -5px;
+  border: 1px solid var(--crm-paper);
+  border-radius: 50%;
+  background: var(--crm-subtle);
+  width: 30px;
+  height: 30px;
+}
+.chip {
+  display: flex;
+  align-items: center;
+  gap: var(--crm-xs);
+  padding: 4px 9px;
+  border: 1px solid var(--crm-border);
+  border-radius: var(--crm-sm);
+  background: var(--crm-subtle);
+  font-size: var(--crm-caption);
+}
+.chip[data-value="lost"] {
+  color: var(--crm-danger);
+}
+.chip[data-value="visited"] svg {
+  color: #246c5e;
+}
+.chip[data-value="scheduled"] svg {
+  color: var(--crm-check);
+}
+.empty {
+  text-align: center;
+  margin-top: 12vh;
+}
+.empty h2 {
+  font-weight: 600;
+  font-size: var(--crm-heading);
+}
+.notice {
+  color: var(--crm-muted);
+  font-size: var(--crm-caption);
+}
+@media (max-width: 374px) {
+  .options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
