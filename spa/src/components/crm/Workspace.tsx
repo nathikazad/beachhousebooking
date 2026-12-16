@@ -1,6 +1,17 @@
+import {
+  ActiveFilters,
+  EventFilterSheet,
+  FilterButton,
+  FilterEmpty,
+  staffOptions,
+  VisitNotice,
+} from "./events/EventFilters";
+import { useEventsView } from "./events/EventsView";
+import { takeTimelinePosition } from "./events/returnPosition";
+import { filterEvents, noFilters, selectionCount, type EventFilters } from "../../utils/lib/crm/eventFilters";
 import { NoSearchMatches, useEventSearch } from "./events/EventSearch";
 import { EventsTimeline } from "./events/EventsTimeline";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { TodayList } from "./follow-ups/TodayList";
 import { FiCamera, FiUser } from "react-icons/fi";
@@ -21,9 +32,28 @@ import { SaveConfirmation } from "./intake/SaveConfirmation";
 const paths = { today: "/crm", events: "/crm/events" };
 export function Workspace({ tab }: { tab: Destination }) {
   const session = useCrmSession();
-  const { staff, signOut } = session;
+  return tab === "events" ? (
+    <Events />
+  ) : (
+    <Shell tab="today">
+      <TodayList session={session} />
+    </Shell>
+  );
+}
+
+function Shell({
+  tab,
+  scroll,
+  action,
+  children,
+}: {
+  tab: Destination;
+  scroll?: React.RefObject<HTMLDivElement>;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const { staff, signOut } = useCrmSession();
   const router = useRouter();
-  const scroll = useRef<HTMLDivElement>(null);
   const [adding, setAdding] = useState(false);
   const [account, setAccount] = useState(false);
   return (
@@ -32,7 +62,12 @@ export function Workspace({ tab }: { tab: Destination }) {
       header={
         <Header
           title={tab === "today" ? "Today" : "Events"}
-          actions={<TextAction onClick={() => setAccount(true)}>Account</TextAction>}
+          actions={
+            <>
+              <TextAction onClick={() => setAccount(true)}>Account</TextAction>
+              {action}
+            </>
+          }
         />
       }
       bottom={
@@ -45,14 +80,7 @@ export function Workspace({ tab }: { tab: Destination }) {
         />
       }
     >
-      {tab === "today" ? (
-        <TodayList session={session} />
-      ) : (
-        <>
-          <SaveConfirmation staffId={staff.id} />
-          <Events scroll={scroll} />
-        </>
-      )}
+      {children}
       <BottomSheet title="Staff account" open={account} onDismiss={() => setAccount(false)}>
         <p>{staffLabel(staff.display_name)}</p>
         <Button tone="secondary" onClick={signOut}>
@@ -92,29 +120,60 @@ function useIndiaDate() {
   }, []);
   return today;
 }
-function Events({ scroll }: { scroll: React.RefObject<HTMLDivElement> }) {
+function Events() {
   const { staff } = useCrmSession();
   const today = useIndiaDate();
+  const scroll = useRef<HTMLDivElement>(null);
+  const [editing, setEditing] = useState(false);
+  const { filters, setFilters } = useEventsView();
   const search = useEventSearch();
-  const narrowed = search.active;
-  const visible = search.events;
-  const count = visible?.length;
+  const choices = useMemo(() => staffOptions(search.allEvents ?? []), [search.allEvents]);
+  const result = useMemo(
+    () => search.events && filterEvents(search.events, filters),
+    [search.events, filters],
+  );
+  const count = result?.matches.length;
+  const narrowed = search.active || selectionCount(filters) > 0;
+
+  function apply(next: EventFilters) {
+    takeTimelinePosition(staff.id);
+    setFilters(next);
+    setEditing(false);
+  }
+
+  const controls = { filters, staff: choices, onApply: apply };
   return (
-    <>
+    <Shell
+      tab="events"
+      scroll={scroll}
+      action={<FilterButton filters={filters} onOpen={() => setEditing(true)} />}
+    >
+      <SaveConfirmation staffId={staff.id} />
       {search.controls}
+      <ActiveFilters {...controls} />
       <span className="sr-only" role="status">
         {narrowed && count !== undefined && (count === 1 ? "1 matching event" : count + " matching events")}
       </span>
+      {!!result?.unavailable && <VisitNotice count={result.unavailable} />}
       <EventsTimeline
         scroll={scroll}
         staffId={staff.id}
         today={today}
-        events={visible}
+        events={result?.matches}
         matchedNames={search.matchedNames}
-        empty={narrowed && search.allEvents?.length ? <NoSearchMatches clear={search.clear} /> : undefined}
+        empty={
+          search.events?.length ? (
+            <FilterEmpty onReset={() => apply(noFilters)} unavailable={!!result?.unavailable} />
+          ) : search.active && search.allEvents?.length ? (
+            <NoSearchMatches clear={search.clear} />
+          ) : undefined
+        }
         failed={search.failed}
         retry={search.retry}
       />
-    </>
+      {editing && (
+        <EventFilterSheet {...controls} events={search.events} onDismiss={() => setEditing(false)} />
+      )}
+    </Shell>
   );
 }

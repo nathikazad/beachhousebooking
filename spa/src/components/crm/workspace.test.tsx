@@ -741,3 +741,59 @@ it("retries only a failed read and preserves Undo across saved details refreshes
   expect(JSON.parse(post.mock.calls[2][1].body)).toMatchObject({ revision: 3, estimate_paise: 0 });
   expect(screen.getByLabelText("Edit Haldi, function 1")).toBeTruthy();
 });
+
+it("filters search hits before grouping, returns once and clears filters independently", async () => {
+  stubDialog();
+  const rows = [
+    { id: "both", stage: "quote_sent", owner: "Tejas", date: "2099-01-04", completed: 1, scheduled: true },
+    { id: "past", stage: "quote_sent", owner: "Yasmin", date: "2099-02-04", completed: 2, scheduled: false },
+    { id: "planned", stage: "lost", owner: "Yasmin", date: "2099-02-05", completed: 0, scheduled: true },
+    { id: "other", stage: "quote_sent", owner: "Tejas", date: null, completed: 1, scheduled: false },
+  ].map(({ id, stage, owner, date, completed, scheduled }) => ({
+    ...record, id, stage, owner: { display_name: owner }, owner_staff_id: owner,
+    estimatePaise: null, ownerPhotoUrl: null, visit: { completed, scheduled },
+    functions: [{ name: "Wedding", position: 1, event_date: date }],
+  }));
+  vi.mocked(listTimeline).mockResolvedValue(rows);
+  vi.mocked(listSearchContacts).mockResolvedValue(rows.slice(0, 3).map(({ id }) => ({
+    id, event_id: id, is_primary: false, person: { full_name: "Relative " + id, phone_e164: "+919123456780" },
+  })));
+  const list = <Workspace tab="events" />;
+  const view = render(<EventsView>{list}</EventsView>);
+  const click = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+  await userEvent.type(screen.getByRole("searchbox"), "Rel");
+  await screen.findByText("3 matching events");
+  await click("Filters");
+  for (const choice of ["Tejas", "Yasmin", "Quote sent", "Visited"]) await click(choice);
+  await click("Show 2 events");
+  screen.getByText("2 matching events");
+  expect(screen.getAllByText("1 event")).toHaveLength(2);
+  expect(screen.queryByText("Date pending")).toBeNull();
+  expect(listSearchContacts).toHaveBeenCalledOnce();
+  const row = screen.getByRole("link", { name: /Relative past/ });
+  row.addEventListener("click", (event) => event.preventDefault());
+  await userEvent.click(row);
+  view.rerender(<EventsView>Detail</EventsView>);
+  view.rerender(<EventsView>{list}</EventsView>);
+  expect(await screen.findByRole("link", { name: /Relative past/ })).toBe(document.activeElement);
+  screen.getByDisplayValue("Rel");
+  await click("Filters, 4 selected");
+  await click("Clear inquiry stage");
+  await click("Lost");
+  await click("Show 0 events");
+  screen.getByText("0 matching events");
+  await click("Reset filters");
+  screen.getByText("3 matching events");
+  screen.getByDisplayValue("Rel");
+  expect(document.activeElement?.tagName).not.toBe("A");
+  await click("Filters");
+  await click("Scheduled");
+  await click("Show 2 events");
+  await click("Clear search");
+  await screen.findByText("2 matching events");
+  screen.getByRole("button", { name: "Filters, 1 selected" });
+  view.rerender(<EventsView key="another"><Workspace tab="events" /></EventsView>);
+  await screen.findByText("Date pending");
+  screen.getByRole("button", { name: "Filters" });
+  expect(screen.getAllByRole("link")).toHaveLength(4);
+});

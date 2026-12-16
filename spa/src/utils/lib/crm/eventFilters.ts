@@ -1,5 +1,5 @@
 import type { STAGES } from "./contracts";
-import type { CrmRows } from "./database.types";
+import type { TimelineEvent } from "./timeline";
 
 export type EventFilters = {
   staff: readonly string[];
@@ -13,9 +13,7 @@ export function selectionCount(filters: EventFilters) {
   return filters.staff.length + filters.stage.length + filters.visit.length;
 }
 
-export type FilterEvent = Pick<CrmRows["crm_events"], "owner_staff_id" | "stage"> & {
-  visit: { completed: number; scheduled: boolean } | null;
-};
+export type FilterEvent = Pick<TimelineEvent, "owner_staff_id" | "stage" | "visit">;
 
 // Input is already one row per event, narrowed by search. Preserve its order and
 // full row shape so the same selection serves both preview and month grouping.

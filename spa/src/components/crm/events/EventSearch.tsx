@@ -6,13 +6,13 @@ import { listTimeline } from "../../../utils/lib/crm/timeline";
 import { useCrmSession } from "../session";
 import { useRead } from "../useRead";
 import { IconButton, TextAction } from "../ui";
-import { useEventQuery } from "./EventsView";
+import { useEventsView } from "./EventsView";
 import { takeTimelinePosition } from "./returnPosition";
 import s from "./search.module.css";
 
 export function useEventSearch() {
   const { client, staff, listVersion } = useCrmSession();
-  const [query, setQuery] = useEventQuery();
+  const { query, setQuery } = useEventsView();
   const active = !!query.trim();
   const input = useRef<HTMLInputElement>(null);
 

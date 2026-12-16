@@ -22,7 +22,6 @@ const staff = staffOptions(
     owner: { display_name },
     ownerPhotoUrl: null,
   })),
-  ({ name }) => <span>{name[0]}</span>,
 );
 
 function List({ hits }: { hits?: typeof events }) {
@@ -121,11 +120,8 @@ it("clears each group independently and refreshes a draft without inventing a ze
 
 it("keeps distinct IDs with the same display name", () => {
   const same = { owner: { display_name: "Tejas" }, ownerPhotoUrl: null };
-  const options = staffOptions(
-    ["1", "2", "1"].map((owner_staff_id) => ({ ...same, owner_staff_id })),
-    () => null,
-  );
-  expect(options.map(({ value }) => value)).toEqual(["1", "2"]);
+  const options = staffOptions(["1", "2", "1"].map((owner_staff_id) => ({ ...same, owner_staff_id })));
+  expect(options.map(({ label }) => label)).toEqual(["Tejas · 1", "Tejas · 2"]);
 });
 
 it("keeps a missing owner visible and clearable when the timeline refreshes", async () => {

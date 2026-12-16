@@ -7,7 +7,9 @@ import {
   noFilters,
   selectionCount,
 } from "../../../utils/lib/crm/eventFilters";
-import { staffLabel } from "../../../utils/lib/crm/workspace";
+import { repLabels } from "../../../utils/lib/crm/labels";
+import type { TimelineEvent } from "../../../utils/lib/crm/timeline";
+import { Portrait } from "./EventIndicators";
 import { BottomSheet, Button, TextAction } from "../ui";
 import s from "./filters.module.css";
 
@@ -23,25 +25,19 @@ const visits: Option<EventFilters["visit"][number]>[] = [
   { value: "visited", label: "Visited", icon: <FiMapPin aria-hidden /> },
 ];
 
-type Owner = {
-  owner_staff_id: string;
-  owner: { display_name: string };
-  ownerPhotoUrl: string | null;
-};
-
-// Use the full timeline, including former owners of lost inquiries. Searching
-// must not make choices disappear or silently remove an applied selection.
+// Search must not hide choices. Include former owners of lost inquiries.
 export function staffOptions(
-  events: readonly Owner[],
-  Portrait: React.ComponentType<{ name: string; url: string | null }>,
+  events: readonly Pick<TimelineEvent, "owner_staff_id" | "owner" | "ownerPhotoUrl">[],
 ) {
-  const options = new Map<string, Option<string>>();
-  for (const { owner_staff_id: value, owner, ownerPhotoUrl } of events) {
-    if (options.has(value)) continue;
-    const label = staffLabel(owner.display_name);
-    options.set(value, { value, label, icon: <Portrait name={label} url={ownerPhotoUrl} /> });
-  }
-  return Array.from(options.values()).sort((a, b) => a.label.localeCompare(b.label));
+  const owners = new Map(events.map((event) => [event.owner_staff_id, event]));
+  const team = Array.from(owners, ([id, event]) => ({ id, ...event.owner, url: event.ownerPhotoUrl }));
+  const name = repLabels(team);
+  return team
+    .map(({ id, url }) => {
+      const label = name(id);
+      return { value: id, label, icon: <Portrait name={label} url={url} /> };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
 }
 
 export function FilterButton({ filters, onOpen }: { filters: EventFilters; onOpen: () => void }) {
@@ -210,10 +206,10 @@ export function VisitNotice({ count }: { count: number }) {
   );
 }
 
-export function FilterEmpty({ onReset }: { onReset: () => void }) {
+export function FilterEmpty({ onReset, unavailable }: { onReset: () => void; unavailable?: boolean }) {
   return (
     <div className={s.empty}>
-      <h2>No matching events</h2>
+      <h2>{unavailable ? "No confirmed matches" : "No matching events"}</h2>
       <TextAction onClick={onReset}>Reset filters</TextAction>
     </div>
   );
