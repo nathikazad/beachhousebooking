@@ -5,6 +5,7 @@ import {
   type IntakeDraft,
   type FollowUpDraft,
 } from "../../../utils/lib/crm/intake";
+import type { Matches, MatchDecision, MatchedEvent } from "../../../utils/lib/crm/matching";
 import type { CrmRows } from "../../../utils/lib/crm/database.types";
 import {
   Button,
@@ -36,17 +37,27 @@ function useIndiaDay() {
 }
 
 export function FollowUpForm({
+  updating,
+  confirmed,
   value,
   onChange,
   staff,
   team,
 }: {
+  updating?: MatchedEvent;
+  confirmed?: { matches: Matches; decision: MatchDecision };
   value: IntakeDraft;
   onChange: (next: IntakeDraft) => void;
   staff: Staff;
   team: Staff[];
 }) {
-  const primary = value.contacts.find((c) => c.is_primary)!;
+  function recipient(contact: IntakeDraft["contacts"][number]) {
+    const choice = confirmed?.decision.people.find((p) => p.key === contact.key);
+    if (choice?.kind === "existing")
+      return confirmed?.matches.people.find((p) => p.id === choice.personId)?.name ?? contact.full_name;
+    return contact.full_name;
+  }
+  const primary = updating?.primary ?? recipient(value.contacts.find((c) => c.is_primary)!);
   const today = useIndiaDay();
   const label = repLabels(team);
   const options = (
@@ -66,8 +77,8 @@ export function FollowUpForm({
   return (
     <>
       <PersonRow
-        name={primary.full_name}
-        initials={primary.full_name
+        name={primary}
+        initials={primary
           .trim()
           .split(/\s+/)
           .slice(0, 2)
@@ -76,13 +87,19 @@ export function FollowUpForm({
           .toUpperCase()}
         detail={value.functions.map((f) => f.name).join(", ")}
       />
-      <SelectField
-        label="Event owner"
-        value={team.some((rep) => rep.id === value.owner_staff_id) ? value.owner_staff_id : ""}
-        onChange={(e) => onChange({ ...value, owner_staff_id: e.target.value })}
-      >
-        {options}
-      </SelectField>
+      {updating ? (
+        <p className={s.notice}>
+          Updating {updating.primary}’s event · Owner stays {updating.owner}
+        </p>
+      ) : (
+        <SelectField
+          label="Event owner"
+          value={team.some((rep) => rep.id === value.owner_staff_id) ? value.owner_staff_id : ""}
+          onChange={(e) => onChange({ ...value, owner_staff_id: e.target.value })}
+        >
+          {options}
+        </SelectField>
+      )}
       {value.follow_ups.map((item, index) => (
         <section className={s.group} key={item.key} aria-label={`Follow-up ${index + 1}`}>
           {value.follow_ups.length > 1 && <strong>Follow-up {index + 1}</strong>}
@@ -95,8 +112,8 @@ export function FollowUpForm({
           >
             {value.contacts.map((c) => (
               <option key={c.key} value={c.key}>
-                {c.full_name}
-                {c.is_primary ? " · Primary" : ""}
+                {recipient(c)}
+                {!updating && c.is_primary ? " · Primary" : ""}
               </option>
             ))}
           </SelectField>
@@ -116,7 +133,12 @@ export function FollowUpForm({
       ))}
       <Button
         tone="secondary"
-        onClick={() => change([...value.follow_ups, defaultFollowUp(new Date(), staff.id, primary.key)])}
+        onClick={() =>
+          change([
+            ...value.follow_ups,
+            defaultFollowUp(new Date(), staff.id, value.contacts.find((c) => c.is_primary)!.key),
+          ])
+        }
       >
         + Add another follow-up
       </Button>

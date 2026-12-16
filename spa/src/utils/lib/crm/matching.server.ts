@@ -97,7 +97,7 @@ export async function saveMatchedInquiry(
   }
   const people = resolvePeople(contacts, current, choices);
   if (!people) throw new CrmInputError("match.people");
-  const payload = JSON.stringify({
+  const payload = {
     ...event,
     contacts: event.contacts.map((contact, i) => {
       const choice = people[i];
@@ -105,7 +105,7 @@ export async function saveMatchedInquiry(
       const { key, is_primary, relationship, responsibilities } = contact;
       return { key, is_primary, relationship, responsibilities, existing_person_id: choice.personId };
     }),
-  });
+  };
 
   const target = match?.event;
   let saved: SaveResult;
@@ -116,12 +116,25 @@ export async function saveMatchedInquiry(
       await db.query("select crm_private.add_inquiry($1,$2,$3) as result", [
         target.eventId,
         target.revision,
-        payload,
+        // Only record the incoming inquiry details intended for history.
+        JSON.stringify({
+          received_on: event.received_on,
+          channel: event.channel,
+          referral_source: event.referral_source,
+          form_number: event.form_number,
+          bride_name: event.bride_name,
+          notes: event.notes,
+          contacts: payload.contacts,
+          functions: event.functions,
+          follow_ups: event.follow_ups,
+        }),
       ])
     ).rows[0].result;
   } else {
-    saved = (await db.query("select crm_private.create_event($1) as result", [payload])).rows[0].result;
+    saved = (await db.query("select crm_private.create_event($1) as result", [JSON.stringify(payload)]))
+      .rows[0].result;
   }
+  // Additional intake writes belong here, inside the transaction and after replay recovery.
   await db.query(
     `insert into crm_private.inquiry_submissions(actor_id,request_id,fingerprint,event_id)
     values($1,$2,$3,$4)`,

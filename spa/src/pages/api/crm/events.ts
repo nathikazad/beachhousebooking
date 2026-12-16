@@ -1,5 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { classifyCrmError, createEvent } from "../../../utils/lib/crm/events.server";
+import { classifyCrmError } from "../../../utils/lib/crm/events.server";
+
+import { ChangedInquiry, saveInquiry } from "../../../utils/lib/crm/matching.server";
 
 export default async function events(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader("Cache-Control", "private, no-store");
@@ -10,9 +12,12 @@ export default async function events(req: NextApiRequest, res: NextApiResponse) 
   const token = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? "")?.[1];
   if (!token) return res.status(401).json({ kind: "denied" });
   try {
-    const result = await createEvent(token, req.body);
+    const result = await saveInquiry(token, req.body);
     return res.status(200).json(result);
   } catch (error) {
+    if (error instanceof ChangedInquiry) {
+      return res.status(409).json({ kind: "changed_retry", event_id: error.eventId });
+    }
     const failure = classifyCrmError(error);
     const status = {
       invalid: 400,

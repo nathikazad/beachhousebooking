@@ -175,6 +175,7 @@ export async function verifyMatches(
   assert.equal(result.history[1].kind, "inquiry_added");
   assert.equal(result.history[1].actor_staff_id, original.created_by);
   assert.equal((result.history[1].details as { inquiry: { notes: string } }).inquiry.notes, "More details");
+  assert.equal("budget_paise" in (result.history[1].details as { inquiry: object }).inquiry, false);
   assert.deepEqual(await getEvent(a.client, other.event_id), otherRecord);
 
   const fresh = await checkInquiry(a.token, contacts);
