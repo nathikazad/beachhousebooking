@@ -55,6 +55,11 @@ export type EventRecord = CrmRows["crm_events"] & {
   follow_ups: (CrmRows["crm_follow_ups"] & { assignee: Pick<Staff, "display_name"> })[];
 };
 
+type Counts = {
+  contact_total: { count: number }[];
+  work_total: { count: number }[];
+};
+
 export async function getEvent(client: SupabaseClient, id: string, signal?: AbortSignal) {
   const query = client
     .from("crm_events")
@@ -62,7 +67,8 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
       `
     *, owner:crm_staff!owner_staff_id(display_name), contacts:crm_event_contacts(*,person:crm_people(*)),
     functions:crm_functions(*,choices:crm_function_choices(function_id,venues,dj,kitchen,valet,beach_setup,stay_requested,service_notes)),
-    follow_ups:crm_follow_ups(*,assignee:crm_staff!assignee_staff_id(display_name))
+    follow_ups:crm_follow_ups(*,assignee:crm_staff!assignee_staff_id(display_name)),
+    contact_total:crm_event_contacts(count), work_total:crm_follow_ups(count)
   `,
     )
     .eq("id", id)
@@ -70,9 +76,38 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     .order("id", { referencedTable: "contacts" })
     .order("position", { referencedTable: "functions" })
     .order("due_at", { referencedTable: "follow_ups" })
-    .order("id", { referencedTable: "follow_ups" });
+    .order("id", { referencedTable: "follow_ups" })
+    .limit(100, { referencedTable: "follow_ups" });
   if (signal) query.abortSignal(signal);
-  const { data, error } = await query.maybeSingle<EventRecord>();
+  const { data, error } = await query.maybeSingle<EventRecord & Counts>();
   if (error) throw error;
-  return data;
+  if (!data) return null;
+  const { contact_total, work_total, ...record } = data;
+  // An embedded list can stop at the API row limit. Never show an incomplete
+  // set of transfer choices or reminders, or splice two revisions together.
+  while (record.contacts.length < contact_total[0].count || record.follow_ups.length < work_total[0].count) {
+    const page = client
+      .from("crm_events")
+      .select(
+        "contacts:crm_event_contacts(*,person:crm_people(*)),follow_ups:crm_follow_ups(*,assignee:crm_staff!assignee_staff_id(display_name))",
+      )
+      .eq("id", id)
+      .eq("revision", record.revision)
+      .order("is_primary", { referencedTable: "contacts", ascending: false })
+      .order("id", { referencedTable: "contacts" })
+      .order("due_at", { referencedTable: "follow_ups" })
+      .order("id", { referencedTable: "follow_ups" });
+    for (const list of ["contacts", "follow_ups"] as const) {
+      const offset = record[list].length;
+      page.range(offset, offset + 499, { referencedTable: list });
+    }
+    if (signal) page.abortSignal(signal);
+    const next = await page.maybeSingle<Pick<EventRecord, "contacts" | "follow_ups">>();
+    if (next.error) throw next.error;
+    if (!next.data || (!next.data.contacts.length && !next.data.follow_ups.length))
+      throw Error("Incomplete event. Reload to see the latest contacts and follow-ups.");
+    record.contacts.push(...next.data.contacts);
+    record.follow_ups.push(...next.data.follow_ups);
+  }
+  return record;
 }

@@ -327,7 +327,7 @@ export function PersonRow({
   caption,
   action,
 }: {
-  name: string;
+  name: ReactNode;
   initials: string;
   detail: ReactNode;
   caption?: ReactNode;

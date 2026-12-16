@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, it, expect, vi } from "vitest";
 import { stubDialog } from "../ui/stubDialog";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
+import { ContactSection } from "../contacts/SavedContacts";
 import { SectionEditor } from "./SectionEditor";
 
 afterEach(cleanup);
@@ -12,35 +13,47 @@ const event = {
   revision: 4,
   channel: "call",
   received_on: "2026-12-17",
-  contacts: [{ id: crypto.randomUUID(), person: { full_name: "Reena", phone_e164: "+919876543210" } }],
+  follow_ups: [],
+  contacts: [
+    {
+      id: crypto.randomUUID(),
+      is_primary: true,
+      person: { full_name: "Reena", phone_e164: "+919876543210" },
+    },
+  ],
   functions: [{ id: crypto.randomUUID(), name: "Wedding" }],
-} as EventRecord;
+} as unknown as EventRecord;
 
 it("isolates unsaved fields and keeps the contact draft through failure and a stale reply", async () => {
   stubDialog();
-  const save = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce("stale");
+  const save = vi.fn().mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce("stale");
   const onReload = vi.fn();
-  const onDismiss = vi.fn();
-  const props = { event, save, onReload, onDismiss };
-  const { unmount } = render(<SectionEditor {...props} section="contact" />);
+  const open = () => {
+    const view = render(<ContactSection event={event} save={save} onChanged={onReload} />);
+    fireEvent.click(screen.getByLabelText("Edit contacts"));
+    fireEvent.click(screen.getByLabelText("Edit Reena"));
+    return view;
+  };
+  const { unmount } = open();
   const name = screen.getByLabelText("Full name") as HTMLInputElement;
   fireEvent.change(name, { target: { value: "New name" } });
-  const button = screen.getByText("Save changes");
+  const button = screen.getByText("Save");
   fireEvent.click(button);
   fireEvent.click(button);
   await screen.findByRole("alert");
   expect(save).toHaveBeenCalledOnce();
   expect(save).toHaveBeenCalledWith(
-    expect.objectContaining({ child_id: event.contacts[0].id, revision: 4, full_name: "New name" }),
+    expect.objectContaining({ contact_id: event.contacts[0].id, revision: 4, full_name: "New name" }),
   );
   expect(name.value).toBe("New name");
   fireEvent.click(button);
-  await screen.findByText("Discard edits and reload");
+  await screen.findByText("Reload event");
   expect(onReload).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Cancel"));
-  expect(onDismiss).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getAllByLabelText("Back").at(-1)!);
+  expect(screen.queryByLabelText("Full name")).toBeNull();
+  expect(screen.getByLabelText("Edit Reena")).toBeTruthy();
   unmount();
-  render(<SectionEditor {...props} section="contact" />);
+  open();
   expect(screen.getByDisplayValue("Reena")).toBeTruthy();
 });
 
