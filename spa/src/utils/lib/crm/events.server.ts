@@ -1,6 +1,6 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { QueryExecutor, withTransaction } from "../helper";
-import { type CreateEvent, parseEvent, parseNotes, parsePricingEdit, SaveResult } from "./contracts";
+import { type CreateEvent, parseEvent, parseNotes, parsePricingEdit, parseProgress, SaveResult } from "./contracts";
 import { applyInquiryPricing } from "./pricing.server";
 
 type Failure =
@@ -108,6 +108,7 @@ export async function createEvent(token: string, input: unknown): Promise<SaveRe
     const saved: SaveResult = result.rows[0].saved;
     await insertFunctionChoices(db, saved, event.functions);
     await applyInquiryPricing(db, event, saved);
+    await saveIntakeProgress(db, saved, event.progress_note);
     return saved;
   });
 }
@@ -140,5 +141,22 @@ export async function editNotes(
       edit.notes,
     ]);
     return result.rows[0].revision;
+  });
+}
+
+// Call before committing the intake transaction. The original request hash
+// covers the note as well, including retries after a lost response.
+export async function saveIntakeProgress(db: QueryExecutor, saved: SaveResult, body?: string | null) {
+  if (!body || saved.replayed) return;
+  await db.query("select crm_private.append_progress($1,null,$2)", [saved.event_id, body]);
+}
+
+export async function postProgress(token: string, input: unknown): Promise<{ id: string; replayed: boolean }> {
+  const { event_id, request_id, body } = parseProgress(input);
+  return asStaff(token, async (db) => {
+    const result = await db.query("select crm_private.append_progress($1,$2,$3) as saved", [
+      event_id, request_id, body,
+    ]);
+    return result.rows[0].saved;
   });
 }

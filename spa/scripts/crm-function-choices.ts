@@ -7,7 +7,7 @@ import { functionDraft, functionInput } from "../src/utils/lib/crm/functions";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { createEvent } from "../src/utils/lib/crm/events.server";
 import { functionChoices, type FunctionChoices } from "../src/utils/lib/crm/functionChoices";
-import { getEvent } from "../src/utils/lib/crm/reads";
+import { getEventWithHistory as getEvent } from "./crm-record";
 
 export async function testFunctionChoices(
   input: CreateEvent,

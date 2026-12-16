@@ -1,7 +1,7 @@
 import { applyInquiryPricing } from "./pricing.server";
 import type { QueryExecutor } from "../helper";
 import { CrmInputError, parseEvent, type CreateEvent, type SaveResult } from "./contracts";
-import { asStaff, insertFunctionChoices } from "./events.server";
+import { asStaff, insertFunctionChoices, saveIntakeProgress } from "./events.server";
 import {
   canUpdate,
   matchContacts,
@@ -111,8 +111,11 @@ export async function saveMatchedInquiry(
 
   const people = resolvePeople(contacts, current, choices, match ? "submitted" : "review");
   if (!people) throw new CrmInputError("match.people");
+  // Fingerprint the entire submission above, but never include a private
+  // update in event fields or the matched inquiry history snapshot.
+  const { progress_note, ...fields } = event;
   const payload = {
-    ...event,
+    ...fields,
     contacts: event.contacts.map((contact, i) => {
       const choice = people[i];
       if (choice.kind === "new") return contact;
@@ -139,6 +142,7 @@ export async function saveMatchedInquiry(
   // The parent owns the revision and history. Fill blanks before recording the receipt.
   await insertFunctionChoices(db, saved, event.functions);
   await applyInquiryPricing(db, event, saved);
+  await saveIntakeProgress(db, saved, progress_note);
   await db.query(
     `insert into crm_private.inquiry_submissions(actor_id,request_id,fingerprint,event_id)
     values($1,$2,$3,$4)`,
