@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
+import { listOwnerAppointments } from "../../../utils/lib/crm/appointments";
+vi.mock("../../../utils/lib/crm/appointments", () => ({ listOwnerAppointments: vi.fn(async () => []) }));
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { stubDialog } from "../ui/stubDialog";
@@ -548,4 +550,29 @@ it("retains unrelated work when a confirmed move is followed by a failed read", 
   expect(screen.queryByRole("button", { name: /Bride/ })).toBeNull();
   expect(other.isConnected).toBe(true);
   expect(post).toHaveBeenCalledOnce();
+});
+
+it("links owner appointments in time order while Visit reminders open their editor", async () => {
+  const now = new Date();
+  const due = new Date(+now - 60000).toISOString();
+  vi.mocked(listToday).mockResolvedValueOnce([{ ...row, action: "visit", due_at: due }]);
+  vi.mocked(listOwnerAppointments).mockResolvedValueOnce([
+    {
+      id: "appointment",
+      event_id: "event",
+      scheduled_at: now.toISOString(),
+      note: "Meet at the gate",
+      event: { contacts: [event.contacts[0]], functions: row.event.functions },
+    },
+  ]);
+  render(
+    <CrmRoot>
+      <TodayList session={session} />
+    </CrmRoot>,
+  );
+  const plan = await screen.findByRole("link", { name: /Scheduled visit/ });
+  expect(plan.getAttribute("href")).toBe("/crm/event?id=event&from=today");
+  expect(plan.textContent).toContain("Meet at the gate");
+  expect(screen.getByRole("button", { name: /Visit reminder/ })).toBeTruthy();
+  expect(screen.queryByText(/caught up/)).toBeNull();
 });

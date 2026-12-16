@@ -18,6 +18,7 @@ function pagedClient(failAfterFirst = false) {
       {
         id: cursor ? "b" : "a",
         estimate_paise: cursor ? 0 : null,
+        plans: [{ count: cursor ? 1 : 0 }],
         crm_visits: [{ count: cursor ? 2 : 0 }],
         stage: "new_inquiry",
         owner_staff_id: "rep",
@@ -41,7 +42,7 @@ it("pages through a low server cap and checks access at the end", async () => {
   expect(rows.map((row) => row.estimatePaise)).toEqual([null, 0]);
   expect(rows.map((row) => row.visit)).toEqual([
     { completed: 0, scheduled: false },
-    { completed: 2, scheduled: false },
+    { completed: 2, scheduled: true },
   ]);
   expect(rows[0]).not.toHaveProperty("crm_visits");
   expect(transport).toHaveBeenCalledTimes(4);

@@ -48,12 +48,14 @@ it("batches counts by parent and leaves inaccessible events unavailable", async 
   const ids = Array.from({ length: 201 }, () => crypto.randomUUID());
   const transport = vi.fn(async (url: RequestInfo | URL) => {
     const query = new URL(String(url)).searchParams;
-    expect(query.get("select")).toBe("id,crm_visits(count)");
+    expect(query.get("select")).toBe("id,crm_visits(count),plans:crm_visit_appointments(count)");
+    expect(query.get("plans.completed_visit_id")).toBe("is.null");
+    expect(query.get("plans.closed_by_event")).toBe("eq.false");
     const keys = query.get("id")!.slice(4, -1).split(",");
     return Response.json(
       keys
         .filter((id) => id !== ids[0])
-        .map((id) => ({ id, crm_visits: [{ count: id === ids[1] ? 2 : 0 }] })),
+        .map((id) => ({ id, plans:[{count:id===ids[1]?1:0}], crm_visits: [{ count: id === ids[1] ? 2 : 0 }] })),
     );
   });
   const client = createClient("http://127.0.0.1:1", "test", {
@@ -64,7 +66,7 @@ it("batches counts by parent and leaves inaccessible events unavailable", async 
   expect(transport).toHaveBeenCalledTimes(3);
   expect(result.size).toBe(200);
   expect(result.has(ids[0])).toBe(false);
-  expect(result.get(ids[1])).toEqual({ completed: 2, scheduled: false });
+  expect(result.get(ids[1])).toEqual({ completed: 2, scheduled: true });
   expect(result.get(ids[200])).toEqual({ completed: 0, scheduled: false });
 });
 

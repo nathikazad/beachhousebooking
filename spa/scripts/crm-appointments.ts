@@ -1,3 +1,5 @@
+import type { Race } from "./crm-integration";
+import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { loadVisitIndicators } from "../src/utils/lib/crm/visits";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -11,14 +13,6 @@ import { listOwnerAppointments, readAppointments } from "../src/utils/lib/crm/ap
 import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
 
 type Account = { token: string; client: SupabaseClient };
-type Race = (
-  subject: string,
-  sql: string,
-  first: unknown[],
-  second: unknown[],
-  secondSql?: string,
-) => Promise<unknown[]>;
-
 export async function verifyAppointments(
   db: Client,
   owner: Account,
@@ -154,14 +148,14 @@ export async function verifyAppointments(
   assert.equal((await event()).revision, before.revision);
   assert.equal((await plans()).length, 2);
   // Simulate a second rep with a different token and submission key on the blocked connection.
-  const secondSql = `select crm_private.change_appointment($1) as result
-    from (select set_config('request.jwt.claims',$2,true)) as second_actor`;
   const [winner, loser] = await race(
     a.auth_user_id,
     sql,
     [done],
-    [{ ...done, request_id: randomUUID(), note: "Other staff" }, JSON.stringify({ sub: b.auth_user_id })],
-    secondSql,
+    [{ ...done, request_id: randomUUID(), note: "Other staff" }],
+    sql,
+    undefined,
+    b.auth_user_id,
   );
   assert.deepEqual(winner, { appointment_id: saved.appointment_id, replayed: false });
   assert.equal(loser, "CR003");
@@ -192,6 +186,10 @@ export async function verifyAppointments(
     { code: "23503" },
   );
   assert.deepEqual(await summary(), { completed: 1, scheduled: true });
+  assert.deepEqual((await listTimeline(owner.client, a.id)).find((row) => row.id === event_id)?.visit, {
+    completed: 1,
+    scheduled: true,
+  });
   const after = await event();
   assert.equal(after.revision, before.revision + 1);
   assert.deepEqual(after.follow_ups, initial.follow_ups);

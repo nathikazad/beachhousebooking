@@ -36,6 +36,7 @@ const { router, session } = vi.hoisted(() => ({
     listVersion: 0,
   },
 }));
+vi.mock("../../utils/lib/crm/appointments", () => ({ readAppointments:vi.fn(async()=>[]), listOwnerAppointments:vi.fn(async()=>[]) }));
 vi.mock("../../utils/lib/crm/progress", () => ({ readProgress: vi.fn() }));
 vi.mock("../../utils/lib/crm/searchContacts", () => ({ listSearchContacts: vi.fn() }));
 vi.mock("next/router", () => ({ useRouter: () => router }));

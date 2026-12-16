@@ -8,10 +8,12 @@ import s from "./appointments.module.css";
 
 export function AppointmentCard({
   plan,
+  disabled,
   onEdit,
   onComplete,
 }: {
   plan: Appointment;
+  disabled?: boolean;
   onEdit: () => void;
   onComplete: () => void;
 }) {
@@ -26,8 +28,10 @@ export function AppointmentCard({
       <p>Scheduled by {staffLabel(plan.scheduler.display_name)}</p>
       {plan.note && <p>{plan.note}</p>}
       <div>
-        <TextAction onClick={onEdit}>Edit visit</TextAction>
-        <Button onClick={onComplete}>
+        <TextAction disabled={disabled} onClick={onEdit}>
+          Edit visit
+        </TextAction>
+        <Button disabled={disabled} onClick={onComplete}>
           <FiCheck aria-hidden size={17} />
           Mark complete
         </Button>

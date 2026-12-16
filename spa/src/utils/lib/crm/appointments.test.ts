@@ -39,6 +39,8 @@ it.each([
   { operation: "log" },
   { actor_staff_id: plan.event_id },
   { note: 1 },
+  { note: "x".repeat(2001) },
+  { note: "bad\u0000" },
   { completed_visit_id: plan.event_id },
   { scheduled_at: "2027-02-29T13:00Z" },
   { scheduled_at: "2027-01-01T24:00Z" },
