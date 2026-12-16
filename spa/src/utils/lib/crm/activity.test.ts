@@ -101,6 +101,7 @@ it("uses the same format for decisions, distinguishing zero from unknown", () =>
       entry("quote_declined", { reason: "Price too high" }),
       entry("stage_changed", { stage: "lost" }),
       entry("quote_sent", { amount_paise: 32500001 }),
+      entry("quote_sent", { amount_paise: Number.MAX_SAFE_INTEGER, terms: "Tax · GST included" }),
     ],
     names,
   );
@@ -111,6 +112,7 @@ it("uses the same format for decisions, distinguishing zero from unknown", () =>
     "Yasmin · Price too high",
     "Yasmin · Lost",
     "Yasmin · ₹3,25,000.01",
+    "Yasmin · ₹9,00,71,99,25,47,409.91 · Tax · GST included",
   ]);
 });
 

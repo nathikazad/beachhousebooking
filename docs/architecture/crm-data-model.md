@@ -405,3 +405,22 @@ per-function choices in child tables keyed by the function UUID. If changing
 the parent column types, migrate the private snapshot representation first.
 The early last-function check gives direct callers an immediate error. The
 deferred event constraint remains the final safeguard for all writers.
+
+### Recording an external quote
+
+`recordSentQuote` previews and confirms an existing offer. Both requests
+use the saved event revision and read the current offer under the event
+lock. The server signs the preview with a purpose-specific key derived from its
+existing signing secret. The fingerprint covers the actor, event, revision and complete
+customer-facing snapshot. A change to GST alone requires a new preview.
+The browser supplies a request UUID on confirmation. Keep that UUID for
+retries of the same confirmation, including after an uncertain response.
+On reopening, preview may include that UUID as `retry_id`. Check the
+actor’s receipt first, returning the original result without another write.
+
+The stage, edit revision and one immutable `quote_sent` activity commit
+together. Ownership and reminders remain unchanged. Each activity carries
+its own ID as `details.quote_id`, `previous_stage`, `stage`, `revision`,
+`amount_paise`, display `terms` and the structured `snapshot`. Its timestamp
+is when staff recorded the send. Later outcomes should use the latest
+sent revision for that event, even if staff have since edited the estimate.
