@@ -27,7 +27,7 @@ const withPWA = require("next-pwa")({
       urlPattern: ({ url }) =>
         /^\/(?:api\/)?crm(?:$|\/|-worker\.js$)/.test(url.pathname) ||
         /^\/_next\/(?:data\/[^/]+|static\/chunks\/pages)\/crm[./-]/.test(url.pathname) ||
-        /^\/(?:auth|rest)\/v1\//.test(url.pathname),
+        url.pathname.startsWith("/rest/v1/crm_"),
       handler: "NetworkOnly",
     },
     {

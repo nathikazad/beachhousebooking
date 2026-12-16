@@ -1,3 +1,4 @@
+import { isCrmPage } from "../../crm-path";
 import "@/styles/globals.css";
 import "@/styles/globalIcon.css";
 const defaultUrl = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000";
@@ -14,13 +15,20 @@ import dynamic from "next/dynamic";
 
 const CrmApp = dynamic(() => import("@/components/crm/session"));
 
+const crmTitles: Record<string, string> = {
+  "/crm": "Today",
+  "/crm/events": "Events",
+  "/crm/event": "Event details",
+};
+
 export default function MyApp(props: AppProps) {
   const path = props.router.pathname;
-  if (path === "/crm" || path.startsWith("/crm/")) {
+  if (isCrmPage(path)) {
+    const title = crmTitles[path];
     return (
       <>
         <Head>
-          <title>Blue House CRM</title>
+          <title>{title ? title + " · Blue House CRM" : "Blue House CRM"}</title>
           <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         </Head>
         <CrmApp>

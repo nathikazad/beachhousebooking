@@ -9,7 +9,8 @@ self.addEventListener("activate", event => event.waitUntil((async () => {
     for (const request of await cache.keys()) {
       const url = new URL(request.url);
       if (url.origin === self.location.origin &&
-          /^\/(?:_next\/(?:data\/[^/]+|static\/chunks\/pages)\/)?crm(?:$|[./-])/.test(url.pathname)) {
+          (/^\/(?:api\/)?crm(?:$|\/|-worker\.js$)/.test(url.pathname) ||
+           /^\/_next\/(?:data\/[^/]+|static\/chunks\/pages)\/crm[./-]/.test(url.pathname))) {
         await cache.delete(request);
       }
     }
