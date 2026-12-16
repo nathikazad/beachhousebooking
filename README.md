@@ -5,19 +5,19 @@
 Use Node 24 and npm on macOS or Linux. Run commands from the repository root.
 Each feature gets a **new Worktree** thread with its own branch.
 
-1. **Before merge**, choose local `chore/t3-parallel-development` as the base
-   and turn off **Start from origin**. Give each feature a new branch name.
-   The old `main` lacks these files, so automatic setup safely skips it.
-2. **After merge**, start independent threads from fresh `origin/main` with
-   **Start from origin** on. For dependent work, start from the local parent
-   branch with that switch off. Commit prerequisites first. Uncommitted files
-   in another checkout do not come along.
-3. Wait for **Setup**, then run **Dev** and open the printed login URL. If
-   actions are missing, use the commands below. To register them once per
-   project, open **Project settings → Actions → Import from t3.json** from a
-   checkout containing this file. Leave existing actions in place. Set the
-   project thread default to **Worktree** if it doesn't inherit this repo's
-   default.
+1. Start a new feature thread in the Beachhouse Booking project. Leave the
+   default branch and **Start from origin** enabled. T3 fetches the latest
+   `origin/main` when creating the worktree. Existing worktrees stay on
+   their own branches.
+2. Wait for **Setup**, then run **Dev** and open the printed login URL.
+   Repeat in another thread to run a second copy.
+3. Only change the base for dependent work. Commit the prerequisites, then
+   select the local parent branch and turn off **Start from origin**.
+   Uncommitted files in another checkout do not come along.
+
+On another machine, choose **Worktree** as the project default, enable
+**Start from origin** and import missing actions from **Project settings →
+Actions → Import from t3.json**. The commands below also work in a terminal.
 
 | T3 action | Terminal equivalent | What it does |
 | --- | --- | --- |

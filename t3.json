@@ -5,32 +5,32 @@
     {
       "name": "Setup",
       "icon": "configure",
-      "command": "if [ -f scripts/worktree.mjs ]; then node scripts/worktree.mjs setup; else echo 'Missing worktree tools. Use local chore/t3-parallel-development before merge.'; fi",
+      "command": "if [ -f scripts/worktree.mjs ]; then node scripts/worktree.mjs setup; else echo 'Worktree tools missing on this branch. Use the latest main.'; fi",
       "runOnWorktreeCreate": true,
       "async": false
     },
     {
       "name": "Dev",
       "icon": "play",
-      "command": "if [ -f scripts/worktree.mjs ]; then node scripts/worktree.mjs dev; else echo 'Missing worktree tools. Use local chore/t3-parallel-development before merge.'; false; fi",
+      "command": "if [ -f scripts/worktree.mjs ]; then node scripts/worktree.mjs dev; else echo 'Worktree tools missing on this branch. Use the latest main.'; false; fi",
       "runOnWorktreeCreate": false
     },
     {
       "name": "Check",
       "icon": "test",
-      "command": "if [ -f scripts/worktree.mjs ]; then node scripts/worktree.mjs check; else echo 'Missing worktree tools. Use local chore/t3-parallel-development before merge.'; false; fi",
+      "command": "if [ -f scripts/worktree.mjs ]; then node scripts/worktree.mjs check; else echo 'Worktree tools missing on this branch. Use the latest main.'; false; fi",
       "runOnWorktreeCreate": false
     },
     {
       "name": "Build",
       "icon": "build",
-      "command": "if [ -f scripts/worktree.mjs ]; then node scripts/worktree.mjs build; else echo 'Missing worktree tools. Use local chore/t3-parallel-development before merge.'; false; fi",
+      "command": "if [ -f scripts/worktree.mjs ]; then node scripts/worktree.mjs build; else echo 'Worktree tools missing on this branch. Use the latest main.'; false; fi",
       "runOnWorktreeCreate": false
     },
     {
       "name": "Stop",
       "icon": "debug",
-      "command": "if [ -f scripts/worktree.mjs ]; then node scripts/worktree.mjs stop; else echo 'Missing worktree tools. Use local chore/t3-parallel-development before merge.'; fi",
+      "command": "if [ -f scripts/worktree.mjs ]; then node scripts/worktree.mjs stop; else echo 'Worktree tools missing on this branch. Use the latest main.'; fi",
       "runOnWorktreeCreate": false,
       "runOnSettle": true
     }
