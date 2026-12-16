@@ -22,6 +22,7 @@ export function classifyCrmError(error: unknown): Failure {
     case "23514":
     case "22023":
     case "22P02":
+    case "22P05":
     case "CR004":
       return { kind: "invalid" };
     case "42501":

@@ -1,0 +1,233 @@
+// @vitest-environment jsdom
+import React from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import EventPage from "../../pages/crm/event";
+import { confirmSave } from "./intake/SaveConfirmation";
+import { Workspace } from "./Workspace";
+import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
+import { listTimeline } from "../../utils/lib/crm/timeline";
+import { rememberPosition } from "./events/returnPosition";
+import { stubDialog } from "./ui/stubDialog";
+const { router, session } = vi.hoisted(() => ({
+  router: {
+    query: { id: "12345678-0000-4567-b123-000000000001", from: "today" },
+    replace: vi.fn(),
+    push: vi.fn(),
+    back: vi.fn(),
+    isReady: true,
+    beforePopState: vi.fn(),
+  },
+  session: {
+    client: {
+      auth: {
+        getSession: async () => ({ data: { session: { access_token: "fixture", user: { id: "test" } } } }),
+      },
+    },
+    staff: { id: "rep", auth_user_id: "test", display_name: "Rep" },
+    recheck: vi.fn(),
+    listVersion: 0,
+  },
+}));
+vi.mock("next/router", () => ({ useRouter: () => router }));
+vi.mock("./session", () => ({ useCrmSession: () => session }));
+vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn() }));
+vi.mock("../../utils/lib/crm/timeline", async (original) => ({
+  ...(await original<typeof import("../../utils/lib/crm/timeline")>()),
+  listTimeline: vi.fn(),
+}));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+  session.listVersion = 0;
+  router.query.from = "today";
+  sessionStorage.clear();
+  vi.useRealTimers();
+});
+const record = {
+  id: router.query.id,
+  revision: 1,
+  contacts: [
+    { id: "contact", is_primary: true, person: { full_name: "Sample", phone_e164: "+919876543210" } },
+  ],
+  follow_ups: [
+    {
+      id: "reminder",
+      assignee_staff_id: "second",
+      recipient_contact_id: "contact",
+      assignee: { display_name: "Demo One" },
+      action: "call",
+      due_at: "2026-12-17T18:35:00Z",
+    },
+  ],
+  owner_staff_id: "first",
+  budget_paise: 0,
+  received_on: "2026-12-17",
+  channel: "call",
+  owner: { display_name: "Thejas" },
+  functions: [
+    {
+      id: "f",
+      name: "Reception",
+      event_date: null,
+      start_time: "18:00:00",
+      end_time: null,
+      guest_count: 0,
+      notes: null,
+    },
+  ],
+  notes: null,
+} as unknown as EventRecord;
+
+async function edit(latest: string) {
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(record)
+    .mockResolvedValueOnce({ ...record, notes: latest, revision: 2 });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ revision: 3 }));
+  vi.stubGlobal("fetch", fetch);
+  render(<EventPage />);
+  await userEvent.click(await screen.findByText("Edit notes"));
+  await userEvent.type(screen.getByRole("textbox"), "My draft");
+  return fetch;
+}
+
+it("preserves a draft on conflict and confirms before returning to Today", async () => {
+  const fetch = await edit("Other rep");
+  vi.stubGlobal("confirm", () => false);
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(router.replace).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByText("Save notes"));
+  await screen.findByText("Other rep");
+  expect(screen.getByDisplayValue("My draft")).toBeTruthy();
+  await userEvent.click(screen.getByText("Save notes"));
+  await screen.findByText("Notes saved");
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ id: record.id, revision: 2, notes: "My draft" });
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(router.replace).toHaveBeenCalledWith("/crm");
+});
+it("recognizes a committed retry without another revision", async () => {
+  const fetch = await edit("My draft");
+  await userEvent.click(screen.getByText("Save notes"));
+  await screen.findByText("Notes saved");
+  expect(fetch).toHaveBeenCalledOnce();
+});
+it("checks approval on empty, refreshes on return and shows undated events and opens manual entry alongside the paper guide", async () => {
+  stubDialog();
+  session.recheck.mockResolvedValue(true);
+  vi.mocked(listTimeline)
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([
+      {
+        ...record,
+        stage: "new_inquiry",
+        estimatePaise: null,
+        visit: null,
+        ownerPhotoUrl: null,
+        functions: [{ name: "Wedding", position: 1, event_date: null }],
+      },
+    ]);
+  const { rerender } = render(<Workspace tab="events" />);
+  await screen.findByText("No events yet");
+  expect(session.recheck).toHaveBeenCalledOnce();
+  session.listVersion++;
+  rerender(<Workspace tab="events" />);
+  await screen.findByText("Date pending");
+  await userEvent.click(screen.getByLabelText("Add event"));
+  await userEvent.click(screen.getByText("Scan a paper form"));
+  await screen.findByText(/Keep both sides/);
+  await userEvent.click(screen.getByText("Enter details"));
+  expect(router.push).toHaveBeenCalledWith("/crm/new");
+});
+
+it("reads the saved owner and assigned reminder with its recipient and India date", async () => {
+  vi.mocked(getEvent).mockResolvedValueOnce(record);
+  render(<EventPage />);
+  await screen.findByText("Tejas");
+  expect(screen.getByText(/Sample · Demo One/).textContent).toContain("18 Dec 2026 · 12:05 am IST");
+  expect(screen.getByText("+919876543210")).toBeTruthy();
+  for (const label of ["From 6:00 pm", "0", "₹0"]) expect(screen.getByText(label)).toBeTruthy();
+});
+
+it("offers the exact saved event once and only to the saving rep", async () => {
+  session.recheck.mockResolvedValue(true);
+  vi.mocked(listTimeline).mockResolvedValue([]);
+  confirmSave("rep", record.id);
+  const view = render(<Workspace tab="events" />);
+  await screen.findByText("No events yet");
+  await userEvent.click(screen.getByText("Open"));
+  expect(router.push).toHaveBeenCalledWith({ pathname: "/crm/event", query: { id: record.id } });
+  view.unmount();
+  confirmSave("someone else", record.id);
+  render(<Workspace tab="events" />);
+  await screen.findByText("No events yet");
+  expect(screen.queryByText("Event saved")).toBeNull();
+  expect(listTimeline).toHaveBeenCalledTimes(2);
+});
+
+it("refreshes only the read after a committed edit and a failed reload", async () => {
+  stubDialog();
+  const event = { ...record, contacts: [{ ...record.contacts[0], id: router.query.id }] };
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(event)
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce({
+      ...event,
+      revision: 2,
+      contacts: [{ ...event.contacts[0], person: { ...event.contacts[0].person, full_name: "Revised" } }],
+    });
+  const post = vi.fn().mockResolvedValue(Response.json({ revision: 2 }));
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  await userEvent.click(await screen.findByRole("button", { name: "Edit contact" }));
+  const name = screen.getByLabelText("Full name");
+  await userEvent.clear(name);
+  await userEvent.type(name, "Revised");
+  await userEvent.click(screen.getByText("Save changes"));
+  await screen.findByText(/Changes saved. Couldn’t refresh/);
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByRole("heading", { name: "Revised" });
+  expect(post).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit contact" }));
+  expect(getEvent).toHaveBeenCalledTimes(3);
+});
+
+it("asks once before discarding notes on Back to Events", async () => {
+  router.query.from = "events";
+  rememberPosition({ staffId: "rep", id: record.id, top: 0, offset: 0, month: "pending" });
+  await edit("Another rep");
+  const confirm = vi.fn(() => true);
+  vi.stubGlobal("confirm", confirm);
+  router.back.mockImplementation(() => router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" }));
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(router.back).toHaveBeenCalledOnce();
+  expect(confirm).toHaveBeenCalledOnce();
+});
+
+it("moves completed days into Past across midnight in India without another list request", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-17T18:29:50Z"));
+  vi.mocked(listTimeline).mockResolvedValue([
+    {
+      ...record,
+      estimatePaise: null,
+      visit: null,
+      ownerPhotoUrl: null,
+      functions: [{ name: "Wedding", position: 1, event_date: "2026-12-17" }],
+    },
+  ]);
+  await act(async () => {
+    render(<Workspace tab="events" />);
+  });
+  expect(screen.getByText("December 2026")).toBeTruthy();
+  act(() => {
+    vi.advanceTimersByTime(30000);
+  });
+  expect(screen.getByText("Past · December 2026")).toBeTruthy();
+  expect(listTimeline).toHaveBeenCalledOnce();
+});

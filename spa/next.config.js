@@ -19,7 +19,17 @@ const withPWA = require("next-pwa")({
   disable: process.env.NODE_ENV === "development", // Disable PWA in development mode
   register: true, // Register the PWA service worker
   skipWaiting: true, // Skip waiting for service worker activation
+  publicExcludes: ["!noprecache/**/*", "!crm/**/*", "!crm-worker.js"],
+  buildExcludes: [/chunks\/pages\/crm(?:-|\/)/],
   runtimeCaching: [
+    {
+      // Workbox serializes this function into the root worker. Keep it self-contained.
+      urlPattern: ({ url }) =>
+        /^\/(?:api\/)?crm(?:$|\/|-worker\.js$)/.test(url.pathname) ||
+        /^\/_next\/(?:data\/[^/]+|static\/chunks\/pages)\/crm[./-]/.test(url.pathname) ||
+        url.pathname.startsWith("/rest/v1/crm_"),
+      handler: "NetworkOnly",
+    },
     {
       urlPattern: ({ url }) =>
         url.hostname.endsWith(".supabase.co") &&
@@ -43,4 +53,23 @@ const withPWA = require("next-pwa")({
 });
 
 // Export the combined configuration for Next.js with PWA support
-module.exports = withPWA(nextConfig);
+const config = withPWA(nextConfig);
+module.exports = {
+  ...config,
+  webpack(webpackConfig, options) {
+    const result = config.webpack(webpackConfig, options);
+    // Even register:false injects Booking start-url caching and history hooks.
+    // Run the stock entry unchanged only in Booking documents.
+    if (!options.dev && !options.isServer) {
+      const entry = result.entry;
+      result.entry = async () => {
+        const entries = await entry();
+        entries["main.js"] = entries["main.js"].map(file =>
+          file === require.resolve("next-pwa/register") ? require.resolve("./register-booking.js") : file
+        );
+        return entries;
+      };
+    }
+    return result;
+  },
+};
