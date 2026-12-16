@@ -1,5 +1,5 @@
 import { LOSS_TITLES } from "./outcomes";
-import { GST_LABELS, type Gst } from "./quotes";
+import { GST_LABELS, gstLabel, type Gst } from "./quotes";
 import { formatRupees } from "./pricing";
 import moment from "moment-timezone";
 import { actionLabel, stageLabel } from "./labels";
@@ -30,6 +30,10 @@ const local = (time: string) => moment.parseZone(time, moment.ISO_8601, true).tz
 const fields = (input: unknown): Detail =>
   input && typeof input === "object" && !Array.isArray(input) ? (input as Detail) : {};
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+function tax(value: unknown) {
+  const code = text(value);
+  return Object.prototype.hasOwnProperty.call(GST_LABELS, code) ? gstLabel(code as Gst) : "";
+}
 const join = (...parts: string[]) => parts.filter(Boolean).join(" · ");
 function pricingChanges(value: unknown) {
   const changed = Array.isArray(value) ? value : [];
@@ -197,7 +201,7 @@ export function presentActivity(
             : "";
         return change(
           row.kind === "quote_sent" ? "Quote sent" : LOSS_TITLES[row.kind],
-          join(actor, amount, text(GST_LABELS[text(d.gst) as Gst]), text(d.terms), decision),
+          join(actor, amount, tax(d.gst), text(d.terms), decision),
         );
       }
       case "stage_changed":

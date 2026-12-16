@@ -1,4 +1,4 @@
-import { LOSS_KINDS, type LossSummary } from "./outcomes";
+import { LOSS_KINDS, LOSS_TITLES, type LossSummary } from "./outcomes";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
 import { assertCurrentStaff } from "./reads";
@@ -61,7 +61,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
         throw new Error("Incomplete event");
       const loss = event.stage === "lost" ? losses?.[0] : undefined;
       rows.push({
-        lossReason: loss?.kind === "no_response" ? "No response" : loss?.reason ?? undefined,
+        lossReason: loss?.kind === "no_response" ? LOSS_TITLES.no_response : loss?.reason ?? undefined,
         ...event,
         ...unknownIndicators,
         estimatePaise: effectiveEstimate({ estimate_paise }),

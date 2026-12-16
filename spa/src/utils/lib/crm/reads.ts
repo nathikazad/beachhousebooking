@@ -1,3 +1,4 @@
+import { repLabels } from "./labels";
 import { LOSS_KINDS, type Loss, type SentPrice } from "./outcomes";
 import { quoteBook, type SavedPackage } from "./quoteHistory";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -41,6 +42,28 @@ export async function listActiveStaff(client: SupabaseClient): Promise<Staff[]> 
   }
 }
 
+export async function readStaffNames(client: SupabaseClient, signal?: AbortSignal) {
+  // Include inactive colleagues. Their entries still belong to them.
+  const team: Pick<Staff, "id" | "display_name">[] = [];
+  for (let offset = 0; ; ) {
+    signal?.throwIfAborted();
+    const query = client
+      .from("crm_staff")
+      .select("id, display_name", { count: "exact" })
+      .order("id")
+      .range(offset, offset + 99);
+    if (signal) query.abortSignal(signal);
+    const { data, count, error } = await query;
+    if (error) throw error;
+    team.push(...data);
+    offset += data.length;
+    if (!data.length || (count !== null && offset >= count)) break;
+  }
+  signal?.throwIfAborted();
+  const label = repLabels(team);
+  return new Map(team.map(({ id }) => [id, label(id)]));
+}
+
 export async function findPeopleByPhone(
   client: SupabaseClient,
   phone: string,
@@ -69,7 +92,7 @@ type FunctionPage = EventRecord["functions"][number] & { stay_total: { count: nu
 
 type Counts = {
   sent: SentPrice[];
-  losses: Loss[];
+  losses: (Omit<Loss, "actor"> & { actor_staff_id: string })[];
   package_total: { count: number }[];
   contact_total: { count: number }[];
   work_total: { count: number }[];
@@ -83,7 +106,7 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     *, owner:crm_staff!owner_staff_id(display_name), contacts:crm_event_contacts(*,person:crm_people(*)),
     sent:crm_event_history(id,amount_paise:details->amount_paise,gst:details->snapshot->>gst),
     losses:crm_event_history(kind,reason:details->>reason,note:details->>note,
-      amount_paise:details->amount_paise,gst:details->>gst,occurred_at,actor:crm_staff(display_name)),
+      amount_paise:details->amount_paise,gst:details->>gst,occurred_at,actor_staff_id),
     functions:crm_functions(*,stays:crm_stays(*),stay_total:crm_stays(count),choices:crm_function_choices(function_id,venues,dj,kitchen,valet,beach_setup,stay_requested,service_notes)),
     ${packageFields}, package_total:crm_quote_options(count),
     follow_ups:crm_follow_ups(*,assignee:crm_staff!assignee_staff_id(display_name)),
@@ -194,10 +217,17 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     }
   }
   const complete = packages.map(({ id, versions }) => ({ id, versions }));
+  let loss: Loss | undefined;
+  if (record.stage === "lost" && losses?.[0]) {
+    const { actor_staff_id, ...decision } = losses[0];
+    const display_name = (await readStaffNames(client, signal)).get(actor_staff_id);
+    if (!display_name) throw Error("Missing loss attribution");
+    loss = { ...decision, actor: { display_name } };
+  }
   return {
     ...record,
     sentPrice: record.stage === "quote_sent" ? sent?.[0] : undefined,
-    loss: record.stage === "lost" ? losses?.[0] : undefined,
+    loss,
     functions: functions.map(({ stay_total, ...fn }) => fn),
     packages: complete,
     quotes: quoteBook(complete, record.current_quote_version_id),

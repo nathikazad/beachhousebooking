@@ -1,3 +1,4 @@
+import { plainOption, putOption } from "../src/utils/lib/crm/quotes";
 import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
 import { listOwnerAppointments, readAppointments } from "../src/utils/lib/crm/appointments";
 import assert from "node:assert/strict";
@@ -158,6 +159,10 @@ export async function testOutcomes(
   assert(!closed.history.some((h) => h.kind.startsWith("quote_")));
   assert.equal(closed.history.filter((h) => h.kind === "inquiry_declined").length, 1);
 
+  await assert.rejects(act({ ...prequote, revision: closed.revision, request_id: randomUUID() }), {
+    code: "CR003",
+  });
+  assert.deepEqual(await read(early), closed);
   const quiet = await create();
   const sent = await send(quiet, 1);
   await act({
@@ -172,11 +177,64 @@ export async function testOutcomes(
   assert.equal(unanswered.loss?.kind, "no_response");
   assert.equal(unanswered.loss.amount_paise, 0);
   assert(!unanswered.history.some((h) => h.kind === "quote_declined"));
+  for (const [event, kind] of [
+    [early, "inquiry_declined"],
+    [quiet, "no_response"],
+  ]) {
+    await assert.rejects(
+      db.query("delete from crm_event_history where event_id=$1 and kind=$2", [event, kind]),
+      { code: "23514" },
+    );
+  }
+  const silent = await create();
+  await act({
+    ...prequote,
+    event_id: silent,
+    revision: 1,
+    request_id: randomUUID(),
+    decision: "no_response",
+    reason: null,
+  });
+  const unansweredInquiry = await read(silent);
+  assert.equal(unansweredInquiry.loss?.kind, "no_response");
+  assert.equal(unansweredInquiry.loss.amount_paise, null);
+  assert.equal(
+    (unansweredInquiry.history.find((h) => h.kind === "no_response")?.details as { quote_id: string | null })
+      .quote_id,
+    null,
+  );
+
+  const option = { ...plainOption(32500001, "Wedding"), gst: "extra_18" as const };
+  const { event_id: priced } = await createEvent(owner.token, {
+    ...input,
+    request_id: randomUUID(),
+    estimate_paise: option.amount_paise,
+    quotes: putOption(undefined, option),
+  });
+  const offer = await send(priced, 1);
+  const quoted = await read(priced);
+  assert.deepEqual(quoted.sentPrice, { id: offer, amount_paise: option.amount_paise, gst: option.gst });
+  await act({
+    ...decline,
+    event_id: priced,
+    revision: 2,
+    request_id: randomUUID(),
+    quote_id: offer,
+    reason: "Price too high",
+    note: null,
+  });
+  const final = await read(priced);
+  assert.equal(final.loss?.amount_paise, option.amount_paise);
+  assert.equal(final.loss.gst, option.gst);
+  assert.deepEqual(final.packages, quoted.packages);
+
   const rows = await listTimeline(rep.client, rep.staff.id);
   const label = (eventId: string) => rows.find((r) => r.id === eventId)?.lossReason;
   assert.equal(label(id), "Other");
   assert.equal(label(early), "Date unavailable");
   assert.equal(label(quiet), "No response");
+  assert.equal(label(silent), "No response");
+  assert.equal(label(priced), "Price too high");
   assert(!JSON.stringify(rows).includes("Plans changed"));
   console.log(
     "Loss decisions, actual sent quote, scoped closure, access, rollback, replay and contention passed",

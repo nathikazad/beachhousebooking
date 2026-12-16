@@ -130,3 +130,28 @@ it.each([true, false])(
     else expect((await event)?.functions).toEqual([{ id: "w", stays: [{ position: 1 }, { position: 2 }] }]);
   },
 );
+
+it("distinguishes the staff member who recorded a loss even when names normalize alike", async () => {
+  const client = createClient("http://127.0.0.1:1", "test", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/crm_staff")) {
+          const team = [
+            { id: "other-00000001", display_name: "Tejas" },
+            { id: "rep-00000002", display_name: "Thejas" },
+          ];
+          const offset = Number(url.searchParams.get("offset"));
+          return Response.json([team[offset]], { headers: { "Content-Range": offset + "-" + offset + "/2" } });
+        }
+        return Response.json([{
+          id: "event", stage: "lost", revision: 2, contacts: [], follow_ups: [], packages: [], functions: [],
+          losses: [{ kind: "no_response", actor_staff_id: "rep-00000002" }],
+          package_total: [{ count: 0 }], contact_total: [{ count: 0 }], work_total: [{ count: 0 }],
+        }]);
+      },
+    },
+  });
+  expect((await getEvent(client, "event"))?.loss?.actor.display_name).toBe("Tejas · 00000002");
+});

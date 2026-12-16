@@ -52,10 +52,9 @@ export async function markEventLost(token: string, input: unknown) {
           [event_id],
         )
       ).rows;
-      const offer = sent?.details;
+      if (!sent || sent.id !== quote_id) stale();
+      const offer = sent.details;
       if (
-        !sent ||
-        sent.id !== quote_id ||
         offer.quote_id !== sent.id ||
         !Number.isInteger(offer.revision) ||
         offer.revision > revision ||
@@ -63,7 +62,7 @@ export async function markEventLost(token: string, input: unknown) {
         offer.amount_paise < 0 ||
         offer.snapshot?.amount_paise !== offer.amount_paise
       )
-        stale();
+        throw Error("Inconsistent sent quote");
       amount = offer.amount_paise;
       gst = offer.snapshot.gst;
     } else if (event.stage !== "new_inquiry" || quote_id !== null) stale();
