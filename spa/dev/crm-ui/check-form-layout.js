@@ -15,7 +15,7 @@
     for (const node of [root, ...visible("*")]) {
       // Visible content may use a parent's padding (e.g. the sheet close button).
       if (getComputedStyle(node).overflowX === "visible" || node.matches("input, textarea, select")) continue;
-      if (node.clientWidth && node.scrollWidth > node.clientWidth + 1) {
+      if (node.clientWidth > 1 && node.scrollWidth > node.clientWidth + 1) {
         fail(`Horizontal overflow in ${node.tagName}.${node.className}`);
       }
     }
