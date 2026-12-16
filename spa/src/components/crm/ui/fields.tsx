@@ -120,6 +120,7 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   disabled,
+  inline,
   name,
 }: {
   label: string;
@@ -127,11 +128,12 @@ export function SegmentedControl<T extends string>({
   value: T | null;
   onChange: (value: T) => void;
   disabled?: boolean;
+  inline?: boolean;
   name?: string;
 }) {
   const id = useId();
   return (
-    <fieldset disabled={disabled} className={s.segment}>
+    <fieldset disabled={disabled} className={s.segment} data-inline={inline}>
       <legend>{label}</legend>
       <div>
         {options.map((option) => (

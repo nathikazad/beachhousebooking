@@ -67,3 +67,61 @@ export function functionChoices(row?: CrmRows["crm_function_choices"] | null): F
     service_notes: null,
   };
 }
+
+type FunctionWithChoices = { name: string; choices?: FunctionChoices };
+const list = new Intl.ListFormat("en-GB", { type: "conjunction" });
+
+export function serviceLine(value?: FunctionChoices) {
+  const requested = SERVICES.filter(({ key }) => value?.[key] === "yes");
+  if (!requested.length) {
+    return SERVICES.every(({ key }) => value?.[key] === "no") ? "No services requested" : "Services pending";
+  }
+  return list.format(
+    requested.map(({ key, label }, index) => {
+      const name = key === "valet" ? "Valet" : label;
+      return index === 0 ? name : name.toLowerCase();
+    }),
+  );
+}
+
+// Supply the same order as the cards so even repeated function names stay identifiable.
+export function combinedServices(items: readonly FunctionWithChoices[]) {
+  if (!items.length) return [];
+  const counts = new Map<string, number>();
+  const names = items.map((item) => item.name.trim().toLowerCase());
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const labels = items.map((item, i) =>
+    counts.get(names[i]) === 1 ? item.name : `${item.name} (#${i + 1})`,
+  );
+  return SERVICES.map(({ key, label }) => {
+    const named = (answer: Answer | null) =>
+      labels.filter((_, i) => (items[i].choices?.[key] ?? null) === answer);
+    const yes = named("yes");
+    const unsure = named("unsure");
+    const pending = named(null);
+    const no = named("no");
+    const total = items.length;
+    function summary() {
+      if (yes.length === total) {
+        if (total === 1) return "Yes";
+        if (total === 2) return "Both functions";
+        return total === 3 ? "All three functions" : `All ${total} functions`;
+      }
+      if (pending.length === total) return "Not asked";
+      if (unsure.length === total) return "Unsure";
+      if (!pending.length && !unsure.length) {
+        if (!yes.length) return "No";
+        return yes.length === 1 ? yes[0] + " only" : list.format(yes);
+      }
+      return [
+        yes.length && "Yes for " + list.format(yes),
+        unsure.length && "Unsure for " + list.format(unsure),
+        pending.length && "Not asked for " + list.format(pending),
+        no.length && "No for " + list.format(no),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    }
+    return { key, label: key === "valet" ? "Valet" : label, value: summary() };
+  });
+}

@@ -424,6 +424,44 @@
   background: var(--crm-paper);
   box-shadow: 0 1px 3px #16162226;
 }
+/* Compact, side-by-side service answers retain native fieldset and radio behavior. */
+.segment[data-inline="true"] {
+  min-width: 0;
+}
+.segment[data-inline="true"] legend {
+  float: left;
+  display: flex;
+  align-items: center;
+  min-height: var(--crm-target);
+  max-width: calc(100% - 172px);
+  margin: 0;
+  font-size: var(--crm-body);
+  font-weight: 510;
+}
+.segment[data-inline="true"] > div {
+  display: grid;
+  grid-template-columns: 48px 48px 68px;
+  justify-content: end;
+  gap: var(--crm-xs);
+  padding: 0;
+  background: transparent;
+}
+.segment[data-inline="true"] span {
+  padding-block: 8px;
+  background: var(--crm-subtle);
+  font-size: 14px;
+}
+.segment[data-inline="true"] input:checked + span {
+  color: #3941a7;
+  background: #e1e5ff;
+  box-shadow: none;
+  font-weight: 610;
+}
+@media (max-width: 360px) {
+  .segment[data-inline="true"] legend {
+    font-size: 14px;
+  }
+}
 .tile input {
   accent-color: var(--crm-primary);
   width: var(--crm-icon-sm);
