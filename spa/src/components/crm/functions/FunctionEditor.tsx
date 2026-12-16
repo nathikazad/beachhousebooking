@@ -1,5 +1,6 @@
 import { FunctionChoices } from "./FunctionChoices";
-import { ModalVisibility } from "../ui/feedback";
+import { StayEditor } from "../stays/StayEditor";
+import { Modal, ModalVisibility } from "../ui/feedback";
 import React, { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FiTrash2 } from "react-icons/fi";
 import { BottomSheet, Button, Header, MobileLayout, TextAction, TextAreaField, TextField } from "../ui";
@@ -99,33 +100,23 @@ export function FunctionEditor({
   }, [canDelete]);
   const [invalid, setInvalid] = useState<string>();
   const visible = React.useContext(ModalVisibility);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const choices = useRef<HTMLFieldSetElement>(null);
+  const stayAnswerName = useId();
+  const focusStayAnswer = useRef(false);
+  const ignoreSaveTapUntil = useRef(0);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const saveAlert = useRef<HTMLDivElement>(null);
   const formId = useId();
   const names = useId();
   useEffect(() => {
-    const el = dialog.current!;
-    const trigger = document.activeElement;
-
-    return () => {
-      el.close();
-      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
-    };
-  }, []);
-  useEffect(() => {
-    // A staff recheck detaches the private tree and closes native dialogs.
-    // Keep the draft but require a fresh delete confirmation on return.
-    if (!visible) {
-      setDeleteRequested(false);
-      return;
-    }
-    const el = dialog.current;
-    if (el?.isConnected && !el.open) {
-      el.showModal();
-      titleRef.current?.focus({ preventScroll: true });
-    }
+    if (!visible) setDeleteRequested(false);
   }, [visible]);
+  useEffect(() => {
+    if (!visible || !focusStayAnswer.current) return;
+    focusStayAnswer.current = false;
+    choices.current?.querySelector<HTMLInputElement>(`input[name="${stayAnswerName}"]:checked`)?.focus();
+  }, [visible, stayAnswerName, value.choices.stay_requested]);
   function field(key: "name" | "guest_count" | "start_time" | "end_time" | "event_date" | "notes") {
     return {
       value: value[key],
@@ -136,7 +127,7 @@ export function FunctionEditor({
     };
   }
   useEffect(() => {
-    if (invalid) dialog.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    if (invalid) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [invalid]);
   useEffect(() => {
     if (!visible || pending || confirming || !error) return;
@@ -152,10 +143,10 @@ export function FunctionEditor({
           ? "Save function"
           : "Add function";
   return (
-    <dialog
+    <Modal
       data-function-editor=""
       className={s.editor}
-      ref={dialog}
+      initialFocus={titleRef}
       aria-label={original ? "Edit function" : "Add function"}
       onCancel={(e) => {
         e.preventDefault();
@@ -186,6 +177,10 @@ export function FunctionEditor({
             disabled={confirming || !!recovery}
             form={formId}
             type="submit"
+            onClick={(event) => {
+              // Done uncovers Save in the same spot. Keyboard clicks have zero detail.
+              if (event.detail > 0 && Date.now() < ignoreSaveTapUntil.current) event.preventDefault();
+            }}
           >
             {saveLabel}
           </Button>
@@ -193,6 +188,7 @@ export function FunctionEditor({
       >
         {progress}
         <form
+          ref={form}
           id={formId}
           onSubmit={(e) => {
             e.preventDefault();
@@ -207,7 +203,7 @@ export function FunctionEditor({
             onSave();
           }}
         >
-          <fieldset className={s.fields} disabled={pending}>
+          <fieldset className={s.fields} disabled={pending || !!recovery}>
             <div className={s.pair}>
               <TextField
                 label="Function"
@@ -250,10 +246,32 @@ export function FunctionEditor({
               />
             </div>
             <TextAreaField label="Schedule notes · Optional" rows={2} {...field("notes")} />
-            <FunctionChoices value={value.choices} onChange={(choices) => onChange({ ...value, choices })} />
-            {children}
           </fieldset>
         </form>
+        <fieldset ref={choices} className={s.fields} disabled={pending || !!recovery}>
+          <FunctionChoices
+            value={value.choices}
+            stayAnswerName={stayAnswerName}
+            onChange={(choices) => onChange({ ...value, choices })}
+          >
+            <StayEditor
+              name={value.name}
+              eventDate={value.event_date}
+              answer={value.choices.stay_requested}
+              stays={value.stays ?? []}
+              onDone={({ answer, stays }) => {
+                ignoreSaveTapUntil.current = Date.now() + 400;
+                focusStayAnswer.current = answer !== "yes";
+                onChange({
+                  ...value,
+                  stays,
+                  choices: { ...value.choices, stay_requested: answer },
+                });
+              }}
+            />
+          </FunctionChoices>
+          {children}
+        </fieldset>
         {original && !onDelete && <p className={s.context}>Keep at least one function on this event.</p>}
         {error && !confirming && (
           <div ref={saveAlert} tabIndex={-1} role="alert" className={s.error}>
@@ -275,6 +293,6 @@ export function FunctionEditor({
           error={error}
         />
       )}
-    </dialog>
+    </Modal>
   );
 }

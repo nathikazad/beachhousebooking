@@ -63,6 +63,7 @@ it.each([false, true])(
                 revision: 2,
                 contacts: [{ id: "a" }],
                 follow_ups: [{ id: "old", completed_at: "done" }],
+                functions: [],
                 packages: [],
                 package_total: [{ count: 0 }],
                 contact_total: [{ count: 2 }],
@@ -93,5 +94,39 @@ it.each([false, true])(
         follow_ups: [{ id: "old" }, { id: "open", recipient_contact_id: "b" }],
       });
     expect(calls).toHaveLength(2);
+  },
+);
+
+it.each([true, false])(
+  "keeps stays on one function and revision across a short page (stale=%s)",
+  async (stale) => {
+    const client = createClient("http://127.0.0.1:1", "test", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: async (input) => {
+          const url = new URL(String(input));
+          if (!url.searchParams.has("revision"))
+            return Response.json([
+              {
+                revision: 3,
+                functions: [{ id: "w", stays: [{ position: 1 }], stay_total: [{ count: 2 }] }],
+                contacts: [],
+                packages: [],
+                follow_ups: [],
+                contact_total: [{ count: 0 }],
+                work_total: [{ count: 0 }],
+                package_total: [{ count: 0 }],
+              },
+            ]);
+          expect(url.searchParams.get("revision")).toBe("eq.3");
+          expect(url.searchParams.get("functions.id")).toBe("eq.w");
+          expect(url.searchParams.get("functions.stays.offset")).toBe("1");
+          return Response.json(stale ? [] : [{ functions: [{ id: "w", stays: [{ position: 2 }] }] }]);
+        },
+      },
+    });
+    const event = getEvent(client, "event");
+    if (stale) await expect(event).rejects.toThrow("Incomplete stays");
+    else expect((await event)?.functions).toEqual([{ id: "w", stays: [{ position: 1 }, { position: 2 }] }]);
   },
 );

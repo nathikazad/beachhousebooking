@@ -23,7 +23,7 @@ erDiagram
   STAFF ||--o{ EVENT_HISTORY : acts
   EVENTS ||--|{ EVENT_HISTORY : records
   FUNCTIONS ||--o| FUNCTION_CHOICES : requests
-  FUNCTIONS ||..o{ STAYS : includes
+  FUNCTIONS ||--o{ STAYS : includes
   EVENTS ||--o{ VISITS : records
   STAFF ||--o{ VISITS : logs
   EVENTS ||..o{ VISIT_APPOINTMENTS : arranges
@@ -53,6 +53,7 @@ their own activity.
 | crm_events | Owner staff ID, date received, channel, referral, optional form number, bride name, notes, customer budget and working estimate in paise, next promise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
 | crm_event_contacts | Current event/person membership with a unique pair, relationship, responsibilities and primary flag. Exactly one primary per saved event. |
 | crm_functions | At least one per event. Stable ID, display position, name, optional date, local times, guests and notes. Derive date range from known dates. Group by earliest date or show date pending if none. |
+| crm_stays | Ordered overnight requirements keyed by function ID and position. A property name, guest count, local arrival and departure dates and times, and notes can each be unknown. |
 | crm_follow_ups | One assignee, recipient contact ID, action, due instant and optional note per row. The generated linked_recipient_id enforces the same-event contact while work is open. Completion records actor and time together. Outstanding means completed_at is null. |
 | crm_visits | Each completed visit has a permanent number within its event. Actual time, recording staff, recorded time and optional note. A staff member’s request UUID makes a retry safe. |
 | crm_event_history | Append-only for app callers. Event, kind, actor, server time and details such as revision or affected reminder IDs. |
@@ -77,11 +78,25 @@ Replays skip this step. Matching uses the same ordered names. Schedule notes
 stay on the function. Service notes belong to its choices and survive changes
 to individual answers.
 
+### Overnight requirements
+
+Each function owns its own `stays` array. The array contains values only.
+The server assigns positions under the owning function in the event transaction.
+Omitting the array preserves the original submission fingerprint. A supplied array
+replaces that function’s details, including an explicit empty array to clear them.
+Skip writes on replay. A property name describes the family's request and
+carries no information about Booking availability.
+
+The overnight answer controls visibility. Only Yes includes these requirements
+in summaries. Keep the rows on No, Unsure or an unanswered question so staff
+can recover the details. Never infer the answer from the number of rows.
+Compare dates when known. On the same day compare India-local times when both
+are known, without supplying a default time.
+
 ## Planned tables and decisions
 
 | Later feature | Dictionary |
 |---|---|
-| Stays | stays links property, guest count, arrival, departure and notes to a function. No standalone stay sales. |
 | Visit appointments | Store plans separately. Link each appointment to at most one completed visit. Open appointments and reminders never count as completed visits. |
 | Decisions | outcomes appends event, relevant quote version, decision, reason, note, staff and timestamp. Keep previous decisions through reopening. |
 | Paper intake | source_photos links reviewed front and back private object keys to an event with upload attribution. Restrict storage and metadata to approved staff. No processing here. |
@@ -390,3 +405,22 @@ per-function choices in child tables keyed by the function UUID. If changing
 the parent column types, migrate the private snapshot representation first.
 The early last-function check gives direct callers an immediate error. The
 deferred event constraint remains the final safeguard for all writers.
+
+### Recording an external quote
+
+`recordSentQuote` previews and confirms an existing offer. Both requests
+use the saved event revision and read the current offer under the event
+lock. The server signs the preview with a purpose-specific key derived from its
+existing signing secret. The fingerprint covers the actor, event, revision and complete
+customer-facing snapshot. A change to GST alone requires a new preview.
+The browser supplies a request UUID on confirmation. Keep that UUID for
+retries of the same confirmation, including after an uncertain response.
+On reopening, preview may include that UUID as `retry_id`. Check the
+actor’s receipt first, returning the original result without another write.
+
+The stage, edit revision and one immutable `quote_sent` activity commit
+together. Ownership and reminders remain unchanged. Each activity carries
+its own ID as `details.quote_id`, `previous_stage`, `stage`, `revision`,
+`amount_paise`, display `terms` and the structured `snapshot`. Its timestamp
+is when staff recorded the send. Later outcomes should use the latest
+sent revision for that event, even if staff have since edited the estimate.
