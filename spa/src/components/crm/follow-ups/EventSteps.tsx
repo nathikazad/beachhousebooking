@@ -1,24 +1,34 @@
-import React, { useState } from "react";
+import React, { useLayoutEffect, useState } from "react";
 import { ReviewSection, TextAction } from "../ui";
 import { type EventRecord } from "../../../utils/lib/crm/reads";
 import { isOpenStage } from "../../../utils/lib/crm/contracts";
 import { india } from "../../../utils/lib/crm/today";
 import { eventStaff } from "../intake/Review";
 import { actionName, type Session } from "./model";
-import { Editor } from "./Editor";
+import { recipientLabels } from "./Assignment";
+import { Editor, type EditingState } from "./Editor";
 import s from "./work.module.css";
 
-export type StepsProps = { event: EventRecord; disabled?: boolean; onChanged: (saved: boolean) => void };
+export type StepsProps = {
+  event: EventRecord;
+  disabled?: boolean;
+  onChanged: (saved: boolean) => void;
+  onEditingChange?: (state: EditingState) => void;
+};
 export function EventSteps(props: StepsProps & { session: Session }) {
   return <Steps key={props.session.staff.id + props.event.id} {...props} />;
 }
-function Steps({ event, session, onChanged, disabled }: StepsProps & { session: Session }) {
+function Steps({ event, session, onChanged, onEditingChange, disabled }: StepsProps & { session: Session }) {
   const [editing, setEditing] = useState<{ workId?: string; revision: number }>();
+  useLayoutEffect(() => {
+    if (!editing) onEditingChange?.("closed");
+  }, [editing, onEditingChange]);
   function refreshSteps(saved: boolean) {
     setEditing(undefined);
     onChanged(saved);
   }
   const outstanding = event.follow_ups.filter((f) => !f.completed_at);
+  const recipient = recipientLabels(event);
   const label = eventStaff(event);
   const open = isOpenStage(event.stage);
   return (
@@ -36,8 +46,6 @@ function Steps({ event, session, onChanged, disabled }: StepsProps & { session: 
       ) : (
         <>
           {outstanding.map((work) => {
-            const contact = event.contacts.find((c) => c.id === work.recipient_contact_id);
-
             return (
               <button
                 key={work.id}
@@ -51,7 +59,7 @@ function Steps({ event, session, onChanged, disabled }: StepsProps & { session: 
                   <strong>{actionName(work.action)}</strong>
                   {!disabled && <span className={s.edit}>Edit</span>}
                   <small>
-                    {contact?.person.full_name} · {label(work.assignee_staff_id)}
+                    {recipient(work.recipient_contact_id)} · {label(work.assignee_staff_id)}
                     <br />
                     {india(work.due_at).format("D MMM YYYY · h:mm a")} IST
                   </small>
@@ -66,7 +74,9 @@ function Steps({ event, session, onChanged, disabled }: StepsProps & { session: 
         <Editor
           {...editing}
           session={session}
+          onEditingChange={onEditingChange}
           eventId={event.id}
+          latestRevision={event.revision}
           onDismiss={() => setEditing(undefined)}
           onSaved={() => refreshSteps(true)}
           onStale={() => refreshSteps(false)}

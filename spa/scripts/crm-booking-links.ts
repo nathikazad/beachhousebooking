@@ -5,6 +5,7 @@ import { mutateBookingState } from "../src/utils/lib/booking";
 import { fetchLatestBooking } from "../src/utils/lib/db";
 import { defaultForm, Property } from "../src/utils/lib/bookingType";
 import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
+import { reopenInquiry } from "../src/utils/lib/crm/reopen.server";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
 import { plainOption, putOption } from "../src/utils/lib/crm/quotes";
 import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
@@ -341,6 +342,40 @@ export async function verifyBookingLinks(
       { kind: "stale" },
     );
     await assert.rejects(reviewed(confirmed, weddingId, 3), { kind: "stale" });
+    assert.deepEqual(await snapshot(), unchanged);
+    // A partial hold stays linked. Only the loss decision can reopen this inquiry.
+    await reopenInquiry(a.token, {
+      event_id,
+      revision: lost.revision,
+      loss_id: lost.loss.id,
+      request_id: randomUUID(),
+      owner_staff_id: b.staff.id,
+      item: {
+        ...reopen.item,
+        recipient_contact_id: inquiry.contacts[0].id,
+        note: "Check Wedding plans",
+      },
+    });
+    const restored = await getEvent(a.client, event_id);
+    assert.equal(restored?.stage, "new_inquiry");
+    assert.deepEqual(restored.history.slice(0, -1), lost.history);
+    assert.equal(restored.history.at(-1)?.kind, "inquiry_reopened");
+    assert.deepEqual(
+      restored.follow_ups.filter((f) => f.closed_by_event),
+      lost.follow_ups,
+    );
+    assert.deepEqual(
+      restored.follow_ups.filter((f) => !f.completed_at).map((f) => f.note),
+      ["Check Wedding plans"],
+    );
+    const afterReopen = await bookingLinks(a.token, {
+      action: "list",
+      event_id,
+      revision: restored.revision,
+    });
+    assert("links" in afterReopen);
+    assert.deepEqual(afterReopen.covered, retained.covered);
+    assert.deepEqual(afterReopen.links, retained.links);
     assert.deepEqual(await snapshot(), unchanged);
     console.log(
       "Verified partial link and loss contention in both orders with intact Booking rows and coverage",

@@ -105,7 +105,8 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
       `
     *, owner:crm_staff!owner_staff_id(display_name), contacts:crm_event_contacts(*,person:crm_people(*)),
     sent:crm_event_history(id,amount_paise:details->amount_paise,gst:details->snapshot->>gst),
-    losses:crm_event_history(kind,reason:details->>reason,note:details->>note,
+    losses:crm_event_history(id,kind,previous_stage:details->>previous_stage,
+      owner_staff_id:details->>owner_staff_id,reason:details->>reason,note:details->>note,
       amount_paise:details->amount_paise,gst:details->>gst,occurred_at,actor_staff_id),
     functions:crm_functions(*,stays:crm_stays(*),stay_total:crm_stays(count),choices:crm_function_choices(function_id,venues,dj,kitchen,valet,beach_setup,stay_requested,service_notes)),
     ${packageFields}, package_total:crm_quote_options(count),
@@ -119,6 +120,7 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     .order("details->revision", { referencedTable: "sent", ascending: false })
     .limit(1, { referencedTable: "sent" })
     .in("losses.kind", LOSS_KINDS)
+    .eq("losses.details->>stage", "lost")
     .order("details->revision", { referencedTable: "losses", ascending: false })
     .limit(1, { referencedTable: "losses" })
     .order("is_primary", { referencedTable: "contacts", ascending: false })

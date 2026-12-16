@@ -1,4 +1,6 @@
 import { scanIntegration } from "./crm-scan-integration";
+import { testReopen } from "./crm-reopen";
+import { verifyReview, verifyOwnerDeactivation } from "./crm-review";
 import { verifyBookingLinks } from "./crm-booking-links";
 import { testOutcomes } from "./crm-outcomes";
 import { verifyAppointments } from "./crm-appointments";
@@ -450,7 +452,9 @@ export async function integration(db: Client) {
   await verifyBookingLinks(db, input, a, b, outsider);
   await testSentQuotes(db, input, a, b, outsider);
   await testOutcomes(db, input, a, b, outsider);
+  await testReopen(db, input, a, b, outsider);
   await verifyVisits(db, a, b, outsider, browser(), input, race);
+  await verifyReview(a, b, outsider, input, race, db);
   await verifyAppointments(db, a, b, outsider, browser(), input, race);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
@@ -469,6 +473,7 @@ export async function integration(db: Client) {
   assert.equal(membershipError, "CR004");
   await db.query("update crm_staff set active=true where id=$1", [staff.id]);
   console.log("Concurrent actor revocation rejected at the membership lock");
+  await verifyOwnerDeactivation(a, staff.id, input, race);
   const assign = parseEvent({
     ...input,
     request_id: randomUUID(),

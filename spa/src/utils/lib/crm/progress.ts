@@ -27,17 +27,39 @@ export async function readHistory(client: SupabaseClient, eventId: string, signa
   return history;
 }
 
+async function recentHistory(client: SupabaseClient, eventId: string, signal?: AbortSignal) {
+  const query = client
+    .from("crm_event_history")
+    .select("*,event:crm_events!inner(revision)")
+    .eq("event_id", eventId)
+    .order("occurred_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(3);
+  if (signal) query.abortSignal(signal);
+  type Recent = CrmRows["crm_event_history"] & { event: { revision: number } };
+  const { data: rows, error } = await query.returns<Recent[]>();
+  if (error) throw error;
+  return {
+    revision: rows[0]?.event.revision,
+    history: rows.reverse().map(({ event: _event, ...row }) => row),
+  };
+}
+
 // Another staff member can append without changing the edit revision.
 export async function readProgress(
   client: SupabaseClient,
   eventId: string,
   staffId: string,
   signal?: AbortSignal,
+  scope: "all" | "recent" = "all",
 ) {
-  const history = await readHistory(client, eventId, signal);
+  const result =
+    scope === "recent"
+      ? await recentHistory(client, eventId, signal)
+      : { history: await readHistory(client, eventId, signal) };
   const names = await readStaffNames(client, signal);
   await assertCurrentStaff(client, staffId);
-  return { history, names };
+  return { ...result, names };
 }
 
 export async function sendProgress(client: SupabaseClient, staff: Staff, command: ProgressCommand) {

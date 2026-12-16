@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
-import { dayEnd, groupToday, india, listToday, type Reminder } from "./today";
+import { belongsOnToday, dayEnd, groupToday, india, listToday, type Reminder } from "./today";
 import { parseFollowUpChange } from "./contracts";
 
 const midnight = new Date("2026-12-17T18:30:00Z");
@@ -14,6 +14,17 @@ const task = (when: string): Reminder => ({
   event: { revision: 1, functions: [] },
 });
 describe("India work day", () => {
+  it("includes open reminders assigned to me before the next India midnight", () => {
+    const now = new Date(+midnight - 1000);
+    const mine = { assignee_staff_id: "me", due_at: new Date(+midnight - 1).toISOString() };
+    expect(belongsOnToday(mine, "me", now)).toBe(true);
+    expect(belongsOnToday(mine, "me", midnight)).toBe(true);
+    expect(belongsOnToday(mine, "someone else", now)).toBe(false);
+    expect(belongsOnToday({ ...mine, due_at: midnight.toISOString() }, "me", now)).toBe(false);
+    expect(belongsOnToday({ ...mine, completed_at: now.toISOString() }, "me", now)).toBe(false);
+    expect(belongsOnToday(undefined, "me", now)).toBe(false);
+  });
+
   it("turns over at 18:30 UTC, even across a year boundary", () => {
     const prev = new Date(+midnight - 1);
     expect(dayEnd(prev)).toBe(+midnight);

@@ -1,4 +1,5 @@
 import { asStaff } from "./events.server";
+import { isConsistentSentQuote, latestSentQuote } from "./latestSentQuote.server";
 import { LOSS_KINDS, parseLoss } from "./outcomes";
 
 function stale(): never {
@@ -43,28 +44,11 @@ export async function markEventLost(token: string, input: unknown) {
     let amount: number | null = null;
     let gst = null;
     if (event.stage === "quote_sent") {
-      // Match the offer staff saw. The working estimate may have changed since it was sent.
-      const [sent] = (
-        await db.query(
-          `select id, details from public.crm_event_history
-         where event_id=$1 and kind='quote_sent'
-         order by (details->>'revision')::int desc limit 1`,
-          [event_id],
-        )
-      ).rows;
+      const sent = await latestSentQuote(db, event_id);
       if (!sent || sent.id !== quote_id) stale();
-      const offer = sent.details;
-      if (
-        offer.quote_id !== sent.id ||
-        !Number.isInteger(offer.revision) ||
-        offer.revision > revision ||
-        !Number.isSafeInteger(offer.amount_paise) ||
-        offer.amount_paise < 0 ||
-        offer.snapshot?.amount_paise !== offer.amount_paise
-      )
-        throw Error("Inconsistent sent quote");
-      amount = offer.amount_paise;
-      gst = offer.snapshot.gst;
+      if (!isConsistentSentQuote(sent, revision)) throw Error("Inconsistent sent quote");
+      amount = sent.details.amount_paise;
+      gst = sent.details.snapshot.gst;
     } else if (event.stage !== "new_inquiry" || quote_id !== null) stale();
 
     const kind =

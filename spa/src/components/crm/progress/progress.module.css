@@ -181,3 +181,19 @@
   background: var(--crm-disabled);
   color: var(--crm-disabled-text);
 }
+
+.recent {
+  margin-block: var(--crm-sm) var(--crm-md);
+  overflow-wrap: anywhere;
+}
+.recent time {
+  color: var(--crm-muted);
+  font-size: var(--crm-caption);
+}
+.recent p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
