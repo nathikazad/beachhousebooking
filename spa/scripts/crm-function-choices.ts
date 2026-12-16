@@ -5,7 +5,9 @@ import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server"
 import { changeFunction } from "../src/utils/lib/crm/functions.server";
 import { functionDraft, functionInput } from "../src/utils/lib/crm/functions";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
-import { createEvent } from "../src/utils/lib/crm/events.server";
+import sharp from "sharp";
+import { beginPhotos, preparePage, putPage, listOriginals } from "../src/utils/lib/crm/photos.server";
+import { asStaff, createEvent } from "../src/utils/lib/crm/events.server";
 import { functionChoices, type FunctionChoices, VENUES } from "../src/utils/lib/crm/functionChoices";
 import { getEventWithHistory as getEvent } from "./crm-record";
 
@@ -197,10 +199,19 @@ export async function testFunctionChoices(
   assert(beforeAppend);
   const current = await checkInquiry(writer.token, request.contacts);
   assert.deepEqual(current.events[0].functions.at(-1)?.venues, VENUES);
+  // Photo versions are checked after the choices, pricing and progress note writes.
+  const page = await preparePage(
+    await sharp({ create: { width: 8, height: 12, channels: 3, background: "white" } })
+      .png()
+      .toBuffer(),
+  );
+  const draft = await asStaff(writer.token, beginPhotos);
+  await asStaff(writer.token, (db) => putPage(db, draft, "front", 2, page));
   const afterGap = {
     ...append,
     request_id: randomUUID(),
     progress_note: "After deletion",
+    photos: { draft_id: draft, front: 2 },
     functions: [
       { name: "Dinner", choices: sangeet },
       { name: "Dinner", choices: haldi },
@@ -211,7 +222,21 @@ export async function testFunctionChoices(
       event: { ...append.match.event, revision: next },
     },
   };
+  await assert.rejects(saveInquiry(writer.token, { ...afterGap, photos: { draft_id: draft, front: 1 } }), {
+    code: "invalid_input",
+    path: "photos.draft",
+  });
+  assert.deepEqual(await getEvent(reader.client, record.id), beforeAppend);
   assert.deepEqual(await saveInquiry(writer.token, afterGap), saved);
+  assert.deepEqual(await asStaff(reader.token, (db) => listOriginals(db, record.id)), [
+    { draft_id: draft, sides: ["front"] },
+  ]);
+  const reviewed = await checkInquiry(writer.token, request.contacts);
+  assert(!JSON.stringify(reviewed).includes(draft));
+  assert.deepEqual(
+    reviewed.events[0].functions.slice(-2).map((f) => f.venues),
+    [sangeet.venues, haldi.venues],
+  );
   const final = await getEvent(reader.client, record.id);
   assert(final);
   assert.deepEqual(final.functions.slice(0, -2), beforeAppend.functions);
