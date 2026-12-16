@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -21,6 +21,8 @@ vi.mock("../../../utils/lib/crm/reads", () => ({
 }));
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
@@ -43,12 +45,31 @@ function start() {
   vi.mocked(findPeopleByPhone).mockResolvedValue([]);
   const session = { user: { id: staff.auth_user_id }, access_token: "test" };
   const client = { auth: { getSession: async () => ({ data: { session } }) } } as unknown as SupabaseClient;
-  const props = { client, staff, recheck: vi.fn(), onSaved: vi.fn(), onOpen: vi.fn(), onCancel: vi.fn() };
+  const router = { beforePopState: vi.fn(), asPath: "/crm/new" };
+  const props = {
+    router,
+    client,
+    staff,
+    recheck: vi.fn(),
+    onSaved: vi.fn(),
+    onOpen: vi.fn(),
+    onCancel: vi.fn(),
+  };
   const post = vi.fn();
   vi.stubGlobal("fetch", post);
   const user = userEvent.setup();
   const view = render(<Intake {...props} />);
-  return { ...props, post, view, click: (name: string) => user.click(button(name)) };
+  return {
+    ...props,
+    session,
+    post,
+    view,
+    click: async (name: string) => {
+      await user.click(button(name));
+      if (name === "Continue")
+        await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
+    },
+  };
 }
 async function toReview(click: (name: string) => Promise<void>) {
   change("Full name", "Demo Caller");
@@ -163,6 +184,7 @@ it("recovers a conflicting save without silently dropping new edits", async () =
   await click("Save event");
   expect(screen.getByText("Wedding", { selector: "dt" })).toBeTruthy();
   expect(onSaved).not.toHaveBeenCalled();
+  vi.stubGlobal("confirm", () => true);
   await click("Open saved event");
   expect(onOpen).toHaveBeenCalledWith(id);
 });
@@ -196,4 +218,94 @@ it("keeps input and makes an inactive assignee explicit after a rejected save", 
   const commands = post.mock.calls.map(([, req]) => JSON.parse(req.body));
   expect(commands[1].request_id).toBe(commands[0].request_id);
   expect(commands[1].follow_ups[0].assignee_staff_id).toBe(staff.id);
+});
+
+it("guards the transition from review to Save and intercepts browser Back while busy", async () => {
+  const { click, post, router } = start();
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  const back = () =>
+    act(() => {
+      expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+    });
+  change("Full name", "Demo");
+  change("Mobile number", "9876543210");
+  await click("Next");
+  back();
+  expect(forward).toHaveBeenCalledOnce();
+  expect(field("Full name").value).toBe("Demo");
+  back();
+  await click("Keep editing");
+  await toReview(click);
+  fireEvent.click(button("Continue"));
+  fireEvent.click(button("Save event"));
+  expect(post).not.toHaveBeenCalled();
+  expect((button("Save event") as HTMLButtonElement).disabled).toBe(true);
+  await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
+  post.mockReturnValueOnce(new Promise(() => {}));
+  await click("Save event");
+  back();
+  expect(screen.getByText("Saving…")).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("keeps an exact replay after denial or a non-JSON outage and never reposts for failed navigation", async () => {
+  const { click, post, recheck, onSaved } = start();
+  await toReview(click);
+  await click("Continue");
+  post
+    .mockResolvedValueOnce(new Response(null, { status: 403 }))
+    .mockResolvedValueOnce(new Response("<html>", { status: 504 }))
+    .mockResolvedValueOnce(Response.json({ event_id: id, replayed: true }));
+  onSaved.mockRejectedValueOnce(Error("interrupted"));
+  await click("Save event");
+  expect(recheck).toHaveBeenCalledOnce();
+  await click("Retry save");
+  await click("Retry save");
+  expect(screen.getByRole("alert").textContent).toContain("Event saved");
+  await click("Open Events");
+  expect(post).toHaveBeenCalledTimes(3);
+  expect(new Set(post.mock.calls.map(([, req]) => req.body)).size).toBe(1);
+  expect(onSaved).toHaveBeenCalledTimes(2);
+  expect(onSaved).toHaveBeenLastCalledWith(id);
+});
+
+it("unlocks the original notes on an HTML 413 so the rep can shorten them", async () => {
+  const { click, post, onSaved } = start();
+  await toReview(click);
+  await click("Continue");
+  change("Note · Optional", "Long note");
+  post
+    .mockResolvedValueOnce(new Response("Body exceeded limit", { status: 413 }))
+    .mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  expect(screen.getByRole("alert").textContent).toContain("Shorten");
+  expect(field("Note · Optional").value).toBe("Long note");
+  change("Note · Optional", "Short");
+  await click("Save event");
+  expect(onSaved).toHaveBeenCalledWith(id);
+  expect(JSON.parse(post.mock.calls[1][1].body).follow_ups[0].note).toBe("Short");
+});
+
+it("updates India day shortcuts at midnight without moving the chosen date", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-17T18:29:59Z"));
+  const { click } = start();
+  await toReview(click);
+  await click("Continue");
+  expect(field("Reminder date").value).toBe("2026-12-18");
+  vi.setSystemTime(new Date("2026-12-17T18:30:01Z"));
+  fireEvent.focus(window);
+  expect((field("Today") as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(field("Tomorrow"));
+  expect(field("Reminder date").value).toBe("2026-12-19");
+});
+
+it("never submits as a newly signed-in user", async () => {
+  const { click, post, session, recheck } = start();
+  await toReview(click);
+  await click("Continue");
+  session.user.id = crypto.randomUUID();
+  await click("Save event");
+  expect(post).not.toHaveBeenCalled();
+  expect(recheck).toHaveBeenCalledOnce();
 });

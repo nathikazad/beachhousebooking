@@ -1,5 +1,13 @@
 import moment from "moment-timezone";
-import { CrmInputError, parseEvent, type CreateEvent } from "./contracts";
+import { normalizePhone, CrmInputError, parseEvent, type CreateEvent } from "./contracts";
+
+export function mobile(value: string) {
+  try {
+    return normalizePhone(value);
+  } catch {
+    return null;
+  }
+}
 
 export type ContactDraft = {
   key: string;

@@ -20,6 +20,7 @@ import {
   staffLabel,
   groupReminders,
 } from "../../utils/lib/crm/workspace";
+import {actionLabel} from "../../utils/lib/crm/labels";
 import { useCrmSession } from "./session";
 import { SaveConfirmation } from "./intake/SaveConfirmation";
 import { useRead } from "./useRead";
@@ -157,7 +158,7 @@ function Today() {
                     <span>
                       <strong>{name}</strong>
                       <small>{item.event.functions.map((f) => f.name).join(", ")}</small>
-                      {item.note || item.action.replace("_", " ")}
+                      {item.note || actionLabel(item.action)}
                     </span>
                     <small data-urgent={title === "Overdue"}>
                       {title === "Overdue"

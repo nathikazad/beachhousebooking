@@ -16,8 +16,8 @@ export default function NewEventPage() {
       router={router}
       onCancel={() => void router.replace(router.query.from === "today" ? "/crm" : "/crm/events")}
       onOpen={(id) => void router.replace({ pathname: "/crm/event", query: { id } })}
-      onSaved={async () => {
-        confirmSave(staff.id);
+      onSaved={async (id) => {
+        confirmSave(staff.id,id);
         if (!(await router.replace("/crm/events"))) throw Error("Navigation cancelled");
       }}
     />

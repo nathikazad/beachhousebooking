@@ -1,18 +1,34 @@
 import React, { useEffect, useState } from "react";
+import { useRouter } from "next/router";
 import { Toast } from "../ui";
 
-// The Events page consumes the signal once. No name or phone leaves the form.
-let saved: { staffId: string; until: number } | undefined;
-export function confirmSave(staffId: string) {
-  saved = { staffId, until: Date.now() + 10000 };
+// One-shot, staff-scoped handoff. Only opaque IDs survive the route change.
+let saved: { staffId: string; eventId: string; until: number } | undefined;
+export function confirmSave(staffId: string, eventId: string) {
+  saved = { staffId, eventId, until: Date.now() + 10000 };
 }
 export function SaveConfirmation({ staffId }: { staffId: string }) {
-  const [show, setShow] = useState(() => !!saved && saved.staffId === staffId && saved.until > Date.now());
+  const router = useRouter();
+  const [eventId, setEventId] = useState(() =>
+    saved && saved.staffId === staffId && saved.until > Date.now() ? saved.eventId : null,
+  );
   useEffect(() => {
     saved = undefined;
-    if (!show) return;
-    const timer = setTimeout(() => setShow(false), 3200);
+    if (!eventId) return;
+    const timer = setTimeout(() => setEventId(null), 5000);
     return () => clearTimeout(timer);
-  }, [show]);
-  return <Toast message={show ? "Event saved" : null} />;
+  }, [eventId]);
+  return (
+    <Toast
+      message={eventId ? "Event saved" : null}
+      action={
+        eventId
+          ? {
+              label: "Open",
+              onClick: () => void router.push({ pathname: "/crm/event", query: { id: eventId } }),
+            }
+          : undefined
+      }
+    />
+  );
 }

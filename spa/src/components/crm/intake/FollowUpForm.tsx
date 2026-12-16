@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import {
   defaultFollowUp,
   indiaDay,
@@ -15,10 +15,25 @@ import {
   TextAreaField,
   TextField,
 } from "../ui";
+import { actionLabels, repLabels } from "../../../utils/lib/crm/labels";
 import s from "./intake.module.css";
 
 export type Staff = CrmRows["crm_staff"];
-export const actionLabels = { call: "Call", send_quote: "Send quote", visit: "Visit", other: "Other" };
+
+function useIndiaDay() {
+  const [day, setDay] = useState(() => indiaDay(new Date()));
+  useEffect(() => {
+    const refresh = () => setDay(indiaDay(new Date()));
+    const midnight = Date.parse(day + "T00:00:00+05:30") + 86400000;
+    const timer = setTimeout(refresh, Math.max(0, midnight - Date.now()));
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [day]);
+  return day;
+}
 
 export function FollowUpForm({
   value,
@@ -32,6 +47,8 @@ export function FollowUpForm({
   team: Staff[];
 }) {
   const primary = value.contacts.find((c) => c.is_primary)!;
+  const today = useIndiaDay();
+  const label = repLabels(team);
   const options = (
     <>
       <option value="" disabled>
@@ -39,7 +56,7 @@ export function FollowUpForm({
       </option>
       {team.map((rep) => (
         <option key={rep.id} value={rep.id}>
-          {rep.display_name}
+          {label(rep.id)}
           {rep.id === staff.id ? " (you)" : ""}
         </option>
       ))}
@@ -84,6 +101,7 @@ export function FollowUpForm({
             ))}
           </SelectField>
           <Reminder
+            today={today}
             item={item}
             update={(patch) => change(value.follow_ups.map((f) => (f === item ? { ...f, ...patch } : f)))}
             options={options}
@@ -108,20 +126,20 @@ export function FollowUpForm({
 }
 
 function Reminder({
+  today,
   item,
   update,
   options,
   active,
 }: {
+  today: string;
   active: boolean;
   item: FollowUpDraft;
   update: (patch: Partial<FollowUpDraft>) => void;
   options: React.ReactNode;
 }) {
   const date = useRef<HTMLInputElement>(null);
-  const now = new Date();
-  const today = indiaDay(now);
-  const tomorrow = indiaDay(now, 1);
+  const tomorrow = indiaDay(new Date(today + "T00:00:00+05:30"), 1);
   return (
     <>
       <SelectField
@@ -143,13 +161,13 @@ function Reminder({
       <SegmentedControl
         label="When?"
         options={[
-          { value: today, label: "Today" },
-          { value: tomorrow, label: "Tomorrow" },
+          { value: "today", label: "Today" },
+          { value: "tomorrow", label: "Tomorrow" },
           { value: "pick", label: "Pick date" },
         ]}
-        value={[today, tomorrow].includes(item.due_date) ? item.due_date : "pick"}
+        value={item.due_date === today ? "today" : item.due_date === tomorrow ? "tomorrow" : "pick"}
         onChange={(value) => {
-          if (value !== "pick") return update({ due_date: value });
+          if (value !== "pick") return update({ due_date: indiaDay(new Date(), value === "today" ? 0 : 1) });
           date.current?.focus();
           date.current?.showPicker?.();
         }}

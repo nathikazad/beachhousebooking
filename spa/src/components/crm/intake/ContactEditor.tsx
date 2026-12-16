@@ -1,17 +1,7 @@
 import React from "react";
-import { normalizePhone } from "../../../utils/lib/crm/contracts";
-import type { IntakeDraft } from "../../../utils/lib/crm/intake";
+import { channelLabels } from "../../../utils/lib/crm/labels";
+import { mobile, type IntakeDraft } from "../../../utils/lib/crm/intake";
 import { FormHint, SegmentedControl, TextField } from "../ui";
-
-export const channelLabels = { call: "Call", whatsapp: "WhatsApp", walk_in: "Walk-in", other: "Other" };
-
-export function mobile(value: string) {
-  try {
-    return normalizePhone(value);
-  } catch {
-    return null;
-  }
-}
 
 export function ContactEditor({
   value,

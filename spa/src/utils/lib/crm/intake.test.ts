@@ -1,3 +1,4 @@
+import { repLabels } from "./labels";
 import { expect, it } from "vitest";
 import { budgetPaise, defaultFollowUp, newIntake, toCreateEvent } from "./intake";
 
@@ -58,4 +59,13 @@ it("binds by key even when reordered and never sends edits for a linked person",
   expect(new Date(event.follow_ups[1].due_at).toISOString()).toBe("2027-01-01T18:35:00.000Z");
   expect(toCreateEvent(draft)).toEqual(event);
   expect(call().request_id).not.toBe(event.request_id);
+});
+
+it("distinguishes reps with equivalent display labels", () => {
+  const names = repLabels([
+    { id: "00000000-0000-4000-8000-000011112222", display_name: "Thejas" },
+    { id: "00000000-0000-4000-8000-000033334444", display_name: "Tejas" },
+  ]);
+  expect(names("00000000-0000-4000-8000-000011112222")).toBe("Tejas · 11112222");
+  expect(names("00000000-0000-4000-8000-000033334444")).toBe("Tejas · 33334444");
 });

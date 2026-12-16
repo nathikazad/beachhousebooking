@@ -37,3 +37,11 @@ it.each([
   expect(res.status).toHaveBeenCalledWith(status);
   expect(res.json).toHaveBeenCalledWith({ kind });
 });
+
+it("returns a safe input path and treats unsupported database text as editable", async () => {
+  vi.mocked(createEvent)
+    .mockRejectedValueOnce({ code: "invalid_input", path: "contacts[0].phone", message: "private" })
+    .mockRejectedValueOnce({ code: "22P05" });
+  expect((await request()).json).toHaveBeenCalledWith({ kind: "invalid", path: "contacts[0].phone" });
+  expect((await request()).status).toHaveBeenCalledWith(400);
+});

@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import EventPage from "../../pages/crm/event";
+import { confirmSave } from "./intake/SaveConfirmation";
 import { Workspace } from "./Workspace";
 import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
 import { listEvents } from "../../utils/lib/crm/workspace";
@@ -49,17 +50,29 @@ const record = {
   follow_ups: [
     {
       id: "reminder",
+      assignee_staff_id: "second",
       recipient_contact_id: "contact",
       assignee: { display_name: "Demo One" },
       action: "call",
       due_at: "2026-12-17T18:35:00Z",
     },
   ],
-  budget_paise: null,
+  owner_staff_id: "first",
+  budget_paise: 0,
   received_on: "2026-12-17",
   channel: "call",
   owner: { display_name: "Thejas" },
-  functions: [],
+  functions: [
+    {
+      id: "f",
+      name: "Reception",
+      event_date: null,
+      start_time: "18:00:00",
+      end_time: null,
+      guest_count: 0,
+      notes: null,
+    },
+  ],
   notes: null,
 } as unknown as EventRecord;
 
@@ -125,4 +138,21 @@ it("reads the saved owner and assigned reminder with its recipient and India dat
   await screen.findByText("Tejas");
   expect(screen.getByText(/Sample · Demo One/).textContent).toContain("18 Dec 2026 · 12:05 am IST");
   expect(screen.getByText("+919876543210")).toBeTruthy();
+  for (const label of ["From 6:00 pm", "0", "₹0"]) expect(screen.getByText(label)).toBeTruthy();
+});
+
+it("offers the exact saved event once and only to the saving rep", async () => {
+  session.recheck.mockResolvedValue(true);
+  vi.mocked(listEvents).mockResolvedValue([]);
+  confirmSave("rep", record.id);
+  const view = render(<Workspace tab="events" />);
+  await screen.findByText("No events yet");
+  await userEvent.click(screen.getByText("Open"));
+  expect(router.push).toHaveBeenCalledWith({ pathname: "/crm/event", query: { id: record.id } });
+  view.unmount();
+  confirmSave("someone else", record.id);
+  render(<Workspace tab="events" />);
+  await screen.findByText("No events yet");
+  expect(screen.queryByText("Event saved")).toBeNull();
+  expect(listEvents).toHaveBeenCalledTimes(2);
 });

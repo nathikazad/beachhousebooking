@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { CreateEvent } from "../../../utils/lib/crm/contracts";
+import { CrmInputError, type CreateEvent } from "../../../utils/lib/crm/contracts";
 import {
   budgetPaise,
+  mobile,
   newIntake,
   toCreateEvent,
   validGuests,
@@ -20,7 +21,7 @@ import {
   TextField,
   TextAreaField,
 } from "../ui";
-import { ContactEditor, mobile } from "./ContactEditor";
+import { ContactEditor } from "./ContactEditor";
 import { FunctionEditor } from "./FunctionEditor";
 import { FollowUpForm, type Staff } from "./FollowUpForm";
 import { EventReview, type Section } from "./Review";
@@ -44,13 +45,19 @@ const nextLabels = {
   follow: "Save event",
 };
 
+type Submission =
+  | { kind: "editing" }
+  | { kind: "uncertain"; command: CreateEvent }
+  | { kind: "conflict"; id: string }
+  | { kind: "saved"; id: string };
+
 type Props = {
   listVersion?: number;
   router?: Pick<NextRouter, "beforePopState" | "asPath">;
   staff: Staff;
   client: SupabaseClient;
   recheck: () => void;
-  onSaved: () => Promise<void>;
+  onSaved: (id: string) => Promise<void>;
   onCancel: () => void;
   onOpen: (id: string) => void;
 };
@@ -74,9 +81,17 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   const [discard, setDiscard] = useState(false);
   const [match, setMatch] = useState<string>();
   const [confirmed, setConfirmed] = useState<string>();
-  const [retry, setRetry] = useState<CreateEvent>();
-  const [conflict, setConflict] = useState<string>();
-  const [saved, setSaved] = useState(false);
+  const [submission, setSubmission] = useState<Submission>({ kind: "editing" });
+  const retry = submission.kind === "uncertain" ? submission.command : undefined;
+  const conflict = submission.kind === "conflict" ? submission.id : undefined;
+  const saved = submission.kind === "saved" ? submission.id : undefined;
+  // The footer under the rep's finger changes from Continue to Save.
+  const [saveReady, setSaveReady] = useState(false);
+  useEffect(() => {
+    if (step !== "follow") return;
+    const timer = setTimeout(() => setSaveReady(true), 400);
+    return () => clearTimeout(timer);
+  }, [step]);
   const busy = useRef(false);
   const active = useRef(true);
   const title = useRef<HTMLHeadingElement>(null);
@@ -119,7 +134,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   if (pending) action = step === "follow" ? "Saving…" : "Checking…";
   const primary = draft.contacts.find((c) => c.is_primary)!;
   const fn = draft.functions[0];
-  const locked = pending || !!retry || !!conflict || saved;
+  const locked = pending || submission.kind !== "editing";
   const assigned = [draft.owner_staff_id, ...draft.follow_ups.map((f) => f.assignee_staff_id)].every((id) =>
     team.some((rep) => rep.id === id),
   );
@@ -129,11 +144,16 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
     budget: !budgetError(draft.budget),
     review: true,
     follow:
+      !!saved ||
       !!retry ||
-      (assigned && draft.follow_ups.length > 0 && draft.follow_ups.every((f) => f.due_date && f.due_time)),
+      (saveReady &&
+        assigned &&
+        draft.follow_ups.length > 0 &&
+        draft.follow_ups.every((f) => f.due_date && f.due_time)),
   };
 
   function go(next: Step) {
+    if (next === "follow") setSaveReady(false);
     setStep(next);
     setError("");
   }
@@ -177,7 +197,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
     setPending(true);
     setError("");
     try {
-      if (saved) return await onSaved();
+      if (saved) return await onSaved(saved);
       if (!retry && (step === "contact" || step === "follow")) {
         const phone = mobile(primary.phone)!;
         const identity = JSON.stringify([primary.key, primary.full_name.trim(), phone]);
@@ -207,30 +227,38 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
       const command = retry ?? toCreateEvent(draft);
       // The response can be lost after commit. Never re-check our own newly
       // created phone or change the command while the outcome is uncertain.
-      setRetry(command);
+      setSubmission({ kind: "uncertain", command });
       const outcome = await submitEvent(client, staff, command);
       if (!active.current) return;
       switch (outcome.kind) {
         case "saved":
-          setSaved(true);
-          await onSaved();
+          setSubmission({ kind: "saved", id: outcome.result.event_id });
+          await onSaved(outcome.result.event_id);
           break;
         case "changed":
-          setConflict(outcome.id);
+          setSubmission({ kind: "conflict", id: outcome.id });
           break;
         case "denied":
           setError("Check your staff access and try again.");
           recheck();
           break;
+        case "too_large":
+          setSubmission({ kind: "editing" });
+          setError("This event is too large. Shorten the notes and try again.");
+          break;
         case "invalid":
-          setRetry(undefined);
+          setSubmission({ kind: "editing" });
           setRefresh((n) => n + 1);
           setError("Check the event details, owner and follow-up assignments, then try again.");
           break;
         case "uncertain":
           setError("Couldn’t confirm the save. Retry to check this same event.");
       }
-    } catch {
+    } catch (cause) {
+      if (cause instanceof CrmInputError) {
+        setError("Check the contact, function and reminder details before saving.");
+        return;
+      }
       setError(
         step === "contact"
           ? "Couldn’t check this number. Check your connection and try again."
@@ -253,7 +281,14 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
               <p className={s.notice} role="alert">
                 An earlier version was saved. Your latest changes are still here and haven’t been applied.
               </p>
-              <Button onClick={() => onOpen(conflict)}>Open saved event</Button>
+              <Button
+                onClick={() => {
+                  if (window.confirm("Leave your unsaved changes and open the saved version?"))
+                    onOpen(conflict);
+                }}
+              >
+                Open saved event
+              </Button>
             </>
           ) : (
             <>
