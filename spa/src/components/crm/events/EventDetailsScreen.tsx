@@ -1,0 +1,70 @@
+import React, { ReactNode, useState } from "react";
+import moment from "moment-timezone";
+import type { EventRecord } from "../../../utils/lib/crm/reads";
+import { describeFunctions, type EventIndicators } from "../../../utils/lib/crm/timeline";
+import { Header, MobileLayout, ReviewRow, Tabs } from "../ui";
+import { Stage, Visit, Portrait } from "./EventIndicators";
+import { formatInr } from "./RecordSections";
+import s from "./events.module.css";
+
+function dateRange(first: string | null, last: string | null) {
+  if (!first || !last) return "Date pending";
+  const from = moment.utc(first);
+  const to = moment.utc(last);
+  if (first === last) return from.format("D MMM YYYY");
+  if (from.isSame(to, "month")) return from.format("D") + "–" + to.format("D MMM YYYY");
+  return from.format(from.isSame(to, "year") ? "D MMM" : "D MMM YYYY") + " – " + to.format("D MMM YYYY");
+}
+
+type Props = {
+  event: Pick<EventRecord, "stage" | "functions" | "contacts">;
+  owner: string;
+  indicators: EventIndicators;
+  onBack: () => void;
+  children: ReactNode;
+  progress?: (active: boolean) => ReactNode;
+};
+
+export function EventDetailsScreen({ event, owner, indicators, onBack, children, progress }: Props) {
+  const [tab, setTab] = useState<"details" | "progress">("details");
+  const summary = describeFunctions(event.functions);
+  const details = (
+    <>
+      <div className={s.overview}>
+        <h2>
+          {summary.name} · {dateRange(summary.first, summary.last)}
+        </h2>
+        <div>
+          <Stage value={event.stage} />
+          <Visit visit={indicators.visit} />
+          <span className={s.rep}>
+            <Portrait name={owner} url={indicators.ownerPhotoUrl} />
+            {owner}
+          </span>
+        </div>
+        <ReviewRow
+          label="Estimate"
+          value={indicators.estimatePaise === null ? "No quote yet" : formatInr(indicators.estimatePaise)}
+        />
+      </div>
+      {children}
+    </>
+  );
+  return (
+    <MobileLayout header={<Header title={event.contacts[0].person.full_name} onBack={onBack} />}>
+      {progress ? (
+        <Tabs
+          label="Event"
+          value={tab}
+          onChange={setTab}
+          items={[
+            { key: "details", label: "Event details", panel: details },
+            { key: "progress", label: "Progress updates", panel: progress(tab === "progress") },
+          ]}
+        />
+      ) : (
+        details
+      )}
+    </MobileLayout>
+  );
+}
