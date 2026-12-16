@@ -19,6 +19,8 @@ type Props = {
   onBack: () => void;
   onSave: () => void;
   onDelete?: () => void;
+  scheduleLocked?: boolean;
+  blocked?: string;
   pending: boolean;
   error?: string;
   recovery?: { label: string; onClick: () => void };
@@ -87,6 +89,8 @@ export function FunctionEditor({
   onSave,
   onBack,
   onDelete,
+  scheduleLocked,
+  blocked,
   pending,
   error,
   recovery,
@@ -94,7 +98,8 @@ export function FunctionEditor({
   children,
 }: Props) {
   const [deleteRequested, setDeleteRequested] = useState(false);
-  const canDelete = !!original && !!onDelete && !recovery;
+  const canDelete = !!original && !!onDelete && !recovery && !blocked;
+  const disableSchedule = scheduleLocked || !!blocked;
   const confirming = deleteRequested && canDelete;
   useEffect(() => {
     if (!canDelete) setDeleteRequested(false);
@@ -165,7 +170,7 @@ export function FunctionEditor({
             actions={
               original &&
               onDelete && (
-                <TextAction danger disabled={pending || !!recovery} onClick={() => setDeleteRequested(true)}>
+                <TextAction danger disabled={pending || !canDelete} onClick={() => setDeleteRequested(true)}>
                   <FiTrash2 aria-hidden /> Delete
                 </TextAction>
               )
@@ -175,7 +180,7 @@ export function FunctionEditor({
         bottom={
           <Button
             pending={pending && !confirming}
-            disabled={confirming || !!recovery}
+            disabled={confirming || !!recovery || !!blocked}
             form={formId}
             type="submit"
             onClick={(event) => {
@@ -189,13 +194,23 @@ export function FunctionEditor({
       >
         <ViewOriginals />
         {progress}
+        {blocked && !pending && (
+          <p role="status" className={s.context}>
+            {blocked}
+          </p>
+        )}
+        {scheduleLocked && (
+          <p className={s.context}>
+            This function is linked to Booking. You can’t delete it or change its name, date, times or venues.
+          </p>
+        )}
         <form
           ref={form}
           id={formId}
           onSubmit={(e) => {
             e.preventDefault();
             e.stopPropagation();
-            if (pending || confirming || recovery) return;
+            if (pending || confirming || recovery || blocked) return;
             try {
               functionInput(value);
             } catch (cause) {
@@ -209,6 +224,7 @@ export function FunctionEditor({
             <div className={s.pair}>
               <TextField
                 label="Function"
+                disabled={disableSchedule}
                 autoComplete="off"
                 list={names}
                 {...field("name")}
@@ -229,6 +245,7 @@ export function FunctionEditor({
             <div className={s.times}>
               <TextField
                 label="Date"
+                disabled={disableSchedule}
                 type="date"
                 max="9999-12-31"
                 {...field("event_date")}
@@ -236,12 +253,14 @@ export function FunctionEditor({
               />
               <TextField
                 label="Start time (IST)"
+                disabled={disableSchedule}
                 type="time"
                 {...field("start_time")}
                 error={invalid === "start_time" ? "Check the time." : undefined}
               />
               <TextField
                 label="End time (IST)"
+                disabled={disableSchedule}
                 type="time"
                 {...field("end_time")}
                 error={invalid === "end_time" ? "Check the time." : undefined}
@@ -253,6 +272,7 @@ export function FunctionEditor({
         <fieldset ref={choices} className={s.fields} disabled={pending || !!recovery}>
           <FunctionChoices
             value={value.choices}
+            venuesLocked={disableSchedule}
             stayAnswerName={stayAnswerName}
             onChange={(choices) => onChange({ ...value, choices })}
           >
@@ -274,7 +294,9 @@ export function FunctionEditor({
           </FunctionChoices>
           {children}
         </fieldset>
-        {original && !onDelete && <p className={s.context}>Keep at least one function on this event.</p>}
+        {original && !onDelete && !scheduleLocked && (
+          <p className={s.context}>Keep at least one function on this event.</p>
+        )}
         {error && !confirming && (
           <div ref={saveAlert} tabIndex={-1} role="alert" className={s.error}>
             {error}

@@ -270,6 +270,19 @@ it("attributes contact changes without displaying phone snapshots, roles or tran
   expect(JSON.stringify(rows)).not.toContain("private");
 });
 
+it("keeps the verified hold distinct from a release of its CRM coverage", () => {
+  const entries = presentActivity(event, [
+    entry("booking_linked", { booking_id: "37", status: "preconfirmed" }),
+    entry("booking_released", { booking_id: "37" }),
+  ], names);
+  expect(entries[0].content).toMatchObject({
+    title: "Booking linked", description: expect.stringMatching(/Yasmin.*#37.*Preconfirmed.*Hold/),
+  });
+  expect(entries[1].content).toMatchObject({
+    title: "Booking coverage released", description: expect.stringMatching(/Yasmin.*#37/),
+  });
+});
+
 it("credits an appointment note edit without reporting a time change", () => {
   const at = "2026-12-17T18:35:00Z";
   const edited = entry("visit_rescheduled", { scheduled_at: at, previous_scheduled_at: at, note: "East gate" });

@@ -22,6 +22,7 @@ type SavedProps = {
   authUserId: string;
   recheck: () => void;
   disabled?: boolean;
+  linked?: readonly string[];
   onChanged: (signal?: AbortSignal) => void | Promise<void>;
 };
 
@@ -89,6 +90,7 @@ async function submit(
     recheck();
     throw new Error("denied");
   }
+  if (res.status === 400) throw new Error("invalid");
   if (res.status === 409) throw new Error("stale");
   if (res.status === 413) throw new Error("too_large");
   if (!res.ok) throw new Error("failed");
@@ -119,6 +121,8 @@ export function SavedFunctions(props: SavedProps) {
       revision={event.revision}
       apply={apply}
       disabled={props.disabled}
+      linked={props.linked}
+      converted={event.stage === "converted"}
       refresh={onChanged}
     />
   );
@@ -136,6 +140,19 @@ function deletionMessage(name: string) {
 
 type Editing = { host: HTMLElement; original?: FunctionItem; value: FunctionItem; revision: number };
 type Removal = { item: FunctionItem; index: number; revision: number; until: number };
+
+// A link can arrive while the editor is open. Display and submit the same
+// schedule from the opened revision, keeping unrelated draft changes.
+function withSavedSchedule(draft: FunctionItem, original: FunctionItem): FunctionItem {
+  return {
+    ...draft,
+    name: original.name,
+    event_date: original.event_date,
+    start_time: original.start_time,
+    end_time: original.end_time,
+    choices: { ...draft.choices, venues: original.choices.venues },
+  };
+}
 
 // Session lookup and the parent read may not support cancellation. Stop waiting
 // for them too, and never start a POST after its deadline or a session switch.
@@ -165,6 +182,8 @@ function Functions({
   apply,
   refresh,
   disabled,
+  linked,
+  converted,
   progress,
   editorHost,
 }: {
@@ -176,6 +195,8 @@ function Functions({
   apply: (change: Change, signal: AbortSignal) => number | Promise<number>;
   refresh?: SavedProps["onChanged"];
   disabled?: boolean;
+  linked?: readonly string[];
+  converted?: boolean;
 }) {
   const [editing, setEditing] = useState<Editing>();
   const [undo, setUndo] = useState<Removal>();
@@ -269,6 +290,8 @@ function Functions({
       setUndo(undefined);
       if (cause instanceof Error && cause.message === "denied") {
         setError("You no longer have access. Check your staff sign-in.");
+      } else if (cause instanceof Error && cause.message === "invalid") {
+        setError("Change rejected. Check the function details and any Booking links before trying again.");
       } else if (cause instanceof Error && cause.message === "too_large") {
         setError("This function is too large. Shorten the notes or remove extra stays and try again.");
       } else if (cause instanceof Error && cause.message === "stale") {
@@ -282,9 +305,21 @@ function Functions({
     }
   }
 
+  const scheduleLocked = !!editing?.original && !!linked?.includes(editing.original.key);
+  const working =
+    editing?.original && scheduleLocked
+      ? withSavedSchedule(editing.value, editing.original)
+      : editing?.value;
+  const blocked = disabled
+    ? "Saving is unavailable until the event and Booking details are up to date."
+    : converted && !editing?.original
+      ? "Reopen this event before adding a function."
+      : undefined;
+  const canDelete = !scheduleLocked && (origin !== "saved" || value.length > 1);
+
   function finish(remove: boolean) {
-    if (!editing || recovery || busy.current) return;
-    const { original, value: working, revision } = editing;
+    if (!editing || !working || blocked || recovery || busy.current || (remove && !canDelete)) return;
+    const { original, revision } = editing;
     const item =
       remove && original
         ? original
@@ -324,7 +359,7 @@ function Functions({
       <FunctionList
         value={value}
         onEdit={open}
-        onAdd={() => open()}
+        onAdd={converted ? undefined : () => open()}
         pending={disabled || pending || !!recovery}
       />
       {!editing && message && (
@@ -338,13 +373,14 @@ function Functions({
         </div>
       )}
       {editing &&
+        working &&
         createPortal(
           <FunctionEditor
             key={editing.revision}
             progress={progress}
             origin={origin}
             original={editing.original}
-            value={editing.value}
+            value={working}
             onChange={(item) => setEditing({ ...editing, value: item })}
             onSave={() => finish(false)}
             onBack={() => {
@@ -352,7 +388,9 @@ function Functions({
               setError(undefined);
               if (latest) setRecovery(undefined);
             }}
-            onDelete={origin === "saved" && value.length === 1 ? undefined : () => finish(true)}
+            onDelete={canDelete ? () => finish(true) : undefined}
+            scheduleLocked={scheduleLocked}
+            blocked={blocked}
             pending={pending}
             error={message}
             recovery={
