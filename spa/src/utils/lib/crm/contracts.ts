@@ -200,3 +200,25 @@ const completionSchema = object({
 export function parseCompletion(eventId: unknown, workId: unknown, next?: unknown) {
   return validate(completionSchema, { eventId, workId, next: next ?? null });
 }
+
+const quoteTarget = {
+  eventId: id,
+  revision: number().integer().positive().max(2147483647).required(),
+};
+const previewQuote = object({
+  ...quoteTarget,
+  mode: mixed<"preview">().oneOf(["preview"]).required(),
+}).noUnknown().required();
+const confirmQuote = object({
+  ...quoteTarget,
+  mode: mixed<"confirm">().oneOf(["confirm"]).required(),
+  request_id: id,
+  fingerprint: string().length(64).matches(/^[a-f0-9]+$/).required(),
+}).noUnknown().required();
+
+export function parseQuoteSent(input: unknown) {
+  return input && typeof input === "object" && "mode" in input && input.mode === "confirm"
+    ? validate(confirmQuote, input)
+    : validate(previewQuote, input);
+}
+export type QuoteSentCommand = ReturnType<typeof parseQuoteSent>;
