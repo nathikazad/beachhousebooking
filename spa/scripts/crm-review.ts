@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { changeOwner, createEvent } from "../src/utils/lib/crm/events.server";
+import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
 import { listToday } from "../src/utils/lib/crm/today";
 import { readProgress } from "../src/utils/lib/crm/progress";
@@ -135,6 +136,37 @@ export async function verifyReview(
     (await due(b)).map((row) => row.id),
     [call.id],
   );
+  const recent = await readProgress(a.client, event_id, a.staff.id, undefined, "recent");
+  assert.deepEqual(recent.history, (await reload()).history.slice(-3));
+
+  // An owner transfer invalidates the old confirmation but never changes a sent offer.
+  const quote = await createEvent(a.token, { ...input, estimate_paise: 32500000, request_id: randomUUID() });
+  const preview = async (revision: number) => {
+    const target = { eventId: quote.event_id, revision };
+    const shown = await recordSentQuote(b.token, { ...target, mode: "preview" });
+    assert(shown.kind === "preview");
+    return { ...target, mode: "confirm", request_id: randomUUID(), fingerprint: shown.fingerprint };
+  };
+  const stale = await preview(1);
+  await changeOwner(b.token, { ...transfer, event_id: quote.event_id, request_id: randomUUID() });
+  await assert.rejects(recordSentQuote(b.token, stale), { code: "CR003" });
+  await recordSentQuote(b.token, await preview(2));
+  const sent = await getEventWithHistory(a.client, quote.event_id);
+  assert(sent && sent.stage === "quote_sent");
+  const offer = sent.history.find((row) => row.kind === "quote_sent");
+  assert(offer);
+  await changeOwner(b.token, {
+    event_id: quote.event_id,
+    revision: sent.revision,
+    owner_staff_id: a.staff.id,
+    request_id: randomUUID(),
+  });
+  const transferred = await getEventWithHistory(a.client, quote.event_id);
+  assert.deepEqual(
+    transferred?.history.find((row) => row.kind === "quote_sent"),
+    offer,
+  );
+  assert.deepEqual(transferred?.follow_ups, sent.follow_ups);
   console.log(
     "Owner and selected task races, receipts, editor history, contacts and both Today lists passed",
   );

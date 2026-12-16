@@ -59,8 +59,8 @@ export function CurrentAssignment({
   const feedback = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (latest) {
-      feedback.current?.focus({preventScroll:true});
-      feedback.current?.scrollIntoView?.({block:"center"});
+      feedback.current?.focus({ preventScroll: true });
+      feedback.current?.scrollIntoView?.({ block: "center" });
     }
   }, [latest]);
   if (!latest) return <p role="status">Checking current assignment…</p>;
