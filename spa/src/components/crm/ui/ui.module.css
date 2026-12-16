@@ -620,6 +620,9 @@
 .sheet > div > * {
   flex: none;
 }
+.sheet [data-sheet-actions][data-in-flow] {
+  position: static;
+}
 .toast:not(:empty) {
   position: fixed;
   top: calc(6px + var(--crm-safe-top));

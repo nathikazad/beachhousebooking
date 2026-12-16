@@ -330,7 +330,7 @@ function Form({
           onReview={retry ? undefined : review}
         />
       )}
-      <div className={s.footer}>
+      <div className={s.footer} data-sheet-actions="">
         {retry && (
           <p role="alert">Couldn’t confirm the save. Retry the same change or close and check the event.</p>
         )}

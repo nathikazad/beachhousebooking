@@ -108,10 +108,12 @@
   color: var(--crm-danger);
 }
 .actions {
+  flex-wrap: wrap;
   display: flex;
   gap: var(--crm-sm);
 }
 .actions > button {
-  flex: 1;
+  flex: 1 0 8em;
+  max-width: 100%;
   padding-inline: var(--crm-sm);
 }
