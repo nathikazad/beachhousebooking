@@ -16,7 +16,9 @@ import {
 
 export const CHANNELS = ["call", "whatsapp", "walk_in", "other"] as const;
 export const ACTIONS = ["call", "send_quote", "visit", "other"] as const;
-export const STAGES = ["new_inquiry", "quote_sent", "lost", "converted"] as const;
+export const OPEN_STAGES = ["new_inquiry", "quote_sent"] as const;
+export const STAGES = [...OPEN_STAGES, "lost", "converted"] as const;
+export const isOpenStage = (stage: string) => OPEN_STAGES.some((value) => value === stage);
 
 export class CrmInputError extends Error {
   readonly code = "invalid_input";
@@ -268,3 +270,45 @@ export function parseSectionEdit(input: unknown) {
 }
 
 export type SectionEdit = ReturnType<typeof parseSectionEdit>;
+
+const change = {
+  event_id: id,
+  request_id: id,
+  revision: number().integer().positive().max(2147483647).required(),
+};
+const changes = {
+  add: object({ ...change, operation: mixed<"add">().oneOf(["add"]).required(), item: replacementSchema })
+    .noUnknown()
+    .required(),
+  edit: object({
+    ...change,
+    operation: mixed<"edit">().oneOf(["edit"]).required(),
+    work_id: id,
+    item: replacementSchema,
+  })
+    .noUnknown()
+    .required(),
+  complete: object({
+    ...change,
+    operation: mixed<"complete">().oneOf(["complete"]).required(),
+    work_id: id,
+    item: replacementSchema.nullable().defined(),
+  })
+    .noUnknown()
+    .required(),
+};
+
+export function parseFollowUpChange(input: unknown) {
+  if (!input || typeof input !== "object" || !("operation" in input)) throw new CrmInputError("operation");
+  switch (input.operation) {
+    case "add":
+      return validate(changes.add, input);
+    case "edit":
+      return validate(changes.edit, input);
+    case "complete":
+      return validate(changes.complete, input);
+    default:
+      throw new CrmInputError("operation");
+  }
+}
+export type FollowUpChange = ReturnType<typeof parseFollowUpChange>;

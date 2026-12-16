@@ -1,10 +1,20 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { QueryExecutor, withTransaction } from "../helper";
-import { parseCompletion, parseEvent, parseNotes, parseProgress, SaveResult } from "./contracts";
+import { parseEvent, parseNotes, parseProgress, SaveResult } from "./contracts";
 
 type Failure =
   | { kind: "invalid"; path?: string }
   | { kind: "denied" | "changed_retry" | "stale" | "needs_follow_up" | "retry" | "unexpected" };
+
+export const crmErrorStatus: Record<Failure["kind"], number> = {
+  invalid: 400,
+  denied: 403,
+  changed_retry: 409,
+  stale: 409,
+  needs_follow_up: 409,
+  retry: 503,
+  unexpected: 500,
+};
 
 // Routes should only send this classification to the client. Never serialize
 // raw SQL or validation errors (they can include customer input).
@@ -69,6 +79,7 @@ export async function asStaff<T>(token: string, operation: (db: QueryExecutor) =
   });
 }
 
+/** Low-level BH-31 command for resolved contacts. Intake routes must use saveInquiry. */
 export async function createEvent(token: string, input: unknown): Promise<SaveResult> {
   const event = parseEvent(input);
   return asStaff(token, async (db) => {
@@ -93,25 +104,6 @@ export async function editNotes(
       edit.notes,
     ]);
     return result.rows[0].revision;
-  });
-}
-
-export async function completeFollowUp(
-  token: string,
-  eventId: string,
-  workId: string,
-  next?: unknown,
-): Promise<{ next_id: string | null; revision: number }> {
-  const command = parseCompletion(eventId, workId, next);
-  return asStaff(token, async (db) => {
-    const result = await db.query("select crm_private.complete_follow_up($1,$2,$3) as next_id", [
-      command.eventId,
-      command.workId,
-      command.next,
-    ]);
-    // Read before releasing the event lock so this revision belongs to our change.
-    const event = await db.query("select revision from public.crm_events where id=$1", [command.eventId]);
-    return { next_id: result.rows[0].next_id, revision: event.rows[0].revision };
   });
 }
 

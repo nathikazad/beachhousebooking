@@ -1,0 +1,130 @@
+.date,
+.summary small,
+.summary time,
+.empty p,
+.context {
+  color: var(--crm-muted);
+}
+.date {
+  font-size: var(--crm-field);
+}
+.empty {
+  text-align: center;
+  padding: 56px 0;
+}
+.empty strong {
+  font-size: var(--crm-heading);
+}
+.empty p {
+  margin-top: var(--crm-sm);
+}
+.group {
+  margin-top: var(--crm-sm);
+}
+.group h2 {
+  color: var(--crm-muted);
+  font-weight: 600;
+}
+.group[data-urgent="true"] :is(h2, time) {
+  color: var(--crm-danger);
+}
+.row.row {
+  display: flex;
+  gap: var(--crm-md);
+  width: 100%;
+  min-height: var(--crm-target);
+  text-align: left;
+  align-items: flex-start;
+  padding: var(--crm-md) 0;
+  border-bottom: 1px solid var(--crm-border);
+}
+.summary {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--crm-xs) var(--crm-sm);
+}
+.summary strong {
+  font-size: var(--crm-field);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.summary small,
+.summary time {
+  font-size: var(--crm-caption);
+}
+.summary time {
+  text-align: right;
+}
+.summary > small,
+.summary > span:not(.edit) {
+  grid-column: 1/-1;
+}
+.form,
+.fields {
+  display: grid;
+  gap: var(--crm-gap);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.when {
+  display: grid;
+  gap: var(--crm-sm);
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+}
+.when > div {
+  min-width: 0;
+}
+.context {
+  display: flex;
+  gap: var(--crm-sm);
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--crm-caption);
+}
+.form .link,
+.link,
+.edit {
+  color: var(--crm-active);
+  font-weight: 550;
+}
+.link {
+  display: flex;
+  align-items: center;
+  min-height: var(--crm-target);
+  font-size: var(--crm-body);
+  flex: none;
+}
+.footer {
+  position: sticky;
+  bottom: 0;
+  background: var(--crm-paper);
+  display: grid;
+  gap: var(--crm-sm);
+  padding-block: var(--crm-sm);
+}
+.form:focus-within:has(textarea:focus) .footer {
+  position: static;
+}
+.callout {
+  background: var(--crm-tint);
+  border-radius: var(--crm-field-radius);
+  padding: var(--crm-md);
+}
+.footer [role="alert"] {
+  color: var(--crm-danger);
+}
+@media (max-width: 360px) {
+  .when {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.actions {
+  display: flex;
+  gap: var(--crm-sm);
+}
+.actions > button {
+  flex: 1;
+  padding-inline: var(--crm-sm);
+}
