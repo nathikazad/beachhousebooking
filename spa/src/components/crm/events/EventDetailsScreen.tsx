@@ -1,3 +1,4 @@
+import { FiChevronDown } from "react-icons/fi";
 import React, { ReactNode, useState } from "react";
 import moment from "moment-timezone";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
@@ -18,6 +19,8 @@ function dateRange(first: string | null, last: string | null) {
 
 type Props = {
   event: Pick<EventRecord, "stage" | "functions" | "contacts">;
+  onOutcome?: React.MouseEventHandler<HTMLButtonElement>;
+  outcomeDisabled?: boolean;
   owner: string;
   indicators: EventIndicators;
   titleRef?: React.Ref<HTMLHeadingElement>;
@@ -29,6 +32,8 @@ type Props = {
 
 export function EventDetailsScreen({
   event,
+  onOutcome,
+  outcomeDisabled,
   owner,
   indicators,
   onBack,
@@ -46,7 +51,12 @@ export function EventDetailsScreen({
           {summary.name} · {dateRange(summary.first, summary.last)}
         </h2>
         <div>
-          <Stage value={event.stage} />
+          {onOutcome ? (
+            <button type="button" className={s.outcome} aria-haspopup="dialog" disabled={outcomeDisabled} onClick={onOutcome}>
+              <Stage value={event.stage} />
+              <FiChevronDown aria-hidden />
+            </button>
+          ) : <Stage value={event.stage} />}
           <Visit visit={indicators.visit} />
           <span className={s.rep}>
             <Portrait name={owner} url={indicators.ownerPhotoUrl} />

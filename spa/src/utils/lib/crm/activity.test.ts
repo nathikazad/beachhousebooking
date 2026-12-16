@@ -277,3 +277,16 @@ it("credits an appointment note edit without reporting a time change", () => {
     title: "Visit plan edited", description: "Yasmin · 18 Dec 2026, 12:05 am · East gate", visit: true,
   });
 });
+
+it("describes silence separately from a pre-quote decline and shows the sent tax treatment", () => {
+  const entries = presentActivity(event, [
+    entry("inquiry_declined", { reason: "Date unavailable", amount_paise: null }),
+    entry("no_response", { amount_paise: 32500001, gst: "extra_18", note: "Two calls" }),
+    entry("quote_declined", { amount_paise: 0, gst: "included", reason: "Other", note: "Travel" }),
+  ], names);
+  expect(entries.map(e => e.content)).toMatchObject([
+    { title: "Inquiry declined", description: "Yasmin · Date unavailable" },
+    { title: "No response", description: "Yasmin · ₹3,25,000.01 · 18% GST extra · Two calls" },
+    { title: "Quote declined", description: "Yasmin · ₹0 · GST included · Other · Travel" },
+  ]);
+});
