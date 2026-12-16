@@ -1,0 +1,231 @@
+import { expect, it } from "vitest";
+import { presentActivity } from "./activity";
+
+const names = new Map([
+  ["one", "Tejas"],
+  ["two", "Yasmin"],
+]);
+const work = {
+  action: "call",
+  due_at: "2026-12-19T14:00:00Z",
+  recipient_contact_id: "c",
+  assignee_staff_id: "one",
+};
+const event = {
+  contacts: [],
+  follow_ups: [
+    { ...work, id: "abc12345" },
+    { ...work, id: "xyz98765" },
+  ],
+};
+const entry = (kind: string, details: unknown = {}, at = "2026-12-17T18:35:00Z") => ({
+  event_id: "e",
+  actor_staff_id: "two",
+  id: kind,
+  kind,
+  details,
+  occurred_at: at,
+});
+
+it("keeps server order across Indian midnight and attributes changes to the editor", () => {
+  const entries = presentActivity(
+    event,
+    [
+      entry("created", {}, "2026-12-17T18:29:59.999999Z"),
+      entry("inquiry_edited"),
+      entry("progress_note", { body: "Internal" }),
+      entry("unknown", { private: "hidden" }),
+      entry("progress_note", null),
+    ],
+    names,
+  );
+  expect(entries.map((e) => [e.day, e.time]).slice(0, 2)).toEqual([
+    ["Thu, 17 Dec 2026", "11:59 pm"],
+    ["Fri, 18 Dec 2026", "12:05 am"],
+  ]);
+  expect(entries[1].content).toMatchObject({
+    description: "Yasmin updated the inquiry details.",
+  });
+  expect(entries[2]).toMatchObject({
+    actor: "Yasmin",
+    content: { type: "note", body: "Internal" },
+  });
+  expect(entries[3].content).toMatchObject({
+    title: "Event updated",
+    description: "Yasmin",
+  });
+  expect(entries[4].content.type).toBe("change");
+});
+
+it("attributes an attached form without exposing its private references", () => {
+  const [item] = presentActivity(event, [entry("photos_attached", { draft_id: "private" })], names);
+  expect(item.content).toMatchObject({ title: "Original photos", description: "Yasmin attached a paper form." });
+  expect(JSON.stringify(item)).not.toContain("private");
+});
+
+it("distinguishes identical reminders, their replacements and historical assignments", () => {
+  const entries = presentActivity(
+    event,
+    [
+      entry("follow_up_completed", {
+        follow_up_id: "abc12345",
+        next_id: "xyz98765",
+      }),
+      entry("follow_up_completed", { follow_up_id: "xyz98765" }),
+      entry("follow_up_rescheduled", {
+        follow_up_id: "xyz98765",
+        after: { ...work, action: "visit" },
+      }),
+    ],
+    names,
+  );
+  expect(entries[0].content).toMatchObject({
+    title: "Follow-up completed",
+    description: expect.stringMatching(/Yasmin.*Call.*Tejas.*abc12345.*Next.*xyz98765/),
+  });
+  expect(entries[1].content).toMatchObject({
+    description: expect.stringMatching(/Call.*xyz98765/),
+  });
+  expect(entries[2].content).toMatchObject({
+    description: expect.stringContaining("Visit"),
+  });
+});
+
+it("uses the same format for decisions, distinguishing zero from unknown", () => {
+  const entries = presentActivity(
+    event,
+    [
+      entry("owner_changed", { owner_staff_id: "one" }),
+      entry("visit_completed", { number: 2, note: "Reviewed seating" }),
+      entry("quote_sent", { amount_paise: 0 }),
+      entry("quote_declined", { reason: "Price too high" }),
+      entry("stage_changed", { stage: "lost" }),
+      entry("quote_sent", { amount_paise: 32500001 }),
+    ],
+    names,
+  );
+  expect(entries.map((e) => e.content.type === "change" && e.content.description)).toEqual([
+    "Yasmin assigned this event to Tejas.",
+    "Yasmin marked the visit complete. · Reviewed seating",
+    "Yasmin · ₹0",
+    "Yasmin · Price too high",
+    "Yasmin · Lost",
+    "Yasmin · ₹3,25,000.01",
+  ]);
+});
+
+it("uses the assignment snapshot and separates closed appointments from completed visits", () => {
+  const entries = presentActivity(
+    event,
+    [
+      entry("follow_up_assigned", {
+        follow_up_id: "abc12345",
+        after: { ...work, assignee_staff_id: "two" },
+      }),
+      entry("follow_up_edited", { follow_up_id: "xyz98765", after: work }),
+      entry("visit_scheduled", { scheduled_at: "2026-12-17T18:35:00Z" }),
+      entry("visit_rescheduled", {
+        previous_scheduled_at: "2026-12-17T18:35:00Z",
+        scheduled_at: "2026-12-18T12:30:00Z",
+      }),
+      entry("visits_closed", { appointment_ids: ["a", "b"], stage: "lost" }),
+      entry("follow_ups_closed", { follow_up_ids: ["a"], stage: "converted" }),
+    ],
+    names,
+  );
+  expect(entries[0].content).toMatchObject({
+    title: "Follow-up assigned",
+    description: expect.stringContaining("Assigned to Yasmin"),
+  });
+  expect(entries[1].content).toMatchObject({
+    title: "Follow-up edited",
+    description: expect.stringContaining("xyz98765"),
+  });
+  expect(entries[2].content).toMatchObject({
+    title: "Visit scheduled",
+    description: "Yasmin · 18 Dec 2026, 12:05 am",
+  });
+  expect(entries[3].content).toMatchObject({
+    description: "Yasmin · From 18 Dec 2026, 12:05 am · 18 Dec 2026, 6:00 pm",
+  });
+  expect(entries[4].content).toMatchObject({
+    title: "Visits closed",
+    description: "Yasmin · 2 closed · Lost",
+  });
+  expect(entries[5].content).toMatchObject({
+    title: "Follow-ups closed",
+    description: "Yasmin · 1 closed · Converted",
+  });
+});
+
+it("retains both historical recipients even before the details panel has the replacement", () => {
+  const entries = presentActivity(
+    event,
+    [
+      entry("follow_up_completed", {
+        follow_up_id: "abc12345",
+        work: { ...work, recipient_name: "Original" },
+        next_id: "missing1",
+        next: { ...work, action: "send_quote", recipient_name: "Planner" },
+      }),
+      entry("follow_up_completed", {
+        follow_up_id: "abc12345",
+        next_id: "missing2",
+      }),
+    ],
+    names,
+  );
+  expect(entries[0].content).toMatchObject({
+    description: expect.stringMatching(/Call.*Original.*Next.*Send quote.*Planner.*#missing1/),
+  });
+  expect(entries[1].content).toMatchObject({
+    description: expect.stringMatching(/Current details.*Call.*Next.*Follow-up.*#missing2/),
+  });
+});
+
+it("names only the pricing fields changed, never their values or a quote decision", () => {
+  const [item] = presentActivity(
+    event,
+    [
+      entry("pricing_edited", {
+        fields: ["estimate_paise", "next_promise", "unexpected"],
+        next_promise: "Discuss options",
+        estimate_paise: 4100000,
+      }),
+    ],
+    names,
+  );
+  expect(item.content).toEqual({
+    type: "change",
+    title: "Pricing updated",
+    description: "Yasmin · Estimate · Next step",
+    visit: false,
+  });
+});
+
+it("attributes contact changes without displaying phone snapshots, roles or transfer IDs", () => {
+  const details = {
+    full_name: "Riya",
+    phone_e164: "private phone",
+    after: { responsibilities: "private role" },
+  };
+  const rows = presentActivity(
+    event,
+    [
+      entry("contact_added", details),
+      entry("contact_edited", { ...details, former_primary_id: "private id" }),
+      entry("contact_unlinked", {
+        name: "Riya",
+        before_phone_e164: "private phone",
+        moves: [{ work_id: "private id" }],
+      }),
+    ],
+    names,
+  );
+  expect(rows.map((r) => r.content)).toMatchObject([
+    { title: "Contact added", description: "Yasmin · Riya" },
+    { title: "Primary contact changed", description: "Yasmin · Riya" },
+    { title: "Contact removed", description: "Yasmin · Riya · 1 follow-up moved" },
+  ]);
+  expect(JSON.stringify(rows)).not.toContain("private");
+});

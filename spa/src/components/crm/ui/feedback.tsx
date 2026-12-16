@@ -1,10 +1,13 @@
 import React, {
   ComponentPropsWithoutRef,
+  createContext,
   forwardRef,
   ReactNode,
+  useContext,
   useEffect,
   useId,
   useRef,
+  useState,
 } from "react";
 import { FiCheckCircle } from "react-icons/fi";
 import { IconButton } from "./layout";
@@ -62,6 +65,59 @@ export const TextAction = forwardRef<
   );
 });
 
+export const ModalVisibility = createContext(true);
+
+export function Modal({
+  initialFocus,
+  children,
+  ...props
+}: Omit<ComponentPropsWithoutRef<"dialog">, "open" | "onFocus"> & {
+  initialFocus?: React.RefObject<HTMLElement>;
+}) {
+  const visible = useContext(ModalVisibility);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const lastFocus = useRef<HTMLElement | null>(null);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const el = dialog.current!;
+    // Keep the original trigger across rechecks, never a control on the access screen.
+    const trigger = el.isConnected ? document.activeElement : null;
+    return () => {
+      el.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => {
+    const el = dialog.current!;
+    if (!visible || !el.isConnected) {
+      if (el.open) el.close();
+      setShown(false);
+      return;
+    }
+    if (!el.open) {
+      // Native autofocus can change lastFocus during showModal.
+      const target = lastFocus.current;
+      el.showModal();
+      const focus = target?.isConnected && !target.matches(":disabled") ? target : initialFocus?.current;
+      focus?.focus({ preventScroll: true });
+    }
+    setShown(true);
+  }, [visible, initialFocus]);
+  return (
+    <dialog
+      {...props}
+      ref={dialog}
+      onFocus={(e) => {
+        if (e.target.closest("dialog") === e.currentTarget) lastFocus.current = e.target;
+      }}
+    >
+      {/* Effects run child-first. Open each parent before its nested native dialogs. */}
+      <ModalVisibility.Provider value={visible && shown}>{children}</ModalVisibility.Provider>
+    </dialog>
+  );
+}
+
 export function BottomSheet({
   open,
   title,
@@ -77,29 +133,18 @@ export function BottomSheet({
   footer?: ReactNode;
   children: ReactNode;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const visible = useContext(ModalVisibility);
   const heading = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (!open) return;
-    const el = dialog.current!;
-    const trigger = document.activeElement;
-    el.showModal();
-    return () => {
-      el.close();
-      if (trigger instanceof HTMLElement && trigger.isConnected)
-        trigger.focus({ preventScroll: true });
-    };
-  }, [open]);
-  useEffect(() => {
     // The initiating button can become disabled during a save.
-    if (open && pending) titleRef.current?.focus({ preventScroll: true });
-  }, [open, pending]);
+    if (open && visible && pending && titleRef.current?.isConnected)
+      titleRef.current.focus({ preventScroll: true });
+  }, [open, pending, visible]);
   if (!open) return null;
   return (
-    <dialog
+    <Modal
       className={s.sheet}
-      ref={dialog}
       aria-labelledby={heading}
       onCancel={(e) => {
         e.preventDefault();
@@ -124,7 +169,7 @@ export function BottomSheet({
         {children}
         {footer}
       </div>
-    </dialog>
+    </Modal>
   );
 }
 
@@ -133,7 +178,7 @@ export function Toast({
   action,
 }: {
   message: string | null;
-  action?: { label: string; onClick: () => void };
+  action?: { label: string; onClick: () => void; ref?: React.Ref<HTMLButtonElement> };
 }) {
   return (
     <div className={s.toast} role="status" aria-atomic="true">
@@ -142,7 +187,7 @@ export function Toast({
           <FiCheckCircle aria-hidden />
           <span>{message}</span>
           {action && (
-            <button type="button" onClick={action.onClick}>
+            <button ref={action.ref} type="button" onClick={action.onClick}>
               {action.label}
             </button>
           )}
