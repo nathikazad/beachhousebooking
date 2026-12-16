@@ -1,3 +1,4 @@
+import { orderFunctions } from "../../../utils/lib/crm/functions";
 import React from "react";
 import {
   canUpdate,
@@ -27,10 +28,7 @@ function date(value?: string | null) {
 // Use the same short reference everywhere in this review, even when IDs share a prefix.
 function reference(id: string, rows: { id: string }[]) {
   let length = 6;
-  while (
-    length < id.length &&
-    rows.some((row) => row.id !== id && row.id.startsWith(id.slice(0, length)))
-  ) {
+  while (length < id.length && rows.some((row) => row.id !== id && row.id.startsWith(id.slice(0, length)))) {
     length++;
   }
   return id.slice(0, length);
@@ -57,6 +55,7 @@ export function SavedNames({ matches, choices }: { matches: Matches; choices: Pe
 }
 
 export function EventDetails({ event, matches }: { event: MatchedEvent; matches: Matches }) {
+  const functions = orderFunctions(event.functions.map((fn) => ({ ...fn, event_date: fn.date })));
   return (
     <span className={s.details}>
       <span className={s.muted}>Existing event · Ref {reference(event.id, matches.events)}</span>
@@ -66,7 +65,7 @@ export function EventDetails({ event, matches }: { event: MatchedEvent; matches:
       </strong>
       <span>Primary contact · {event.primary}</span>
       <span>Owner · {event.owner}</span>
-      {event.functions.map((fn, i) => (
+      {functions.map((fn, i) => (
         <span key={i}>
           {fn.name} · {date(fn.date)} · {fn.venues.join(", ") || "Venue unknown"}
         </span>
@@ -93,7 +92,7 @@ export function IncomingFunctions({
   return (
     <div className={s.summary}>
       <span className={s.muted}>Incoming functions</span>
-      {functions.map((fn, i) => (
+      {orderFunctions(functions).map((fn, i) => (
         <span key={i}>
           {fn.name} · {date(fn.event_date)}
         </span>

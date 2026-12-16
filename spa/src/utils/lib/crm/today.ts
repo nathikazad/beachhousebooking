@@ -11,7 +11,7 @@ export type Reminder = Pick<CrmRows["crm_follow_ups"], "id" | "event_id" | "acti
   recipient: { person: { full_name: string } };
   event: {
     revision: number;
-    functions: Pick<CrmRows["crm_functions"], "name" | "event_date">[];
+    functions: Pick<CrmRows["crm_functions"], "name" | "event_date" | "start_time">[];
   };
 };
 
@@ -27,7 +27,7 @@ export async function listReminders(client: SupabaseClient, staffId: string, now
         `
       id,event_id,due_at,action,note,
       recipient:crm_event_contacts(person:crm_people(full_name)),
-      event:crm_events!inner(revision,functions:crm_functions(name,event_date))
+      event:crm_events!inner(revision,functions:crm_functions(name,event_date,start_time))
     `,
         { count: "exact" },
       )

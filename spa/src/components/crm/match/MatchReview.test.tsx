@@ -155,3 +155,26 @@ it("labels every stage and only allows updates to New inquiry and Quote sent", a
     expect.objectContaining({ event: { kind: "update", eventId: "quote_sent", revision: 2 } }),
   );
 });
+
+it("orders saved and incoming function summaries without reordering the match decision", () => {
+  const functions = [
+    { name: "Dinner", event_date: "2027-02-13", start_time: "20:00" },
+    { name: "Welcome", event_date: "2027-02-13", start_time: "12:00" },
+  ];
+  const existing = [...wedding.functions, { name: "Haldi", date: "2027-02-12", venues: [] }];
+  render(
+    <MatchReview
+      {...props()}
+      matches={{ ...matches, events: [{ ...wedding, functions: existing }] }}
+      functions={functions}
+    />,
+  );
+  expect(screen.getAllByText(/ · \d+ Feb 2027/).map((el) => el.textContent?.split(" · ")[0])).toEqual([
+    "Haldi",
+    "Wedding",
+    "Welcome",
+    "Dinner",
+  ]);
+  expect(existing[0].name).toBe("Wedding");
+  expect(functions[0].name).toBe("Dinner");
+});

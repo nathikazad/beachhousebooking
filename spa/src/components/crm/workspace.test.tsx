@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import EventPage from "../../pages/crm/event";
 import { confirmSave } from "./intake/SaveConfirmation";
@@ -40,6 +40,7 @@ vi.mock("../../utils/lib/crm/timeline", async (original) => ({
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.resetAllMocks();
   session.listVersion = 0;
   router.query.from = "today";
@@ -56,6 +57,7 @@ const record = {
   follow_ups: [
     {
       id: "reminder",
+      closed_by_event: false,
       assignee_staff_id: "second",
       recipient_contact_id: "contact",
       assignee: { display_name: "Demo One" },
@@ -151,7 +153,8 @@ it("reads the saved owner and assigned reminder with its recipient and India dat
   await screen.findByText("Tejas");
   expect(screen.getByText(/Sample · Demo One/).textContent).toContain("18 Dec 2026 · 12:05 am IST");
   expect(screen.getByText("+919876543210")).toBeTruthy();
-  for (const label of ["From 6:00 pm", "0", "₹0"]) expect(screen.getByText(label)).toBeTruthy();
+  for (const label of [/Date pending · From 6 pm IST/, "0 guests", "₹0"])
+    expect(screen.getByText(label)).toBeTruthy();
 });
 
 it("offers the exact saved event once and only to the saving rep", async () => {
@@ -225,10 +228,12 @@ it("waits for the follow-up refresh before editing notes and saves against the l
   vi.mocked(getEvent).mockReturnValueOnce(refresh.promise);
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await screen.findByText("Refreshing event…");
+  expect(screen.getByLabelText("Edit Reception, function 1").hasAttribute("disabled")).toBe(true);
   expect(post).toHaveBeenCalledWith("/api/crm/follow-ups", expect.objectContaining({ method: "POST" }));
   expect(screen.getByRole("button", { name: "Edit notes" }).hasAttribute("disabled")).toBe(true);
 
   await act(async () => refresh.resolve(afterFollowUp));
+  expect(screen.getByLabelText("Edit Reception, function 1").hasAttribute("disabled")).toBe(false);
   await userEvent.click(screen.getByRole("button", { name: "Edit notes" }));
   const notes = screen.getByLabelText("Your notes");
   expect(notes).toBe(screen.getByDisplayValue(afterFollowUp.notes));
@@ -293,4 +298,122 @@ it("moves completed days into Past across midnight in India without another list
   });
   expect(screen.getByText("Past · December 2026")).toBeTruthy();
   expect(listTimeline).toHaveBeenCalledOnce();
+});
+
+async function editReception() {
+  await userEvent.click(await screen.findByLabelText("Edit Reception, function 1"));
+  const guests = screen.getByLabelText("Guests");
+  await userEvent.clear(guests);
+  await userEvent.type(guests, "120");
+  await userEvent.click(screen.getByText("Save changes"));
+}
+
+it("keeps a notes draft tied to the notes seen before a function conflict and handles browser Back", async () => {
+  stubDialog();
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  const fetch = await edit("Other rep");
+  await editReception();
+  await screen.findByText(/This event changed/);
+  act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+  });
+  expect(forward).toHaveBeenCalledOnce();
+  expect(router.replace).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await userEvent.click(screen.getByText("Reload event"));
+  await screen.findByText("Other rep");
+  expect(screen.getByDisplayValue("My draft")).toBeTruthy();
+  await userEvent.click(screen.getByText("Save notes"));
+  expect(screen.getByText(/Compare the latest notes/)).toBeTruthy();
+  expect(fetch).toHaveBeenCalledOnce();
+  await userEvent.click(screen.getByText("Save notes"));
+  await screen.findByText("Notes saved");
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ id: record.id, revision: 2, notes: "My draft" });
+});
+
+it("shows a saved function change and carries an unrelated notes draft to its new revision", async () => {
+  stubDialog();
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(record)
+    .mockResolvedValueOnce({
+      ...record,
+      revision: 2,
+      functions: [{ ...record.functions[0], guest_count: 120 }],
+    });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ revision: 2 }))
+    .mockResolvedValueOnce(Response.json({ revision: 3 }));
+  vi.stubGlobal("fetch", fetch);
+  render(<EventPage />);
+  await userEvent.click(await screen.findByText("Edit notes"));
+  await userEvent.type(screen.getByRole("textbox"), "My draft");
+  await editReception();
+  await screen.findByText("120 guests");
+  expect(screen.getByDisplayValue("My draft")).toBeTruthy();
+  await userEvent.click(screen.getByText("Save notes"));
+  await screen.findByText("Notes saved");
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ id: record.id, revision: 2, notes: "My draft" });
+});
+
+it.each([
+  [200, "42501"],
+  [409, "PGRST301"],
+  [200, "PGRST303"],
+] as const)("rechecks access if the read after a %s write fails with %s", async (status, code) => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockRejectedValueOnce({ code });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(status === 409 ? { kind: "stale" } : { revision: 2 }, { status }));
+  vi.stubGlobal("fetch", fetch);
+  render(<EventPage />);
+  await editReception();
+  if (status === 409) await userEvent.click(await screen.findByText("Reload event"));
+  await waitFor(() => expect(session.recheck).toHaveBeenCalledOnce());
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("retries only a failed read and preserves Undo across saved details refreshes", async () => {
+  stubDialog();
+  const haldi = {
+    ...record.functions[0],
+    id: crypto.randomUUID(),
+    name: "Haldi",
+    event_date: "2027-02-12",
+    position: 2,
+  };
+  const initial = {
+    ...record,
+    functions: [{ ...record.functions[0], event_date: "2027-02-14", position: 1 }, haldi],
+  };
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(initial)
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce({ ...initial, revision: 2, functions: initial.functions.slice(0, 1) })
+    .mockResolvedValueOnce({ ...initial, revision: 3 });
+  const post = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ revision: 2 }))
+    .mockResolvedValueOnce(Response.json({ revision: 3 }));
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  await userEvent.click(await screen.findByLabelText("Edit Haldi, function 1"));
+  await userEvent.click(screen.getByText("Delete"));
+  await userEvent.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!);
+  await screen.findByText(/Saved. Reload/);
+  await userEvent.click(screen.getByText("Reload event"));
+  await screen.findByText("Reception · 14 Feb 2027");
+  expect(screen.queryByText("Haldi")).toBeNull();
+  expect(post).toHaveBeenCalledOnce();
+  await userEvent.click(screen.getByText("Undo"));
+  await screen.findByText("Haldi · 12–14 Feb 2027");
+  expect(screen.getByLabelText("Edit Haldi, function 1")).toBeTruthy();
+  expect(JSON.parse(post.mock.calls[1][1].body)).toEqual({
+    action: "restore",
+    eventId: record.id,
+    functionId: haldi.id,
+    revision: 2,
+  });
+  expect(post).toHaveBeenCalledTimes(2);
 });
