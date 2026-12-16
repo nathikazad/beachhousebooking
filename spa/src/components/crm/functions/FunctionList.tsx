@@ -30,11 +30,15 @@ function FunctionRow({
     <li className={s.card}>
       <div className={s.title}>
         <span>{number}</span>
-        <h3>{item.name}</h3>
+        <h3>{item.name.trim() || "Function name required"}</h3>
         {onEdit && (
           <TextAction
             disabled={pending}
-            aria-label={`Edit ${item.name}, function ${number}`}
+            aria-label={
+              item.name.trim()
+                ? `Edit ${item.name}, function ${number}`
+                : `Edit function ${number} · Name required`
+            }
             onClick={() => onEdit(item)}
           >
             <FiEdit2 aria-hidden />

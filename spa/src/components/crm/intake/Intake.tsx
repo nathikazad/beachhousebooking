@@ -11,13 +11,22 @@ import {
 } from "../../../utils/lib/crm/intake";
 import { listActiveStaff } from "../../../utils/lib/crm/reads";
 import { dismissQuoteDialog } from "../quotes/QuoteOptionForm";
-import { Button, BottomSheet, Header, MobileLayout, StepProgress, TextAreaField, FormHint, TextAction } from "../ui";
+import {
+  Button,
+  BottomSheet,
+  Header,
+  MobileLayout,
+  StepProgress,
+  TextAreaField,
+  FormHint,
+  TextAction,
+} from "../ui";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
 import { validContact } from "../../../utils/lib/crm/contactDraft";
 import { IntakeCamera, PhotoStatus } from "../photos/IntakeCamera";
 import { usePhotos } from "../photos/usePhotos";
-import { ContactEditor } from "./ContactEditor";
+import { ContactEditor, InquiryFields } from "./ContactEditor";
 import { DraftFunctions, dismissFunctionDialog } from "../functions";
 import { FollowUpForm, type Staff } from "./FollowUpForm";
 import { EventReview, type Section } from "./Review";
@@ -26,9 +35,12 @@ import type { Matches, MatchDecision } from "../../../utils/lib/crm/matching";
 import { submitEvent, lookupMatches } from "./save";
 import s from "./intake.module.css";
 
-const steps = ["contact", "function", "budget", "review", "follow"] as const;
-type Step = (typeof steps)[number];
+type Step = "function" | "review" | "follow" | Section;
+const steps: readonly Step[] = ["contact", "function", "budget", "review", "follow"];
 const titles = {
+  inquiry: "Inquiry details",
+  reminders: "Next steps",
+  progress: "Progress update",
   contact: "Primary contact",
   function: "Functions",
   budget: "Budget and quote",
@@ -36,6 +48,9 @@ const titles = {
   follow: "Plan follow-up",
 };
 const nextLabels = {
+  inquiry: "Done",
+  reminders: "Done",
+  progress: "Done",
   contact: "Next",
   function: "Next",
   budget: "Review",
@@ -105,8 +120,8 @@ export function Intake({
   const busy = useRef(false);
   const active = useRef(true);
   const title = useRef<HTMLHeadingElement>(null);
-  const returnToBudget = useRef(false);
-  const budgetAction = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef<Section>();
+  const reviewAction = useRef<HTMLButtonElement | null>(null);
   const layout = useRef<HTMLDivElement>(null);
   useEffect(() => {
     active.current = true;
@@ -135,10 +150,10 @@ export function Intake({
     };
   }, [client, staff.id, refresh, recheck, listVersion]);
   useEffect(() => {
-    if (step === "review" && returnToBudget.current && budgetAction.current) {
-      returnToBudget.current = false;
-      budgetAction.current.focus({ preventScroll: true });
-      budgetAction.current.scrollIntoView?.({ block: "center" });
+    if (step === "review" && returnTo.current && reviewAction.current) {
+      returnTo.current = undefined;
+      reviewAction.current.focus({ preventScroll: true });
+      reviewAction.current.scrollIntoView?.({ block: "center" });
       return;
     }
     if (correction) phone.current?.focus({ preventScroll: true });
@@ -147,12 +162,17 @@ export function Intake({
   }, [step, review, correction, camera]);
 
   const index = steps.indexOf(step);
-  const progress = step !== "follow" && <StepProgress current={index + 1} total={steps.indexOf("follow")} />;
+  const progress = !beforeEdit && step !== "follow" && (
+    <StepProgress current={index + 1} total={steps.indexOf("follow")} />
+  );
   let action = beforeEdit ? "Done" : nextLabels[step];
   if (retry) action = "Retry save";
   if (saved) action = "Open Events";
   if (pending) action = step === "follow" ? "Saving…" : "Checking…";
-  const hasFunctions = draft.functions.length > 0;
+  const hasFunctions = draft.functions.length > 0 && draft.functions.every((f) => f.name.trim());
+  const contactsValid =
+    draft.contacts.every(validContact) && draft.contacts.filter((c) => c.is_primary).length === 1;
+  const inquiryValid = !!(draft.received_on && draft.channel);
   function updateFunctions(functions: IntakeDraft["functions"]) {
     setDraft((current) => ({ ...current, functions }));
   }
@@ -163,20 +183,24 @@ export function Intake({
     ...(updating ? [] : [draft.owner_staff_id]),
     ...draft.follow_ups.map((f) => f.assignee_staff_id),
   ].every((id) => team.some((rep) => rep.id === id));
+  const complete = hasFunctions && contactsValid && inquiryValid && !pricing.budget && !pricing.estimate;
+  const remindersReady =
+    draft.follow_ups.length > 0 &&
+    draft.follow_ups.every(
+      (f) => f.due_date && f.due_time && draft.contacts.some((c) => c.key === f.recipient_key),
+    );
   const valid = {
-    contact: !!(draft.contacts.every(validContact) && draft.received_on),
+    contact: contactsValid && (!!beforeEdit || inquiryValid),
+    inquiry: inquiryValid,
+    progress: draft.progress_note.length <= PROGRESS_LIMIT,
+    reminders: remindersReady,
     function: hasFunctions,
     budget: !pricing.budget && !pricing.estimate,
-    review: hasFunctions,
+    review: complete,
     follow:
       !!saved ||
       !!retry ||
-      (hasFunctions &&
-        saveReady &&
-        (!photos.present.length || !!photos.selection) &&
-        assigned &&
-        draft.follow_ups.length > 0 &&
-        draft.follow_ups.every((f) => f.due_date && f.due_time)),
+      (complete && saveReady && (!photos.present.length || !!photos.selection) && assigned && remindersReady),
   };
 
   function go(next: Step) {
@@ -188,7 +212,7 @@ export function Intake({
     setError("");
   }
   function edit(section: Section) {
-    returnToBudget.current = section === "budget";
+    returnTo.current = section;
     setBeforeEdit(draft);
     go(section);
   }
@@ -398,11 +422,21 @@ export function Intake({
       >
         <fieldset disabled={locked} className={s.stack}>
           <PhotoStatus draft={photos} onReview={() => setCamera("review")} />
-          {step === "contact" && !photos.present.length && (
+          {step === "contact" && !beforeEdit && !photos.present.length && (
             <TextAction onClick={() => setCamera("review")}>Scan a paper form</TextAction>
           )}
           {step === "contact" && (
-            <ContactEditor contact={editing} phoneRef={phone} value={draft} onChange={setDraft} />
+            <ContactEditor
+              contactsOnly={!!beforeEdit}
+              contact={editing}
+              phoneRef={phone}
+              value={draft}
+              onChange={setDraft}
+            />
+          )}
+          {step === "inquiry" && <InquiryFields value={draft} onChange={setDraft} />}
+          {step === "reminders" && (
+            <FollowUpForm remindersOnly value={draft} onChange={setDraft} team={team} staff={staff} />
           )}
           {step === "function" && (
             <DraftFunctions
@@ -425,18 +459,27 @@ export function Intake({
                 editorHost={layout}
                 value={draft}
                 onEdit={edit}
-                budgetAction={budgetAction}
+                team={team}
+                returnAction={(section, button) => {
+                  if (section === returnTo.current) reviewAction.current = button;
+                }}
                 onFunctionsChange={updateFunctions}
               />
-              <TextAreaField
-                label="Private progress update · Optional"
-                hint="Only staff can see this. Your name and the time are added when you save the event."
-                rows={3}
-                maxLength={PROGRESS_LIMIT}
-                value={draft.progress_note}
-                onChange={(e) => setDraft({ ...draft, progress_note: e.target.value })}
-              />
+              {!contactsValid && (
+                <p className={s.error}>Check the name and mobile number for every contact.</p>
+              )}
+              {!inquiryValid && <p className={s.error}>Choose an inquiry date and channel.</p>}
             </>
+          )}
+          {step === "progress" && (
+            <TextAreaField
+              label="Private progress update · Optional"
+              hint="Only staff can see this. Your name and the time are added when you save the event."
+              rows={3}
+              maxLength={PROGRESS_LIMIT}
+              value={draft.progress_note}
+              onChange={(e) => setDraft({ ...draft, progress_note: e.target.value })}
+            />
           )}
           {step === "follow" && (
             <>
@@ -479,8 +522,7 @@ export function Intake({
       </form>
       {conflict && (
         <>
-          <EventReview value={draft} />
-          {draft.progress_note && <TextAreaField label="Your private update" readOnly value={draft.progress_note} />}
+          <EventReview value={draft} team={team} />
         </>
       )}
       <BottomSheet

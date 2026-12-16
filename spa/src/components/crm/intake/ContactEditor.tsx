@@ -1,4 +1,5 @@
 import React from "react";
+import { CHANNELS } from "../../../utils/lib/crm/contracts";
 import { channelLabels } from "../../../utils/lib/crm/labels";
 import { EventContactsForm } from "../contacts";
 import { ContactFields } from "../contacts/controls";
@@ -7,10 +8,12 @@ import { SegmentedControl, TextField } from "../ui";
 
 export function ContactEditor({
   contact,
+  contactsOnly,
   phoneRef,
   value,
   onChange,
 }: {
+  contactsOnly?: boolean;
   contact?: IntakeDraft["contacts"][number];
   phoneRef: React.Ref<HTMLInputElement>;
   value: IntakeDraft;
@@ -29,12 +32,36 @@ export function ContactEditor({
   return (
     <>
       <EventContactsForm value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
+      {!contactsOnly && <InquiryFields value={value} onChange={onChange} />}
+    </>
+  );
+}
+
+export function InquiryFields({
+  value,
+  onChange,
+}: {
+  value: IntakeDraft;
+  onChange: (next: IntakeDraft) => void;
+}) {
+  return (
+    <>
+      <TextField
+        label="Form number"
+        value={value.form_number ?? ""}
+        onChange={(e) => onChange({ ...value, form_number: e.target.value })}
+      />
+      <TextField
+        label="Bride’s name"
+        value={value.bride_name ?? ""}
+        onChange={(e) => onChange({ ...value, bride_name: e.target.value })}
+      />
       <SegmentedControl
         label="How did they contact us?"
         value={value.channel}
-        options={Object.entries(channelLabels).map(([value, label]) => ({
-          value: value as IntakeDraft["channel"],
-          label,
+        options={CHANNELS.map((value) => ({
+          value,
+          label: channelLabels[value],
         }))}
         onChange={(channel) => onChange({ ...value, channel })}
       />

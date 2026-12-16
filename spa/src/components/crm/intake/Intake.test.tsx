@@ -142,7 +142,9 @@ it("opens inquiry fields directly from review and keeps notes with budget", asyn
 it("discards one edit, applies the next, appends reminders and replays identical bytes after a lost response", async () => {
   const { click, post, onSaved, lookup } = start();
   await toReview(click);
+  await click("Edit progress update");
   change("Private progress update · Optional", "  Team handoff  ");
+  await click("Done");
   expect(screen.getByText(/Date pending · Time pending/)).toBeTruthy();
   expect(screen.getByText("Budget unknown")).toBeTruthy();
   await click("Edit Wedding, function 1");
@@ -411,11 +413,13 @@ it("never submits as a newly signed-in user", async () => {
 it("keeps the private update through review edits and publishes nothing on discard", async () => {
   const { click, post, onCancel } = start();
   await toReview(click);
+  await click("Edit progress update");
   change("Private progress update · Optional", "Ask about timing");
+  await click("Done");
   await click("Edit budget");
   change("Event notes · Optional", "Separate description");
   await click("Done");
-  expect(field("Private progress update · Optional").value).toBe("Ask about timing");
+  expect(screen.getByText("Ask about timing")).toBeTruthy();
   expect(screen.getByText("Separate description")).toBeTruthy();
   for (let i = 0; i < 4; i++) await click("Back");
   await click("Discard event");
@@ -449,7 +453,9 @@ it("keeps the whole wedding across intake, review, browser Back and submission",
   change("Quoted amount (₹)", "3,25,000.05");
   change("Next step", "Share options");
   await click("Review");
+  await click("Edit progress update");
   change("Private progress update · Optional", "Confirm timings");
+  await click("Done");
   await click("Edit Sangeet, function 2");
   change("Guests", "110");
   await click("Delete");
@@ -549,7 +555,9 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
   change("Next step", "Call back");
   change("Event notes · Optional", "New notes");
   await click("Done");
+  await click("Edit progress update");
   change("Private progress update · Optional", "Staff only");
+  await click("Done");
   lookup.mockResolvedValueOnce(Response.json(sameNameMatches));
   await click("Continue");
   const radio = (name: RegExp) => screen.getByRole("radio", { name }) as HTMLInputElement;
@@ -734,7 +742,9 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   change("Quoted amount (₹)", "130000.05");
   change("Next step", "Share menu");
   await click("Review");
+  await click("Edit progress update");
   change("Private progress update · Optional", "Check paper notes");
+  await click("Done");
   await click("Review photos");
   await click("Retry upload");
   await screen.findByText("Continue to details");
@@ -833,13 +843,15 @@ it("keeps the budget on phone Back from quote details and submits the selected p
   change("Quoted amount (₹)", "100");
   await click("+ Add option");
   change("Option name", "Discard");
-  act(() => { expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false); });
-  expect(screen.queryByRole("dialog", {name:"Quote option"})).toBeNull();
+  act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+  });
+  expect(screen.queryByRole("dialog", { name: "Quote option" })).toBeNull();
   expect(field("Customer budget (₹)").value).toBe("120");
   await click("+ Add option");
-  const nested = within(screen.getByRole("dialog", {name:"Quote option"}));
+  const nested = within(screen.getByRole("dialog", { name: "Quote option" }));
   change("Option name", "Dinner");
-  fireEvent.change(nested.getByLabelText("Quoted amount (₹)"), { target: {value:"110.05"} });
+  fireEvent.change(nested.getByLabelText("Quoted amount (₹)"), { target: { value: "110.05" } });
   fireEvent.click(nested.getByText("Done"));
   await click("Make Dinner current");
   await click("Done");
@@ -847,9 +859,53 @@ it("keeps the budget on phone Back from quote details and submits the selected p
   post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
   await click("Save event");
   const command = JSON.parse(post.mock.calls[0][1].body);
-  expect(command.quotes.options.map((item: {name:string}) => item.name)).toEqual(["Original estimate", "Dinner"]);
+  expect(command.quotes.options.map((item: { name: string }) => item.name)).toEqual([
+    "Original estimate",
+    "Dinner",
+  ]);
   expect(command.quotes.current_option_id).toBe(command.quotes.options[1].option_id);
   expect(command.estimate_paise).toBe(11005);
   expect(command.budget_paise).toBe(12000);
   expect(command).not.toHaveProperty("estimateOptionId");
+});
+
+it("returns to each section, cancelling only the current correction before a manual save", async () => {
+  const { click, post, lookup } = start();
+  await toReview(click);
+  await click("Edit inquiry");
+  change("Form number", "Paper 41");
+  change("Bride’s name", "Test Bride");
+  await click("Done");
+  expect(document.activeElement).toBe(button("Edit inquiry"));
+  await click("Edit next steps");
+  change("Who will follow up?", other.id);
+  change("Time (IST)", "13:42");
+  change("Note · Optional", "Review the menu");
+  await click("Done");
+  expect(document.activeElement).toBe(button("Edit next steps"));
+  expect(screen.getByText(/13:42 IST/)).toBeTruthy();
+  await click("Edit next steps");
+  await click("+ Add another follow-up");
+  await click("Back");
+  expect(document.activeElement).toBe(button("Edit next steps"));
+  await click("Edit progress update");
+  change("Private progress update · Optional", "Draft only");
+  await click("Back");
+  expect(document.activeElement).toBe(button("Edit progress update"));
+  expect(screen.queryByText("Draft only")).toBeNull();
+  expect(lookup).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+  await click("Continue");
+  post.mockResolvedValue(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  const command = JSON.parse(post.mock.calls[0][1].body);
+  expect(command).toMatchObject({ form_number: "Paper 41", bride_name: "Test Bride" });
+  expect(command.follow_ups).toEqual([
+    expect.objectContaining({
+      assignee_staff_id: other.id,
+      recipient_key: command.contacts[0].key,
+      note: "Review the menu",
+      due_at: expect.stringContaining("T13:42:00+05:30"),
+    }),
+  ]);
 });

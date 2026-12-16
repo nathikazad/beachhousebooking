@@ -109,7 +109,7 @@ export function ContactList({
             <PersonRow
               name={
                 <>
-                  {label(key)}
+                  {label(key).trim() || "Name required"}
                   {is_primary && <span className={s.badge}>Primary</span>}
                 </>
               }

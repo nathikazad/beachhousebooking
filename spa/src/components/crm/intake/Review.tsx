@@ -8,43 +8,64 @@ import { pricingAnswers } from "../../../utils/lib/crm/pricing";
 import { mobile, type IntakeDraft } from "../../../utils/lib/crm/intake";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { ReviewRow, ReviewSection, TextAction } from "../ui";
-import { channelLabels, actionLabel, repLabels } from "../../../utils/lib/crm/labels";
+import { contactLabels, channelLabels, actionLabel, repLabels } from "../../../utils/lib/crm/labels";
 
-export type Section = "contact" | "budget";
-function editActions(onEdit?: (section: Section) => void, budgetAction?: React.Ref<HTMLButtonElement>) {
+export type Section = "contact" | "inquiry" | "budget" | "reminders" | "progress";
+
+export function EventReview({
+  value,
+  team = [],
+  onEdit,
+  returnAction,
+  onFunctionsChange,
+  editorHost,
+}: {
+  value: IntakeDraft;
+  team?: { id: string; display_name: string }[];
+  returnAction?: (section: Section, button: HTMLButtonElement | null) => void;
+  editorHost?: React.RefObject<HTMLDivElement>;
+  onFunctionsChange?: (items: IntakeDraft["functions"]) => void;
+  onEdit?: (section: Section) => void;
+}) {
   const edit = (section: Section, label: string = section) =>
     onEdit && (
       <TextAction
-        ref={section === "budget" ? budgetAction : undefined}
+        ref={(button) => returnAction?.(section, button)}
         aria-label={"Edit " + label}
         onClick={() => onEdit(section)}
       >
         Edit
       </TextAction>
     );
-  return {
-    contact: edit("contact"),
-    inquiry: edit("contact", "inquiry"),
-    budget: edit("budget"),
-  };
-}
-
-export function EventReview({
-  value,
-  onEdit,
-  budgetAction,
-  onFunctionsChange,
-  editorHost,
-}: {
-  value: IntakeDraft;
-  budgetAction?: React.Ref<HTMLButtonElement>;
-  editorHost?: React.RefObject<HTMLDivElement>;
-  onFunctionsChange?: (items: IntakeDraft["functions"]) => void;
-  onEdit?: (section: Section) => void;
-}) {
+  const recipient = contactLabels(value.contacts);
+  const rep = repLabels(team);
   return (
     <RecordSections
-      actions={editActions(onEdit, budgetAction)}
+      actions={{ contact: edit("contact"), inquiry: edit("inquiry"), budget: edit("budget") }}
+      nextSteps={
+        <>
+          <ReviewSection title="Next steps" action={edit("reminders", "next steps")}>
+            {value.follow_ups.map((f) => (
+              <ReviewRow
+                key={f.key}
+                label={actionLabel(f.action)}
+                value={
+                  <>
+                    {recipient(f.recipient_key) || "Name required"} · {rep(f.assignee_staff_id)}
+                    <br />
+                    {f.due_date ? moment.utc(f.due_date).format("D MMM YYYY") : "Date pending"} ·{" "}
+                    {f.due_time ? f.due_time + " IST" : "Time pending"}
+                    {f.note && <p>{f.note}</p>}
+                  </>
+                }
+              />
+            ))}
+          </ReviewSection>
+          <ReviewSection title="Progress updates" action={edit("progress", "progress update")}>
+            <ReviewRow label="Private note" value={value.progress_note.trim() || "None recorded"} />
+          </ReviewSection>
+        </>
+      }
       services={<ServicesSummary items={value.functions} />}
       functions={
         onFunctionsChange ? (
@@ -60,12 +81,12 @@ export function EventReview({
       }
       value={{
         ...value,
-        channel: channelLabels[value.channel],
+        channel: value.channel ? channelLabels[value.channel] : "Channel required",
         ...pricingAnswers(value),
         contacts: value.contacts.map((c) => ({
           ...c,
-          name: c.full_name,
-          phone: mobile(c.phone) ?? c.phone,
+          name: c.full_name.trim() || "Name required",
+          phone: mobile(c.phone) ?? (c.phone.trim() ? "Invalid mobile number" : "Mobile number required"),
         })),
       }}
     />

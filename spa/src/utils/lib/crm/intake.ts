@@ -19,7 +19,10 @@ export type FollowUpDraft = {
 };
 
 export type IntakeDraft = PricingDraft &
-  Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on" | "channel"> & {
+  Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on"> & {
+    channel: CreateEvent["channel"] | null;
+    form_number?: string;
+    bride_name?: string;
     referral_source: string;
     contacts: ContactDraft[];
     progress_note: string;
@@ -68,6 +71,8 @@ export function toCreateEvent(draft: IntakeDraft): CreateEvent {
     received_on: draft.received_on,
     referral_source: draft.referral_source,
     channel: draft.channel,
+    form_number: draft.form_number,
+    bride_name: draft.bride_name,
     ...pricingAnswers(draft),
     ...(hasProgressText(draft.progress_note) && { progress_note: draft.progress_note }),
     contacts: draft.contacts.map(

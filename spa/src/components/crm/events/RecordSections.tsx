@@ -69,7 +69,7 @@ export function RecordSections({ value, actions, contacts, functions, services, 
       {nextSteps}
       <ReviewSection title="Inquiry details" action={actions?.inquiry}>
         {value.form_number && <ReviewRow label="Form number" value={value.form_number} />}
-        <ReviewRow label="Received" value={day(value.received_on)} />
+        <ReviewRow label="Received" value={value.received_on ? day(value.received_on) : "Date required"} />
         <ReviewRow label="Channel" value={value.channel} />
         <ReviewRow label="Referral" value={value.referral_source || "Unknown"} />
       </ReviewSection>

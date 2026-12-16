@@ -46,12 +46,14 @@ function useIndiaDay() {
 }
 
 export function FollowUpForm({
+  remindersOnly = false,
   confirmed,
   value,
   onChange,
   staff,
   team,
 }: {
+  remindersOnly?: boolean;
   confirmed?: { matches: Matches; decision: MatchDecision };
   value: IntakeDraft;
   onChange: (next: IntakeDraft) => void;
@@ -90,7 +92,7 @@ export function FollowUpForm({
   const change = (follow_ups: FollowUpDraft[]) => onChange({ ...value, follow_ups });
   return (
     <>
-      {confirmed && target?.kind === "update" ? (
+      {remindersOnly ? null : confirmed && target?.kind === "update" ? (
         <>
           <section className={s.notice} aria-label="Event to update">
             <EventDetails
