@@ -1,0 +1,122 @@
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { existsSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
+import { connect, createServer } from "node:net";
+import { resolve } from "node:path";
+import { localDatabase, prepareDatabase } from "./worktree-db.mjs";
+
+process.chdir(resolve(import.meta.dirname, ".."));
+const id = createHash("sha256").update(process.cwd()).digest("hex").slice(0, 12);
+const port = Number(process.env.WORKTREE_PORT ?? 12000 + parseInt(id, 16) % 15000);
+const host = "127.0.0.1";
+const origin = `http://${host}:${port}`;
+const socket = ".worktree/dev.sock";
+const [action, option] = process.argv.slice(2);
+
+// Next loads dotenv files itself. Refuse mixed configurations and pass only
+// the tools' environment, never inherited app, Calendar, GPT or PG credentials.
+function appEnvironment() {
+  if (readdirSync("spa").some(name => /^\.env(\.(development|production|test))?(\.local)?$/i.test(name))) {
+    throw Error("Use a clean worktree without spa/.env files. See README.md.");
+  }
+  const { HOME, PATH, TMPDIR, LANG, TERM } = process.env;
+  const database = "postgresql://disabled:disabled@127.0.0.1:1/disabled";
+  return {
+    HOME, PATH, TMPDIR, LANG, TERM,
+    NEXT_TELEMETRY_DISABLED: "1",
+    NEXT_PUBLIC_API_URL: origin,
+    NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:1",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "disabled",
+    JWT_SECRET: randomBytes(32).toString("hex"),
+    DATABASE_URL: database,
+    DATABASE_POOLER_URL: database,
+  };
+}
+
+function run(command, ...args) {
+  const result = spawnSync(command, args, {
+    cwd: "spa", env: appEnvironment(), stdio: "inherit",
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exitCode = result.status ?? 1;
+}
+
+async function dev() {
+  if (existsSync(socket)) throw Error("A server already owns this checkout. Run Stop first.");
+  if (!existsSync("spa/node_modules/next/dist/bin/next")) throw Error("Run Setup first.");
+  const env = appEnvironment();
+  if (option === "--db") Object.assign(env, localDatabase(id));
+  else console.log("Database and sign-in disabled. See README.md for local Supabase.");
+
+  // A relative Unix socket is exclusive to this checkout, even on long paths.
+  // Only the parent that started Next can stop it. Never kill a PID by port.
+  const control = createServer();
+  control.listen(socket);
+  await once(control, "listening");
+  try {
+    const child = spawn(process.execPath, [
+      "node_modules/next/dist/bin/next", "dev", "-H", host, "-p", String(port),
+    ], { cwd: "spa", stdio: "inherit", env: { ...env, T3_WORKTREE_DEV: "1" } });
+    const stop = () => child.kill("SIGTERM");
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, stop);
+    control.on("connection", client => {
+      client.on("error", () => client.destroy());
+      client.once("data", data => {
+        if (data.toString() === "stop") stop();
+        else client.end();
+      });
+      child.once("exit", () => client.end());
+    });
+    console.log(`Starting ${origin}/login (set WORKTREE_PORT if busy)`);
+    const [code] = await once(child, "exit");
+    process.exitCode = code ?? 1;
+  } finally {
+    control.close();
+  }
+}
+
+async function stop() {
+  if (!existsSync(socket)) return console.log("No worktree server running.");
+  const client = connect(socket);
+  client.write("stop");
+  await once(client, "close");
+  console.log("Worktree server stopped.");
+}
+
+async function main() {
+  for (const path of [".worktree", "spa/node_modules", "spa/.next", "spa/.next-dev"]) {
+    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw Error(`Refusing shared output or dependencies at ${path}.`);
+    }
+  }
+  if (action === "stop") return stop();
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid WORKTREE_PORT");
+  mkdirSync(".worktree", { recursive: true, mode: 0o700 });
+  switch (action) {
+    case "setup":
+      if (existsSync(socket)) throw Error("Stop this worktree's server before reinstalling.");
+      run("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund");
+      break;
+    case "dev":
+      return dev();
+    case "check":
+      run("npm", "test");
+      run(process.execPath, "node_modules/typescript/bin/tsc", "--noEmit");
+      run("npm", "run", "lint");
+      break;
+    case "build":
+      run("npm", "run", "build");
+      break;
+    case "db-config":
+      prepareDatabase(id, origin);
+      break;
+    default:
+      throw Error("Usage: node scripts/worktree.mjs setup|dev [--db]|check|build|stop|db-config");
+  }
+}
+
+main().catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

@@ -1,5 +1,7 @@
 // Configuration options for Next.js
 const nextConfig = {
+  // Keep a worktree's running dev server independent of its production build.
+  distDir: process.env.T3_WORKTREE_DEV === "1" ? ".next-dev" : ".next",
   reactStrictMode: false, // Enable React strict mode for improved error handling
   swcMinify: true, // Enable SWC minification for improved performance
   compiler: {

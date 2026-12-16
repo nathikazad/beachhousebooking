@@ -7,3 +7,6 @@ node_modules
 .env
 */.DS_Store
 supabase/backups/
+/.worktree/
+/spa/.env.*
+!/spa/.env.example
