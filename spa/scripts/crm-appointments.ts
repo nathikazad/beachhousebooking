@@ -1,4 +1,5 @@
 import type { Race } from "./crm-integration";
+import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { loadVisitIndicators } from "../src/utils/lib/crm/visits";
 import assert from "node:assert/strict";
@@ -25,9 +26,10 @@ export async function verifyAppointments(
   const a = await getCurrentStaff(owner.client);
   const b = await getCurrentStaff(rep.client);
   assert(a && b);
-  const create = () =>
+  const create = (overrides: Partial<CreateEvent> = {}) =>
     createEvent(owner.token, {
       ...input,
+      ...overrides,
       request_id: randomUUID(),
       owner_staff_id: a.id,
       contacts: [
@@ -40,7 +42,10 @@ export async function verifyAppointments(
       ],
     });
   const { event_id } = await create();
-  const other = await create();
+  const other = await create({
+    estimate_paise: 32500000,
+    functions: [{ name: "Reception", stays: [{ property: "Glass House", guest_count: 8 }] }],
+  });
   const event = async () => (await getEvent(owner.client, event_id))!;
   const initial = await event();
   const summary = async () => (await loadVisitIndicators(owner.client, [event_id])).get(event_id);
@@ -280,6 +285,42 @@ export async function verifyAppointments(
     completed: 2,
     scheduled: false,
   });
+  // Exercise the sent-quote stage independently of the first event's closure race.
+  const eventId = other.event_id;
+  const quoted = async () => (await getEvent(owner.client, eventId))!;
+  const revision = (await quoted()).revision;
+  const preview = await recordSentQuote(owner.token, { mode: "preview", eventId, revision });
+  assert(preview.kind === "preview");
+  await recordSentQuote(owner.token, {
+    mode: "confirm",
+    eventId,
+    revision,
+    request_id: randomUUID(),
+    fingerprint: preview.fingerprint,
+  });
+  const sent = await quoted();
+  assert.equal(sent.history.at(-1)?.kind, "quote_sent");
+  assert.equal(sent.functions[0].stays[0].guest_count, 8);
+  const appointment = await changeAppointment(owner.token, {
+    ...plan,
+    event_id: eventId,
+    request_id: randomUUID(),
+  });
+  const target = { event_id: eventId, appointment_id: appointment.appointment_id };
+  await changeAppointment(rep.token, { ...edit, ...target, request_id: randomUUID() });
+  await changeAppointment(rep.token, { ...done, ...target, request_id: randomUUID() });
+  const visited = await quoted();
+  assert.equal(visited.stage, "quote_sent");
+  assert.deepEqual(visited.functions, sent.functions);
+  assert.deepEqual(visited.follow_ups, sent.follow_ups);
+  assert.deepEqual(visited.history.slice(0, sent.history.length), sent.history);
+  assert.deepEqual(
+    visited.history.slice(sent.history.length).map((h) => h.kind),
+    ["visit_scheduled", "visit_rescheduled", "visit_completed"],
+  );
+  const projected = (await listTimeline(owner.client, a.id)).find((row) => row.id === eventId);
+  assert.deepEqual(projected?.visit, { completed: 1, scheduled: false });
+  assert.equal(projected?.estimatePaise, 32500000);
   console.log(
     "Appointment access, India owner day, edit and completion races, replay, rollback and closure passed",
   );
