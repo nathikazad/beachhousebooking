@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { classifyCrmError, editNotes } from "./events.server";
+import { asStaff, classifyCrmError, editNotes } from "./events.server";
+
+const query = vi.fn();
+vi.mock("../helper", () => ({
+  withTransaction: (operation: (db: { query: typeof query }) => Promise<unknown>) => operation({ query }),
+}));
 
 describe("CRM route errors", () => {
   afterEach(() => {
@@ -37,5 +42,29 @@ describe("CRM route errors", () => {
     );
     const result = await editNotes("test", crypto.randomUUID(), 1, "test").catch(classifyCrmError);
     expect(result).toEqual({ kind });
+  });
+});
+
+describe("membership races", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    query.mockReset();
+  });
+  it.each(["actor", "assignment"])("distinguishes a revoked %s at the membership lock", async (kind) => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:1");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "test");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ id: crypto.randomUUID() })),
+    );
+    const error = { code: "CR004" };
+    query.mockResolvedValueOnce({}); // transaction claim
+    if (kind === "actor") query.mockRejectedValueOnce(error);
+    const operation = vi.fn().mockRejectedValue(error);
+    expect(await asStaff("test", operation).catch(classifyCrmError)).toEqual({
+      kind: kind === "actor" ? "denied" : "invalid",
+    });
+    expect(operation).toHaveBeenCalledTimes(kind === "actor" ? 0 : 1);
   });
 });

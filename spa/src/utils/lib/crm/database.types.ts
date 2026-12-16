@@ -34,6 +34,9 @@ export interface CrmRows {
     updated_at: string;
     request_id: string;
     request_hash: string;
+    estimate_paise: number | null;
+    next_promise: string | null;
+    current_quote_version_id: string | null;
   };
   crm_follow_ups: {
     id: string;
@@ -47,6 +50,18 @@ export interface CrmRows {
     created_at: string;
     completed_by: string | null;
     completed_at: string | null;
+    linked_recipient_id: string | null;
+    closed_by_event: boolean;
+  };
+  crm_function_choices: {
+    function_id: string;
+    venues: string[];
+    dj: string | null;
+    kitchen: string | null;
+    valet: string | null;
+    beach_setup: string | null;
+    stay_requested: string | null;
+    service_notes: string | null;
   };
   crm_functions: {
     id: string;
@@ -66,6 +81,27 @@ export interface CrmRows {
     created_by: string;
     created_at: string;
   };
+  crm_quote_options: {
+    id: string;
+    event_id: string;
+    position: number;
+  };
+  crm_quote_versions: {
+    id: string;
+    event_id: string;
+    option_id: string;
+    version: number;
+    name: string;
+    amount_paise: number;
+    gst: string | null;
+    inclusions: string | null;
+    extras: unknown;
+    deposit_paise: number | null;
+    deposit_terms: string | null;
+    revision_note: string | null;
+    actor_staff_id: string;
+    created_at: string;
+  };
   crm_staff: {
     id: string;
     auth_user_id: string;
@@ -81,5 +117,16 @@ export interface CrmRows {
     version: number;
     completed_visit_id: string | null;
     closed_by_event: boolean;
+  };
+  crm_visits: {
+    id: string;
+    event_id: string;
+    number: number;
+    visited_at: string;
+    note: string | null;
+    recorded_by: string;
+    recorded_at: string;
+    request_id: string;
+    kind: string;
   };
 }

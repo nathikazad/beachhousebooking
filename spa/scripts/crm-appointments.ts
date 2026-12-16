@@ -1,10 +1,12 @@
+import { loadVisitIndicators } from "../src/utils/lib/crm/visits";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { asStaff, createEvent } from "../src/utils/lib/crm/events.server";
-import { getCurrentStaff, getEvent } from "../src/utils/lib/crm/reads";
+import { getEventWithHistory as getEvent } from "./crm-record";
+import { getCurrentStaff } from "../src/utils/lib/crm/reads";
 import { listOwnerAppointments, readAppointments } from "../src/utils/lib/crm/appointments";
 import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
 
@@ -47,6 +49,8 @@ export async function verifyAppointments(
   const other = await create();
   const event = async () => (await getEvent(owner.client, event_id))!;
   const initial = await event();
+  const summary = async () => (await loadVisitIndicators(owner.client, [event_id])).get(event_id);
+  assert.deepEqual(await summary(), { completed: 0, scheduled: false });
   const plans = () => readAppointments(rep.client, event_id);
   const midnight = new Date("2099-01-01T00:00:00+05:30");
   const today = async (staff = a, now = midnight) =>
@@ -122,13 +126,129 @@ export async function verifyAppointments(
     [sibling.appointment_id],
   );
   assert.equal((await today(b, new Date(+midnight + 86400000)))[0].id, saved.appointment_id);
+  const visits = async () =>
+    (await db.query("select * from crm_visits where event_id=$1 order by number", [event_id])).rows;
+  assert.deepEqual(await visits(), []);
+  assert.deepEqual(await summary(), { completed: 0, scheduled: true });
   const before = await event();
   assert.equal(before.revision, initial.revision + 3);
   assert.deepEqual(
     before.history.slice(initial.history.length).map((h) => h.kind),
     ["visit_scheduled", "visit_scheduled", "visit_rescheduled"],
   );
-  assert.deepEqual(before.follow_ups, initial.follow_ups);
-  await assert.rejects(changeAppointment(owner.token, { ...edit, request_id: randomUUID() }), { code: "CR003" });
-  console.log("Appointment access, India owner day, edit race and replay passed");
+  const done = { ...complete, version: 2 };
+  await assert.rejects(changeAppointment(rep.token, { ...done, event_id: other.event_id }), {
+    code: "CR003",
+  });
+  await assert.rejects(changeAppointment(rep.token, { ...done, visited_at: plan.scheduled_at }), {
+    code: "22023",
+  });
+  await assert.rejects(
+    asStaff(owner.token, async (tx) => {
+      await tx.query(sql, [done]);
+      throw Error("roll back after linking");
+    }),
+    /roll back after linking/,
+  );
+  assert.deepEqual(await visits(), []);
+  assert.equal((await event()).revision, before.revision);
+  assert.equal((await plans()).length, 2);
+  // Simulate a second rep with a different token and submission key on the blocked connection.
+  const secondSql = `select crm_private.change_appointment($1) as result
+    from (select set_config('request.jwt.claims',$2,true)) as second_actor`;
+  const [winner, loser] = await race(
+    a.auth_user_id,
+    sql,
+    [done],
+    [{ ...done, request_id: randomUUID(), note: "Other staff" }, JSON.stringify({ sub: b.auth_user_id })],
+    secondSql,
+  );
+  assert.deepEqual(winner, { appointment_id: saved.appointment_id, replayed: false });
+  assert.equal(loser, "CR003");
+  assert.equal((await changeAppointment(owner.token, done)).replayed, true);
+  await assert.rejects(changeAppointment(owner.token, { ...done, note: null }), { code: "CR002" });
+  await assert.rejects(changeAppointment(owner.token, { ...edit, version: 2, request_id: randomUUID() }), {
+    code: "CR003",
+  });
+  const actuals = await visits();
+  assert.equal(actuals.length, 1);
+  const actual = actuals[0];
+  assert.equal(actual.visited_at.toISOString(), new Date(done.visited_at).toISOString());
+  assert.equal(actual.note, done.note);
+  assert.equal(actual.recorded_by, a.id);
+  assert.equal(
+    (
+      await db.query("select completed_visit_id from crm_visit_appointments where id=$1", [
+        saved.appointment_id,
+      ])
+    ).rows[0].completed_visit_id,
+    actual.id,
+  );
+  await assert.rejects(
+    db.query("update crm_visit_appointments set event_id=$1 where id=$2", [
+      other.event_id,
+      saved.appointment_id,
+    ]),
+    { code: "23503" },
+  );
+  assert.deepEqual(await summary(), { completed: 1, scheduled: true });
+  const after = await event();
+  assert.equal(after.revision, before.revision + 1);
+  assert.deepEqual(after.follow_ups, initial.follow_ups);
+  assert.equal(after.history.length, before.history.length + 1);
+  const last = after.history.at(-1)!;
+  assert.equal(last.kind, "visit_completed");
+  assert.equal(last.actor_staff_id, a.id);
+  assert.equal((last.details as { visit_id: string }).visit_id, actual.id);
+  assert.deepEqual(
+    (await plans()).map((p) => p.id),
+    [sibling.appointment_id],
+  );
+  assert.deepEqual(await today(b, new Date(+midnight + 86400000)), []);
+  // An equal-time return is a different occurrence.
+  await changeAppointment(rep.token, {
+    ...complete,
+    appointment_id: sibling.appointment_id,
+    request_id: randomUUID(),
+  });
+  assert.deepEqual(
+    (await visits()).map((v) => v.number),
+    [1, 2],
+  );
+  assert.deepEqual(await plans(), []);
+  const final = await changeAppointment(owner.token, { ...plan, request_id: randomUUID() });
+  const close =
+    "update crm_events set stage='lost',revision=revision+1,updated_by=$2 where id=$1 returning id as result";
+  const [, closed] = await race(
+    a.auth_user_id,
+    close,
+    [event_id, a.id],
+    [{ ...complete, appointment_id: final.appointment_id, request_id: randomUUID() }],
+    sql,
+  );
+  assert.equal(closed, "CR003");
+  assert.deepEqual(await summary(), { completed: 2, scheduled: false });
+  assert.deepEqual(await plans(), []);
+  assert.equal((await visits()).length, 2);
+  await assert.rejects(changeAppointment(rep.token, { ...plan, request_id: randomUUID() }), {
+    code: "CR003",
+  });
+  assert.equal((await event()).history.filter((h) => h.kind === "visits_closed").length, 1);
+  await asStaff(owner.token, async (tx) => {
+    await tx.query("update crm_events set stage='quote_sent',revision=revision+1,updated_by=$2 where id=$1", [
+      event_id,
+      a.id,
+    ]);
+    await tx.query("select crm_private.add_follow_up($1,$2,$3,$4)", [
+      event_id,
+      initial.contacts[0].id,
+      initial.follow_ups[0],
+      a.id,
+    ]);
+  });
+  assert.deepEqual(await plans(), []);
+  assert.deepEqual(await summary(), { completed: 2, scheduled: false });
+  console.log(
+    "Appointment access, India owner day, edit and completion races, replay, rollback and closure passed",
+  );
 }
