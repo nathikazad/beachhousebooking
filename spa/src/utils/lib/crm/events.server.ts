@@ -97,32 +97,14 @@ export async function staffTransactions(token: string) {
     });
 }
 
-// Both creation and matched intake append consecutive positions under the event lock.
-// Use that insertion order, independent of dates, repeated names and gaps after deletions.
-export async function insertFunctionStays(
-  db: QueryExecutor,
-  saved: SaveResult,
-  items: CreateEvent["functions"],
-) {
-  if (saved.replayed || !items.some((item) => item.stays?.length)) return;
-  await db.query(
-    `select crm_private.write_function_stays($1, f.id, i.value)
-       from jsonb_array_elements($2::jsonb) with ordinality i
-       left join public.crm_functions f on f.event_id=$1 and f.position =
-         (select max(position) from public.crm_functions where event_id=$1) - $3::integer + i.ordinality
-      where jsonb_array_length(i.value) > 0`,
-    [saved.event_id, JSON.stringify(items.map((item) => item.stays ?? [])), items.length],
-  );
-}
-
 // The owning save has already appended its functions and still holds the event lock.
-export async function insertFunctionChoices(
+export async function insertFunctionDetails(
   db: QueryExecutor,
   saved: SaveResult,
   items: CreateEvent["functions"],
 ) {
-  if (saved.replayed || !items.some((item) => item.choices)) return;
-  await db.query("select crm_private.insert_function_choices($1,$2)", [
+  if (saved.replayed || !items.some((item) => item.choices || item.stays?.length)) return;
+  await db.query("select crm_private.insert_function_details($1,$2)", [
     saved.event_id,
     JSON.stringify(items),
   ]);
@@ -134,8 +116,7 @@ export async function createEvent(token: string, input: unknown): Promise<SaveRe
   return asStaff(token, async (db) => {
     const result = await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(event)]);
     const saved: SaveResult = result.rows[0].saved;
-    await insertFunctionChoices(db, saved, event.functions);
-    await insertFunctionStays(db, saved, event.functions);
+    await insertFunctionDetails(db, saved, event.functions);
     await applyInquiryPricing(db, event, saved);
     await saveIntakeProgress(db, saved, event.progress_note);
     await attachPhotos(db, event.photos, saved);
