@@ -125,12 +125,19 @@ Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
   `findSubmission(client, requestId)` to open the caller's committed event.
   Preserve any new edits separately until reviewed.
 - `editNotes(token, eventId, revision, notes)` rejects stale edits and returns
-  the next revision. `completeFollowUp(token, eventId, workId, replacement?)`
-  returns { next_id, revision }. Pass null or omit replacement for none.
-  A replacement uses recipient_contact_id. The revision covers the whole event,
+  the next revision. Use `changeFollowUp(token, command)` for add, edit and
+  complete. Send the current event revision and a fresh request_id. Retry the
+  identical command on a lost response to retrieve the original revision.
+  On completion pass item=null for no replacement. A replacement uses
+  recipient_contact_id. The revision covers the whole event,
   including completions. Keep the notes draft across conflicts and reload the
   event before reconciling edits. An omitted notes edit is invalid. Use explicit
   null to clear notes. Contact order is primary first then stable ID.
+- Stage writers must use `asStaff` and update the stage, updated_by and revision
+  together. Closing an open event requires an active authenticated staff claim.
+  The trigger records that actor and the new revision in `follow_ups_closed`,
+  marks outstanding rows `closed_by_event` and leaves prior outcomes intact.
+  Reopening needs new work. Never count retired rows as completed actions.
 - Map failures with `classifyCrmError`. Return only its safe category and
   optional field path. Distinguish invalid input, denied access, changed retry,
   stale revision, missing next step, retryable outage and unexpected failure.
@@ -175,3 +182,35 @@ rechecks outstanding work after the competing transaction commits. Every
 future change affecting this invariant must lock the same parent first.
 Deferred constraint triggers check final membership, primary, function and
 work counts. No external effects occur during save.
+
+### Individual functions
+
+Intake keeps the whole keyed function in its draft until the event is saved.
+Use the stable key for editing. Use the ordered view for numbering only.
+Known dates sort first, with start time and insertion order breaking ties.
+A saved row's position is its insertion order and may have gaps.
+
+For a saved event, POST one change to `/api/crm/functions` with the staff
+bearer token, eventId, revision and action. Add takes a value. Edit takes a
+functionId and all six fields in value, including explicit nulls for cleared
+answers. Delete and restore take only the functionId alongside the event
+target and action. Use the returned revision for Undo. A stale revision
+requires reloading the event, including after an ambiguous network failure.
+Never retry an add with a newer revision without checking the saved list.
+
+The private operation serializes on the event and changes one function,
+the event audit fields and history together. The last saved function cannot
+be removed. Draft Undo reinstates the same object. Saved Undo offers five
+seconds after confirmation and restores the original UUID and position from
+a private snapshot. Only the deleting actor at that revision can restore it.
+The server allows a minute for delivery and refresh. Expired snapshots are
+ineligible and cleared on subsequent removals. History keeps the function
+ID, name and revision. When adding dependent choices, include their removal
+and restoration in this same transaction. A Booking reference is not a
+dependent choice and must never be removed by this command.
+
+The snapshot stores the composite row type of `crm_functions`. Keep
+per-function choices in child tables keyed by the function UUID. If changing
+the parent column types, migrate the private snapshot representation first.
+The early last-function check gives direct callers an immediate error. The
+deferred event constraint remains the final safeguard for all writers.

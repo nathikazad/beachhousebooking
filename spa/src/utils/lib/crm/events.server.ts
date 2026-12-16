@@ -1,10 +1,20 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { QueryExecutor, withTransaction } from "../helper";
-import { type CreateEvent, parseCompletion, parseEvent, parseNotes, SaveResult } from "./contracts";
+import { type CreateEvent, parseEvent, parseNotes, SaveResult } from "./contracts";
 
 type Failure =
   | { kind: "invalid"; path?: string }
   | { kind: "denied" | "changed_retry" | "stale" | "needs_follow_up" | "retry" | "unexpected" };
+
+export const crmErrorStatus: Record<Failure["kind"], number> = {
+  invalid: 400,
+  denied: 403,
+  changed_retry: 409,
+  stale: 409,
+  needs_follow_up: 409,
+  retry: 503,
+  unexpected: 500,
+};
 
 // Routes should only send this classification to the client. Never serialize
 // raw SQL or validation errors (they can include customer input).
@@ -22,6 +32,7 @@ export function classifyCrmError(error: unknown): Failure {
     case "23514":
     case "22023":
     case "22P02":
+    case "22P05":
     case "CR004":
       return { kind: "invalid" };
     case "42501":
@@ -48,7 +59,7 @@ function denied() {
 
 // Get the subject from Auth, never the request body. All queries use the same
 // checked-out connection and COMMIT/ROLLBACK clears the transaction-local claim.
-async function asStaff<T>(token: string, operation: (db: QueryExecutor) => Promise<T>) {
+export async function asStaff<T>(token: string, operation: (db: QueryExecutor) => Promise<T>) {
   if (!token) throw denied();
   const auth = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -63,7 +74,14 @@ async function asStaff<T>(token: string, operation: (db: QueryExecutor) => Promi
   const claims = JSON.stringify({ sub: data.user.id });
   return withTransaction(async (db) => {
     await db.query("select set_config('request.jwt.claims',$1,true)", [claims]);
-    await db.query("select crm_private.require_active(public.crm_current_staff_id())");
+    try {
+      await db.query("select crm_private.require_active(public.crm_current_staff_id())");
+    } catch (error) {
+      // A revocation can win the row lock after identity lookup. Only this
+      // membership check concerns the caller. Preserve assignment errors below.
+      if (error && typeof error === "object" && "code" in error && error.code === "CR004") throw denied();
+      throw error;
+    }
     return operation(db);
   });
 }
@@ -81,6 +99,7 @@ export async function insertFunctionChoices(
   ]);
 }
 
+/** Low-level BH-31 command for resolved contacts. Intake routes must use saveInquiry. */
 export async function createEvent(token: string, input: unknown): Promise<SaveResult> {
   const event = parseEvent(input);
   return asStaff(token, async (db) => {
@@ -104,24 +123,5 @@ export async function editNotes(
       edit.notes,
     ]);
     return result.rows[0].revision;
-  });
-}
-
-export async function completeFollowUp(
-  token: string,
-  eventId: string,
-  workId: string,
-  next?: unknown,
-): Promise<{ next_id: string | null; revision: number }> {
-  const command = parseCompletion(eventId, workId, next);
-  return asStaff(token, async (db) => {
-    const result = await db.query("select crm_private.complete_follow_up($1,$2,$3) as next_id", [
-      command.eventId,
-      command.workId,
-      command.next,
-    ]);
-    // Read before releasing the event lock so this revision belongs to our change.
-    const event = await db.query("select revision from public.crm_events where id=$1", [command.eventId]);
-    return { next_id: result.rows[0].next_id, revision: event.rows[0].revision };
   });
 }

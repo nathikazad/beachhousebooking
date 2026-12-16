@@ -47,6 +47,7 @@ export interface CrmRows {
     created_at: string;
     completed_by: string | null;
     completed_at: string | null;
+    closed_by_event: boolean;
   };
   crm_function_choices: {
     function_id: string;
