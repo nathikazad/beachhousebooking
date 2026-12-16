@@ -193,7 +193,7 @@ function Panel({ event, staff, client, active, recheck }: Props) {
       .catch((error) => {
         if (!current) return;
         setFailed(true);
-        if (error?.code === "42501") {
+        if (["42501", "PGRST301", "PGRST303"].includes(error?.code)) {
           setData(undefined);
           void recheck();
         }

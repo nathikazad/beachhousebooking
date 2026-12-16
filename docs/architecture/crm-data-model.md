@@ -177,9 +177,11 @@ presenter and its tests alongside new writers. Unknown fields stay private.
 |---|---|
 | created, notes_edited, inquiry_edited, contact_edited, inquiry_added | Actor and time are on the history row. |
 | function_added, function_edited, function_deleted, function_restored | function_id, name |
-| follow_up_added, follow_up_rescheduled, follow_up_completed | follow_up_id, before and after snapshots for edits, next_id for a replacement |
+| follow_up_added, follow_up_edited, follow_up_rescheduled, follow_up_completed | follow_up_id, before and after snapshots for edits, next_id for a replacement |
 | follow_ups_closed | follow_up_ids, stage |
 | owner_changed, follow_up_assigned | owner_staff_id or follow_up_id and assignee_staff_id, after snapshot |
+| visit_scheduled, visit_rescheduled | appointment_id, scheduled_at, previous_scheduled_at, note |
+| visits_closed | appointment_ids, stage |
 | visit_logged, visit_completed | visit_id, number, visited_at, note |
 | quote_sent, quote_declined | quote_id, amount_paise, terms as display text, reason, note |
 | stage_changed | stage, reason, note |

@@ -1,3 +1,4 @@
+import { ProgressUpdates } from "../../components/crm/progress";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
 import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
 import { saveSection } from "../../components/crm/events/save";
@@ -204,6 +205,9 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       event={record}
       owner={eventStaff(record)(record.owner_staff_id)}
       indicators={unknownIndicators}
+      progress={(active) => (
+        <ProgressUpdates event={record} active={active} staff={staff} client={client} recheck={recheck} />
+      )}
       onBack={() => back(mayLeave)}
     >
       {refresh === "loading" && <p role="status">Refreshing event…</p>}

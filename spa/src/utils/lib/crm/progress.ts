@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ProgressCommand } from "./contracts";
 import type { CrmRows } from "./database.types";
+import { repLabels } from "./labels";
 import { getCurrentStaff } from "./reads";
 
 type Staff = CrmRows["crm_staff"];
@@ -22,7 +23,7 @@ export async function readProgress(client: SupabaseClient, eventId: string, staf
     if (!data.length || (count !== null && history.length >= count)) break;
   }
   // Include inactive colleagues. Their entries still belong to them.
-  const names = new Map<string, string>();
+  const team: Pick<Staff, "id" | "display_name">[] = [];
   for (let offset = 0; ; ) {
     const { data, count, error } = await client
       .from("crm_staff")
@@ -30,13 +31,14 @@ export async function readProgress(client: SupabaseClient, eventId: string, staf
       .order("id")
       .range(offset, offset + 99);
     if (error) throw error;
-    for (const member of data) names.set(member.id, member.display_name);
+    team.push(...data);
     offset += data.length;
     if (!data.length || (count !== null && offset >= count)) break;
   }
   if ((await getCurrentStaff(client))?.id !== staffId)
     throw Object.assign(new Error("Staff access changed"), { code: "42501" });
-  return { history, names };
+  const label = repLabels(team);
+  return { history, names: new Map(team.map(({ id }) => [id, label(id)])) };
 }
 
 export async function sendProgress(client: SupabaseClient, staff: Staff, command: ProgressCommand) {

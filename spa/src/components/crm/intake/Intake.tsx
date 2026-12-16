@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CrmInputError, type CreateEvent } from "../../../utils/lib/crm/contracts";
+import { CrmInputError, PROGRESS_LIMIT, type CreateEvent } from "../../../utils/lib/crm/contracts";
 import {
   budgetPaise,
   mobile,
@@ -340,7 +340,19 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
               />
             </>
           )}
-          {step === "review" && <EventReview value={draft} onEdit={edit} />}
+          {step === "review" && (
+            <>
+              <EventReview value={draft} onEdit={edit} />
+              <TextAreaField
+                label="Private progress update · Optional"
+                hint="Only staff can see this. Your name and the time are added when you save the event."
+                rows={3}
+                maxLength={PROGRESS_LIMIT}
+                value={draft.progress_note}
+                onChange={(e) => setDraft({ ...draft, progress_note: e.target.value })}
+              />
+            </>
+          )}
           {step === "follow" && (
             <>
               {teamError && (
@@ -361,7 +373,12 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
           )}
         </fieldset>
       </form>
-      {conflict && <EventReview value={draft} />}
+      {conflict && (
+        <>
+          <EventReview value={draft} />
+          {draft.progress_note && <TextAreaField label="Your private update" readOnly value={draft.progress_note} />}
+        </>
+      )}
       <BottomSheet open={discard} title="Discard this event?" onDismiss={() => setDiscard(false)}>
         <p>Your entries haven’t been saved.</p>
         <Button tone="secondary" onClick={() => setDiscard(false)}>

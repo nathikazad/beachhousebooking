@@ -89,3 +89,44 @@ it("uses the same format for decisions, distinguishing zero from unknown", () =>
     "Yasmin · ₹3,25,000.01",
   ]);
 });
+
+it("uses the assignment snapshot and separates closed appointments from completed visits", () => {
+  const entries = presentActivity(
+    event,
+    [
+      entry("follow_up_assigned", { follow_up_id: "abc12345", after: { ...work, assignee_staff_id: "two" } }),
+      entry("follow_up_edited", { follow_up_id: "xyz98765", after: work }),
+      entry("visit_scheduled", { scheduled_at: "2026-12-17T18:35:00Z" }),
+      entry("visit_rescheduled", {
+        previous_scheduled_at: "2026-12-17T18:35:00Z",
+        scheduled_at: "2026-12-18T12:30:00Z",
+      }),
+      entry("visits_closed", { appointment_ids: ["a", "b"], stage: "lost" }),
+      entry("follow_ups_closed", { follow_up_ids: ["a"], stage: "converted" }),
+    ],
+    names,
+  );
+  expect(entries[0].content).toMatchObject({
+    title: "Follow-up assigned",
+    description: expect.stringContaining("Assigned to Yasmin"),
+  });
+  expect(entries[1].content).toMatchObject({
+    title: "Follow-up edited",
+    description: expect.stringContaining("xyz98765"),
+  });
+  expect(entries[2].content).toMatchObject({
+    title: "Visit scheduled",
+    description: "Yasmin · 18 Dec 2026, 12:05 am",
+  });
+  expect(entries[3].content).toMatchObject({
+    description: "Yasmin · From 18 Dec 2026, 12:05 am · 18 Dec 2026, 6:00 pm",
+  });
+  expect(entries[4].content).toMatchObject({
+    title: "Visits closed",
+    description: "Yasmin · 2 closed · Lost",
+  });
+  expect(entries[5].content).toMatchObject({
+    title: "Follow-ups closed",
+    description: "Yasmin · 1 closed · Converted",
+  });
+});

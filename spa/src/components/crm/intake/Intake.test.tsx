@@ -128,6 +128,7 @@ it("opens inquiry fields directly from review and keeps notes with budget", asyn
 it("discards one edit, applies the next, appends reminders and replays identical bytes after a lost response", async () => {
   const { click, post, onSaved } = start();
   await toReview(click);
+  change("Private progress update · Optional", "  Team handoff  ");
   expect(screen.getByText("Date pending")).toBeTruthy();
   expect(screen.getByText("Budget unknown")).toBeTruthy();
   await click("Edit function");
@@ -171,6 +172,7 @@ it("discards one edit, applies the next, appends reminders and replays identical
   expect(command).toMatchObject({
     owner_staff_id: other.id,
     budget_paise: 105,
+    progress_note: "Team handoff",
     follow_ups: [
       {
         assignee_staff_id: staff.id,
@@ -321,4 +323,19 @@ it("never submits as a newly signed-in user", async () => {
   await click("Save event");
   expect(post).not.toHaveBeenCalled();
   expect(recheck).toHaveBeenCalledOnce();
+});
+
+it("keeps the private update through review edits and publishes nothing on discard", async () => {
+  const { click, post, onCancel } = start();
+  await toReview(click);
+  change("Private progress update · Optional", "Ask about timing");
+  await click("Edit budget");
+  change("Event notes · Optional", "Separate description");
+  await click("Done");
+  expect(field("Private progress update · Optional").value).toBe("Ask about timing");
+  expect(screen.getByText("Separate description")).toBeTruthy();
+  for (let i = 0; i < 4; i++) await click("Back");
+  await click("Discard event");
+  expect(onCancel).toHaveBeenCalledOnce();
+  expect(post).not.toHaveBeenCalled();
 });

@@ -42,6 +42,7 @@ export type IntakeDraft = Pick<CreateEvent, "request_id" | "owner_staff_id" | "r
   referral_source: string;
   contacts: ContactDraft[];
   functions: FunctionDraft[];
+  progress_note: string;
   budget: string;
   notes: string;
   follow_ups: FollowUpDraft[];
@@ -82,6 +83,7 @@ export function newIntake(now: Date, staffId: string): IntakeDraft {
         notes: "",
       },
     ],
+    progress_note: "",
     budget: "",
     notes: "",
     follow_ups: [defaultFollowUp(now, staffId, primaryKey)],
@@ -111,6 +113,7 @@ export function toCreateEvent(draft: IntakeDraft): CreateEvent {
     referral_source: draft.referral_source,
     channel: draft.channel,
     notes: draft.notes,
+    ...(draft.progress_note.trim() && { progress_note: draft.progress_note }),
     budget_paise: budgetPaise(draft.budget),
     contacts: draft.contacts.map(
       ({ key, is_primary, relationship, full_name, phone, existing_person_id }) => {

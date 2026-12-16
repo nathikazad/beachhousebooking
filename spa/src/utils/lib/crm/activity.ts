@@ -1,4 +1,5 @@
 import moment from "moment-timezone";
+import { actionLabel, stageLabel } from "./labels";
 import type { EventRecord } from "./reads";
 
 type History = EventRecord["history"][number];
@@ -30,16 +31,6 @@ const when = (value: unknown) => {
   const date = local(text(value));
   return date.isValid() ? date.format("D MMM YYYY, h:mm a") : "";
 };
-const labels = new Map([
-  ["call", "Call"],
-  ["send_quote", "Send quote"],
-  ["visit", "Visit"],
-  ["other", "Other"],
-  ["new_inquiry", "New inquiry"],
-  ["quote_sent", "Quote sent"],
-  ["lost", "Lost"],
-  ["converted", "Converted"],
-]);
 const money = new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",
@@ -62,7 +53,7 @@ export function presentActivity(
     const assignee = names.get(text(row?.assignee_staff_id));
     const due = when(row?.due_at);
     return join(
-      labels.get(text(row?.action)) ?? "Follow-up",
+      actionLabel(text(row?.action)) || "Follow-up",
       recipient ?? "",
       due ? "Due " + due : "",
       assignee ? "Assigned to " + assignee : "",
@@ -107,6 +98,7 @@ export function presentActivity(
         return change("Update unavailable", actor);
       case "follow_up_added":
       case "follow_up_rescheduled":
+      case "follow_up_edited":
       case "follow_up_assigned":
       case "follow_up_completed": {
         const next = reminder(d.next_id);
@@ -126,12 +118,29 @@ export function presentActivity(
         const count = Array.isArray(d.follow_up_ids) ? d.follow_up_ids.length : 0;
         return change(
           "Follow-ups closed",
-          join(actor, count ? String(count) + " closed" : "", labels.get(text(d.stage)) ?? ""),
+          join(actor, count ? String(count) + " closed" : "", stageLabel(text(d.stage))),
         );
       }
       case "owner_changed": {
         const owner = names.get(text(d.owner_staff_id));
         return change("Owner changed", owner ? actor + " assigned this event to " + owner + "." : actor);
+      }
+      case "visit_scheduled":
+      case "visit_rescheduled": {
+        const previous = when(d.previous_scheduled_at);
+        return change(
+          row.kind === "visit_scheduled" ? "Visit scheduled" : "Visit rescheduled",
+          join(actor, previous ? "From " + previous : "", when(d.scheduled_at), text(d.note)),
+          true,
+        );
+      }
+      case "visits_closed": {
+        const count = Array.isArray(d.appointment_ids) ? d.appointment_ids.length : 0;
+        return change(
+          "Visits closed",
+          join(actor, count ? String(count) + " closed" : "", stageLabel(text(d.stage))),
+          true,
+        );
       }
       case "visit_logged":
       case "visit_completed": {
@@ -158,7 +167,7 @@ export function presentActivity(
         );
       }
       case "stage_changed":
-        return change("Stage changed", join(actor, labels.get(text(d.stage)) ?? "", decision));
+        return change("Stage changed", join(actor, stageLabel(text(d.stage)), decision));
       default:
         return change("Event updated", actor);
     }
