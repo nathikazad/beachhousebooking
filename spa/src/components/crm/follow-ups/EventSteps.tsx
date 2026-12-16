@@ -5,6 +5,7 @@ import { isOpenStage } from "../../../utils/lib/crm/contracts";
 import { india } from "../../../utils/lib/crm/today";
 import { eventStaff } from "../intake/Review";
 import { actionName, type Session } from "./model";
+import { recipientLabels } from "./Assignment";
 import { Editor } from "./Editor";
 import s from "./work.module.css";
 
@@ -19,6 +20,7 @@ function Steps({ event, session, onChanged, disabled }: StepsProps & { session: 
     onChanged(saved);
   }
   const outstanding = event.follow_ups.filter((f) => !f.completed_at);
+  const recipient = recipientLabels(event);
   const label = eventStaff(event);
   const open = isOpenStage(event.stage);
   return (
@@ -36,8 +38,6 @@ function Steps({ event, session, onChanged, disabled }: StepsProps & { session: 
       ) : (
         <>
           {outstanding.map((work) => {
-            const contact = event.contacts.find((c) => c.id === work.recipient_contact_id);
-
             return (
               <button
                 key={work.id}
@@ -51,7 +51,7 @@ function Steps({ event, session, onChanged, disabled }: StepsProps & { session: 
                   <strong>{actionName(work.action)}</strong>
                   {!disabled && <span className={s.edit}>Edit</span>}
                   <small>
-                    {contact?.person.full_name} · {label(work.assignee_staff_id)}
+                    {recipient(work.recipient_contact_id)} · {label(work.assignee_staff_id)}
                     <br />
                     {india(work.due_at).format("D MMM YYYY · h:mm a")} IST
                   </small>

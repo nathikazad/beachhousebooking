@@ -11,6 +11,9 @@ import { PricingSummary } from "../../components/crm/pricing/PricingFields";
 import { SavedPricing } from "../../components/crm/pricing/SavedPricing";
 import { effectiveEstimate } from "../../utils/lib/crm/pricing";
 import { SavedFunctions, dismissFunctionDialog } from "../../components/crm/functions";
+import { OwnerEditor } from "../../components/crm/events/OwnerEditor";
+import { LatestUpdates } from "../../components/crm/progress/LatestUpdates";
+import { dismissAssignment } from "../../components/crm/follow-ups/Assignment";
 import { NextSteps } from "../../components/crm/follow-ups";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
 import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
@@ -70,7 +73,7 @@ export default function EventPage() {
   );
 }
 
-type EditableSection = Section | "pricing";
+type EditableSection = Section | "pricing" | "owner";
 
 function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: () => boolean) => void }) {
   const router = useRouter();
@@ -217,6 +220,8 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   }, [dirty, pending, progress]);
   useEffect(() => {
     function warn(event: BeforeUnloadEvent) {
+      if (!(dirty || pending || contactDraft || section || progress !== "clean" || unresolvedVisit ||
+        document.querySelector("[data-unsaved-assignment]"))) return;
       if (
         section === "pricing" &&
         !findOpenQuoteDialog() &&
@@ -229,8 +234,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       event.preventDefault();
       event.returnValue = true;
     }
-    if (dirty || pending || contactDraft || section || progress !== "clean" || unresolvedVisit)
-      window.addEventListener("beforeunload", warn);
+    window.addEventListener("beforeunload", warn);
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       if (handoff) {
@@ -238,7 +242,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         history.forward();
         return false;
       }
-      if (dismissContactScreen()) {
+      if (dismissAssignment() || dismissContactScreen()) {
         history.forward();
         return false;
       }
@@ -339,6 +343,19 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         visit: visits.indicator,
         estimatePaise: effectiveEstimate(record),
       }}
+      onOwner={isOpenStage(record.stage) ? (e) => {
+        trigger.current = e.currentTarget;
+        setConfirmed(false);
+        setSaved(false);
+        setSection("owner");
+      } : undefined}
+      ownerDisabled={draft !== null || refresh !== "ready"}
+      review={(active) => (
+        <>
+          <NextSteps event={record} disabled={draft !== null || refresh !== "ready"} onChanged={refreshAfterEdit} />
+          {active && <LatestUpdates event={record} />}
+        </>
+      )}
       onReturnToDetails={visits.reload}
       progress={(active) => (
         <ProgressUpdates
@@ -418,13 +435,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
             )}
           </>
         }
-        nextSteps={
-          <NextSteps
-            event={record}
-            disabled={draft !== null || refresh !== "ready"}
-            onChanged={refreshAfterEdit}
-          />
-        }
+        nextSteps={null}
       />
       {handoff && (
         <BookingHandoff
@@ -460,7 +471,10 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           }}
         />
       )}
-      {section && section !== "pricing" && (
+      {section === "owner" && (
+        <OwnerEditor event={record} onDismiss={() => setSection(undefined)} onChanged={refreshAfterEdit} />
+      )}
+      {section && section !== "pricing" && section !== "owner" && (
         <SectionEditor
           key={section}
           section={section}

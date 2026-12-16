@@ -18,8 +18,13 @@ const body = {
 
 it("accepts only the event, active owner candidate, revision and retry ID", () => {
   expect(parseOwnerChange(body)).toEqual(body);
-  for (const input of [{ actor_staff_id: body.owner_staff_id }, { work_id: body.event_id },
-    { revision: "1" }, { owner_staff_id: null }, { request_id: "missing" }])
+  for (const input of [
+    { actor_staff_id: body.owner_staff_id },
+    { work_id: body.event_id },
+    { revision: "1" },
+    { owner_staff_id: null },
+    { request_id: "missing" },
+  ])
     expect(() => parseOwnerChange({ ...body, ...input })).toThrow("invalid_input");
 });
 

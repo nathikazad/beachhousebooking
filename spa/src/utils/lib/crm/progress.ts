@@ -28,14 +28,24 @@ export async function readHistory(client: SupabaseClient, eventId: string, signa
   return history;
 }
 
+async function recentHistory(client: SupabaseClient, eventId: string, signal?: AbortSignal) {
+  const query = client.from("crm_event_history").select("*").eq("event_id", eventId)
+    .order("occurred_at", { ascending: false }).order("id", { ascending: false }).limit(3);
+  if (signal) query.abortSignal(signal);
+  const { data, error } = await query;
+  if (error) throw error;
+  return data.reverse() as CrmRows["crm_event_history"][];
+}
+
 // Another staff member can append without changing the edit revision.
 export async function readProgress(
   client: SupabaseClient,
   eventId: string,
   staffId: string,
   signal?: AbortSignal,
+  scope: "all" | "recent" = "all",
 ) {
-  const history = await readHistory(client, eventId, signal);
+  const history = await (scope === "recent" ? recentHistory : readHistory)(client, eventId, signal);
   // Include inactive colleagues. Their entries still belong to them.
   const team: Pick<Staff, "id" | "display_name">[] = [];
   for (let offset = 0; ; ) {

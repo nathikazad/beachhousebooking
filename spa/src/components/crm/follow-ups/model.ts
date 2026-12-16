@@ -2,7 +2,7 @@ import { orderFunctions } from "../../../utils/lib/crm/functions";
 import type { useCrmSession } from "../session";
 import { actionLabels } from "../../../utils/lib/crm/labels";
 export { actionLabel as actionName } from "../../../utils/lib/crm/labels";
-import type { FollowUpChange, Replacement } from "../../../utils/lib/crm/contracts";
+import type { FollowUpChange, OwnerChange, Replacement } from "../../../utils/lib/crm/contracts";
 import type { CrmRows } from "../../../utils/lib/crm/database.types";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { india } from "../../../utils/lib/crm/today";
@@ -40,12 +40,12 @@ export function reminder(draft: Draft, original?: Work): Replacement {
 }
 
 export type Result = "saved" | "invalid" | "stale" | "needs_follow_up" | "denied" | "retry";
-export async function save(session: Session, command: FollowUpChange): Promise<Result> {
+export async function save(session: Session, command: FollowUpChange | OwnerChange): Promise<Result> {
   try {
     const { data, error } = await session.client.auth.getSession();
     if (error) return "retry";
     if (!data.session || data.session.user.id !== session.staff.auth_user_id) return "denied";
-    const response = await fetch("/api/crm/follow-ups", {
+    const response = await fetch("operation" in command ? "/api/crm/follow-ups" : "/api/crm/owner", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + data.session.access_token },
       body: JSON.stringify(command),

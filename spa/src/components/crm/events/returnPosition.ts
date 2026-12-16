@@ -1,6 +1,6 @@
 // The Pages Router replaces arbitrary history.state properties on popstate,
 // but keeps each entry's key. Keep one bookmark, never the customer record.
-type Position = { staffId: string; month: string; id: string; top: number; offset: number };
+type Position = { staffId: string; month: string; id: string; next?: string; previous?: string; top: number; offset: number };
 const key = "crm-events-position";
 let memory: (Position & { entry: string }) | undefined;
 

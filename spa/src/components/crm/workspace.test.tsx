@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import EventPage from "../../pages/crm/event";
@@ -50,6 +50,7 @@ vi.mock("../../utils/lib/crm/timeline", async (original) => ({
   ...(await original<typeof import("../../utils/lib/crm/timeline")>()),
   listTimeline: vi.fn(),
 }));
+beforeEach(() => { vi.mocked(readProgress).mockResolvedValue({ history: [], names: new Map() }); });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -1102,4 +1103,29 @@ it("returns from a Booking handoff to the filtered search and its selected event
   screen.getByDisplayValue("Sam");
   screen.getByText("1 matching event");
   screen.getByRole("button", { name: "Filters, 1 selected" });
+});
+
+it("reviews current ownership and keeps the chosen rep through conflict and lost response", async () => {
+  stubDialog();
+  const representatives = ["first","second","third"].map((id,i)=>({...session.staff,id,active:true,display_name:["Tejas","Demo One","Lee"][i]}));
+  vi.mocked(listActiveStaff).mockResolvedValue(representatives);
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValueOnce({...record,revision:2,owner_staff_id:"third",owner:representatives[2]})
+    .mockResolvedValue({...record,revision:3,owner_staff_id:"second",owner:representatives[1]});
+  const post = vi.fn().mockResolvedValueOnce(Response.json({kind:"stale"},{status:409})).mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(Response.json({revision:3}));
+  vi.stubGlobal("fetch",post);
+  render(<EventPage/>);
+  fireEvent.click(await screen.findByRole("button",{name:/Change event owner, currently Tejas/}));
+  fireEvent.change(await screen.findByLabelText("Event owner"),{target:{value:"second"}});
+  fireEvent.click(screen.getByText("Save owner"));
+  await screen.findByText("Current event owner · Lee");
+  expect((screen.getByLabelText("Event owner") as HTMLSelectElement).value).toBe("second");
+  fireEvent.click(screen.getByText("Review my edits"));
+  fireEvent.click(screen.getByText("Save owner"));
+  fireEvent.click(await screen.findByText("Retry save"));
+  await screen.findByRole("button",{name:/Change event owner, currently Demo One/});
+  expect(post.mock.calls.map(([url])=>url)).toEqual(Array(3).fill("/api/crm/owner"));
+  const payload=JSON.parse(post.mock.calls[1][1].body);
+  expect(payload).toEqual({owner_staff_id:"second",event_id:record.id,revision:2,request_id:expect.any(String)});
+  expect(post.mock.calls[2][1].body).toBe(post.mock.calls[1][1].body);
+  expect(screen.getByText(/Sample · Demo One/)).toBeTruthy();
 });

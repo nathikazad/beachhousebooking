@@ -408,7 +408,8 @@ it("keeps a stale edit until discard, then checks whether the step is still mine
   fireEvent.click(screen.getByText("Save changes"));
   const discard = await screen.findByText("Discard edits and reload");
   expect(screen.getByDisplayValue("My draft")).toBeTruthy();
-  expect(getEvent).toHaveBeenCalledTimes(1);
+  await screen.findByText(/Currently assigned to Demo Rep/);
+  expect(getEvent).toHaveBeenCalledTimes(2);
   vi.mocked(getEvent).mockResolvedValue({
     ...event,
     revision: 3,
@@ -549,4 +550,26 @@ it("retains unrelated work when a confirmed move is followed by a failed read", 
   expect(screen.queryByRole("button", { name: /Bride/ })).toBeNull();
   expect(other.isConnected).toBe(true);
   expect(post).toHaveBeenCalledOnce();
+});
+
+it("shows the current task and reapplies only the edited fields after a conflict", async () => {
+  const onChanged = vi.fn();
+  render(<CrmRoot><EventSteps session={session} event={event} onChanged={onChanged} /></CrmRoot>);
+  fireEvent.click(screen.getByRole("button", { name: /Call.*Bride/ }));
+  fireEvent.change(await screen.findByLabelText("Who will follow up?"), {target:{value:otherRepId}});
+  fireEvent.change(screen.getByLabelText("Note · Optional"), {target:{value:"Bring a map"}});
+  post.mockResolvedValueOnce(Response.json({kind:"stale"},{status:409})).mockResolvedValueOnce(ok());
+  const latest = {...work,recipient_contact_id:plannerId,action:"visit",due_at:"2027-02-02T13:00:20.123Z", note:"Their note"};
+  vi.mocked(getEvent).mockRejectedValueOnce(new Error("offline")).mockResolvedValue({...event,revision:4,follow_ups:[latest]});
+  fireEvent.click(screen.getByText("Save changes"));
+  fireEvent.click(await screen.findByText("Check again"));
+  await screen.findByText(/Currently assigned to Demo Rep.*Visit.*Planner.*Their note/);
+  expect(screen.getByDisplayValue("Bring a map")).toBeTruthy();
+  fireEvent.click(screen.getByText("Review my edits"));
+  expect(post).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(()=>expect(onChanged).toHaveBeenCalledWith(true));
+  expect(postedChange(1)).toMatchObject({ revision:4, work_id:work.id,
+    item:{assignee_staff_id:otherRepId,recipient_contact_id:plannerId,action:"visit",due_at:latest.due_at,note:"Bring a map"}});
+  expect(postedChange(1).request_id).not.toBe(postedChange().request_id);
 });

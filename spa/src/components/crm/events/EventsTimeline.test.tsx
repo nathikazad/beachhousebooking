@@ -110,3 +110,24 @@ it("shows only visible rows after filtering a shared-phone search", () => {
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.getByText("Reset")).toBeTruthy();
 });
+
+it("keeps the next event in place when the reviewed event leaves the owner filter", () => {
+  const scroll = React.createRef<HTMLDivElement>();
+  const next = { ...row, id: "next", functions: [{ ...row.functions[0], event_date: "2027-02-05" }] };
+  const list = (events: TimelineEvent[]) => (
+    <div ref={scroll}><EventsTimeline {...props} scroll={scroll} events={events} /></div>
+  );
+  history.replaceState({ key: "review" }, "");
+  const { rerender } = render(list([row, next]));
+  const [link, neighbor] = screen.getAllByRole("link");
+  link.getBoundingClientRect = () => ({ top: 80 }) as DOMRect;
+  neighbor.getBoundingClientRect = () => ({ top: 420 }) as DOMRect;
+  link.addEventListener("click", (e) => e.preventDefault());
+  fireEvent.click(link);
+  rerender(list([next]));
+  expect(document.activeElement).toBe(neighbor);
+  expect(scroll.current!.scrollTop).toBe(340);
+  scroll.current!.scrollTop = 0;
+  rerender(list([row, next]));
+  expect(scroll.current!.scrollTop).toBe(0);
+});

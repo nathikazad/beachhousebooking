@@ -89,11 +89,15 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
       const screen = scroll.current;
       const month = link.closest<HTMLElement>("[data-month]")?.dataset.month;
       if (!screen || !month || !link.dataset.event) return;
+      const links = Array.from(screen.querySelectorAll<HTMLAnchorElement>("a[data-event]"));
+      const index = links.indexOf(link);
       rememberPosition(
         {
           staffId,
           id: link.dataset.event,
           month,
+          next: links[index + 1]?.dataset.event,
+          previous: links[index - 1]?.dataset.event,
           top: screen.scrollTop,
           offset: link.getBoundingClientRect().top - screen.getBoundingClientRect().top,
         },
@@ -123,18 +127,13 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
     if (!screen || !events || failed) return;
     const saved = takeTimelinePosition(staffId);
     if (!saved) return;
-    const section = Array.from(screen.querySelectorAll<HTMLElement>("[data-month]")).find(
-      (el) => el.dataset.month === saved.month,
-    );
-    const row = Array.from(section?.querySelectorAll<HTMLElement>("[data-event]") ?? []).find(
-      (el) => el.dataset.event === saved.id,
-    );
-    const anchor = row ?? section;
-    screen.scrollTop = anchor
-      ? screen.scrollTop +
-        anchor.getBoundingClientRect().top -
-        screen.getBoundingClientRect().top -
-        (row ? saved.offset : 0)
+    // An owner change can remove this event from the filtered results.
+    // Keep the following event in its place, even across a month boundary.
+    const links = Array.from(screen.querySelectorAll<HTMLElement>("a[data-event]"));
+    const find = (id?: string) => links.find((el) => el.dataset.event === id);
+    const row = find(saved.id) || find(saved.next) || find(saved.previous);
+    screen.scrollTop = row
+      ? screen.scrollTop + row.getBoundingClientRect().top - screen.getBoundingClientRect().top - saved.offset
       : saved.top;
     row?.focus({ preventScroll: true });
   }, [events, failed, scroll, staffId]);

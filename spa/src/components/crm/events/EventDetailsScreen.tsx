@@ -1,4 +1,5 @@
 import React, { ReactNode, useState } from "react";
+import { FiChevronDown } from "react-icons/fi";
 import moment from "moment-timezone";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { describeFunctions, type EventIndicators } from "../../../utils/lib/crm/timeline";
@@ -19,6 +20,9 @@ function dateRange(first: string | null, last: string | null) {
 type Props = {
   event: Pick<EventRecord, "stage" | "functions" | "contacts">;
   owner: string;
+  onOwner?: React.MouseEventHandler<HTMLButtonElement>;
+  ownerDisabled?: boolean;
+  review?: (active: boolean) => ReactNode;
   indicators: EventIndicators;
   titleRef?: React.Ref<HTMLHeadingElement>;
   onBack: () => void;
@@ -30,6 +34,9 @@ type Props = {
 export function EventDetailsScreen({
   event,
   owner,
+  onOwner,
+  ownerDisabled,
+  review,
   indicators,
   onBack,
   children,
@@ -39,6 +46,12 @@ export function EventDetailsScreen({
 }: Props) {
   const [tab, setTab] = useState<"details" | "progress">("details");
   const summary = describeFunctions(event.functions);
+  const identity = (
+    <>
+      <Portrait name={owner} url={indicators.ownerPhotoUrl} />
+      <span>{owner}</span>
+    </>
+  );
   const details = (
     <>
       <div className={s.overview}>
@@ -48,16 +61,28 @@ export function EventDetailsScreen({
         <div>
           <Stage value={event.stage} />
           <Visit visit={indicators.visit} />
-          <span className={s.rep}>
-            <Portrait name={owner} url={indicators.ownerPhotoUrl} />
-            {owner}
-          </span>
+          {onOwner ? (
+            <button
+              className={s.rep}
+              type="button"
+              disabled={ownerDisabled}
+              aria-haspopup="dialog"
+              aria-label={"Change event owner, currently " + owner}
+              onClick={onOwner}
+            >
+              {identity}
+              <FiChevronDown aria-hidden />
+            </button>
+          ) : (
+            <span className={s.rep}>{identity}</span>
+          )}
         </div>
         <ReviewRow
           label="Estimate"
           value={indicators.estimatePaise === null ? "No quote yet" : formatRupees(indicators.estimatePaise)}
         />
       </div>
+      {review?.(tab === "details")}
       {children}
     </>
   );
