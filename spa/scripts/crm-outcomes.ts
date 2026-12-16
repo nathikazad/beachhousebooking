@@ -1,3 +1,5 @@
+import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
+import { listOwnerAppointments, readAppointments } from "../src/utils/lib/crm/appointments";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
@@ -38,21 +40,32 @@ export async function testOutcomes(
     return sent.id;
   };
 
+  const scheduled_at = "2099-02-18T09:00:00+05:30";
+  const schedule = (event_id: string) =>
+    changeAppointment(rep.token, { operation: "schedule", event_id, request_id: randomUUID(), scheduled_at });
+  const today = async () =>
+    (await listOwnerAppointments(owner.client, input.owner_staff_id, new Date(scheduled_at))).map(
+      (row) => row.event_id,
+    );
   const early = await create();
+  await schedule(early);
   const untouched = await read(early);
   const id = await create();
   // Two-digit revisions catch lexicographic sorting. Never infer the offer from current pricing.
   let previous = "";
   for (let i = 1; i <= 8; i++) previous = await send(id, i);
   const latest = await send(id, 9);
-  const revision = await editPricing(owner.token, {
+  await editPricing(owner.token, {
     eventId: id,
     revision: 10,
     estimate_paise: 1234500,
     budget_paise: null,
     next_promise: null,
   });
+  await schedule(id);
   const before = await read(id);
+  const revision = before.revision;
+  assert((await today()).includes(id));
   assert.deepEqual(before.sentPrice, { id: latest, amount_paise: 0, gst: null });
   const decline = {
     event_id: id,
@@ -78,12 +91,17 @@ export async function testOutcomes(
     await db.query("alter table crm_event_history drop constraint reject_test_loss");
   }
   assert.deepEqual(await read(id), before);
+  assert.equal((await readAppointments(rep.client, id)).length, 1);
   const results = await Promise.all([act(decline), act(decline)]);
   assert.equal(results[0].id, results[1].id);
   assert.equal(results.filter((r) => r.replayed).length, 1);
   await assert.rejects(act({ ...decline, note: "Different" }), { code: "CR002" });
   const saved = await read(id);
   assert.equal(saved.stage, "lost");
+  assert.equal(saved.history.filter((h) => h.kind === "visits_closed").length, 1);
+  assert.deepEqual(await readAppointments(rep.client, id), []);
+  const remaining = await today();
+  assert(!remaining.includes(id) && remaining.includes(early));
   assert.equal(saved.revision, revision + 1);
   assert.equal(saved.owner_staff_id, owner.staff.id);
   assert.equal(saved.updated_by, rep.staff.id);
@@ -122,7 +140,7 @@ export async function testOutcomes(
   const prequote = {
     ...decline,
     event_id: early,
-    revision: 1,
+    revision: untouched.revision,
     request_id: randomUUID(),
     quote_id: null,
     reason: "Date unavailable",
