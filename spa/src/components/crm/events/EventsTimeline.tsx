@@ -7,11 +7,8 @@ import { groupEvents, type TimelineEvent, type TimelineRow } from "../../../util
 import { Button } from "../ui";
 import { rememberPosition, takeTimelinePosition } from "./returnPosition";
 import s from "./events.module.css";
-import { formatInr } from "./RecordSections";
-
-export function estimateLabel(paise: number | null) {
-  return paise === null ? "No quote yet" : "Est. " + formatInr(paise);
-}
+import { estimateLabel } from "../../../utils/lib/crm/pricing";
+export { estimateLabel };
 
 function DateColumn({ first, last }: Pick<TimelineRow, "first" | "last">) {
   if (!first || !last) return <span className={s.date}>—</span>;

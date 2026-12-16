@@ -1,3 +1,6 @@
+import { pricingAnswers, type PricingDraft } from "./pricing";
+import { functionInput, type FunctionDraft } from "./functions";
+export type { FunctionDraft } from "./functions";
 import moment from "moment-timezone";
 import type { MatchDecision } from "./matching";
 import { normalizePhone, CrmInputError, parseEvent, type CreateEvent } from "./contracts";
@@ -21,16 +24,6 @@ export type ContactDraft = {
   existing_person_id?: string;
 };
 
-export type FunctionDraft = {
-  key: string;
-  name: string;
-  event_date: string;
-  start_time: string;
-  end_time: string;
-  guest_count: string;
-  notes: string;
-};
-
 export type FollowUpDraft = {
   key: string;
   recipient_key: string;
@@ -41,14 +34,13 @@ export type FollowUpDraft = {
   note: string;
 };
 
-export type IntakeDraft = Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on" | "channel"> & {
-  referral_source: string;
-  contacts: ContactDraft[];
-  functions: FunctionDraft[];
-  budget: string;
-  notes: string;
-  follow_ups: FollowUpDraft[];
-};
+export type IntakeDraft = PricingDraft &
+  Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on" | "channel"> & {
+    referral_source: string;
+    contacts: ContactDraft[];
+    functions: FunctionDraft[];
+    follow_ups: FollowUpDraft[];
+  };
 
 export const indiaDay = (now: Date, days = 0) =>
   moment.tz(now, "Asia/Kolkata").add(days, "days").format("YYYY-MM-DD");
@@ -74,36 +66,13 @@ export function newIntake(now: Date, staffId: string): IntakeDraft {
     channel: "call",
     referral_source: "",
     contacts: [{ key: primaryKey, full_name: "", phone: "", is_primary: true, relationship: "" }],
-    functions: [
-      {
-        key: crypto.randomUUID(),
-        name: "",
-        event_date: "",
-        start_time: "",
-        end_time: "",
-        guest_count: "",
-        notes: "",
-      },
-    ],
+    functions: [],
     budget: "",
+    estimate: "",
+    next_promise: "",
     notes: "",
     follow_ups: [defaultFollowUp(now, staffId, primaryKey)],
   };
-}
-
-// Concatenate the decimal digits before conversion. Even 1.15 * 100 isn't exact.
-export function budgetPaise(input: string) {
-  const value = input.trim();
-  if (!value) return null;
-  if (!/^\d+(\.\d{0,2})?$/.test(value)) throw new CrmInputError("budget_paise");
-  const [whole, fraction = ""] = value.split(".");
-  const amount = Number(whole + fraction.padEnd(2, "0"));
-  if (!Number.isSafeInteger(amount)) throw new CrmInputError("budget_paise");
-  return amount;
-}
-
-export function validGuests(value: string) {
-  return !value.trim() || (/^\d+$/.test(value.trim()) && Number(value) <= 2147483647);
 }
 
 export function toCreateEvent(draft: IntakeDraft): CreateEvent {
@@ -113,27 +82,14 @@ export function toCreateEvent(draft: IntakeDraft): CreateEvent {
     received_on: draft.received_on,
     referral_source: draft.referral_source,
     channel: draft.channel,
-    notes: draft.notes,
-    budget_paise: budgetPaise(draft.budget),
+    ...pricingAnswers(draft),
     contacts: draft.contacts.map(
       ({ key, is_primary, relationship, full_name, phone, existing_person_id }) => {
         const role = { key, is_primary, relationship };
         return existing_person_id ? { ...role, existing_person_id } : { ...role, full_name, phone };
       },
     ),
-    functions: draft.functions.map(
-      ({ name, event_date, start_time, end_time, guest_count, notes }, index) => {
-        if (!validGuests(guest_count)) throw new CrmInputError(`functions[${index}].guest_count`);
-        return {
-          name,
-          event_date,
-          start_time,
-          end_time,
-          notes,
-          guest_count: guest_count.trim() ? Number(guest_count) : null,
-        };
-      },
-    ),
+    functions: draft.functions.map(functionInput),
     follow_ups: draft.follow_ups.map(
       ({ recipient_key, assignee_staff_id, action, due_date, due_time, note }) => ({
         recipient_key,
