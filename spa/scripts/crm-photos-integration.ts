@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
+import { Readable } from "node:stream";
+import type { NextApiRequest, NextApiResponse } from "next";
+import handlePhotos from "../src/pages/api/crm/photos";
 import sharp from "sharp";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { asStaff, createEvent } from "../src/utils/lib/crm/events.server";
@@ -8,9 +11,49 @@ import {
   beginPhotos,
   discardPhotos,
   listOriginals,
+  preparePage,
   putPage,
   readOriginal,
 } from "../src/utils/lib/crm/photos.server";
+
+// Exercise the HTTP contract against real staff transactions and storage.
+async function request(
+  token: string,
+  method: string,
+  query: Record<string, string>,
+  bytes?: Buffer,
+) {
+  const req = Object.assign(Readable.from(bytes ? [bytes] : []), {
+    method,
+    query,
+    headers: { authorization: "Bearer " + token },
+  });
+  let status = 0;
+  let body: unknown;
+  const headers = new Map<string, string>();
+  const res = {
+    setHeader(name: string, value: string) {
+      headers.set(name, value);
+    },
+    status(code: number) {
+      status = code;
+      return this;
+    },
+    json(value: unknown) {
+      body = value;
+    },
+    end(value?: Buffer) {
+      body = value;
+    },
+  };
+  await handlePhotos(
+    req as unknown as NextApiRequest,
+    res as unknown as NextApiResponse,
+  );
+  assert.equal(headers.get("Cache-Control"), "private, no-store");
+  assert.equal(headers.get("X-Content-Type-Options"), "nosniff");
+  return { status, body, mime: headers.get("Content-Type") };
+}
 
 export async function photoIntegration(
   db: Client,
@@ -25,12 +68,20 @@ export async function photoIntegration(
       .toBuffer();
   const front = await sample("#327fff");
   const back = await sample("#ffaa33");
-  const count = async () => (await db.query("select count(*) from public.crm_events")).rows[0].count;
+  const count = async () =>
+    (await db.query("select count(*) from public.crm_events")).rows[0].count;
   const before = await count();
-  const draft = await asStaff(token, beginPhotos);
-  const read = (access: string, id = draft) => asStaff(access, (tx) => readOriginal(tx, id, "front"));
-  const put = (version: number, bytes: Buffer) =>
-    asStaff(token, (tx) => putPage(tx, draft, "front", version, bytes));
+  const allocated = await request(token, "POST", {});
+  assert.equal(allocated.status, 201);
+  const draft = (allocated.body as { draft_id: string }).draft_id;
+  const frontPage = await preparePage(front);
+  const backPage = await preparePage(back);
+  const read = (access: string, id = draft) =>
+    asStaff(access, (tx) => readOriginal(tx, id, "front"));
+  const put = async (version: number, bytes: Buffer) => {
+    const page = await preparePage(bytes);
+    return asStaff(token, (tx) => putPage(tx, draft, "front", version, page));
+  };
   const invalid = { code: "invalid_input" };
   await put(1, back);
   await put(2, front);
@@ -38,10 +89,14 @@ export async function photoIntegration(
   await assert.rejects(put(1, back), invalid);
   await assert.rejects(put(2, back), invalid);
   await assert.rejects(put(3, Buffer.from([255, 216, 0, 1])), invalid);
-  await asStaff(token, (tx) => putPage(tx, draft, "back", 1, back));
+  assert.equal(
+    (await request(token, "PUT", { draft, side: "back", version: "1" }, back))
+      .status,
+    204,
+  );
   await assert.rejects(read(colleague), invalid);
   await assert.rejects(
-    asStaff(colleague, (tx) => putPage(tx, draft, "front", 4, back)),
+    asStaff(colleague, (tx) => putPage(tx, draft, "front", 4, backPage)),
     invalid,
   );
   await asStaff(colleague, (tx) => discardPhotos(tx, draft));
@@ -50,21 +105,66 @@ export async function photoIntegration(
   const photos = { draft_id: draft, front: 2, back: 1 };
   const command = { ...input, request_id: randomUUID(), photos };
   await assert.rejects(createEvent(colleague, command), invalid);
-  await assert.rejects(createEvent(token, { ...command, photos: { ...photos, front: 1 } }), invalid);
-  await assert.rejects(createEvent(token, { ...command, photos: { draft_id: draft, front: 2 } }), invalid);
+  await assert.rejects(
+    createEvent(token, { ...command, photos: { ...photos, front: 1 } }),
+    invalid,
+  );
+  await assert.rejects(
+    createEvent(token, { ...command, photos: { draft_id: draft, front: 2 } }),
+    invalid,
+  );
   assert.equal(await count(), before);
-  const [first, second] = await Promise.all([createEvent(token, command), createEvent(token, command)]);
+  const [first, second] = await Promise.all([
+    createEvent(token, command),
+    createEvent(token, command),
+  ]);
   assert.equal(first.event_id, second.event_id);
   assert.notEqual(first.replayed, second.replayed);
-  await assert.rejects(createEvent(token, { ...command, photos: undefined }), { code: "CR002" });
-  await assert.rejects(createEvent(token, { ...command, request_id: randomUUID() }), invalid);
+  await assert.rejects(createEvent(token, { ...command, photos: undefined }), {
+    code: "CR002",
+  });
+  await assert.rejects(
+    createEvent(token, { ...command, request_id: randomUUID() }),
+    invalid,
+  );
   await assert.rejects(put(3, back), invalid);
   await asStaff(token, (tx) => discardPhotos(tx, draft));
-  const forms = await asStaff(colleague, (tx) => listOriginals(tx, first.event_id));
+  const forms = await asStaff(colleague, (tx) =>
+    listOriginals(tx, first.event_id),
+  );
   assert.deepEqual(forms, [{ draft_id: draft, sides: ["front", "back"] }]);
+  assert.deepEqual(
+    (await request(colleague, "GET", { event: first.event_id })).body,
+    forms,
+  );
+  const full = await request(colleague, "GET", {
+    draft,
+    side: "front",
+    thumb: "0",
+  });
+  assert.deepEqual(full, { status: 200, body: front, mime: "image/png" });
+  const thumb = await request(colleague, "GET", {
+    draft,
+    side: "front",
+    thumb: "1",
+  });
+  assert.deepEqual(thumb, {
+    status: 200,
+    body: frontPage.thumbnail,
+    mime: "image/jpeg",
+  });
+  assert.equal(
+    (await request(outsider, "GET", { draft, side: "back" })).status,
+    403,
+  );
+  assert.equal((await read(colleague)).version, 2);
   assert.deepEqual((await read(colleague)).bytes, front);
-  assert.deepEqual((await asStaff(colleague, (tx) => readOriginal(tx, draft, "back"))).bytes, back);
-  for (const access of ["", outsider]) await assert.rejects(read(access), { code: "42501" });
+  assert.deepEqual(
+    (await asStaff(colleague, (tx) => readOriginal(tx, draft, "back"))).bytes,
+    back,
+  );
+  for (const access of ["", outsider])
+    await assert.rejects(read(access), { code: "42501" });
   const history = await db.query(
     "select count(*) from crm_event_history where event_id=$1 and kind='photos_attached'",
     [first.event_id],
@@ -73,30 +173,56 @@ export async function photoIntegration(
 
   const single = async () => {
     const id = await asStaff(token, beginPhotos);
-    await asStaff(token, (tx) => putPage(tx, id, "front", 1, front));
+    await asStaff(token, (tx) => putPage(tx, id, "front", 1, frontPage));
     return id;
   };
   const expired = await single();
-  await db.query("update crm_private.intake_forms set expires_at=now()-interval '1 hour' where id=$1", [
-    expired,
-  ]);
+  await db.query(
+    "update crm_private.intake_forms set expires_at=now()-interval '1 hour' where id=$1",
+    [expired],
+  );
   await assert.rejects(read(token, expired), invalid);
+  const unavailable = { ...invalid, path: "photos.draft" };
+  await assert.rejects(
+    createEvent(token, {
+      ...input,
+      request_id: randomUUID(),
+      photos: { draft_id: expired, front: 1 },
+    }),
+    unavailable,
+  );
+  const rejected = await request(
+    token,
+    "PUT",
+    { draft: expired, side: "back", version: "2" },
+    back,
+  );
+  assert.equal(rejected.status, 400);
+  assert.deepEqual(rejected.body, { kind: "invalid", path: unavailable.path });
   const discarded = await single();
-  await asStaff(token, (tx) => discardPhotos(tx, discarded));
+  assert.equal(
+    (await request(token, "DELETE", { draft: discarded })).status,
+    204,
+  );
   await asStaff(token, (tx) => discardPhotos(tx, discarded));
   await assert.rejects(
-    asStaff(token, (tx) => putPage(tx, discarded, "back", 2, back)),
+    asStaff(token, (tx) => putPage(tx, discarded, "back", 2, backPage)),
     invalid,
   );
-  const removed = await db.query("select 1 from crm_private.source_photos where draft_id=any($1::uuid[])", [
-    [expired, discarded],
-  ]);
+  const removed = await db.query(
+    "select 1 from crm_private.source_photos where draft_id=any($1::uuid[])",
+    [[expired, discarded]],
+  );
   assert.equal(removed.rowCount, 0);
   assert.deepEqual((await read(colleague)).bytes, front);
 
   const contested = await single();
   const competing = () =>
-    createEvent(token, { ...input, request_id: randomUUID(), photos: { draft_id: contested, front: 1 } });
+    createEvent(token, {
+      ...input,
+      request_id: randomUUID(),
+      photos: { draft_id: contested, front: 1 },
+    });
   const results = await Promise.allSettled([competing(), competing()]);
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
   assert.equal(Number(await count()), Number(before) + 2);
@@ -116,7 +242,12 @@ export async function photoIntegration(
     );
     const deadline = Date.now() + 5000;
     while (
-      !(await db.query("select 1 from pg_stat_activity where $1=any(pg_blocking_pids(pid))", [pid])).rowCount
+      !(
+        await db.query(
+          "select 1 from pg_stat_activity where $1=any(pg_blocking_pids(pid))",
+          [pid],
+        )
+      ).rowCount
     ) {
       assert(Date.now() < deadline, "Save did not wait for discard");
     }
@@ -125,5 +256,7 @@ export async function photoIntegration(
   assert.equal(await pending, "invalid_input");
   await assert.rejects(read(token, race), invalid);
   assert.equal(Number(await count()), Number(before) + 2);
-  console.log("Originals, rollback, replay, expiry, competing claims, discard and access passed");
+  console.log(
+    "Originals, rollback, replay, expiry, competing claims, discard and access passed",
+  );
 }

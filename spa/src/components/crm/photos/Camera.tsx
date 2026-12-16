@@ -1,32 +1,47 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { FiCamera, FiImage, FiRefreshCw } from "react-icons/fi";
 import { imageTypes, maxPhotoBytes } from "../../../utils/lib/crm/photos";
 import { TextAction } from "../ui";
+import { ModalVisibility } from "../ui/feedback";
 import s from "./photos.module.css";
 
-export function Camera({ onPhoto }: { onPhoto: (image: Blob) => string | undefined }) {
+export function Camera({
+  onPhoto,
+}: {
+  onPhoto: (image: Blob) => string | undefined;
+}) {
+  const visible = useContext(ModalVisibility);
   const video = useRef<HTMLVideoElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [facing, setFacing] = useState<"environment" | "user">("environment");
   const [attempt, setAttempt] = useState(0);
-  const [status, setStatus] = useState<"starting" | "ready" | "denied" | "unavailable">("starting");
+  const [status, setStatus] = useState<
+    "starting" | "ready" | "denied" | "unavailable"
+  >("starting");
   const [error, setError] = useState<string>();
   const [taking, setTaking] = useState(false);
 
   useEffect(() => {
+    if (!visible) return;
     let current = true;
     let active: MediaStream | undefined;
     const view = video.current!;
-    const stop = (stream: MediaStream) => stream.getTracks().forEach((track) => track.stop());
+    const stop = (stream: MediaStream) =>
+      stream.getTracks().forEach((track) => track.stop());
     function close() {
       if (active) stop(active);
       view.srcObject = null;
     }
     async function open() {
+      setTaking(false);
       setStatus("starting");
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: facing }, width: { ideal: 2560 }, height: { ideal: 1920 } },
+          video: {
+            facingMode: { ideal: facing },
+            width: { ideal: 2560 },
+            height: { ideal: 1920 },
+          },
           audio: false,
         });
         if (!current) return stop(stream);
@@ -41,7 +56,10 @@ export function Camera({ onPhoto }: { onPhoto: (image: Blob) => string | undefin
         if (!current) return;
         close();
         setStatus(
-          e && typeof e === "object" && "name" in e && e.name === "NotAllowedError"
+          e &&
+            typeof e === "object" &&
+            "name" in e &&
+            e.name === "NotAllowedError"
             ? "denied"
             : "unavailable",
         );
@@ -52,7 +70,7 @@ export function Camera({ onPhoto }: { onPhoto: (image: Blob) => string | undefin
       current = false;
       close();
     };
-  }, [facing, attempt]);
+  }, [visible, facing, attempt]);
 
   function take() {
     const view = video.current;
@@ -62,16 +80,20 @@ export function Camera({ onPhoto }: { onPhoto: (image: Blob) => string | undefin
     canvas.width = view.videoWidth;
     canvas.height = view.videoHeight;
     const context = canvas.getContext("2d");
-    if (!context) return setError("Couldn’t take the photo. Choose a file instead.");
+    if (!context)
+      return setError("Couldn’t take the photo. Choose a file instead.");
     context.drawImage(view, 0, 0);
     setTaking(true);
     function encode(quality: number) {
       canvas.toBlob(
         (blob) => {
           if (!stream || video.current?.srcObject !== stream) return;
-          if (blob && blob.size > maxPhotoBytes && quality > 0.7) return encode(quality - 0.15);
+          if (blob && blob.size > maxPhotoBytes && quality > 0.7)
+            return encode(quality - 0.15);
           setTaking(false);
-          setError(blob ? onPhoto(blob) : "Couldn’t take the photo. Please try again.");
+          setError(
+            blob ? onPhoto(blob) : "Couldn’t take the photo. Please try again.",
+          );
         },
         "image/jpeg",
         quality,
@@ -84,16 +106,30 @@ export function Camera({ onPhoto }: { onPhoto: (image: Blob) => string | undefin
   return (
     <>
       <div className={s.frame}>
-        <video ref={video} muted playsInline aria-label="Camera preview" hidden={unavailable} />
+        <video
+          ref={video}
+          muted
+          playsInline
+          aria-label="Camera preview"
+          hidden={unavailable}
+        />
         {unavailable && (
           <div className={s.fallback} role="status">
             <FiCamera aria-hidden />
-            <strong>{status === "denied" ? "Camera access is off" : "Camera unavailable"}</strong>
+            <strong>
+              {status === "denied"
+                ? "Camera access is off"
+                : "Camera unavailable"}
+            </strong>
             <p>
-              {status === "denied" ? "Allow camera access in your browser or device settings. " : ""}Choose a
-              photo or enter the details by hand.
+              {status === "denied"
+                ? "Allow camera access in your browser or device settings. "
+                : ""}
+              Choose a photo or enter the details by hand.
             </p>
-            <TextAction onClick={() => setAttempt((n) => n + 1)}>Try camera again</TextAction>
+            <TextAction onClick={() => setAttempt((n) => n + 1)}>
+              Try camera again
+            </TextAction>
           </div>
         )}
       </div>
@@ -102,7 +138,11 @@ export function Camera({ onPhoto }: { onPhoto: (image: Blob) => string | undefin
           {error}
         </p>
       )}
-      <p className={s.hint}>{status === "starting" ? "Opening camera…" : "Keep all four corners in view."}</p>
+      <p className={s.hint}>
+        {status === "starting"
+          ? "Opening camera…"
+          : "Keep all four corners in view."}
+      </p>
       <input
         hidden
         ref={input}
@@ -116,11 +156,19 @@ export function Camera({ onPhoto }: { onPhoto: (image: Blob) => string | undefin
         }}
       />
       <div className={s.controls}>
-        <button type="button" disabled={taking} onClick={() => input.current?.click()}>
+        <button
+          type="button"
+          disabled={taking}
+          onClick={() => input.current?.click()}
+        >
           <FiImage aria-hidden />
           Photos
         </button>
-        <button type="button" disabled={taking || status !== "ready"} onClick={take}>
+        <button
+          type="button"
+          disabled={taking || status !== "ready"}
+          onClick={take}
+        >
           <span className={s.shutter} />
           Take photo
         </button>

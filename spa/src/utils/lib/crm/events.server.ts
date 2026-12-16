@@ -1,21 +1,38 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { attachPhotos } from "./photos.server";
 import { QueryExecutor, withTransaction } from "../helper";
-import { parseCompletion, parseEvent, parseNotes, SaveResult } from "./contracts";
+import {
+  parseCompletion,
+  parseEvent,
+  parseNotes,
+  SaveResult,
+} from "./contracts";
 
 type Failure =
   | { kind: "invalid"; path?: string }
-  | { kind: "denied" | "changed_retry" | "stale" | "needs_follow_up" | "retry" | "unexpected" };
+  | {
+      kind:
+        | "denied"
+        | "changed_retry"
+        | "stale"
+        | "needs_follow_up"
+        | "retry"
+        | "unexpected";
+    };
 
 // Routes should only send this classification to the client. Never serialize
 // raw SQL or validation errors (they can include customer input).
 export function classifyCrmError(error: unknown): Failure {
-  if (!error || typeof error !== "object" || !("code" in error)) return { kind: "unexpected" };
+  if (!error || typeof error !== "object" || !("code" in error))
+    return { kind: "unexpected" };
   switch (error.code) {
     case "invalid_input":
       return {
         kind: "invalid",
-        path: "path" in error && typeof error.path === "string" ? error.path : undefined,
+        path:
+          "path" in error && typeof error.path === "string"
+            ? error.path
+            : undefined,
       };
     case "23502":
     case "23503":
@@ -50,30 +67,64 @@ function denied() {
 
 // Get the subject from Auth, never the request body. All queries use the same
 // checked-out connection and COMMIT/ROLLBACK clears the transaction-local claim.
-export async function asStaff<T>(token: string, operation: (db: QueryExecutor) => Promise<T>) {
+export async function asStaff<T>(
+  token: string,
+  operation: (db: QueryExecutor) => Promise<T>,
+) {
+  const transact = await staffTransactions(token);
+  return transact(operation);
+}
+
+// A photo upload verifies draft access, releases the connection during
+// image decoding, then checks active staff again before writing.
+export async function staffTransactions(token: string) {
   if (!token) throw denied();
   const auth = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } },
+    {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    },
   );
   const { data, error } = await auth.auth.getUser(token);
-  if (error && (isAuthRetryableFetchError(error) || error.status === 429 || (error.status ?? 0) >= 500)) {
-    throw Object.assign(new Error("Auth unavailable"), { code: "auth_unavailable" });
+  if (
+    error &&
+    (isAuthRetryableFetchError(error) ||
+      error.status === 429 ||
+      (error.status ?? 0) >= 500)
+  ) {
+    throw Object.assign(new Error("Auth unavailable"), {
+      code: "auth_unavailable",
+    });
   }
   if (error || !data.user || data.user.is_anonymous) throw denied();
   const claims = JSON.stringify({ sub: data.user.id });
-  return withTransaction(async (db) => {
-    await db.query("select set_config('request.jwt.claims',$1,true)", [claims]);
-    await db.query("select crm_private.require_active(public.crm_current_staff_id())");
-    return operation(db);
-  });
+  return <T>(operation: (db: QueryExecutor) => Promise<T>) =>
+    withTransaction(async (db) => {
+      await db.query("select set_config('request.jwt.claims',$1,true)", [
+        claims,
+      ]);
+      await db.query(
+        "select crm_private.require_active(public.crm_current_staff_id())",
+      );
+      return operation(db);
+    });
 }
 
-export async function createEvent(token: string, input: unknown): Promise<SaveResult> {
+export async function createEvent(
+  token: string,
+  input: unknown,
+): Promise<SaveResult> {
   const event = parseEvent(input);
   return asStaff(token, async (db) => {
-    const result = await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(event)]);
+    const result = await db.query(
+      "select crm_private.create_event($1) as saved",
+      [JSON.stringify(event)],
+    );
     const saved: SaveResult = result.rows[0].saved;
     await attachPhotos(db, event.photos, saved);
     return saved;
@@ -88,11 +139,10 @@ export async function editNotes(
 ): Promise<number> {
   const edit = parseNotes(eventId, revision, notes);
   return asStaff(token, async (db) => {
-    const result = await db.query("select crm_private.edit_notes($1,$2,$3) as revision", [
-      edit.eventId,
-      edit.revision,
-      edit.notes,
-    ]);
+    const result = await db.query(
+      "select crm_private.edit_notes($1,$2,$3) as revision",
+      [edit.eventId, edit.revision, edit.notes],
+    );
     return result.rows[0].revision;
   });
 }
@@ -105,13 +155,18 @@ export async function completeFollowUp(
 ): Promise<{ next_id: string | null; revision: number }> {
   const command = parseCompletion(eventId, workId, next);
   return asStaff(token, async (db) => {
-    const result = await db.query("select crm_private.complete_follow_up($1,$2,$3) as next_id", [
-      command.eventId,
-      command.workId,
-      command.next,
-    ]);
+    const result = await db.query(
+      "select crm_private.complete_follow_up($1,$2,$3) as next_id",
+      [command.eventId, command.workId, command.next],
+    );
     // Read before releasing the event lock so this revision belongs to our change.
-    const event = await db.query("select revision from public.crm_events where id=$1", [command.eventId]);
-    return { next_id: result.rows[0].next_id, revision: event.rows[0].revision };
+    const event = await db.query(
+      "select revision from public.crm_events where id=$1",
+      [command.eventId],
+    );
+    return {
+      next_id: result.rows[0].next_id,
+      revision: event.rows[0].revision,
+    };
   });
 }

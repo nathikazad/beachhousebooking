@@ -1,29 +1,18 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Side } from "../../../utils/lib/crm/photos";
 import { BottomSheet, Button, Header, MobileLayout, TextAction } from "../ui";
+import { Photo, label } from "./Photo";
 import { Camera } from "./Camera";
 import type { PhotoDraft } from "./usePhotos";
 import s from "./photos.module.css";
 
-export const label = { front: "Front", back: "Back" };
-
-export function Photo({ image, alt }: { image: Blob; alt: string }) {
-  const ref = useRef<HTMLImageElement>(null);
-  useEffect(() => {
-    const el = ref.current!;
-    const url = URL.createObjectURL(image);
-    el.src = url;
-    return () => {
-      el.removeAttribute("src");
-      URL.revokeObjectURL(url);
-    };
-  }, [image]);
-  // A bearer response or local file must never pass through an image proxy.
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img ref={ref} alt={alt} />;
-}
-
-export function PhotoStatus({ draft, onReview }: { draft: PhotoDraft; onReview?: () => void }) {
+export function PhotoStatus({
+  draft,
+  onReview,
+}: {
+  draft: PhotoDraft;
+  onReview?: () => void;
+}) {
   if (!draft.present.length) return null;
   return (
     <div className={s.row}>
@@ -33,7 +22,11 @@ export function PhotoStatus({ draft, onReview }: { draft: PhotoDraft; onReview?:
             const state = draft.pages[side]?.state;
             return (
               label[side] +
-              (state === "ready" ? " uploaded" : state === "failed" ? " needs retry" : " uploading…")
+              (state === "ready"
+                ? " uploaded"
+                : state === "failed"
+                  ? " needs retry"
+                  : " uploading…")
             );
           })
           .join(" · ")}
@@ -43,10 +36,17 @@ export function PhotoStatus({ draft, onReview }: { draft: PhotoDraft; onReview?:
   );
 }
 
-type Props = { draft: PhotoDraft; onManual: () => void; onExit: () => void };
-export function IntakeCamera({ draft, onManual, onExit }: Props) {
+type Props = {
+  backRef?: React.Ref<() => void>;
+  draft: PhotoDraft;
+  onManual: () => void;
+  onExit: () => void;
+};
+export function IntakeCamera({ backRef, draft, onManual, onExit }: Props) {
   const [side, setSide] = useState<Side>(
-    draft.present.find((p) => draft.pages[p]?.state === "failed") ?? draft.present[0] ?? "front",
+    draft.present.find((p) => draft.pages[p]?.state === "failed") ??
+      draft.present[0] ??
+      "front",
   );
   const [retake, setRetake] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -61,10 +61,14 @@ export function IntakeCamera({ draft, onManual, onExit }: Props) {
   }, [side, review]);
 
   function back() {
-    if (retake) setRetake(false);
+    if (confirm) {
+      if (!draft.discarding) setConfirm(false);
+    } else if (retake) setRetake(false);
     else if (draft.present.length) onManual();
     else onExit();
   }
+
+  useImperativeHandle(backRef, () => back);
 
   const switchPage = (
     <Button
@@ -97,7 +101,9 @@ export function IntakeCamera({ draft, onManual, onExit }: Props) {
       bottom={
         review && (
           <Button onClick={onManual}>
-            {draft.selection && draft.ready.length === 2 ? "Continue to details" : "Enter details instead"}
+            {draft.selection && draft.ready.length === 2
+              ? "Continue to details"
+              : "Enter details instead"}
           </Button>
         )
       }
@@ -105,7 +111,9 @@ export function IntakeCamera({ draft, onManual, onExit }: Props) {
       <div className={s.row}>
         <h2>
           {label[side]}
-          {review ? " · Photo " + (side === "front" ? 1 : 2) + " of 2" : " of form"}
+          {review
+            ? " · Photo " + (side === "front" ? 1 : 2) + " of 2"
+            : " of form"}
         </h2>
         {review ? (
           <TextAction onClick={() => setRetake(true)}>Retake</TextAction>
@@ -128,14 +136,19 @@ export function IntakeCamera({ draft, onManual, onExit }: Props) {
                 Retry upload
               </Button>
               {page.previous && (
-                <TextAction onClick={() => draft.choose(side, page.previous!)}>Use previous photo</TextAction>
+                <TextAction onClick={() => draft.choose(side, page.previous!)}>
+                  Use previous photo
+                </TextAction>
               )}
             </>
           )}
           <PhotoStatus draft={draft} />
           <p className={s.muted}>
-            {draft.present.length === 2 ? "Both photos stay" : "This photo stays"} with the event when you
-            save. Check the handwriting as you enter details.
+            {draft.present.length === 2
+              ? "Both photos stay"
+              : "This photo stays"}{" "}
+            with the event when you save. Check the handwriting as you enter
+            details.
           </p>
         </>
       ) : (
@@ -148,7 +161,11 @@ export function IntakeCamera({ draft, onManual, onExit }: Props) {
               return error;
             }}
           />
-          {retake && <TextAction onClick={() => setRetake(false)}>Cancel retake</TextAction>}
+          {retake && (
+            <TextAction onClick={() => setRetake(false)}>
+              Cancel retake
+            </TextAction>
+          )}
           {draft.pages[other] && switchPage}
         </>
       )}
@@ -159,17 +176,18 @@ export function IntakeCamera({ draft, onManual, onExit }: Props) {
         onDismiss={() => setConfirm(false)}
       >
         <p>Details you entered by hand will stay.</p>
-        {draft.ready.length === 1 && draft.present.some((p) => draft.pages[p]?.state === "failed") && (
-          <Button
-            tone="secondary"
-            disabled={draft.discarding}
-            onClick={async () => {
-              if (await draft.discard(draft.ready[0])) onManual();
-            }}
-          >
-            Keep {draft.ready[0]} only
-          </Button>
-        )}
+        {draft.ready.length === 1 &&
+          draft.present.some((p) => draft.pages[p]?.state === "failed") && (
+            <Button
+              tone="secondary"
+              disabled={draft.discarding}
+              onClick={async () => {
+                if (await draft.discard(draft.ready[0])) onManual();
+              }}
+            >
+              Keep {draft.ready[0]} only
+            </Button>
+          )}
         {draft.discardError && (
           <p className={s.error} role="alert">
             Couldn’t confirm deletion. Check your connection and retry.
@@ -184,7 +202,11 @@ export function IntakeCamera({ draft, onManual, onExit }: Props) {
         >
           Discard photos
         </Button>
-        <Button tone="secondary" disabled={draft.discarding} onClick={() => setConfirm(false)}>
+        <Button
+          tone="secondary"
+          disabled={draft.discarding}
+          onClick={() => setConfirm(false)}
+        >
           Keep photos
         </Button>
       </BottomSheet>

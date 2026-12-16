@@ -44,11 +44,17 @@ function expectInvalid(parse: () => unknown, path: string) {
 }
 
 describe("CRM first save boundary", () => {
-  it.each(["9876543210", "09876543210", "91 98765 43210", "+91 (98765) 43210", "00919876543210"])(
-    "normalizes %s",
-    (value) => expect(normalizePhone(value)).toBe("+919876543210"),
+  it.each([
+    "9876543210",
+    "09876543210",
+    "91 98765 43210",
+    "+91 (98765) 43210",
+    "00919876543210",
+  ])("normalizes %s", (value) =>
+    expect(normalizePhone(value)).toBe("+919876543210"),
   );
-  it("accepts international mobiles", () => expect(normalizePhone("+44 7911 123456")).toBe("+447911123456"));
+  it("accepts international mobiles", () =>
+    expect(normalizePhone("+44 7911 123456")).toBe("+447911123456"));
   it("accepts numbers that metadata cannot distinguish from a landline", () => {
     expect(normalizePhone("+1 202 555 0123")).toBe("+12025550123");
   });
@@ -65,7 +71,10 @@ describe("CRM first save boundary", () => {
       () =>
         parseEvent({
           ...input,
-          contacts: [...input.contacts, { key: "other", is_primary: false, full_name: "Other", phone }],
+          contacts: [
+            ...input.contacts,
+            { key: "other", is_primary: false, full_name: "Other", phone },
+          ],
         }),
       "contacts[1].phone",
     );
@@ -81,7 +90,10 @@ describe("CRM first save boundary", () => {
       ...input,
       contacts: [...input.contacts, other],
     });
-    expect(contacts.map((person) => person.phone)).toEqual([other.phone, other.phone]);
+    expect(contacts.map((person) => person.phone)).toEqual([
+      other.phone,
+      other.phone,
+    ]);
   });
   it("rejects repeated existing people regardless of UUID case", () => {
     const existing_person_id = "aaaa0000-0000-4000-8000-000000000001";
@@ -109,7 +121,10 @@ describe("CRM first save boundary", () => {
       "contacts[1].key",
     );
     const follow_ups = [{ ...input.follow_ups[0], recipient_key: "missing" }];
-    expectInvalid(() => parseEvent({ ...input, follow_ups }), "follow_ups[0].recipient_key");
+    expectInvalid(
+      () => parseEvent({ ...input, follow_ups }),
+      "follow_ups[0].recipient_key",
+    );
   });
   it("trims text and turns blank optional values into null at each level", () => {
     const event = parseEvent({
@@ -142,7 +157,9 @@ describe("CRM first save boundary", () => {
       form_number: "002",
       bride_name: "Mira",
       notes: "First line\nSecond line",
-      contacts: [{ full_name: "Test", responsibilities: null, relationship: "Sister" }],
+      contacts: [
+        { full_name: "Test", responsibilities: null, relationship: "Sister" },
+      ],
       functions: [
         {
           name: "Wedding",
@@ -156,7 +173,9 @@ describe("CRM first save boundary", () => {
     });
   });
   it("normalizes function times to minutes", () => {
-    const functions = [{ name: "Wedding", start_time: "00:00", end_time: "23:59:00" }];
+    const functions = [
+      { name: "Wedding", start_time: "00:00", end_time: "23:59:00" },
+    ];
     expect(parseEvent({ ...input, functions }).functions[0]).toMatchObject({
       start_time: "00:00",
       end_time: "23:59",
@@ -166,7 +185,10 @@ describe("CRM first save boundary", () => {
     "rejects invalid function time %s",
     (start_time) => {
       const functions = [{ name: "Wedding", start_time }];
-      expectInvalid(() => parseEvent({ ...input, functions }), "functions[0].start_time");
+      expectInvalid(
+        () => parseEvent({ ...input, functions }),
+        "functions[0].start_time",
+      );
     },
   );
   it("preserves null, zero and the entered reminder instant", () => {
@@ -178,9 +200,20 @@ describe("CRM first save boundary", () => {
     });
   });
   it("keeps existing contacts separate from new people on a second parse", () => {
-    const existing = { key: "other", is_primary: false, existing_person_id: id, relationship: "  " };
-    const event = parseEvent({ ...input, contacts: [...input.contacts, existing] });
-    expect(event.contacts[1]).toStrictEqual({ ...existing, relationship: null });
+    const existing = {
+      key: "other",
+      is_primary: false,
+      existing_person_id: id,
+      relationship: "  ",
+    };
+    const event = parseEvent({
+      ...input,
+      contacts: [...input.contacts, existing],
+    });
+    expect(event.contacts[1]).toStrictEqual({
+      ...existing,
+      relationship: null,
+    });
     expect(parseEvent(event)).toStrictEqual(event);
   });
   it.each([
@@ -216,12 +249,18 @@ describe("note edits", () => {
       notes: null,
     });
   });
-  it.each([undefined, "", " \t\n", 0, false])("rejects unintended clears %s", (notes) => {
-    expectInvalid(() => parseNotes(id, 1, notes), "notes");
-  });
-  it.each([undefined, null, "1", 0, -1, 1.5, Infinity])("rejects invalid revision %s", (revision) => {
-    expectInvalid(() => parseNotes(id, revision, null), "revision");
-  });
+  it.each([undefined, "", " \t\n", 0, false])(
+    "rejects unintended clears %s",
+    (notes) => {
+      expectInvalid(() => parseNotes(id, 1, notes), "notes");
+    },
+  );
+  it.each([undefined, null, "1", 0, -1, 1.5, Infinity])(
+    "rejects invalid revision %s",
+    (revision) => {
+      expectInvalid(() => parseNotes(id, revision, null), "revision");
+    },
+  );
   it("requires the event UUID", () => {
     expectInvalid(() => parseNotes("bad", 1, null), "eventId");
   });
@@ -252,15 +291,27 @@ describe("follow-up completion", () => {
       ...next,
       note: null,
     });
-    expect(parseCompletion(id, workId, { ...next, note: " Call " }).next?.note).toBe("Call");
+    expect(
+      parseCompletion(id, workId, { ...next, note: " Call " }).next?.note,
+    ).toBe("Call");
   });
   it("validates both identifiers and the nested replacement", () => {
     expectInvalid(() => parseCompletion("", workId), "eventId");
     expectInvalid(() => parseCompletion(id, 123), "workId");
     expectInvalid(() => parseCompletion(id, workId, false), "next");
-    expectInvalid(() => parseCompletion(id, workId, { ...next, extra: true }), "next");
-    expectInvalid(() => parseCompletion(id, workId, { ...next, note: 0 }), "next.note");
-    expectInvalid(() => parseCompletion(id, workId, { ...next, due_at: "2026-12-18T09:30" }), "next.due_at");
+    expectInvalid(
+      () => parseCompletion(id, workId, { ...next, extra: true }),
+      "next",
+    );
+    expectInvalid(
+      () => parseCompletion(id, workId, { ...next, note: 0 }),
+      "next.note",
+    );
+    expectInvalid(
+      () =>
+        parseCompletion(id, workId, { ...next, due_at: "2026-12-18T09:30" }),
+      "next.due_at",
+    );
   });
 });
 
@@ -269,6 +320,10 @@ describe("intake photo selection", () => {
     const photos = { draft_id: id, front: 2, back: 1 };
     expect(parseEvent({ ...input, photos }).photos).toEqual(photos);
     expect(parseEvent(input)).not.toHaveProperty("photos");
+    expectInvalid(
+      () => parseEvent({ ...input, photos: { draft_id: id } }),
+      "photos",
+    );
   });
   it.each([
     {},
@@ -278,6 +333,8 @@ describe("intake photo selection", () => {
     { front: 1, extra: 2 },
     { front: 1, draft_id: "bad" },
   ])("rejects empty or invalid photo selections", (selection) => {
-    expect(() => parseEvent({ ...input, photos: { draft_id: id, ...selection } })).toThrow(CrmInputError);
+    expect(() =>
+      parseEvent({ ...input, photos: { draft_id: id, ...selection } }),
+    ).toThrow(CrmInputError);
   });
 });

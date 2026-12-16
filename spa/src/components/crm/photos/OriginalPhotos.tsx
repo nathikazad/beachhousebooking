@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import type { SavedForm, Side } from "../../../utils/lib/crm/photos";
 import { BottomSheet, Button, ReviewSection, TextAction } from "../ui";
-import { label, Photo } from "./IntakeCamera";
+import { label, Photo } from "./Photo";
 import { requestPhotos, type PhotoSession } from "./requests";
 import s from "./photos.module.css";
 
@@ -21,12 +21,19 @@ function RemotePhoto({
   const [image, setImage] = useState<Blob>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const { client, staff, recheck } = session;
+  const {
+    client,
+    staff: { auth_user_id },
+    recheck,
+  } = session;
   useEffect(() => {
     let active = true;
     setFailed(false);
     setImage(undefined);
-    requestPhotos({ client, staff, recheck }, { draft, side, thumb: thumb ? "1" : "0" })
+    requestPhotos(
+      { client, staff: { auth_user_id }, recheck },
+      { draft, side, thumb: thumb ? "1" : "0" },
+    )
       .then((r) => r.blob())
       .then((blob) => {
         if (active) setImage(blob);
@@ -37,31 +44,50 @@ function RemotePhoto({
     return () => {
       active = false;
     };
-  }, [client, staff, recheck, draft, side, thumb, attempt]);
-  if (image) return <Photo image={image} alt={thumb ? "" : label[side] + " of form"} />;
+  }, [client, auth_user_id, recheck, draft, side, thumb, attempt]);
+  if (image)
+    return <Photo image={image} alt={thumb ? "" : label[side] + " of form"} />;
   if (thumb) return null;
   if (failed)
     return (
       <div className={s.fallback} role="alert">
-        Couldn’t open this photo.<TextAction onClick={() => setAttempt((n) => n + 1)}>Retry</TextAction>
+        Couldn’t open this photo.
+        <TextAction onClick={() => setAttempt((n) => n + 1)}>Retry</TextAction>
       </div>
     );
   return <p role="status">Opening photo…</p>;
 }
 
-function FormPhotos({ form, session, index }: { form: SavedForm; session: PhotoSession; index?: number }) {
+function FormPhotos({
+  form,
+  session,
+  index,
+}: {
+  form: SavedForm;
+  session: PhotoSession;
+  index?: number;
+}) {
   const [side, setSide] = useState<Side>();
   const both = form.sides.length === 2;
   const other = side === "front" ? "back" : "front";
   return (
     <ReviewSection
       title={"Original photos" + (index ? " · Form " + index : "")}
-      action={both && <TextAction onClick={() => setSide("front")}>View both</TextAction>}
+      action={
+        both && (
+          <TextAction onClick={() => setSide("front")}>View both</TextAction>
+        )
+      }
     >
       <div className={s.cards}>
         {form.sides.map((page) => (
           <button type="button" key={page} onClick={() => setSide(page)}>
-            <RemotePhoto session={session} draft={form.draft_id} side={page} thumb />
+            <RemotePhoto
+              session={session}
+              draft={form.draft_id}
+              side={page}
+              thumb
+            />
             <span>
               {label[page]}
               <small>Page {page === "front" ? 1 : 2}</small>
@@ -76,7 +102,12 @@ function FormPhotos({ form, session, index }: { form: SavedForm; session: PhotoS
       >
         {side && (
           <div className={s.frame}>
-            <RemotePhoto key={side} session={session} draft={form.draft_id} side={side} />
+            <RemotePhoto
+              key={side}
+              session={session}
+              draft={form.draft_id}
+              side={side}
+            />
           </div>
         )}
         {both && (
@@ -90,18 +121,31 @@ function FormPhotos({ form, session, index }: { form: SavedForm; session: PhotoS
 }
 
 export function OriginalPhotos({ eventId, session }: Props) {
-  return <EventForms key={session.staff.auth_user_id + eventId} eventId={eventId} session={session} />;
+  return (
+    <EventForms
+      key={session.staff.auth_user_id + eventId}
+      eventId={eventId}
+      session={session}
+    />
+  );
 }
 
 function EventForms({ eventId, session }: Props) {
-  const { client, staff, recheck } = session;
+  const {
+    client,
+    staff: { auth_user_id },
+    recheck,
+  } = session;
   const [forms, setForms] = useState<SavedForm[]>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     setFailed(false);
-    requestPhotos({ client, staff, recheck }, { event: eventId })
+    requestPhotos(
+      { client, staff: { auth_user_id }, recheck },
+      { event: eventId },
+    )
       .then((r) => r.json())
       .then((rows) => {
         if (active) setForms(rows);
@@ -112,11 +156,12 @@ function EventForms({ eventId, session }: Props) {
     return () => {
       active = false;
     };
-  }, [client, staff, recheck, eventId, attempt]);
+  }, [client, auth_user_id, recheck, eventId, attempt]);
   if (failed)
     return (
       <div role="alert">
-        Couldn’t load original photos. <TextAction onClick={() => setAttempt((n) => n + 1)}>Retry</TextAction>
+        Couldn’t load original photos.{" "}
+        <TextAction onClick={() => setAttempt((n) => n + 1)}>Retry</TextAction>
       </div>
     );
   if (!forms) return <p role="status">Checking for original photos…</p>;
