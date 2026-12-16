@@ -63,6 +63,8 @@ it.each([false, true])(
                 revision: 2,
                 contacts: [{ id: "a" }],
                 follow_ups: [{ id: "old", completed_at: "done" }],
+                packages: [],
+                package_total: [{ count: 0 }],
                 contact_total: [{ count: 2 }],
                 work_total: [{ count: 2 }],
               },

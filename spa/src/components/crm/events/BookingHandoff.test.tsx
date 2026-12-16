@@ -3,6 +3,8 @@ import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { functionChoices } from "../../../utils/lib/crm/functionChoices";
+import { quoteBook, type SavedPackage } from "../../../utils/lib/crm/quoteHistory";
+import { plainOption } from "../../../utils/lib/crm/quotes";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { stubDialog } from "../ui/stubDialog";
 import { BookingHandoff } from "./BookingHandoff";
@@ -64,6 +66,8 @@ const event: EventRecord = {
   request_hash: "hash",
   stage: "quote_sent",
   revision: 1,
+  current_quote_version_id: null,
+  packages: [],
   estimate_paise: 850000,
   notes: "Private",
   budget_paise: 950000,
@@ -80,6 +84,58 @@ const props = {
 };
 const summary = () => screen.getByText(/^Customer:/).textContent!;
 const copy = () => fireEvent.click(screen.getByRole("button", { name: "Copy summary" }));
+
+it("keeps proposed packages private and copies only the rep's agreement without writing a booking", async () => {
+  stubDialog();
+  const request = vi.fn();
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("fetch", request);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const packages: SavedPackage[] = ["Garden", "Villa"].map((name, index) => {
+    const id = "option-" + index;
+    return {
+      id,
+      versions: [
+        {
+          ...plainOption(850000 + index, name, id),
+          id: "version-" + index,
+          event_id: event.id,
+          version: 1,
+          actor_staff_id: "staff",
+          actor: event.owner,
+          created_at: created.created_at,
+          gst: "extra_18",
+          extras: [{ name: "Lighting", price_paise: 7500 }],
+          deposit_paise: 50000,
+          deposit_terms: "Return after inspection",
+          revision_note: "Private concession",
+        },
+      ],
+    };
+  });
+  const proposed = {
+    ...event,
+    stage: "new_inquiry",
+    packages,
+    quotes: quoteBook(packages, "version-0"),
+    current_quote_version_id: "version-0",
+    next_promise: "Private follow-up",
+  };
+  const before = structuredClone(proposed);
+  render(<BookingHandoff {...props} event={proposed} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: /Reception/ }));
+  const unknown = summary();
+  expect(unknown).toContain("Agreed quote for selected functions: Unknown");
+  expect(unknown).not.toMatch(/₹|GST|Garden|Villa|Lighting|inspection|Private/);
+  expect(screen.getByRole<HTMLInputElement>("textbox").value).toBe("");
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "7100.05" } });
+  copy();
+  await screen.findByText("Summary copied");
+  expect(writeText).toHaveBeenCalledWith(unknown.replace(/Unknown$/, "₹7,100.05"));
+  expect(screen.getByRole("link").getAttribute("href")).toBe("/protected/booking/create");
+  expect(proposed).toEqual(before);
+  expect(request).not.toHaveBeenCalled();
+});
 
 it("scopes the agreed amount to the selection, independently of sent offers or estimates", async () => {
   stubDialog();

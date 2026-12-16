@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { stubDialog } from "../ui/stubDialog";
 import { getEvent, type EventRecord } from "../../../utils/lib/crm/reads";
+import { plainOption, putOption } from "../../../utils/lib/crm/quotes";
 import { pricingDraft } from "../../../utils/lib/crm/pricing";
 import { PricingFields, PricingSummary } from "./PricingFields";
 import { SavedPricing } from "./SavedPricing";
@@ -27,7 +28,7 @@ const event = {
   notes: "Outside catering",
 };
 
-function open() {
+function open(estimate_paise: number | null = null) {
   stubDialog();
   const user = userEvent.setup();
   const request = vi.fn();
@@ -36,7 +37,7 @@ function open() {
     data: { session: { user: { id: "rep" }, access_token: "fixture" } },
   }));
   const props = {
-    event,
+    event: { ...event, estimate_paise },
     client: { auth: { getSession } } as unknown as SupabaseClient,
     onChanged: vi.fn(),
     onDismiss: vi.fn(),
@@ -299,9 +300,165 @@ it("aborts a pending save on unmount and ignores a late success", async () => {
 it("does not submit a previous rep’s draft under a new login", async () => {
   const { user, request, props, getSession, amount, done } = open();
   await user.type(amount, "12");
-  getSession.mockResolvedValueOnce({ data: { session: { user: { id: "other" }, access_token: "fixture" } } });
+  getSession.mockResolvedValueOnce({
+    data: { session: { user: { id: "other" }, access_token: "fixture" } },
+  });
   await user.click(done);
   expect(props.recheck).toHaveBeenCalled();
   expect(request).not.toHaveBeenCalled();
   expect(amount.value).toBe("12");
+});
+
+it("keeps a completed option local until the budget is saved and discards it on Cancel", async () => {
+  const { user, request, props, sheet, amount, promise } = open();
+  await user.type(promise, " this week");
+  await user.type(amount, "1.05");
+  await user.click(sheet.getByText("₹1.05 · Quote details"));
+  const nested = within(screen.getByRole("dialog", { name: "Quote option" }));
+  await user.type(nested.getByLabelText("What’s included"), "Valet");
+  await user.click(nested.getByText("Done"));
+  expect(promise.value).toBe("Discuss menu this week");
+  expect(sheet.getByText(/Valet/)).toBeTruthy();
+  expect(request).not.toHaveBeenCalled();
+  await user.click(sheet.getByText("Cancel"));
+  expect(props.onDismiss).toHaveBeenCalledOnce();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("does not confirm a lost response by price alone when the terms differ", async () => {
+  const { user, request, props, sheet, amount, done } = open();
+  await user.type(amount, "1.05");
+  await user.click(sheet.getByText("₹1.05 · Quote details"));
+  const nested = within(screen.getByRole("dialog", { name: "Quote option" }));
+  await user.type(nested.getByLabelText("What’s included"), "Valet");
+  await user.click(nested.getByText("Done"));
+  request.mockResolvedValueOnce(stale());
+  vi.mocked(getEvent).mockResolvedValueOnce({
+    ...event,
+    revision: 2,
+    estimate_paise: 105,
+  } as EventRecord);
+  await user.click(done);
+  expect(await sheet.findByRole("alert")).toBeTruthy();
+  const command = JSON.parse(request.mock.calls[0][1].body);
+  expect(command.quotes.options[0].inclusions).toBe("Valet");
+  expect(command).not.toHaveProperty("notes");
+  expect(props.onChanged).not.toHaveBeenCalled();
+});
+
+it.each([true, false])(
+  "requires an explicit choice when a colleague converts a typed amount (apply %s)",
+  async (apply) => {
+    const { user, request, amount, promise, done, sheet } = open(10000);
+    await user.clear(amount);
+    await user.type(amount, "120.05");
+    await user.type(promise, " Friday");
+    const item = {
+      ...plainOption(11000, "Dinner"),
+      gst: "included" as const,
+      revision_note: "Discuss",
+    };
+    vi.mocked(getEvent).mockResolvedValueOnce({
+      ...event,
+      revision: 2,
+      estimate_paise: 11000,
+      quotes: putOption(undefined, item),
+    } as EventRecord);
+    request.mockResolvedValueOnce(stale()).mockResolvedValueOnce(Response.json({ revision: 3 }));
+    await user.click(done);
+    expect(sheet.getByText(/Your estimate was ₹120.05/)).toBeTruthy();
+    expect((sheet.getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
+    await user.click(sheet.getByText(apply ? "Apply ₹120.05 to this package" : "Keep saved offer"));
+    await user.click(sheet.getByRole("checkbox"));
+    await user.click(sheet.getByText("Replace with my edits"));
+    const command = JSON.parse(request.mock.calls[1][1].body);
+    expect(command.next_promise).toBe("Discuss menu Friday");
+    expect(command.estimate_paise).toBe(apply ? 12005 : 11000);
+    expect(command.quotes.options).toEqual([
+      {
+        ...item,
+        amount_paise: command.estimate_paise,
+        revision_note: apply ? null : "Discuss",
+      },
+    ]);
+  },
+);
+
+it("preserves the chosen package and genuine equal-price alternatives through concurrent conversions", async () => {
+  const { user, request, done, sheet } = open(10000);
+  await user.click(sheet.getByText("+ Add option"));
+  const nested = within(screen.getByRole("dialog", { name: "Quote option" }));
+  await user.type(nested.getByLabelText("Option name"), "Lawn");
+  await user.type(nested.getByLabelText("Quoted amount (₹)"), "100");
+  await user.click(nested.getByText("Done"));
+  const original = plainOption(10000, "Original estimate");
+  const venue = plainOption(11100, "Other");
+  const quotes = {
+    ...putOption(putOption(undefined, original), venue),
+    current_option_id: venue.option_id,
+  };
+  vi.mocked(getEvent).mockResolvedValueOnce({
+    ...event,
+    revision: 2,
+    estimate_paise: 11100,
+    quotes,
+  } as EventRecord);
+  request.mockResolvedValueOnce(stale()).mockResolvedValueOnce(Response.json({ revision: 3 }));
+  await user.click(done);
+  const first = JSON.parse(request.mock.calls[0][1].body);
+  expect(first.estimate_option_id).toBe(first.quotes.options[0].option_id);
+  await user.click(sheet.getByRole("checkbox"));
+  await user.click(sheet.getByText("Replace with my edits"));
+  const last = JSON.parse(request.mock.calls[1][1].body);
+  expect(last).not.toHaveProperty("estimate_option_id");
+  expect(last.quotes.current_option_id).toBe(venue.option_id);
+  expect(last.quotes.options).toEqual([original, venue, first.quotes.options[1]]);
+});
+
+it("recognizes the exact terms on a lost response and returns focus to the converted row", async () => {
+  const { user, request, done, sheet, props } = open(105);
+  await user.click(sheet.getByText(/Quote details/));
+  const nested = within(screen.getByRole("dialog", { name: "Quote option" }));
+  await user.type(nested.getByLabelText("What’s included"), "Room");
+  await user.click(nested.getByText("Done"));
+  expect(document.activeElement).toBe(sheet.getByRole("button", { name: /Original estimate · ₹1.05/ }));
+  request.mockResolvedValueOnce(stale());
+  vi.mocked(getEvent).mockImplementationOnce(
+    async () =>
+      ({
+        ...event,
+        revision: 2,
+        estimate_paise: 105,
+        quotes: JSON.parse(request.mock.calls[0][1].body).quotes,
+      }) as EventRecord,
+  );
+  await user.click(done);
+  expect(props.onChanged).toHaveBeenCalledWith(true);
+  expect(request).toHaveBeenCalledOnce();
+});
+
+it("keeps unchanged packages clean and starts a new revision without the previous staff note", async () => {
+  const { view, props, user, request } = open();
+  const item = {
+    ...plainOption(105, "Dinner"),
+    revision_note: "Offer through Tuesday",
+  };
+  const saved = {
+    ...event,
+    estimate_paise: 105,
+    quotes: putOption(undefined, item),
+  };
+  view.rerender(<SavedPricing key="priced" {...props} event={saved} />);
+  const row = screen.getByRole("button", { name: /Dinner · ₹1.05/ });
+  await user.click(row);
+  const editor = () => within(screen.getByRole("dialog", { name: "Quote option" }));
+  expect((editor().getByLabelText(/Revision note/) as HTMLInputElement).value).toBe("");
+  await user.click(editor().getByText("Done"));
+  expect(props.onDirty).toHaveBeenLastCalledWith(false);
+  await user.click(row);
+  await user.type(editor().getByLabelText("What’s included"), "Room");
+  await user.click(editor().getByText("Done"));
+  request.mockResolvedValueOnce(Response.json({ revision: 2 }));
+  await user.click(screen.getByText("Done"));
+  expect(JSON.parse(request.mock.calls[0][1].body).quotes.options[0].revision_note).toBeNull();
 });

@@ -36,6 +36,7 @@ export interface CrmRows {
     request_hash: string;
     estimate_paise: number | null;
     next_promise: string | null;
+    current_quote_version_id: string | null;
   };
   crm_follow_ups: {
     id: string;
@@ -78,6 +79,27 @@ export interface CrmRows {
     full_name: string;
     phone_e164: string;
     created_by: string;
+    created_at: string;
+  };
+  crm_quote_options: {
+    id: string;
+    event_id: string;
+    position: number;
+  };
+  crm_quote_versions: {
+    id: string;
+    event_id: string;
+    option_id: string;
+    version: number;
+    name: string;
+    amount_paise: number;
+    gst: string | null;
+    inclusions: string | null;
+    extras: unknown;
+    deposit_paise: number | null;
+    deposit_terms: string | null;
+    revision_note: string | null;
+    actor_staff_id: string;
     created_at: string;
   };
   crm_staff: {
