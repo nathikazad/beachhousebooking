@@ -15,7 +15,7 @@ import { SavedFunctions, dismissFunctionDialog } from "../../components/crm/func
 import { OwnerEditor } from "../../components/crm/events/OwnerEditor";
 import { LatestUpdates } from "../../components/crm/progress/LatestUpdates";
 import { dismissAssignment } from "../../components/crm/follow-ups/Assignment";
-import { NextSteps } from "../../components/crm/follow-ups";
+import { NextSteps, type EditingState } from "../../components/crm/follow-ups";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
 import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
 import { saveSection } from "../../components/crm/events/save";
@@ -177,6 +177,9 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [assignment, setAssignment] = useState<EditingState>("closed");
+  const [posts, setPosts] = useState(0);
+  const onPosted = useCallback(() => setPosts((count) => count + 1), []);
   const [progress, setProgress] = useState<ProgressLeaveState>("clean");
   // Refresh on verified return. Keep an open editor on its original revision.
   useEffect(() => {
@@ -222,7 +225,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   useEffect(() => {
     function warn(event: BeforeUnloadEvent) {
       if (!(dirty || pending || contactDraft || section || progress !== "clean" || unresolvedVisit ||
-        document.querySelector("[data-unsaved-assignment]"))) return;
+        assignment === "dirty" || assignment === "pending")) return;
       if (
         section === "pricing" &&
         !findOpenQuoteDialog() &&
@@ -243,7 +246,16 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         history.forward();
         return false;
       }
-      if (dismissAssignment() || dismissSentQuote() || dismissContactScreen()) {
+      // The private document is detached during a staff check. The form
+      // still owns its draft and any in-flight save while it is hidden.
+      if (assignment !== "closed" || section === "owner") {
+        const question = section === "owner" ? "Discard this owner change?" : "Discard unsaved follow-up changes?";
+        if (visible && assignment !== "pending" && (assignment !== "dirty" || window.confirm(question)))
+          dismissAssignment();
+        history.forward();
+        return false;
+      }
+      if (dismissSentQuote() || dismissContactScreen()) {
         history.forward();
         return false;
       }
@@ -264,7 +276,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       router.beforePopState(() => true);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection, handoff, unresolvedVisit]);
+  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection, handoff, unresolvedVisit, assignment, visible]);
   async function save() {
     if (pending || draft === null) return;
     // A function refresh can advance the record while a notes draft is open.
@@ -353,8 +365,13 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       ownerDisabled={draft !== null || refresh !== "ready"}
       review={(active) => (
         <>
-          <NextSteps event={record} disabled={draft !== null || refresh !== "ready"} onChanged={refreshAfterEdit} />
-          {active && <LatestUpdates event={record} />}
+          <NextSteps
+            event={record}
+            disabled={draft !== null || refresh !== "ready"}
+            onChanged={refreshAfterEdit}
+            onEditingChange={setAssignment}
+          />
+          {active && <LatestUpdates event={record} posts={posts} readLatest={readLatest} />}
         </>
       )}
       onReturnToDetails={visits.reload}
@@ -365,6 +382,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           staff={staff}
           client={client}
           recheck={recheck}
+          onPosted={onPosted}
           onLeaveStateChange={setProgress}
         />
       )}
@@ -446,7 +464,6 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
             )}
           </>
         }
-        nextSteps={null}
       />
       {handoff && (
         <BookingHandoff
@@ -483,7 +500,12 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         />
       )}
       {section === "owner" && (
-        <OwnerEditor event={record} onDismiss={() => setSection(undefined)} onChanged={refreshAfterEdit} />
+        <OwnerEditor
+          event={record}
+          onEditingChange={setAssignment}
+          onDismiss={() => setSection(undefined)}
+          onChanged={refreshAfterEdit}
+        />
       )}
       {section && section !== "pricing" && section !== "owner" && (
         <SectionEditor

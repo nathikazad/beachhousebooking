@@ -1131,3 +1131,118 @@ it("reviews current ownership and keeps the chosen rep through conflict and lost
   expect(post.mock.calls[2][1].body).toBe(post.mock.calls[1][1].body);
   expect(screen.getByText(/Sample · Demo One/)).toBeTruthy();
 });
+
+it("guards assignment drafts on Back and reload while staff verification hides the dialog", async () => {
+  stubDialog();
+  vi.spyOn(history, "forward").mockImplementation(() => {});
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(listActiveStaff).mockResolvedValue([
+    { id: "second", display_name: "Demo One", active: true, auth_user_id: "other" },
+  ]);
+  const page = (visible: boolean) => <ModalVisibility.Provider value={visible}><EventPage /></ModalVisibility.Provider>;
+  const view = render(page(true));
+  const back = () => router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" });
+  fireEvent.click(await screen.findByRole("button", { name: /Sample · Demo One/ }));
+  fireEvent.change(await screen.findByLabelText("Note · Optional"), { target: { value: "Call later" } });
+  view.rerender(page(false));
+  expect(unloadBlocked()).toBe(true);
+  expect(back()).toBe(false);
+  expect(confirm).not.toHaveBeenCalled();
+  view.rerender(page(true));
+  act(() => { expect(back()).toBe(false); });
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(screen.getByDisplayValue("Call later")).toBeTruthy();
+  confirm.mockReturnValueOnce(true);
+  act(() => { expect(back()).toBe(false); });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(unloadBlocked()).toBe(false);
+  expect(back()).toBe(true);
+});
+
+it("keeps the owner filter and focuses its next result after a transfer, even when the last row leaves", async () => {
+  stubDialog();
+  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const next = { ...event, id: "z" };
+  const rep = { ...session.staff, id: "second", active: true, display_name: "Demo One" };
+  const moved = { ...event, owner_staff_id: rep.id, owner: rep, revision: 2 };
+  vi.mocked(listActiveStaff).mockResolvedValue([rep, { ...rep, id: "first", display_name: "Tejas" }]);
+  vi.mocked(listTimeline).mockResolvedValueOnce([event, next]).mockResolvedValueOnce([moved, next])
+    .mockResolvedValue([moved]);
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValue(moved);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ revision: 2 })));
+  const list = <Workspace tab="events" />;
+  const view = render(list, { wrapper: EventsView });
+  await screen.findAllByRole("link");
+  const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+  click("Filters");
+  click("Tejas");
+  click("Show 2 events");
+  const link = screen.getAllByRole("link").find((row) => row.dataset.event === record.id)!;
+  link.addEventListener("click", (e) => e.preventDefault());
+  fireEvent.click(link);
+  router.query.from = "events";
+  view.rerender(<EventPage />);
+  fireEvent.click(await screen.findByRole("button", { name: /Change event owner/ }));
+  fireEvent.change(await screen.findByLabelText("Event owner"), { target: { value: rep.id } });
+  click("Save owner");
+  await screen.findByRole("button", { name: /currently Demo One/ });
+  click("Back");
+  expect(router.back).toHaveBeenCalledOnce();
+  view.rerender(list);
+  const remaining = await screen.findByRole("link");
+  expect(remaining).toBe(document.activeElement);
+  expect(remaining.dataset.event).toBe(next.id);
+  screen.getByText("1 matching event");
+  session.listVersion++;
+  view.rerender(<Workspace tab="events" />);
+  await screen.findByText("No matching events");
+  within(screen.getByRole("group", { name: "Active filters" })).getByRole("img", { name: "Tejas" });
+  click("Filters, 1 selected");
+  expect(screen.getByRole("button", { name: "Tejas" })).toBeTruthy();
+});
+
+it("protects an owner change through Back, verification and a pending save", async () => {
+  stubDialog();
+  vi.spyOn(history, "forward").mockImplementation(() => {});
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  const save = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", vi.fn().mockReturnValue(save.promise));
+  const rep = { ...session.staff, id: "second", active: true, display_name: "Demo One" };
+  vi.mocked(listActiveStaff).mockResolvedValue([rep, { ...rep, id: "first", display_name: "Tejas" }]);
+  vi.mocked(getEvent).mockResolvedValueOnce(record)
+    .mockResolvedValue({ ...record, owner_staff_id: rep.id, owner: rep, revision: 2 });
+  const page = (visible: boolean) => <ModalVisibility.Provider value={visible}><EventPage /></ModalVisibility.Provider>;
+  const view = render(page(true));
+  const back = () => router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" });
+  fireEvent.click(await screen.findByRole("button", { name: /Change event owner/ }));
+  fireEvent.change(await screen.findByLabelText("Event owner"), { target: { value: rep.id } });
+  act(() => { expect(back()).toBe(false); });
+  expect(confirm).toHaveBeenCalledWith("Discard this owner change?");
+  fireEvent.click(screen.getByText("Save owner"));
+  view.rerender(page(false));
+  expect(back()).toBe(false);
+  expect(unloadBlocked()).toBe(true);
+  view.rerender(page(true));
+  expect(back()).toBe(false);
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  await act(async () => save.resolve(Response.json({ revision: 2 })));
+  await screen.findByRole("button", { name: /currently Demo One/ });
+  expect(back()).toBe(true);
+  expect(unloadBlocked()).toBe(false);
+});
+
+it("prevents owner edits during a notes draft and removes the control after closure", async () => {
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValue({ ...record, revision: 2, stage: "lost" });
+  const view = render(<EventPage />);
+  fireEvent.click(await screen.findByText("Edit notes"));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: /Change event owner/ }).disabled).toBe(true);
+  fireEvent.click(screen.getByText("Cancel"));
+  session.listVersion++;
+  view.rerender(<EventPage />);
+  await screen.findByText("Lost");
+  expect(screen.queryByRole("button", { name: /Change event owner/ })).toBeNull();
+});

@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import { getEvent, listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
+import { eventStaff } from "../intake/Review";
 import { contactLabels } from "../../../utils/lib/crm/labels";
 import { isOpenStage } from "../../../utils/lib/crm/contracts";
-import { dayEnd, india } from "../../../utils/lib/crm/today";
-import { eventStaff } from "../intake/Review";
+import { belongsOnToday, india } from "../../../utils/lib/crm/today";
 import { TextAction } from "../ui";
 import { actionName, type Session, type Staff } from "./model";
 import s from "./work.module.css";
@@ -26,18 +26,24 @@ export function CurrentAssignment({
   eventId,
   workId,
   fromToday,
+  focus = true,
+  unverified = false,
   onReview,
 }: {
   session: Session;
   eventId: string;
   workId?: string;
   fromToday?: boolean;
+  focus?: boolean;
+  unverified?: boolean;
   onReview?: (current: Assignment) => void;
 }) {
   const { client, recheck, listVersion } = session;
   const [attempt, retry] = useState(0);
+  const [verified, setVerified] = useState(!unverified);
   const [latest, setLatest] = useState<Assignment | "failed">();
   useEffect(() => {
+    if (!verified) return;
     const controller = new AbortController();
     const { signal } = controller;
     setLatest(undefined);
@@ -55,14 +61,18 @@ export function CurrentAssignment({
         setLatest("failed");
       });
     return () => controller.abort();
-  }, [attempt, client, eventId, listVersion, recheck]);
+  }, [attempt, client, eventId, listVersion, recheck, verified]);
   const feedback = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (latest) {
+    if (latest && focus) {
       feedback.current?.focus({ preventScroll: true });
       feedback.current?.scrollIntoView?.({ block: "center" });
     }
-  }, [latest]);
+  }, [latest, focus]);
+  if (!verified)
+    return (
+      <TextAction onClick={async () => setVerified(await recheck())}>Check staff access again</TextAction>
+    );
   if (!latest) return <p role="status">Checking current assignment…</p>;
   if (latest === "failed")
     return (
@@ -72,12 +82,11 @@ export function CurrentAssignment({
       </div>
     );
   const { event } = latest;
-  const label = eventStaff(event);
+  const label = eventStaff(event, latest.team);
   const work = event.follow_ups.find((row) => row.id === workId);
   const open = isOpenStage(event.stage);
   const active = work && !work.completed_at && open;
-  const stillMine =
-    work && work.assignee_staff_id === session.staff.id && Date.parse(work.due_at) < dayEnd(new Date());
+  const stillMine = belongsOnToday(work, session.staff.id, new Date());
   return (
     <div className={s.callout} role="status" ref={feedback} tabIndex={-1}>
       <p>Current event owner · {label(event.owner_staff_id)}</p>

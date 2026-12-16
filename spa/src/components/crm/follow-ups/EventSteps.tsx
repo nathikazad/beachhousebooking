@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useLayoutEffect, useState } from "react";
 import { ReviewSection, TextAction } from "../ui";
 import { type EventRecord } from "../../../utils/lib/crm/reads";
 import { isOpenStage } from "../../../utils/lib/crm/contracts";
@@ -6,15 +6,23 @@ import { india } from "../../../utils/lib/crm/today";
 import { eventStaff } from "../intake/Review";
 import { actionName, type Session } from "./model";
 import { recipientLabels } from "./Assignment";
-import { Editor } from "./Editor";
+import { Editor, type EditingState } from "./Editor";
 import s from "./work.module.css";
 
-export type StepsProps = { event: EventRecord; disabled?: boolean; onChanged: (saved: boolean) => void };
+export type StepsProps = {
+  event: EventRecord;
+  disabled?: boolean;
+  onChanged: (saved: boolean) => void;
+  onEditingChange?: (state: EditingState) => void;
+};
 export function EventSteps(props: StepsProps & { session: Session }) {
   return <Steps key={props.session.staff.id + props.event.id} {...props} />;
 }
-function Steps({ event, session, onChanged, disabled }: StepsProps & { session: Session }) {
+function Steps({ event, session, onChanged, onEditingChange, disabled }: StepsProps & { session: Session }) {
   const [editing, setEditing] = useState<{ workId?: string; revision: number }>();
+  useLayoutEffect(() => {
+    if (!editing) onEditingChange?.("closed");
+  }, [editing, onEditingChange]);
   function refreshSteps(saved: boolean) {
     setEditing(undefined);
     onChanged(saved);
@@ -66,7 +74,9 @@ function Steps({ event, session, onChanged, disabled }: StepsProps & { session: 
         <Editor
           {...editing}
           session={session}
+          onEditingChange={onEditingChange}
           eventId={event.id}
+          latestRevision={event.revision}
           onDismiss={() => setEditing(undefined)}
           onSaved={() => refreshSteps(true)}
           onStale={() => refreshSteps(false)}

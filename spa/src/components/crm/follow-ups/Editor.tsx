@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CurrentAssignment, recipientLabels, type Assignment } from "./Assignment";
-import { repLabels } from "../../../utils/lib/crm/labels";
+import { eventStaff } from "../intake/Review";
 import Link from "next/link";
 import {
   BottomSheet,
@@ -13,7 +13,7 @@ import {
   TextAction,
 } from "../ui";
 import { getEvent, listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
-import { dayEnd, india } from "../../../utils/lib/crm/today";
+import { belongsOnToday, india } from "../../../utils/lib/crm/today";
 import { isOpenStage, type FollowUpChange } from "../../../utils/lib/crm/contracts";
 import {
   actions,
@@ -21,21 +21,26 @@ import {
   context,
   initialDraft,
   reminder,
-  save,
   type Session,
   type Staff,
   type Work,
 } from "./model";
+import { saveFollowUp } from "../saveAssignment";
 import s from "./work.module.css";
+
+export type EditingState = "closed" | "open" | "dirty" | "pending";
+export type SavedFollowUp = { command: FollowUpChange; revision: number };
 
 type Props = {
   session: Session;
   eventId: string;
   revision: number;
+  latestRevision: number | undefined;
   workId?: string;
   fromToday?: boolean;
   onDismiss: () => void;
-  onSaved: (command: FollowUpChange) => void;
+  onSaved: (receipt: SavedFollowUp) => void;
+  onEditingChange?: (state: EditingState) => void;
   onStale: () => void;
 };
 
@@ -48,6 +53,7 @@ export function Editor(props: Props) {
     revision,
     workId,
     onDismiss,
+    onEditingChange,
     onStale,
     fromToday,
   } = props;
@@ -60,6 +66,11 @@ export function Editor(props: Props) {
   const [replacing, setReplacing] = useState(false);
   const checked = useRef(false);
   const [pending, setPending] = useState(false);
+  const loading = !data || typeof data === "string";
+  useLayoutEffect(() => {
+    if (loading) onEditingChange?.("open");
+  }, [loading, onEditingChange]);
+
   useEffect(() => {
     let current = true;
     setData(undefined);
@@ -69,13 +80,11 @@ export function Editor(props: Props) {
         if (!current) return;
         if (!event || !team.length) onDenied.current();
         const work = event?.follow_ups.find((f) => f.id === workId && !f.completed_at);
-        const onToday =
-          work && work.assignee_staff_id === staff.id && Date.parse(work.due_at) < dayEnd(new Date());
         if (
           !event ||
           !isOpenStage(event.stage) ||
           (workId && !work) ||
-          (fromToday && !onToday) ||
+          (fromToday && !belongsOnToday(work, staff.id, new Date())) ||
           (!attempt && event.revision !== revision)
         ) {
           setData("stale");
@@ -139,7 +148,10 @@ export function Editor(props: Props) {
   );
 }
 
-type FormProps = Pick<Props, "session" | "fromToday" | "onDismiss" | "onSaved"> &
+type FormProps = Pick<
+  Props,
+  "session" | "fromToday" | "latestRevision" | "onDismiss" | "onSaved" | "onEditingChange"
+> &
   Loaded & {
     reload: () => void;
     onProblem: () => void;
@@ -153,11 +165,13 @@ type FormProps = Pick<Props, "session" | "fromToday" | "onDismiss" | "onSaved"> 
 function Form({
   session,
   fromToday,
+  latestRevision,
   event,
   team,
   work,
   onDismiss,
   onSaved,
+  onEditingChange,
   reload,
   onProblem,
   onReview,
@@ -170,18 +184,34 @@ function Form({
   const [draft, setDraft] = useState(initial);
   const busy = useRef(false);
   const [retry, setRetry] = useState<FollowUpChange>();
-  const [problem, setProblem] = useState<"invalid" | "stale" | "denied">();
+  const [problem, setProblem] = useState<"invalid" | "stale" | "denied" | "unverified">();
   const today = india(new Date());
   const dates = [today.format("YYYY-MM-DD"), today.clone().add(1, "day").format("YYYY-MM-DD")];
   const [pick, setPick] = useState(!dates.includes(initial.date));
   const frozen = pending || !!retry || (!!problem && problem !== "invalid");
   const contactLabel = recipientLabels(event);
-  const repLabel = repLabels(team);
+  const repLabel = eventStaff(event, team);
   const recipient = event.contacts.find((c) => c.id === draft.recipient_contact_id);
+  // Keep edits on their opening revision, but never offer the phone number from a superseded record.
+  const safeToCall =
+    !pending && !problem && !retry && latestRevision !== undefined && latestRevision <= event.revision;
   const last = event.follow_ups.filter((f) => !f.completed_at).length === 1;
   const changed = JSON.stringify(draft) !== JSON.stringify(initial);
   const dirty = changed || replacing;
   const canFinish = work && !dirty;
+  const state = pending ? "pending" : dirty || retry ? "dirty" : "open";
+  useLayoutEffect(() => {
+    onEditingChange?.(state);
+  }, [onEditingChange, state]);
+  useEffect(() => {
+    if (!fromToday || state === "open") return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [fromToday, state]);
   const form = useRef<HTMLFormElement>(null);
   const dateField = useRef<HTMLInputElement>(null);
 
@@ -190,11 +220,12 @@ function Form({
 
   function review(current: Assignment) {
     const latest = current.event.follow_ups.find((row) => row.id === work?.id);
-    if (!latest || latest.completed_at) return;
+    if (work && (!latest || latest.completed_at)) return;
     const baseline = initialDraft(current.event, session.staff.id, latest, new Date());
     // Carry only fields the editor actually changed. Date and time form a single instant.
     const ownTime = initial.date !== draft.date || initial.time !== draft.time;
-    const merged = {
+    // An add or replacement is a new reminder, independent of the old step's fields.
+    const merged = !work || replacing ? draft : {
       ...baseline,
       ...(ownTime && { date: draft.date, time: draft.time }),
       ...(initial.action !== draft.action && { action: draft.action }),
@@ -226,9 +257,9 @@ function Form({
     busy.current = true;
     setPending(true);
     setProblem(undefined);
-    const result = await save(session, command);
-    if (result === "saved") {
-      onSaved(command);
+    const result = await saveFollowUp(session, command);
+    if (typeof result === "object") {
+      onSaved({ command, revision: result.revision });
       return;
     }
     busy.current = false;
@@ -236,10 +267,7 @@ function Form({
     setRetry(result === "retry" ? command : undefined);
     if (result !== "needs_follow_up") onProblem();
     if (result === "needs_follow_up") planNext();
-    else if (result !== "retry") {
-      setProblem(result);
-      if (result === "denied") session.recheck();
-    }
+    else if (result !== "retry") setProblem(result);
   }
   const base = () => ({ event_id: event.id, revision: event.revision, request_id: crypto.randomUUID() });
   function finish() {
@@ -257,7 +285,6 @@ function Form({
   }
   return (
     <form
-      data-unsaved-assignment={dirty || pending || !!retry ? "" : undefined}
       ref={form}
       className={s.form}
       onSubmit={(e) => {
@@ -278,7 +305,7 @@ function Form({
             href={"/crm/event?id=" + event.id + "&from=today"}
             onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-              if (pending || (dirty && !window.confirm("Discard your edits and open the event?"))) {
+              if (pending || (state === "dirty" && !window.confirm("Discard your edits and open the event?"))) {
                 e.preventDefault();
                 return;
               }
@@ -315,7 +342,7 @@ function Form({
             </option>
           ))}
         </SelectField>
-        {recipient && (
+        {recipient && safeToCall && (
           <a className={s.link} href={"tel:" + recipient.person.phone_e164}>
             Call {recipient.person.full_name} · {recipient.person.phone_e164}
           </a>
@@ -403,13 +430,15 @@ function Form({
           onChange={(e) => setDraft({ ...draft, note: e.target.value })}
         />
       </fieldset>
-      {!pending && (retry || problem === "stale" || problem === "invalid") && (
+      {!pending && (retry || problem) && (
         <CurrentAssignment
           session={session}
           eventId={event.id}
           workId={work?.id}
           fromToday={fromToday}
-          onReview={!retry && work && !replacing && changed ? review : undefined}
+          focus={problem !== "invalid"}
+          unverified={problem === "unverified"}
+          onReview={retry ? undefined : review}
         />
       )}
       <div className={s.footer}>
@@ -419,7 +448,9 @@ function Form({
         {problem === "invalid" && (
           <p role="alert">Check the contact, active rep and reminder date and time.</p>
         )}
-        {problem === "denied" && <p role="alert">Check your staff access.</p>}
+        {(problem === "denied" || problem === "unverified") && (
+          <p role="alert">The save was denied. Review the current assignment before trying again.</p>
+        )}
         {problem === "stale" ? (
           <>
             <p role="alert">The event changed. Your edits haven’t been applied.</p>

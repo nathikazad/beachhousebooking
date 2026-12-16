@@ -85,7 +85,7 @@ type Props = {
 
 export function EventsTimeline({ events, failed, retry, today, staffId, scroll, empty, matchedNames }: Props) {
   const remember = useCallback(
-    (link: HTMLAnchorElement, entry?: string) => {
+    (link: HTMLAnchorElement, entry?: string, destination?: string) => {
       const screen = scroll.current;
       const month = link.closest<HTMLElement>("[data-month]")?.dataset.month;
       if (!screen || !month || !link.dataset.event) return;
@@ -94,7 +94,8 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
       rememberPosition(
         {
           staffId,
-          id: link.dataset.event,
+          id: destination ?? link.dataset.event,
+          anchor: link.dataset.event,
           month,
           next: links[index + 1]?.dataset.event,
           previous: links[index - 1]?.dataset.event,
@@ -112,13 +113,20 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
   useLayoutEffect(() => {
     const entry = history.state?.key;
     function onPop() {
-      const links = scroll.current?.querySelectorAll<HTMLAnchorElement>("a[data-event]");
-      const link = Array.from(links ?? []).find((item) => item.href === location.href);
-      if (link) remember(link, entry);
+      const screen = scroll.current;
+      const query = new URLSearchParams(location.search);
+      const id = query.get("id");
+      if (!screen || location.pathname !== "/crm/event" || query.get("from") !== "events" || !id) return;
+      const links = Array.from(screen.querySelectorAll<HTMLAnchorElement>("a[data-event]"));
+      const top = screen.getBoundingClientRect().top;
+      const link = links.find((item) => item.dataset.event === id)
+        ?? links.find((item) => item.getBoundingClientRect().bottom > top);
+      if (link) remember(link, entry, id);
+      else rememberPosition({ staffId, id, month: "", top: screen.scrollTop, offset: 0 }, entry);
     }
     window.addEventListener("popstate", onPop, true);
     return () => window.removeEventListener("popstate", onPop, true);
-  }, [remember, scroll, events]);
+  }, [remember, scroll, events, staffId]);
 
   // Store only an anchor and offset on this history entry. A different visit
   // to Events starts at the top. The list itself is always read afresh.
@@ -131,7 +139,7 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
     // Keep the following event in its place, even across a month boundary.
     const links = Array.from(screen.querySelectorAll<HTMLElement>("a[data-event]"));
     const find = (id?: string) => links.find((el) => el.dataset.event === id);
-    const row = find(saved.id) || find(saved.next) || find(saved.previous);
+    const row = find(saved.anchor ?? saved.id) || find(saved.next) || find(saved.previous);
     screen.scrollTop = row
       ? screen.scrollTop + row.getBoundingClientRect().top - screen.getBoundingClientRect().top - saved.offset
       : saved.top;
