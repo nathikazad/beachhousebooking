@@ -4,17 +4,15 @@ import { normalizePhone } from "./contracts";
 
 type Staff = CrmRows["crm_staff"];
 export async function getCurrentStaff(client: SupabaseClient): Promise<Staff | null> {
-  const { data: id, error } = await client.rpc("crm_current_staff_id");
+  const { data, error } = await client.rpc("crm_current_staff").maybeSingle<Staff>();
   if (error) throw error;
-  if (!id) return null;
-  const result = await client
-    .from("crm_staff")
-    .select("*")
-    .eq("id", id)
-    .eq("active", true)
-    .maybeSingle<Staff>();
-  if (result.error) throw result.error;
-  return result.data;
+  return data;
+}
+
+export async function findSubmission(client: SupabaseClient, requestId: string): Promise<string | null> {
+  const { data, error } = await client.rpc("crm_find_submission", { submission: requestId });
+  if (error) throw error;
+  return data;
 }
 
 export async function listActiveStaff(client: SupabaseClient): Promise<Staff[]> {
@@ -49,9 +47,12 @@ export async function getEvent(client: SupabaseClient, id: string) {
   `,
     )
     .eq("id", id)
+    .order("is_primary", { referencedTable: "contacts", ascending: false })
+    .order("id", { referencedTable: "contacts" })
     .order("position", { referencedTable: "functions" })
     .order("due_at", { referencedTable: "follow_ups" })
     .order("occurred_at", { referencedTable: "history" })
+    .order("id", { referencedTable: "history" })
     .maybeSingle<EventRecord>();
   if (error) throw error;
   return data;

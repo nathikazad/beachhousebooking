@@ -1,42 +1,87 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js/core";
 import metadata from "libphonenumber-js/metadata.max.json";
 import moment from "moment-timezone";
-import { array, boolean, InferType, lazy, mixed, number, object, string } from "yup";
+import {
+  AnySchema,
+  array,
+  boolean,
+  InferType,
+  lazy,
+  mixed,
+  number,
+  object,
+  string,
+  ValidationError,
+} from "yup";
+
+export const CHANNELS = ["call", "whatsapp", "walk_in", "other"] as const;
+export const ACTIONS = ["call", "send_quote", "visit", "other"] as const;
+export const STAGES = ["new_inquiry", "quote_sent", "lost", "converted"] as const;
+
+export class CrmInputError extends Error {
+  readonly code = "invalid_input";
+
+  constructor(readonly path: string) {
+    super("invalid_input");
+    this.name = "CrmInputError";
+  }
+}
+
+function validate<S extends AnySchema>(schema: S, input: unknown): InferType<S> {
+  try {
+    // Validate first so Yup cannot coerce wrong types or strip unknown keys before checking them.
+    const valid = schema.validateSync(input, { strict: true });
+    return schema.cast(valid);
+  } catch (error) {
+    if (error instanceof ValidationError) throw new CrmInputError(error.path || "input");
+    throw error;
+  }
+}
 
 export function normalizePhone(raw: string): string {
+  return mobileNumber(raw, "phone");
+}
+
+function mobileNumber(raw: string, path: string): string {
+  if (typeof raw !== "string") throw new CrmInputError(path);
   const digits = raw.replace(/[\s().-]/g, "").replace(/^00/, "+");
   const international = /^91[6-9]\d{9}$/.test(digits) ? "+" + digits : digits;
   const phone = /^\+?\d+$/.test(international)
     ? parsePhoneNumberFromString(international, { defaultCountry: "IN", extract: false }, metadata)
     : undefined;
+  const type = phone?.getType();
   if (
     !phone?.isValid() ||
+    (type !== "MOBILE" && type !== "FIXED_LINE_OR_MOBILE") ||
     phone.number.length < 9 ||
     (phone.country === "IN" && !/^\+91[6-9]\d{9}$/.test(phone.number))
   ) {
-    throw new Error("invalid_phone");
+    throw new CrmInputError(path);
   }
   return phone.number;
 }
 
 const id = string().uuid().required();
-const label = string().trim().required();
-const optional = string().trim().min(1).nullable();
-const date = string().test(
-  "date",
-  "Invalid date",
-  (value) => value == null || moment.utc(value, "YYYY-MM-DD", true).isValid(),
-);
-const time = string()
-  .matches(/^([01]\d|2[0-3]):[0-5]\d$/)
-  .nullable();
+const key = string().trim().required();
+const text = string().transform((value) => value?.trim() || null);
+const label = text.matches(/\S/).required();
+const optional = text.nullable();
+const isDate = (value: string) => moment.utc(value, "YYYY-MM-DD", true).isValid();
+const date = optional.test("date", "Invalid date", (value) => !value?.trim() || isDate(value));
+const time = optional
+  .matches(/^(?:([01]\d|2[0-3]):[0-5]\d(:00)?|\s*)$/)
+  .transform((value) => value?.slice(0, 5) ?? null);
 const role = {
-  key: label,
+  key,
   is_primary: boolean().required(),
   relationship: optional,
   responsibilities: optional,
 };
-const newPerson = object({ ...role, full_name: label, phone: string().required() })
+const newPerson = object({
+  ...role,
+  full_name: label,
+  phone: string().required(),
+})
   .noUnknown()
   .required();
 const existing = object({ ...role, existing_person_id: id })
@@ -47,9 +92,7 @@ const contact = lazy((value) =>
 );
 const reminder = {
   assignee_staff_id: id,
-  action: mixed<"call" | "send_quote" | "visit" | "other">()
-    .oneOf(["call", "send_quote", "visit", "other"])
-    .required(),
+  action: mixed<(typeof ACTIONS)[number]>().oneOf(ACTIONS).required(),
   due_at: string()
     .required()
     .test(
@@ -61,7 +104,10 @@ const reminder = {
     ),
   note: optional,
 };
-export const replacementSchema = object({ ...reminder, recipient_contact_id: id })
+export const replacementSchema = object({
+  ...reminder,
+  recipient_contact_id: id,
+})
   .noUnknown()
   .required();
 export type Replacement = InferType<typeof replacementSchema>;
@@ -69,10 +115,8 @@ export type Replacement = InferType<typeof replacementSchema>;
 const createSchema = object({
   request_id: id,
   owner_staff_id: id,
-  received_on: date.required(),
-  channel: mixed<"call" | "whatsapp" | "walk_in" | "other">()
-    .oneOf(["call", "whatsapp", "walk_in", "other"])
-    .required(),
+  received_on: string().required().test("date", "Invalid date", isDate),
+  channel: mixed<(typeof CHANNELS)[number]>().oneOf(CHANNELS).required(),
   referral_source: optional,
   form_number: optional,
   bride_name: optional,
@@ -83,7 +127,7 @@ const createSchema = object({
     .of(
       object({
         name: label,
-        event_date: date.nullable(),
+        event_date: date,
         start_time: time,
         end_time: time,
         guest_count: number().integer().min(0).max(2147483647).nullable(),
@@ -96,7 +140,7 @@ const createSchema = object({
     .required(),
   follow_ups: array()
     .of(
-      object({ ...reminder, recipient_key: label })
+      object({ ...reminder, recipient_key: key })
         .noUnknown()
         .required(),
     )
@@ -106,20 +150,53 @@ const createSchema = object({
   .noUnknown()
   .required();
 
-export type CreateEvent = InferType<typeof createSchema>;
+type Contact =
+  | (InferType<typeof newPerson> & { existing_person_id?: never })
+  | (InferType<typeof existing> & { full_name?: never; phone?: never });
+export type CreateEvent = Omit<InferType<typeof createSchema>, "contacts"> & {
+  contacts: Contact[];
+};
 export type SaveResult = { event_id: string; replayed: boolean };
 
 export function parseEvent(input: unknown): CreateEvent {
-  const event = createSchema.validateSync(input, { strict: true });
-  const keys = new Set(event.contacts.map((c) => c.key));
-  if (
-    keys.size !== event.contacts.length ||
-    event.contacts.filter((c) => c.is_primary).length !== 1 ||
-    event.follow_ups.some((f) => !keys.has(f.recipient_key))
-  )
-    throw new Error("invalid_contacts");
-  return {
-    ...event,
-    contacts: event.contacts.map((c) => ("phone" in c ? { ...c, phone: normalizePhone(c.phone) } : c)),
-  };
+  const event = validate(createSchema, input);
+  const keys = new Set<string>();
+  const people = new Set<string>();
+  const contacts = event.contacts.map((contact, index): Contact => {
+    const path = `contacts[${index}]`;
+    if (keys.has(contact.key)) throw new CrmInputError(`${path}.key`);
+    keys.add(contact.key);
+    if ("existing_person_id" in contact) {
+      const person = contact.existing_person_id.toLowerCase();
+      if (people.has(person)) throw new CrmInputError(`${path}.existing_person_id`);
+      people.add(person);
+      return contact;
+    }
+    return { ...contact, phone: mobileNumber(contact.phone, `${path}.phone`) };
+  });
+  if (contacts.filter((contact) => contact.is_primary).length !== 1) throw new CrmInputError("contacts");
+  event.follow_ups.forEach((item, index) => {
+    if (!keys.has(item.recipient_key)) throw new CrmInputError(`follow_ups[${index}].recipient_key`);
+  });
+  return { ...event, contacts };
+}
+
+const notesSchema = object({
+  eventId: id,
+  revision: number().integer().positive().max(2147483647).required(),
+  notes: label.nullable(),
+}).required();
+
+export function parseNotes(eventId: unknown, revision: unknown, notes: unknown) {
+  return validate(notesSchema, { eventId, revision, notes });
+}
+
+const completionSchema = object({
+  eventId: id,
+  workId: id,
+  next: replacementSchema.nullable(),
+}).required();
+
+export function parseCompletion(eventId: unknown, workId: unknown, next?: unknown) {
+  return validate(completionSchema, { eventId, workId, next: next ?? null });
 }
