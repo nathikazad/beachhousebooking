@@ -1,3 +1,4 @@
+import { serviceLine } from "../../../utils/lib/crm/functionChoices";
 import React from "react";
 import { FiCalendar, FiEdit2, FiMapPin, FiUsers } from "react-icons/fi";
 import { Button, TextAction } from "../ui";
@@ -9,7 +10,7 @@ import {
 } from "../../../utils/lib/crm/functions";
 import s from "./functions.module.css";
 
-export type FunctionItem = FunctionDraft & { venueNames?: readonly string[]; serviceSummary?: string };
+export type FunctionItem = FunctionDraft;
 
 type Props = {
   value: readonly FunctionItem[];
@@ -47,7 +48,7 @@ function FunctionRow({
       <div className={s.details}>
         <p>
           <FiMapPin aria-hidden />
-          {item.venueNames?.join(", ") || "Venue pending"}
+          {item.choices.venues.join(", ") || "Venue pending"}
         </p>
         <p>
           <FiUsers aria-hidden />
@@ -56,7 +57,8 @@ function FunctionRow({
             : item.guest_count + (item.guest_count === "1" ? " guest" : " guests")}
         </p>
       </div>
-      {item.serviceSummary && <p className={s.note}>{item.serviceSummary}</p>}
+      <p className={s.note}>{serviceLine(item.choices)}</p>
+      {item.choices.service_notes && <p className={s.note}>Service notes · {item.choices.service_notes}</p>}
       {item.notes && <p className={s.note}>{item.notes}</p>}
     </li>
   );

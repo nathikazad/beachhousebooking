@@ -22,8 +22,7 @@ erDiagram
   STAFF ||--o{ FOLLOW_UPS : handles
   STAFF ||--o{ EVENT_HISTORY : acts
   EVENTS ||--|{ EVENT_HISTORY : records
-  FUNCTIONS ||..o{ FUNCTION_VENUES : selects
-  FUNCTIONS ||..o{ FUNCTION_SERVICES : needs
+  FUNCTIONS ||--o| FUNCTION_CHOICES : requests
   FUNCTIONS ||..o{ STAYS : includes
   EVENTS ||..o{ VISITS : arranges
   EVENTS ||--o{ QUOTE_OPTIONS : compares
@@ -39,7 +38,7 @@ erDiagram
 
 ## Shipped tables
 
-UUID primary keys remain stable across edits. Foreign keys restrict deletion.
+UUID primary keys remain stable across edits. Foreign keys restrict deletion except for children owned entirely by their parent.
 All creation through the app is attributed to the approved actor. The creation
 entry covers the initial contacts and functions. Later child edits must append
 their own activity.
@@ -55,12 +54,29 @@ their own activity.
 | crm_event_history | Append-only for app callers. Event, kind, actor, server time and details such as revision or affected reminder IDs. |
 | crm_quote_options | One stable ID and display position per package within the event. |
 | crm_quote_versions | Immutable versions ordered within an option, including name, amount, GST, inclusions, priced extras, deposit terms, private revision note, actor and time. |
+| crm_function_choices | One optional row per function, removed with it. Ordered venue names, independent service answers and service notes. |
+
+### Function choices
+
+BH-8 uses the CRM names Blue House, Glass House, Annex, Meadow Lane, Le Chalet
+and Villa Armati. They describe a request. Booking availability and holds are
+independent. Each function has its own DJ, kitchen, valet, beach setup and
+overnight stay answers. Each answer is `yes`, `no`, `unsure` or null for an
+unanswered question. Overnight details and verified booking coverage belong
+to the stable function ID, independent of the answer.
+
+The form and API use a complete `choices` value when supplied. Legacy creates
+omit it to preserve their retry hash. Editing such a function in the new
+form can create a row with no selections and all answers unanswered. The owning
+save adds the choices after inserting the functions in the same transaction.
+Replays skip this step. Matching uses the same ordered names. Schedule notes
+stay on the function. Service notes belong to its choices and survive changes
+to individual answers.
 
 ## Planned tables and decisions
 
 | Later feature | Dictionary |
 |---|---|
-| Venues and services | function_venues pairs a function with each requested venue. function_services pairs it with DJ, kitchen, valet, beach setup or overnight requirement. An explicit false means No. Missing answer means unknown. |
 | Stays | stays links property, guest count, arrival, departure and notes to a function. No standalone stay sales. |
 | Visits | visits stores scheduled and actual instants plus notes and staff. Complete the same appointment once. A reminder to visit is separate from the actual visit. |
 | Decisions | outcomes appends event, relevant quote version, decision, reason, note, staff and timestamp. Keep previous decisions through reopening. |
@@ -311,8 +327,9 @@ A saved row's position is its insertion order and may have gaps.
 
 For a saved event, POST one change to `/api/crm/functions` with the staff
 bearer token, eventId, revision and action. Add takes a value. Edit takes a
-functionId and all six fields in value, including explicit nulls for cleared
-answers. Delete and restore take only the functionId alongside the event
+functionId and the six schedule fields, including nulls for cleared answers.
+The editor also sends a complete `choices` object. An older client can omit
+that object to keep the saved choices unchanged. Delete and restore take only the functionId alongside the event
 target and action. Use the returned revision for Undo. A stale revision
 requires reloading the event, including after an ambiguous network failure.
 Never retry an add with a newer revision without checking the saved list.
@@ -324,9 +341,13 @@ seconds after confirmation and restores the original UUID and position from
 a private snapshot. Only the deleting actor at that revision can restore it.
 The server allows a minute for delivery and refresh. Expired snapshots are
 ineligible and cleared on subsequent removals. History keeps the function
-ID, name and revision. When adding dependent choices, include their removal
-and restoration in this same transaction. A Booking reference is not a
-dependent choice and must never be removed by this command.
+ID, name and revision. The private `change_function_with_choices` operation
+locks the event before saving choices into the same private Undo record.
+It reads that snapshot before restore consumes it. It writes choices back
+only if the actor, revision, ID and deadline checks succeed. The original
+`change_function` signature routes through the same operation for older servers.
+`change_function_schedule` is internal to that operation. Preserve Booking
+references independently of any change to a function.
 
 The snapshot stores the composite row type of `crm_functions`. Keep
 per-function choices in child tables keyed by the function UUID. If changing
