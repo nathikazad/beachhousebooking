@@ -93,6 +93,34 @@ can recover the details. Never infer the answer from the number of rows.
 Compare dates when known. On the same day compare India-local times when both
 are known, without supplying a default time.
 
+### Verified Booking coverage
+
+The CRM server reads Booking as the signed-in staff member. A numeric Booking
+ID identifies the reservation. Match the normalized name and phone on one
+event contact. Each function needs a date. Its requested times and selected
+venues must fit one actual reservation period in India time. If no venue
+was requested, staff check the displayed property. A Stay uses its own
+properties. The combined property list can include unrelated events.
+
+The CRM-private `booking_references` table records the Booking number, event,
+verified status, staff member and time. `booking_coverage` maps each reference
+to its functions. A current mapping has a restrictive same-event foreign key.
+It protects the schedule and venues while allowing service or stay edits.
+Retiring a mapping preserves the function ID and name even after removal.
+
+On confirmation, lock the event and relevant Booking rows, then compare
+the signed review with current facts. Recheck all links, including their
+customers. A partial link leaves work open. Full coverage converts the event
+and retires outstanding reminders and appointments. `booking_receipts` makes a
+retry with the same staff, event, request ID and contents safe.
+
+Staff can release invalid coverage on an open inquiry or reopen a converted
+one with a new owner and follow-up. Both actions require review of the
+affected functions. Other mappings stay intact. A restored reservation
+can be verified again on its original event. Removing an uncovered function
+or restoring a hold can leave an open event fully covered. Staff review
+and confirm conversion separately in that case.
+
 ## Planned tables and decisions
 
 | Later feature | Dictionary |
@@ -100,7 +128,6 @@ are known, without supplying a default time.
 | Visit appointments | Store plans separately. Link each appointment to at most one completed visit. Open appointments and reminders never count as completed visits. |
 | Paper intake | source_photos links reviewed front and back private object keys to an event with upload attribution. Restrict storage and metadata to approved staff. No processing here. |
 | WhatsApp | Mock only. Future authorized messages carry conversation, provider ID, direction, instant and verified person ID where known. Flag shared numbers without attribution. Only verified outbound messages advance last contacted. Missing access differs from empty history. |
-| Handoff | booking_references links event to verified Booking bigint ID, status snapshot, staff and verification time. booking_coverage pairs the reference with one or more stable function IDs, using same-event composite keys. |
 
 New inquiry and Quote sent remain open with one owner and at least one
 outstanding reminder. Budget or estimate alone leaves the stage unchanged.
