@@ -77,6 +77,8 @@ const event: EventRecord = {
   form_number: null,
   bride_name: null,
   budget_paise: null,
+  estimate_paise: null,
+  next_promise: null,
   notes: null,
   request_id: crypto.randomUUID(),
   request_hash: "sample",

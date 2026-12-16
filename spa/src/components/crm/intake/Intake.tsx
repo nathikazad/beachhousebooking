@@ -3,7 +3,6 @@ import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CrmInputError, PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import {
-  budgetPaise,
   mobile,
   newIntake,
   toInquiryCommand,
@@ -11,16 +10,9 @@ import {
   type IntakeDraft,
 } from "../../../utils/lib/crm/intake";
 import { listActiveStaff } from "../../../utils/lib/crm/reads";
-import {
-  Button,
-  BottomSheet,
-  Header,
-  MobileLayout,
-  StepProgress,
-  FormHint,
-  TextField,
-  TextAreaField,
-} from "../ui";
+import { Button, BottomSheet, Header, MobileLayout, StepProgress, TextAreaField, FormHint } from "../ui";
+import { PricingFields } from "../pricing/PricingFields";
+import { pricingErrors } from "../../../utils/lib/crm/pricing";
 import { ContactEditor } from "./ContactEditor";
 import { DraftFunctions, dismissFunctionDialog } from "../functions";
 import { FollowUpForm, type Staff } from "./FollowUpForm";
@@ -35,7 +27,7 @@ type Step = (typeof steps)[number];
 const titles = {
   contact: "Primary contact",
   function: "Functions",
-  budget: "Event budget",
+  budget: "Budget and quote",
   review: "Review the event",
   follow: "Plan follow-up",
 };
@@ -63,14 +55,6 @@ type Props = {
   onCancel: () => void;
   onOpen: (id: string) => void;
 };
-function budgetError(value: string) {
-  try {
-    budgetPaise(value);
-  } catch {
-    return "Enter rupees with up to two decimal places, without commas.";
-  }
-}
-
 export function Intake({ staff, client, recheck, router, listVersion, onSaved, onCancel, onOpen }: Props) {
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
   const [step, setStep] = useState<Step>("contact");
@@ -100,6 +84,8 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   const busy = useRef(false);
   const active = useRef(true);
   const title = useRef<HTMLHeadingElement>(null);
+  const returnToBudget = useRef(false);
+  const budgetAction = useRef<HTMLButtonElement>(null);
   const layout = useRef<HTMLDivElement>(null);
   useEffect(() => {
     active.current = true;
@@ -128,6 +114,12 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
     };
   }, [client, staff.id, refresh, recheck, listVersion]);
   useEffect(() => {
+    if (step === "review" && returnToBudget.current && budgetAction.current) {
+      returnToBudget.current = false;
+      budgetAction.current.focus({ preventScroll: true });
+      budgetAction.current.scrollIntoView?.({ block: "center" });
+      return;
+    }
     if (correction) phone.current?.focus({ preventScroll: true });
     else title.current?.focus({ preventScroll: true });
     if (layout.current) layout.current.scrollTop = 0;
@@ -146,6 +138,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   const editing =
     draft.contacts.find((c) => c.key === correction) ?? draft.contacts.find((c) => c.is_primary)!;
   const locked = pending || submission.kind !== "editing";
+  const pricing = pricingErrors(draft);
   const assigned = [
     ...(updating ? [] : [draft.owner_staff_id]),
     ...draft.follow_ups.map((f) => f.assignee_staff_id),
@@ -153,7 +146,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   const valid = {
     contact: !!(editing.full_name.trim() && mobile(editing.phone) && draft.received_on),
     function: hasFunctions,
-    budget: !budgetError(draft.budget),
+    budget: !pricing.budget && !pricing.estimate,
     review: hasFunctions,
     follow:
       !!saved ||
@@ -174,6 +167,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
     setError("");
   }
   function edit(section: Section) {
+    returnToBudget.current = section === "budget";
     setBeforeEdit(draft);
     go(section);
   }
@@ -296,7 +290,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         matches={review}
         contacts={draft.contacts}
         functions={draft.functions}
-        budget={draft.budget}
+        pricing={draft}
         onBack={back}
         onCorrect={(key) => {
           edit("contact");
@@ -373,21 +367,8 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
           )}
           {step === "budget" && (
             <>
-              <FormHint>Leave the budget blank if you haven’t discussed pricing yet.</FormHint>
-              <TextField
-                label="Customer budget (₹)"
-                placeholder="Unknown"
-                inputMode="decimal"
-                error={budgetError(draft.budget)}
-                value={draft.budget}
-                onChange={(e) => setDraft({ ...draft, budget: e.target.value })}
-              />
-              <TextAreaField
-                label="Event notes · Optional"
-                rows={3}
-                value={draft.notes}
-                onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-              />
+              <PricingFields value={draft} onChange={(next) => setDraft({ ...draft, ...next })} />
+              <FormHint>You’ll set the reminder after reviewing the event.</FormHint>
             </>
           )}
           {step === "review" && (
@@ -396,6 +377,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
                 editorHost={layout}
                 value={draft}
                 onEdit={edit}
+                budgetAction={budgetAction}
                 onFunctionsChange={updateFunctions}
               />
               <TextAreaField

@@ -94,7 +94,7 @@ export function FollowUpForm({
             />
           </section>
           <IncomingFunctions functions={value.functions} />
-          <UpdateEffects budget={value.budget} />
+          <UpdateEffects pricing={value} />
         </>
       ) : (
         <>

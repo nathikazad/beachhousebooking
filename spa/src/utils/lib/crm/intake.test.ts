@@ -1,7 +1,7 @@
 import { functionDraft } from "./functions";
 import { repLabels } from "./labels";
 import { expect, it } from "vitest";
-import { budgetPaise, defaultFollowUp, newIntake, toCreateEvent, toInquiryCommand } from "./intake";
+import { defaultFollowUp, newIntake, toCreateEvent, toInquiryCommand } from "./intake";
 
 const now = new Date("2026-12-31T18:31:00Z");
 const rep = crypto.randomUUID();
@@ -22,11 +22,14 @@ it("keeps unknowns separate from zero and converts INR without rounding", () => 
     functions: [{ guest_count: null, event_date: null, start_time: null }],
   });
   draft.budget = draft.functions[0].guest_count = "0";
-  expect(toCreateEvent(draft)).toMatchObject({ budget_paise: 0, functions: [{ guest_count: 0 }] });
-  expect(budgetPaise("1.15")).toBe(115);
-  expect(budgetPaise("90071992547409.91")).toBe(Number.MAX_SAFE_INTEGER);
+  expect(toCreateEvent(draft)).toMatchObject({
+    budget_paise: 0,
+    functions: [{ guest_count: 0 }],
+  });
+  expect(toCreateEvent({ ...draft, budget: "1.15" }).budget_paise).toBe(115);
+  expect(toCreateEvent({ ...draft, budget: "90071992547409.91" }).budget_paise).toBe(Number.MAX_SAFE_INTEGER);
   for (const bad of ["90071992547409.92", "-1", "1.123", "1e3", "0x12"])
-    expect(() => budgetPaise(bad)).toThrow();
+    expect(() => toCreateEvent({ ...draft, budget: bad }).budget_paise).toThrow();
   for (const bad of ["-2", "1.2", "2147483648", "1e3"]) {
     draft.functions[0].guest_count = bad;
     expect(() => toCreateEvent(draft)).toThrow();
