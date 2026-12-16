@@ -1,4 +1,4 @@
-import { QuoteOutcomeSheet, LostDecision, LossToast } from "../../components/crm/outcomes";
+import { QuoteOutcomeSheet, LostDecision, LossToast, dismissOutcome } from "../../components/crm/outcomes";
 import { MarkQuoteSent, dismissSentQuote } from "../../components/crm/quote-sent";
 import { SiteVisits, dismissVisitDialog, useVisitHistory } from "../../components/crm/visits";
 import { ModalVisibility } from "../../components/crm/ui/feedback";
@@ -241,13 +241,13 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         history.forward();
         return false;
       }
-      if (dismissSentQuote() || dismissContactScreen()) {
+      if (dismissOutcome() || dismissSentQuote() || dismissContactScreen()) {
         history.forward();
         return false;
       }
       if (section) {
         if (!dismissQuoteDialog() && !editing.current) {
-          if (section === "pricing" || section === "loss") reloadSection();
+          if (section === "pricing") reloadSection();
           else setSection(undefined);
         }
         history.forward();

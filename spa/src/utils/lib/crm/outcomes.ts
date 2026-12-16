@@ -28,13 +28,14 @@ export type Loss = LossSummary & {
   actor: { display_name: string };
 };
 
+type Decision = "declined" | "no_response";
 const id = string().uuid().required();
 const schema = object({
   event_id: id,
   revision: number().integer().positive().max(2147483647).required(),
   request_id: id,
   quote_id: id.nullable(),
-  decision: mixed<"declined" | "no_response">().oneOf(["declined", "no_response"]).required(),
+  decision: mixed<Decision>().oneOf(["declined", "no_response"]).required(),
   reason: mixed<Reason>().oneOf(LOSS_REASONS).nullable().defined(),
   note: string()
     .max(LOSS_NOTE_LIMIT)
@@ -44,12 +45,19 @@ const schema = object({
   .noUnknown()
   .required();
 
+export function lossRequirements(decision: Decision, reason: Reason | null, rawNote?: string | null) {
+  const note = rawNote?.trim() || null;
+  const noteRequired = reason === "Other";
+  const invalidReason = (decision === "declined") !== (reason !== null);
+  const error = invalidReason ? "reason" : noteRequired && !note ? "note" : null;
+  return { note, noteRequired, error };
+}
+
 export function parseLoss(input: unknown) {
   try {
     const value = schema.validateSync(input, { strict: true });
-    const note = value.note?.trim() || null;
-    if ((value.decision === "declined") !== (value.reason !== null)) throw new CrmInputError("reason");
-    if (value.reason === "Other" && !note) throw new CrmInputError("note");
+    const { note, error } = lossRequirements(value.decision, value.reason, value.note);
+    if (error) throw new CrmInputError(error);
     return {
       ...value,
       request_id: value.request_id.toLowerCase(),

@@ -53,6 +53,10 @@
   font-weight: 560;
   border-radius: 10px;
 }
+.reasons label:has(:focus-visible) {
+  outline: 2px solid var(--crm-active);
+  outline-offset: 1px;
+}
 .reasons input {
   flex: none;
   width: 20px;
