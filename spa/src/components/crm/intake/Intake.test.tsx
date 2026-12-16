@@ -826,7 +826,6 @@ it("guards Save after photo review and replaces an unavailable draft without los
   expect(onSaved).toHaveBeenCalledWith(id);
 });
 
-<<<<<<< HEAD
 it("imports only clear answers once, then compares without overwriting clears, identities or the selected originals", async () => {
   vi.stubGlobal("URL", { createObjectURL: () => "blob:scan", revokeObjectURL: vi.fn() });
   const { click, post, lookup } = start();
@@ -1145,5 +1144,4 @@ it("keeps the budget on phone Back from quote details and submits the selected p
   expect(command.estimate_paise).toBe(11005);
   expect(command.budget_paise).toBe(12000);
   expect(command).not.toHaveProperty("estimateOptionId");
->>>>>>> edf6f7a755e98508da575223047c2619a4d3ed4b
 });

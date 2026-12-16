@@ -1,8 +1,5 @@
-<<<<<<< HEAD
 import { scanIntegration } from "./crm-scan-integration";
-=======
 import { quoteIntegration } from "./crm-quotes";
->>>>>>> edf6f7a755e98508da575223047c2619a4d3ed4b
 import { testFunctionChoices } from "./crm-function-choices";
 import { contactChecks } from "./crm-contacts";
 import { photoIntegration } from "./crm-photos-integration";
