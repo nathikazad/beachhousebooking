@@ -80,7 +80,6 @@ const event: EventRecord = {
   notes: null,
   request_id: crypto.randomUUID(),
   request_hash: "sample",
-  history: [],
   id: eventId,
   revision: 2,
   stage: "new_inquiry",

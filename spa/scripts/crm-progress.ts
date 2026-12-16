@@ -1,17 +1,16 @@
+import { getEventWithHistory as getEvent } from "./crm-record";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  asStaff,
-  createEvent,
-  editNotes,
-  postProgress,
-  saveIntakeProgress,
-} from "../src/utils/lib/crm/events.server";
-import { getEvent, type getCurrentStaff } from "../src/utils/lib/crm/reads";
+import { asStaff, createEvent, editNotes, postProgress } from "../src/utils/lib/crm/events.server";
+import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
+import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
+import { editSection } from "../src/utils/lib/crm/section.server";
+import { presentActivity } from "../src/utils/lib/crm/activity";
+import { getEvent as getDetails, type getCurrentStaff } from "../src/utils/lib/crm/reads";
 import { readProgress } from "../src/utils/lib/crm/progress";
-import { parseEvent, type CreateEvent } from "../src/utils/lib/crm/contracts";
+import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 
 type Account = {
   client: SupabaseClient;
@@ -38,7 +37,10 @@ export async function checkProgress(
   };
   const saved = await createEvent(owner.token, draft);
   const id = saved.event_id;
-  assert.deepEqual(await createEvent(owner.token, draft), { ...saved, replayed: true });
+  assert.deepEqual(await createEvent(owner.token, draft), {
+    ...saved,
+    replayed: true,
+  });
   await assert.rejects(createEvent(owner.token, { ...draft, progress_note: "Changed" }), { code: "CR002" });
   const record = await getEvent(editor.client, id);
   assert(record);
@@ -51,7 +53,9 @@ export async function checkProgress(
   assert.equal(record.notes, draft.notes);
 
   const command = { event_id: id, request_id: randomUUID(), body: "Team only" };
-  await assert.rejects(postProgress(outsider.token, command), { code: "42501" });
+  await assert.rejects(postProgress(outsider.token, command), {
+    code: "42501",
+  });
   for (const client of [guest, outsider.client, editor.client]) {
     const history = client.from("crm_event_history");
     const read = await history.select("id").eq("event_id", id);
@@ -87,27 +91,33 @@ export async function checkProgress(
   assert.equal(edited?.owner_staff_id, owner.staff.id);
   assert.equal(edited?.history.at(-1)?.actor_staff_id, editor.staff.id);
 
-  const second = await createEvent(owner.token, { ...draft, request_id: randomUUID(), progress_note: " " });
+  const second = await createEvent(owner.token, {
+    ...draft,
+    request_id: randomUUID(),
+    progress_note: " ",
+  });
   await assert.rejects(postProgress(editor.token, { ...command, event_id: second.event_id }), {
     code: "CR002",
   });
   assert.equal((await getEvent(owner.client, second.event_id))?.history.length, 1);
 
-  const failed = parseEvent({ ...draft, request_id: randomUUID() });
-  await assert.rejects(
-    asStaff(owner.token, async (tx) => {
-      const result = await tx.query("select crm_private.create_event($1) as saved", [JSON.stringify(failed)]);
-      const target = result.rows[0].saved;
-      await saveIntakeProgress(tx, target, failed.progress_note);
-      // A later operation in the same save fails. Neither write may survive.
-      await tx.query(sql, [target.event_id, randomUUID(), " \n "]);
-    }),
-    { code: "22023" },
-  );
-  assert.equal(
-    (await db.query("select id from crm_events where request_id=$1", [failed.request_id])).rowCount,
-    0,
-  );
+  await checkInquiryProgress(db, input, owner, editor);
+
+  // Verify the same staff directory used for historical attribution after
+  // an approval is withdrawn. Leave the unrelated fixture unapproved.
+  const subject = (await outsider.client.auth.getUser()).data.user!.id;
+  const former = (
+    await db.query(
+      "insert into crm_staff(auth_user_id,display_name,active) values($1,'Past rep',false) returning id",
+      [subject],
+    )
+  ).rows[0];
+  try {
+    const past = await readProgress(owner.client, id, owner.staff.id);
+    assert.equal(past.names.get(former.id), "Past rep");
+  } finally {
+    await db.query("delete from crm_staff where id=$1", [former.id]);
+  }
 
   // The newest entries must remain visible after crossing a REST page.
   await db.query(
@@ -119,9 +129,196 @@ export async function checkProgress(
   );
   const progress = await readProgress(owner.client, id, owner.staff.id);
   assert.equal(progress.names.get(editor.staff.id), editor.staff.display_name);
+  const detail = await getDetails(owner.client, id);
+  assert(detail && !("history" in detail));
+  const entries = presentActivity(detail, progress.history, progress.names);
+  assert.equal(entries[5].actor, editor.staff.display_name);
+  assert(
+    entries.every(
+      ({ content }) =>
+        content.type === "note" || !["Event updated", "Update unavailable"].includes(content.title),
+    ),
+  );
   assert.equal(progress.history.length, 257);
   assert.equal(new Set(progress.history.map((entry) => entry.id)).size, 257);
   assert.deepEqual(progress.history.slice(0, 6), edited?.history);
-  await assert.rejects(readProgress(outsider.client, id, owner.staff.id), { code: "42501" });
+  await assert.rejects(readProgress(outsider.client, id, owner.staff.id), {
+    code: "42501",
+  });
   console.log("Private progress, staff attribution, intake replay, concurrent retries and rollback passed");
+}
+
+async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Account, editor: Account) {
+  assert(owner.staff && editor.staff);
+  const draft = {
+    ...input,
+    contacts: [
+      {
+        key: "a",
+        full_name: "Earlier name",
+        phone: "9876500128",
+        is_primary: true,
+      },
+    ],
+    follow_ups: [input.follow_ups[0]],
+    request_id: randomUUID(),
+    progress_note: "Original handoff",
+  };
+  const created = await saveInquiry(owner.token, draft);
+  const id = created.event_id;
+  assert.deepEqual(await saveInquiry(owner.token, draft), {
+    ...created,
+    replayed: true,
+  });
+  await assert.rejects(saveInquiry(owner.token, { ...draft, progress_note: "Edited" }), { code: "CR002" });
+  const original = await getEvent(owner.client, id);
+  assert(original);
+  const review = await checkInquiry(editor.token, draft.contacts);
+  const update = {
+    ...draft,
+    owner_staff_id: editor.staff.id,
+    request_id: randomUUID(),
+    progress_note: "Matched handoff",
+    match: {
+      snapshot: review.snapshot,
+      people: [
+        {
+          key: "a",
+          kind: "existing",
+          personId: original.contacts[0].person_id,
+        },
+      ],
+      event: { kind: "update", eventId: id, revision: original.revision },
+    },
+  };
+
+  // Force the actual note insert to fail in this disposable database. Exercise
+  // the production transactions, including matching and the replay receipt.
+  await db.query(`alter table crm_event_history add constraint test_progress_failure
+    check (kind <> 'progress_note' or details->>'body' <> 'Fail this note') not valid`);
+  try {
+    const failure = { progress_note: "Fail this note" };
+    const fresh = {
+      ...draft,
+      ...failure,
+      request_id: randomUUID(),
+      contacts: [{ ...draft.contacts[0], phone: "9876500129" }],
+    };
+    await assert.rejects(createEvent(owner.token, fresh), { code: "23514" });
+    await assert.rejects(saveInquiry(owner.token, fresh), { code: "23514" });
+    await assert.rejects(saveInquiry(editor.token, { ...update, ...failure }), {
+      code: "23514",
+    });
+    assert.equal(
+      (await db.query("select id from crm_events where request_id=$1", [fresh.request_id])).rowCount,
+      0,
+    );
+    assert.equal(
+      (
+        await db.query("select event_id from crm_private.inquiry_submissions where request_id in ($1,$2)", [
+          fresh.request_id,
+          update.request_id,
+        ])
+      ).rowCount,
+      0,
+    );
+    assert.deepEqual(await getEvent(owner.client, id), original);
+  } finally {
+    await db.query("alter table crm_event_history drop constraint test_progress_failure");
+  }
+
+  const saves = await Promise.all([saveInquiry(editor.token, update), saveInquiry(editor.token, update)]);
+  assert(saves.every((s) => s.event_id === id));
+  assert.equal(saves.filter((s) => s.replayed).length, 1);
+  await assert.rejects(saveInquiry(editor.token, { ...update, progress_note: "Edited" }), { code: "CR002" });
+  const record = await getEvent(owner.client, id);
+  assert(record);
+  assert.equal(record.owner_staff_id, owner.staff.id);
+  assert.deepEqual(
+    record.history.map((h) => [h.kind, h.actor_staff_id]),
+    [
+      ["created", owner.staff.id],
+      ["progress_note", owner.staff.id],
+      ["inquiry_added", editor.staff.id],
+      ["progress_note", editor.staff.id],
+    ],
+  );
+  assert.deepEqual(record.history[1].details, { body: draft.progress_note });
+  assert.deepEqual(record.history[3].details, { body: update.progress_note });
+  assert(!JSON.stringify(record.history[2].details).includes("handoff"));
+  assert(!JSON.stringify(await getDetails(owner.client, id)).includes("handoff"));
+
+  // Completing one of two identical reminders installs a new, independently
+  // editable task. Its original recipient and due date must survive both edits.
+  const item = {
+    action: "visit",
+    recipient_contact_id: record.contacts[0].id,
+    assignee_staff_id: editor.staff.id,
+    due_at: "2027-01-09T12:00:00+05:30",
+  };
+  const complete = await changeFollowUp(editor.token, {
+    event_id: id,
+    request_id: randomUUID(),
+    operation: "complete",
+    work_id: record.follow_ups[0].id,
+    revision: record.revision,
+    item,
+  });
+  const completed = await getEvent(owner.client, id);
+  assert(completed);
+  const work_id = completed.follow_ups.find((f) => f.action === "visit")!.id;
+  let revision = complete.revision;
+  for (const amendment of [
+    { ...item, note: "For the team" },
+    { ...item, assignee_staff_id: owner.staff.id },
+    { ...item, due_at: "2027-01-12T11:00:00+05:30" },
+  ]) {
+    ({ revision } = await changeFollowUp(editor.token, {
+      event_id: id,
+      request_id: randomUUID(),
+      operation: "edit",
+      work_id,
+      revision,
+      item: amendment,
+    }));
+  }
+  await editSection(owner.token, {
+    eventId: id,
+    revision,
+    section: "contact",
+    child_id: record.contacts[0].id,
+    phone: draft.contacts[0].phone,
+    full_name: "Corrected name",
+    relationship: null,
+    responsibilities: null,
+  });
+  await asStaff(editor.token, (tx) =>
+    tx.query("update crm_events set stage='lost',updated_by=$2,revision=revision+1 where id=$1", [
+      id,
+      editor.staff!.id,
+    ]),
+  );
+  const final = await getEvent(owner.client, id);
+  assert(final);
+  const { history, names } = await readProgress(owner.client, id, owner.staff.id);
+  for (const context of [record, final]) {
+    const activities = presentActivity(context, history, names).slice(4);
+    assert.deepEqual(
+      activities.map(({ content }) => content.type === "change" && content.title),
+      [
+        "Follow-up completed",
+        "Follow-up edited",
+        "Follow-up assigned",
+        "Follow-up rescheduled",
+        "Contact edited",
+        "Follow-ups closed",
+      ],
+    );
+    const completion = activities[0].content;
+    assert(completion.type === "change");
+    assert.match(completion.description, /Call.*Earlier name.*Next.*Visit.*Earlier name.*9 Jan 2027/);
+    assert(activities[0].actor === editor.staff.display_name);
+    assert(activities[5].actor === editor.staff.display_name);
+  }
+  console.log("Matched and new intake, rollback, private payloads and historical reminder snapshots passed");
 }

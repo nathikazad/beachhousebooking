@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { classifyCrmError, postProgress } from "../../../utils/lib/crm/events.server";
+import { classifyCrmError, crmErrorStatus, postProgress } from "../../../utils/lib/crm/events.server";
 
 export default async function progress(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader("Cache-Control", "private, no-store");
@@ -14,15 +14,6 @@ export default async function progress(req: NextApiRequest, res: NextApiResponse
     return res.status(200).json(saved);
   } catch (error) {
     const { kind } = classifyCrmError(error);
-    const status = {
-      invalid: 400,
-      denied: 403,
-      changed_retry: 409,
-      stale: 409,
-      needs_follow_up: 409,
-      retry: 503,
-      unexpected: 500,
-    }[kind];
-    return res.status(status).json({ kind });
+    return res.status(crmErrorStatus[kind]).json({ kind });
   }
 }

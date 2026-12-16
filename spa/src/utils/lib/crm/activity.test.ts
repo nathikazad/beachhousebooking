@@ -43,9 +43,17 @@ it("keeps server order across Indian midnight and attributes changes to the edit
     ["Thu, 17 Dec 2026", "11:59 pm"],
     ["Fri, 18 Dec 2026", "12:05 am"],
   ]);
-  expect(entries[1].content).toMatchObject({ description: "Yasmin updated the inquiry details." });
-  expect(entries[2]).toMatchObject({ actor: "Yasmin", content: { type: "note", body: "Internal" } });
-  expect(entries[3].content).toMatchObject({ title: "Event updated", description: "Yasmin" });
+  expect(entries[1].content).toMatchObject({
+    description: "Yasmin updated the inquiry details.",
+  });
+  expect(entries[2]).toMatchObject({
+    actor: "Yasmin",
+    content: { type: "note", body: "Internal" },
+  });
+  expect(entries[3].content).toMatchObject({
+    title: "Event updated",
+    description: "Yasmin",
+  });
   expect(entries[4].content.type).toBe("change");
 });
 
@@ -53,9 +61,15 @@ it("distinguishes identical reminders, their replacements and historical assignm
   const entries = presentActivity(
     event,
     [
-      entry("follow_up_completed", { follow_up_id: "abc12345", next_id: "xyz98765" }),
+      entry("follow_up_completed", {
+        follow_up_id: "abc12345",
+        next_id: "xyz98765",
+      }),
       entry("follow_up_completed", { follow_up_id: "xyz98765" }),
-      entry("follow_up_rescheduled", { follow_up_id: "xyz98765", after: { ...work, action: "visit" } }),
+      entry("follow_up_rescheduled", {
+        follow_up_id: "xyz98765",
+        after: { ...work, action: "visit" },
+      }),
     ],
     names,
   );
@@ -63,8 +77,12 @@ it("distinguishes identical reminders, their replacements and historical assignm
     title: "Follow-up completed",
     description: expect.stringMatching(/Yasmin.*Call.*Tejas.*abc12345.*Next.*xyz98765/),
   });
-  expect(entries[1].content).toMatchObject({ description: expect.stringMatching(/Call.*xyz98765/) });
-  expect(entries[2].content).toMatchObject({ description: expect.stringContaining("Visit") });
+  expect(entries[1].content).toMatchObject({
+    description: expect.stringMatching(/Call.*xyz98765/),
+  });
+  expect(entries[2].content).toMatchObject({
+    description: expect.stringContaining("Visit"),
+  });
 });
 
 it("uses the same format for decisions, distinguishing zero from unknown", () => {
@@ -94,7 +112,10 @@ it("uses the assignment snapshot and separates closed appointments from complete
   const entries = presentActivity(
     event,
     [
-      entry("follow_up_assigned", { follow_up_id: "abc12345", after: { ...work, assignee_staff_id: "two" } }),
+      entry("follow_up_assigned", {
+        follow_up_id: "abc12345",
+        after: { ...work, assignee_staff_id: "two" },
+      }),
       entry("follow_up_edited", { follow_up_id: "xyz98765", after: work }),
       entry("visit_scheduled", { scheduled_at: "2026-12-17T18:35:00Z" }),
       entry("visit_rescheduled", {
@@ -128,5 +149,30 @@ it("uses the assignment snapshot and separates closed appointments from complete
   expect(entries[5].content).toMatchObject({
     title: "Follow-ups closed",
     description: "Yasmin · 1 closed · Converted",
+  });
+});
+
+it("retains both historical recipients even before the details panel has the replacement", () => {
+  const entries = presentActivity(
+    event,
+    [
+      entry("follow_up_completed", {
+        follow_up_id: "abc12345",
+        work: { ...work, recipient_name: "Original" },
+        next_id: "missing1",
+        next: { ...work, action: "send_quote", recipient_name: "Planner" },
+      }),
+      entry("follow_up_completed", {
+        follow_up_id: "abc12345",
+        next_id: "missing2",
+      }),
+    ],
+    names,
+  );
+  expect(entries[0].content).toMatchObject({
+    description: expect.stringMatching(/Call.*Original.*Next.*Send quote.*Planner.*#missing1/),
+  });
+  expect(entries[1].content).toMatchObject({
+    description: expect.stringMatching(/Current details.*Call.*Next.*Follow-up.*#missing2/),
   });
 });

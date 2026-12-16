@@ -1,6 +1,6 @@
 import moment from "moment-timezone";
 import type { MatchDecision } from "./matching";
-import { normalizePhone, CrmInputError, parseEvent, type CreateEvent } from "./contracts";
+import { hasProgressText, normalizePhone, CrmInputError, parseEvent, type CreateEvent } from "./contracts";
 
 export function mobile(value: string) {
   try {
@@ -116,7 +116,7 @@ export function toCreateEvent(draft: IntakeDraft): CreateEvent {
     referral_source: draft.referral_source,
     channel: draft.channel,
     notes: draft.notes,
-    ...(draft.progress_note.trim() && { progress_note: draft.progress_note }),
+    ...(hasProgressText(draft.progress_note) && { progress_note: draft.progress_note }),
     budget_paise: budgetPaise(draft.budget),
     contacts: draft.contacts.map(
       ({ key, is_primary, relationship, full_name, phone, existing_person_id }) => {

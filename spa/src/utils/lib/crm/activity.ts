@@ -1,8 +1,9 @@
 import moment from "moment-timezone";
 import { actionLabel, stageLabel } from "./labels";
 import type { EventRecord } from "./reads";
+import type { CrmRows } from "./database.types";
 
-type History = EventRecord["history"][number];
+type History = CrmRows["crm_event_history"];
 type Context = {
   contacts: Pick<EventRecord["contacts"][number], "id" | "person">[];
   follow_ups: Pick<
@@ -44,32 +45,23 @@ export function presentActivity(
   history: History[],
   names: ReadonlyMap<string, string>,
 ): Activity[] {
-  const contacts = new Map(event.contacts.map((c) => [c.id, c.person.full_name]));
   const work = new Map(event.follow_ups.map((f) => [f.id, f]));
-  const duplicates = new Set<string>();
-  const seen = new Set<string>();
-  function summary(row?: Detail) {
-    const recipient = contacts.get(text(row?.recipient_contact_id));
-    const assignee = names.get(text(row?.assignee_staff_id));
-    const due = when(row?.due_at);
-    return join(
-      actionLabel(text(row?.action)) || "Follow-up",
-      recipient ?? "",
-      due ? "Due " + due : "",
-      assignee ? "Assigned to " + assignee : "",
-    );
-  }
-  for (const task of event.follow_ups) {
-    const label = summary(task);
-    if (seen.has(label)) duplicates.add(label);
-    seen.add(label);
-  }
   function reminder(value: unknown, snapshot?: unknown) {
     const id = text(value);
     if (!id) return "";
+    // Older entries have only a link. Mark live details as current and do
+    // not infer a past recipient from a contact that can since have changed.
     const row = snapshot ? fields(snapshot) : work.get(id);
-    const label = summary(row);
-    return !row || duplicates.has(label) ? join(label, "#" + id.slice(0, 8)) : label;
+    const assignee = names.get(text(row?.assignee_staff_id));
+    const due = when(row?.due_at);
+    return join(
+      row && !snapshot ? "Current details" : "",
+      actionLabel(text(row?.action)) || "Follow-up",
+      text(fields(snapshot).recipient_name),
+      due ? "Due " + due : "",
+      assignee ? "Assigned to " + assignee : "",
+      "#" + id.slice(-8),
+    );
   }
 
   function describe(row: History, actor: string): Activity["content"] {
@@ -101,14 +93,14 @@ export function presentActivity(
       case "follow_up_edited":
       case "follow_up_assigned":
       case "follow_up_completed": {
-        const next = reminder(d.next_id);
+        const next = reminder(d.next_id, d.next);
         const assigned = names.get(text(d.assignee_staff_id));
-        const task = reminder(d.follow_up_id, d.after);
+        const task = reminder(d.follow_up_id, d.work ?? d.after);
         return change(
           "Follow-up " + row.kind.slice(10),
           join(
             actor,
-            assigned && !d.after ? "Assigned to " + assigned : "",
+            assigned && !d.work && !d.after ? "Assigned to " + assigned : "",
             task,
             next ? "Next — " + next : "",
           ),

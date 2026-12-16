@@ -456,6 +456,7 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
   change("Customer budget (₹)", "0");
   change("Event notes · Optional", "New notes");
   await click("Done");
+  change("Private progress update · Optional", "Staff only");
   lookup.mockResolvedValueOnce(Response.json(sameNameMatches));
   await click("Continue");
   const radio = (name: RegExp) => screen.getByRole("radio", { name }) as HTMLInputElement;
@@ -492,6 +493,7 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
   post.mockResolvedValueOnce(Response.json({ kind: "invalid" }, { status: 400 }));
   await click("Save event");
   expect(screen.getByRole("alert").textContent).not.toMatch(/owner/i);
+  expect(JSON.parse(post.mock.calls[0][1].body).progress_note).toBe("Staff only");
   expect(JSON.parse(post.mock.calls[0][1].body).match).toMatchObject({
     people: [{ kind: "existing", personId: sharedNumber[1].id }],
     event: { kind: "update", eventId: sameNameMatches.events[1].id },

@@ -184,15 +184,20 @@ presenter and its tests alongside new writers. Unknown fields stay private.
 |---|---|
 | created, notes_edited, inquiry_edited, contact_edited, inquiry_added | Actor and time are on the history row. |
 | function_added, function_edited, function_deleted, function_restored | function_id, name |
-| follow_up_added, follow_up_edited, follow_up_rescheduled, follow_up_completed | follow_up_id, before and after snapshots for edits, next_id for a replacement |
+| follow_up_added, follow_up_edited, follow_up_assigned, follow_up_rescheduled, follow_up_completed | follow_up_id, work, before and after for edits, next_id and next for a replacement |
 | follow_ups_closed | follow_up_ids, stage |
-| owner_changed, follow_up_assigned | owner_staff_id or follow_up_id and assignee_staff_id, after snapshot |
+| owner_changed | owner_staff_id |
 | visit_scheduled, visit_rescheduled | appointment_id, scheduled_at, previous_scheduled_at, note |
 | visits_closed | appointment_ids, stage |
 | visit_logged, visit_completed | visit_id, number, visited_at, note |
 | quote_sent, quote_declined | quote_id, amount_paise, terms as display text, reason, note |
 | stage_changed | stage, reason, note |
 | progress_note | body, request_id for standalone submissions |
+
+The history insert trigger captures the action, recipient name, assignee ID
+and due time in `work` and `next` before a later edit can change them. Earlier
+ID-only rows label any live reminder details as current. The paged
+`readHistory` query runs separately from ordinary event details.
 
 `POST /api/crm/progress` accepts only event_id, request_id and body. The staff
 member's request UUID identifies one attempt across retries. Reusing it with

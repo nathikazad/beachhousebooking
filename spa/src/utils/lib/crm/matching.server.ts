@@ -1,6 +1,6 @@
 import type { QueryExecutor } from "../helper";
 import { CrmInputError, parseEvent, type CreateEvent, type SaveResult } from "./contracts";
-import { asStaff } from "./events.server";
+import { asStaff, saveIntakeProgress } from "./events.server";
 import {
   canUpdate,
   matchContacts,
@@ -110,8 +110,11 @@ export async function saveMatchedInquiry(
 
   const people = resolvePeople(contacts, current, choices, match ? "submitted" : "review");
   if (!people) throw new CrmInputError("match.people");
+  // Fingerprint the entire submission above, but never include a private
+  // update in event fields or the matched inquiry history snapshot.
+  const { progress_note, ...fields } = event;
   const payload = {
-    ...event,
+    ...fields,
     contacts: event.contacts.map((contact, i) => {
       const choice = people[i];
       if (choice.kind === "new") return contact;
@@ -135,7 +138,8 @@ export async function saveMatchedInquiry(
     saved = (await db.query("select crm_private.create_event($1) as result", [JSON.stringify(payload)]))
       .rows[0].result;
   }
-  // Additional intake writes belong here, inside the transaction and after replay recovery.
+  // Both paths share the transaction and the same replay receipt.
+  await saveIntakeProgress(db, saved, progress_note);
   await db.query(
     `insert into crm_private.inquiry_submissions(actor_id,request_id,fingerprint,event_id)
     values($1,$2,$3,$4)`,

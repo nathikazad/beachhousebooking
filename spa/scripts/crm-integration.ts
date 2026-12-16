@@ -1,3 +1,4 @@
+import { getEventWithHistory as getEvent } from "./crm-record";
 import { checkProgress } from "./crm-progress";
 import { testFollowUps, verifyIntakeFollowUps } from "./crm-follow-ups";
 import { saveInquiry } from "../src/utils/lib/crm/matching.server";
@@ -15,7 +16,6 @@ import {
   getCurrentStaff,
   listActiveStaff,
   findPeopleByPhone,
-  getEvent,
 } from "../src/utils/lib/crm/reads";
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
 import { asStaff, createEvent, editNotes } from "../src/utils/lib/crm/events.server";
