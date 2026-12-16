@@ -389,6 +389,12 @@ export async function integration(db: Client) {
   assert(final);
   assert.equal(final.follow_ups.filter((f) => !f.completed_at).length, 1);
   await contactRaces(a.staff.auth_user_id, a.client, final, record.contacts[0].person_id);
+  // Keep the section and single-function races independent of one another's revisions.
+  const separate = await createEvent(b.token, { ...reuse(record.contacts[0].person_id), notes: eventNotes });
+  const functionEvent = await getEvent(a.client, separate.event_id);
+  assert(functionEvent);
+  await testFunctions(a, b, outsider, functionEvent, record, race);
+
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
     await db.query(
@@ -515,11 +521,6 @@ export async function integration(db: Client) {
   assert.equal(afterCompletion?.notes, eventNotes);
   assert.equal(afterCompletion?.bride_name, inquiry.bride_name);
   console.log("Scoped section edits, stale writers, shared identity and timeline refresh passed");
-  // Keep the section and single-function races independent of one another's revisions.
-  const separate = await createEvent(b.token, { ...reuse(record.contacts[0].person_id), notes: eventNotes });
-  const functionEvent = await getEvent(a.client, separate.event_id);
-  assert(functionEvent);
-  await testFunctions(a, b, outsider, functionEvent, record, race);
   await createSampleCall(b.client, a.token, a.staff.id, b.staff.id);
   assert.deepEqual(await bookings(), before);
   console.log("Overlapping saves, last two completions and unchanged Booking rows passed");

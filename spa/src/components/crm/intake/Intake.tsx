@@ -127,6 +127,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
   }, [step]);
 
   const index = steps.indexOf(step);
+  const progress = step !== "follow" && <StepProgress current={index + 1} total={steps.indexOf("follow")} />;
   let action = beforeEdit ? "Done" : nextLabels[step];
   if (retry) action = "Retry save";
   if (saved) action = "Open Events";
@@ -308,7 +309,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
         </div>
       }
     >
-      {step !== "follow" && <StepProgress current={index + 1} total={4} />}
+      {progress}
       <form
         id="intake"
         onSubmit={(e) => {
@@ -322,6 +323,7 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
             <DraftFunctions
               editorHost={layout}
               origin="intake"
+              progress={progress}
               value={draft.functions}
               onChange={updateFunctions}
             />

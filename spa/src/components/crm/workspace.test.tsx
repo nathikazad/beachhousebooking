@@ -254,7 +254,7 @@ it("keeps a notes draft tied to the notes seen before a function conflict and ha
   expect(forward).toHaveBeenCalledOnce();
   expect(router.replace).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).toBeNull();
-  if (screen.queryByText("Reload event")) await userEvent.click(screen.getByText("Reload event"));
+  await userEvent.click(screen.getByText("Reload event"));
   await screen.findByText("Other rep");
   expect(screen.getByDisplayValue("My draft")).toBeTruthy();
   await userEvent.click(screen.getByText("Save notes"));
@@ -303,8 +303,51 @@ it.each([
   vi.stubGlobal("fetch", fetch);
   render(<EventPage />);
   await editReception();
-  if (status === 409 && !session.recheck.mock.calls.length)
-    await userEvent.click(await screen.findByText("Reload event"));
+  if (status === 409) await userEvent.click(await screen.findByText("Reload event"));
   await waitFor(() => expect(session.recheck).toHaveBeenCalledOnce());
   expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("retries only a failed read and preserves Undo across saved details refreshes", async () => {
+  stubDialog();
+  const haldi = {
+    ...record.functions[0],
+    id: crypto.randomUUID(),
+    name: "Haldi",
+    event_date: "2027-02-12",
+    position: 2,
+  };
+  const initial = {
+    ...record,
+    functions: [{ ...record.functions[0], event_date: "2027-02-14", position: 1 }, haldi],
+  };
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(initial)
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce({ ...initial, revision: 2, functions: initial.functions.slice(0, 1) })
+    .mockResolvedValueOnce({ ...initial, revision: 3 });
+  const post = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ revision: 2 }))
+    .mockResolvedValueOnce(Response.json({ revision: 3 }));
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  await userEvent.click(await screen.findByLabelText("Edit Haldi, function 1"));
+  await userEvent.click(screen.getByText("Delete"));
+  await userEvent.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!);
+  await screen.findByText(/Saved. Reload/);
+  await userEvent.click(screen.getByText("Reload event"));
+  await screen.findByText("Reception · 14 Feb 2027");
+  expect(screen.queryByText("Haldi")).toBeNull();
+  expect(post).toHaveBeenCalledOnce();
+  await userEvent.click(screen.getByText("Undo"));
+  await screen.findByText("Haldi · 12–14 Feb 2027");
+  expect(screen.getByLabelText("Edit Haldi, function 1")).toBeTruthy();
+  expect(JSON.parse(post.mock.calls[1][1].body)).toEqual({
+    action: "restore",
+    eventId: record.id,
+    functionId: haldi.id,
+    revision: 2,
+  });
+  expect(post).toHaveBeenCalledTimes(2);
 });

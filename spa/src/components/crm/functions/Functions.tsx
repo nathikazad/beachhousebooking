@@ -12,6 +12,7 @@ import s from "./functions.module.css";
 type DraftProps = {
   origin: Exclude<Origin, "saved">;
   editorHost?: React.RefObject<HTMLDivElement>;
+  progress?: React.ReactNode;
   value: FunctionItem[];
   onChange: (next: FunctionItem[]) => void;
 };
@@ -31,7 +32,7 @@ type Change = {
   revision: number;
 };
 
-export function DraftFunctions({ value, onChange, origin, editorHost }: DraftProps) {
+export function DraftFunctions({ value, onChange, origin, editorHost, progress }: DraftProps) {
   function apply({ action, item, index }: Change) {
     const next = [...value];
     switch (action) {
@@ -51,7 +52,16 @@ export function DraftFunctions({ value, onChange, origin, editorHost }: DraftPro
     onChange(next);
     return 0;
   }
-  return <Functions value={value} origin={origin} editorHost={editorHost} apply={apply} revision={0} />;
+  return (
+    <Functions
+      value={value}
+      origin={origin}
+      progress={progress}
+      editorHost={editorHost}
+      apply={apply}
+      revision={0}
+    />
+  );
 }
 
 async function submit(
@@ -149,12 +159,14 @@ function Functions({
   apply,
   refresh,
   disabled,
+  progress,
   editorHost,
 }: {
   value: FunctionItem[];
   origin: Origin;
   revision: number;
   editorHost?: DraftProps["editorHost"];
+  progress?: React.ReactNode;
   apply: (change: Change, signal: AbortSignal) => number | Promise<number>;
   refresh?: SavedProps["onChanged"];
   disabled?: boolean;
@@ -323,6 +335,7 @@ function Functions({
         createPortal(
           <FunctionEditor
             key={editing.revision}
+            progress={progress}
             origin={origin}
             original={editing.original}
             value={editing.value}

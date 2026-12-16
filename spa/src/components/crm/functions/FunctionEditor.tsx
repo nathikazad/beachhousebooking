@@ -1,16 +1,7 @@
 import { ModalVisibility } from "../ui/feedback";
 import React, { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FiTrash2 } from "react-icons/fi";
-import {
-  BottomSheet,
-  Button,
-  Header,
-  MobileLayout,
-  StepProgress,
-  TextAction,
-  TextAreaField,
-  TextField,
-} from "../ui";
+import { BottomSheet, Button, Header, MobileLayout, TextAction, TextAreaField, TextField } from "../ui";
 import { functionInput, scheduleLabel } from "../../../utils/lib/crm/functions";
 import { CrmInputError } from "../../../utils/lib/crm/contracts";
 import type { FunctionItem } from "./FunctionList";
@@ -28,6 +19,7 @@ type Props = {
   pending: boolean;
   error?: string;
   recovery?: { label: string; onClick: () => void };
+  progress?: ReactNode;
   children?: ReactNode;
 };
 
@@ -95,6 +87,7 @@ export function FunctionEditor({
   pending,
   error,
   recovery,
+  progress,
   children,
 }: Props) {
   const [deleteRequested, setDeleteRequested] = useState(false);
@@ -191,7 +184,7 @@ export function FunctionEditor({
           </Button>
         }
       >
-        {origin === "intake" && <StepProgress current={2} total={4} />}
+        {progress}
         <form
           id={formId}
           onSubmit={(e) => {
