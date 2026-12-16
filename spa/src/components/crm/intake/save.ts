@@ -9,7 +9,7 @@ import type { Staff } from "./FollowUpForm";
 type Outcome =
   | { kind: "saved"; result: SaveResult }
   | { kind: "changed"; id: string }
-  | { kind: "denied" | "invalid" | "too_large" | "stale" | "uncertain" };
+  | { kind: "denied" | "invalid" | "photos_unavailable" | "too_large" | "stale" | "uncertain" };
 
 async function request(client: SupabaseClient, staff: Staff, path: "matches" | "events", payload: unknown) {
   const {
@@ -58,7 +58,8 @@ export async function submitEvent(
   if (response.status === 413) return { kind: "too_large" };
   if (response.status === 409 && body?.kind === "stale") return { kind: "stale" };
   if (response.ok && typeof body?.event_id === "string") return { kind: "saved", result: body };
-  if (response.status === 400 && body?.kind === "invalid") return { kind: "invalid" };
+  if (response.status === 400 && body?.kind === "invalid")
+    return { kind: body.path === "photos.draft" ? "photos_unavailable" : "invalid" };
   if (response.status === 409 && body?.kind === "changed_retry") {
     const id =
       typeof body.event_id === "string" ? body.event_id : await findSubmission(client, event.request_id);

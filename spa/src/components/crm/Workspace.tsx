@@ -65,15 +65,14 @@ export function Workspace({ tab }: { tab: Destination }) {
 }
 
 function NewEvent({ tab, close }: { tab: Destination; close: () => void }) {
-  const [paper, setPaper] = useState(false);
   const router = useRouter();
   return (
     <BottomSheet open title="New event" onDismiss={close}>
       <ChoiceCard
         icon={<FiCamera aria-hidden />}
         title="Scan a paper form"
-        description="What to check on the form"
-        onClick={() => setPaper(true)}
+        description="Check the details before saving."
+        onClick={() => void router.push(tab === "today" ? "/crm/new?from=today&scan=1" : "/crm/new?scan=1")}
       />
       <ChoiceCard
         icon={<FiUser aria-hidden />}
@@ -81,9 +80,6 @@ function NewEvent({ tab, close }: { tab: Destination; close: () => void }) {
         description="For a call, WhatsApp or walk-in"
         onClick={() => void router.push(tab === "today" ? "/crm/new?from=today" : "/crm/new")}
       />
-      <p role="status">
-        {paper ? "Keep both sides of the form together. Check the form number, phone and event date." : null}
-      </p>
     </BottomSheet>
   );
 }
