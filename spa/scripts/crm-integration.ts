@@ -1,4 +1,5 @@
 import { photoIntegration } from "./crm-photos-integration";
+import { createSampleCall } from "./crm-call";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -276,6 +277,7 @@ export async function integration(db: Client) {
     "update crm_staff set active=false where id=$1 returning active as result",
   );
   assert.equal(revocation, "23514");
+  await createSampleCall(b.client, a.token, a.staff.id, b.staff.id);
   assert.deepEqual(await bookings(), before);
   console.log("Overlapping saves, last two completions and unchanged Booking rows passed");
 }

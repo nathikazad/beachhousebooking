@@ -2,14 +2,13 @@ import { OriginalPhotos } from "../../components/crm/photos/OriginalPhotos";
 import { useRouter } from "next/router";
 import React, { useCallback, useEffect, useState } from "react";
 import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
-import { staffLabel } from "../../utils/lib/crm/workspace";
+import { SavedEventSummary } from "../../components/crm/intake/Review";
 import { useCrmSession } from "../../components/crm/session";
 import { useRead } from "../../components/crm/useRead";
 import {
   Button,
   Header,
   MobileLayout,
-  ReviewRow,
   ReviewSection,
   TextAction,
   TextAreaField,
@@ -135,12 +134,7 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
         />
       }
     >
-      <ReviewSection title={record.contacts[0].person.full_name}>
-        <ReviewRow label="Owner" value={staffLabel(record.owner.display_name)} />
-        {record.functions.map((f) => (
-          <ReviewRow key={f.id} label={f.name} value={f.event_date ?? "Date pending"} />
-        ))}
-      </ReviewSection>
+      <SavedEventSummary event={record} />
       {record.history.some((entry) => entry.kind === "photos_attached") && (
         <OriginalPhotos eventId={record.id} session={session} />
       )}
