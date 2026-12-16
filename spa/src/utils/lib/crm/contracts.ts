@@ -76,6 +76,40 @@ const date = optional.test("date", "Invalid date", (value) => !value?.trim() || 
 const time = optional
   .matches(/^(?:([01]\d|2[0-3]):[0-5]\d(:00)?|\s*)$/)
   .transform((value) => value?.slice(0, 5) ?? null);
+const guests = number().integer().min(0).max(2147483647).nullable();
+const stay = object({
+  property: optional,
+  guest_count: guests,
+  arrival_date: date,
+  arrival_time: time,
+  departure_date: date.test("order", "Check departure date", (end, { parent }) => {
+    const start = parent.arrival_date;
+    return !end?.trim() || typeof start !== "string" || !start.trim() || end >= start;
+  }),
+  departure_time: time.test("order", "Check departure time", (end, { parent }) => {
+    const { arrival_date, departure_date, arrival_time } = parent;
+    if (typeof arrival_date !== "string" || !arrival_date.trim() || arrival_date !== departure_date)
+      return true;
+    return (
+      !end?.trim() ||
+      typeof arrival_time !== "string" ||
+      !arrival_time.trim() ||
+      end.slice(0, 5) > arrival_time.slice(0, 5)
+    );
+  }),
+  notes: optional,
+})
+  .noUnknown()
+  .required()
+  .test("has-details", "Empty stay", (value) =>
+    Object.values(value).some((v) => (typeof v === "string" ? v.trim() : v != null)),
+  );
+
+export type StayInput = InferType<typeof stay>;
+export function parseStay(input: unknown): StayInput {
+  return validate(stay, input);
+}
+
 const role = {
   key,
   is_primary: boolean().required(),
@@ -182,10 +216,10 @@ const functionFields = {
   event_date: date,
   start_time: time,
   end_time: time,
-  guest_count: number().integer().min(0).max(2147483647).nullable(),
+  guest_count: guests,
   notes: optional,
 };
-const functionSchema = object({ ...functionFields, choices: optionalChoices }).noUnknown().required();
+const functionSchema = object({ ...functionFields, choices: optionalChoices, stays: array(stay).optional() }).noUnknown().required();
 
 export type FunctionInput = InferType<typeof functionSchema>;
 
