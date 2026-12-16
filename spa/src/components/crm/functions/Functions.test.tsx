@@ -664,3 +664,37 @@ it("cancels unsaved choices and keeps notes and sibling functions through Done a
   });
   expect(changed.mock.lastCall?.[0]).toEqual(expected);
 });
+
+it("returns overnight edits to the original function before committing the review", async () => {
+  const changed = vi.fn();
+  render(<Draft onChange={changed} />);
+  const answer = (name: string) => fireEvent.click(
+    within(screen.getByRole("group", { name: "Overnight stay" })).getByRole("radio", { name }),
+  );
+  const stay = () => within(screen.getByRole("dialog", { name: "Overnight stay" }));
+  edit();
+  answer("Yes");
+  click("Add stay details");
+  change("Property", "Glass House");
+  change("How many people?", "15");
+  fireEvent.click(stay().getByRole("button", { name: "Done" }));
+  expect((screen.getByLabelText("Function") as HTMLInputElement).value).toBe("Sangeet");
+  expect(changed).not.toHaveBeenCalled();
+  click("Back");
+  expect(screen.queryByText("Glass House · 15 guests")).toBeNull();
+  edit();
+  answer("Yes");
+  click("Add stay details");
+  change("Property", "Blue House");
+  change("How many people?", "8");
+  fireEvent.click(stay().getByRole("button", { name: "Done" }));
+  answer("Unsure");
+  expect(screen.queryByText("Blue House · 8 guests")).toBeNull();
+  answer("Yes");
+  await act(async () => { click("Done"); });
+  const rows = changed.mock.lastCall?.[0];
+  expect(rows[0]).toEqual(wedding);
+  expect(rows[1]).toMatchObject({ key: sangeet.key, stays: [{ property: "Blue House", guest_count: "8" }] });
+  expect(rows[2]).toEqual(haldi);
+  expect(screen.getByText("Blue House · 8 guests").closest("ol > li")?.textContent).toContain("Sangeet");
+});

@@ -10,6 +10,8 @@ import {
   TextAreaField,
   TextField,
 } from "../ui";
+import { Modal } from "../ui/feedback";
+import { ANSWERS, VENUES } from "../../../utils/lib/crm/functionChoices";
 import { CrmInputError } from "../../../utils/lib/crm/contracts";
 import {
   requestedStays,
@@ -68,42 +70,24 @@ export function StayEditor(props: Props) {
   );
 }
 
-const answers = [
-  { value: "yes", label: "Yes" },
-  { value: "no", label: "No" },
-  { value: "unsure", label: "Unsure" },
-] as const;
-
 function StayForm({ name, eventDate, stays, onDone, onBack }: Props & { onBack: () => void }) {
   const [answer, setAnswer] = useState<StayAnswer>("yes");
   const [rows, setRows] = useState(() => (stays.length ? stays : [stayDraft()]));
   const [invalid, setInvalid] = useState<{ key: string; field: string }>();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const formId = useId();
   const locations = useId();
   const nextRow = useRef<string>();
   useEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    title.current?.focus({ preventScroll: true });
-    return () => el.close();
-  }, []);
-  useEffect(() => {
-    if (invalid) dialog.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    if (invalid) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [invalid]);
   useEffect(() => {
     if (nextRow.current) {
-      dialog.current?.querySelector<HTMLInputElement>(`[data-stay="${nextRow.current}"] input`)?.focus();
+      form.current?.querySelector<HTMLInputElement>(`[data-stay="${nextRow.current}"] input`)?.focus();
       nextRow.current = undefined;
     }
   }, [rows]);
-
-  function close() {
-    // Close before React removes the dialog so the browser restores focus to the trigger.
-    dialog.current?.close();
-    onBack();
-  }
 
   function validateRows() {
     const kept: StayDraft[] = [];
@@ -128,7 +112,7 @@ function StayForm({ name, eventDate, stays, onDone, onBack }: Props & { onBack: 
       setInvalid(result.invalid);
       return;
     }
-    close();
+    onBack();
     onDone({ answer, stays: result.kept });
   }
 
@@ -139,18 +123,18 @@ function StayForm({ name, eventDate, stays, onDone, onBack }: Props & { onBack: 
   }
 
   return (
-    <dialog
+    <Modal
       className={s.editor}
-      ref={dialog}
+      initialFocus={title}
       aria-label="Overnight stay"
       onCancel={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        close();
+        onBack();
       }}
     >
       <MobileLayout
-        header={<Header title="Overnight stay" titleRef={title} onBack={close} />}
+        header={<Header title="Overnight stay" titleRef={title} onBack={onBack} />}
         bottom={
           <Button form={formId} type="submit">
             Done
@@ -162,18 +146,20 @@ function StayForm({ name, eventDate, stays, onDone, onBack }: Props & { onBack: 
           {name.trim() || "New function"}
           {eventDate && " · " + stayWhen(eventDate, "")}
         </div>
-        <form id={formId} className={s.fields} onSubmit={submit}>
+        <form ref={form} id={formId} className={s.fields} onSubmit={submit}>
           <SegmentedControl
             label="Staying overnight?"
-            options={answers}
+            inline
+            options={ANSWERS}
             value={answer}
             onChange={setAnswer}
           />
           {!hidden && (
             <>
               <datalist id={locations}>
-                <option value="Blue House" />
-                <option value="Glass House" />
+                {VENUES.map((name) => (
+                  <option key={name} value={name} />
+                ))}
               </datalist>
               {rows.map((row, index) => (
                 <StayFields
@@ -206,7 +192,7 @@ function StayForm({ name, eventDate, stays, onDone, onBack }: Props & { onBack: 
             : "Times are in India. No and Unsure hide these details and keep them for later."}
         </FormHint>
       </MobileLayout>
-    </dialog>
+    </Modal>
   );
 }
 

@@ -11,7 +11,15 @@ import {
 } from "../../../utils/lib/crm/functionChoices";
 import s from "./choices.module.css";
 
-export function FunctionChoices({ value, onChange }: { value: Choices; onChange: (next: Choices) => void }) {
+export function FunctionChoices({
+  value,
+  onChange,
+  children,
+}: {
+  value: Choices;
+  onChange: (next: Choices) => void;
+  children?: React.ReactNode;
+}) {
   return (
     <>
       <section aria-label="Venues">
@@ -51,6 +59,7 @@ export function FunctionChoices({ value, onChange }: { value: Choices; onChange:
           />
         ))}
       </section>
+      {children}
       <TextAreaField
         label="Service notes · Optional"
         rows={2}
