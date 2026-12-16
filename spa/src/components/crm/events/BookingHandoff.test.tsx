@@ -24,10 +24,12 @@ const reception = {
   end_time: "23:30:00",
   guest_count: null,
   notes: null,
+  stays: [],
   choices: { ...functionChoices(), function_id: "r", venues: ["Annex"], service_notes: "Private" },
 };
 const wedding = {
   id: "w",
+  stays: [],
   choices: null,
   event_id: "event",
   position: 2,
