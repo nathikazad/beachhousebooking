@@ -1,12 +1,10 @@
-import { functionSummary } from "../../utils/lib/crm/functions";
 import { EventsTimeline } from "./events/EventsTimeline";
 import { listTimeline } from "../../utils/lib/crm/timeline";
-import React, { ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
-import Link from "next/link";
+import { TodayList } from "./follow-ups/TodayList";
 import { FiCamera, FiUser } from "react-icons/fi";
 import {
-  Avatar,
   BottomNav,
   BottomSheet,
   Button,
@@ -16,16 +14,15 @@ import {
   TextAction,
   type Destination,
 } from "./ui";
-import { indiaDate, listReminders, staffLabel, groupReminders } from "../../utils/lib/crm/workspace";
-import { actionLabel } from "../../utils/lib/crm/labels";
+import { indiaDate, staffLabel } from "../../utils/lib/crm/workspace";
 import { useCrmSession } from "./session";
 import { SaveConfirmation } from "./intake/SaveConfirmation";
 import { useRead } from "./useRead";
-import s from "./workspace.module.css";
 
 const paths = { today: "/crm", events: "/crm/events" };
 export function Workspace({ tab }: { tab: Destination }) {
-  const { staff, signOut } = useCrmSession();
+  const session = useCrmSession();
+  const { staff, signOut } = session;
   const router = useRouter();
   const scroll = useRef<HTMLDivElement>(null);
   const [adding, setAdding] = useState(false);
@@ -50,7 +47,7 @@ export function Workspace({ tab }: { tab: Destination }) {
       }
     >
       {tab === "today" ? (
-        <Today />
+        <TodayList session={session} />
       ) : (
         <>
           <SaveConfirmation staffId={staff.id} />
@@ -92,35 +89,6 @@ function NewEvent({ tab, close }: { tab: Destination; close: () => void }) {
   );
 }
 
-function LoadStatus({ failed, reload }: { failed: boolean; reload: () => void }) {
-  return failed ? (
-    <>
-      <p role="alert">Couldn’t load this list. Check your connection.</p>
-      <Button onClick={reload}>Try again</Button>
-    </>
-  ) : (
-    <p role="status">Loading…</p>
-  );
-}
-function Empty({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className={s.empty}>
-      <h2>{title}</h2>
-      <p className={s.muted}>{children}</p>
-    </section>
-  );
-}
-
-const dateLabel = (value: string, options: Intl.DateTimeFormatOptions) =>
-  new Date(value).toLocaleDateString("en-IN", { ...options, timeZone: "Asia/Kolkata" });
-const initials = (name: string) =>
-  name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join("")
-    .toUpperCase();
 function useIndiaDate() {
   const [today, setToday] = useState(() => indiaDate(new Date()));
   useEffect(() => {
@@ -128,58 +96,6 @@ function useIndiaDate() {
     return () => clearInterval(timer);
   }, []);
   return today;
-}
-function Today() {
-  const { client, staff, listVersion } = useCrmSession();
-  const today = useIndiaDate();
-  const load = useCallback(() => listReminders(client, staff.id, today), [client, staff.id, today]);
-  const { result, reload } = useRead(load, listVersion);
-  if (!result || "failed" in result) return <LoadStatus failed={!!result} reload={reload} />;
-  const groups = groupReminders(result.data, today);
-  return (
-    <>
-      <p className={s.muted}>{dateLabel(today, { weekday: "long", day: "numeric", month: "long" })}</p>
-      {!result.data.length && (
-        <Empty title="You’re all caught up">
-          No overdue work or follow-ups due today. Open Events to see the team’s inquiries.
-        </Empty>
-      )}
-      {Object.entries(groups).map(
-        ([title, items]) =>
-          items.length > 0 && (
-            <section key={title} className={s.group}>
-              <h2 data-urgent={title === "Overdue"}>{title}</h2>
-              {items.map((item) => {
-                const name = item.recipient.person.full_name;
-                return (
-                  <Link
-                    className={s.row}
-                    key={item.id}
-                    href={"/crm/event?id=" + item.event_id + "&from=today"}
-                  >
-                    <Avatar initials={initials(name)} />
-                    <span>
-                      <strong>{name}</strong>
-                      <small>{functionSummary(item.event.functions).names.join(", ")}</small>
-                      {item.note || actionLabel(item.action)}
-                    </span>
-                    <small data-urgent={title === "Overdue"}>
-                      {title === "Overdue"
-                        ? dateLabel(item.due_at, { day: "numeric", month: "short" })
-                        : new Date(item.due_at).toLocaleTimeString("en-IN", {
-                            hour: "numeric",
-                            minute: "2-digit",
-                            timeZone: "Asia/Kolkata",
-                          })}
-                    </small>
-                  </Link>
-                );
-              })}
-            </section>
-          ),
-      )}
-    </>
-  );
 }
 function Events({ scroll }: { scroll: React.RefObject<HTMLDivElement> }) {
   const { client, staff, listVersion } = useCrmSession();
