@@ -1,78 +1,15 @@
-import React, { ReactNode, RefObject, useLayoutEffect, useState } from "react";
+import React, { ReactNode, RefObject, useLayoutEffect } from "react";
 import Link from "next/link";
 import moment from "moment-timezone";
-import { FiClock, FiMapPin } from "react-icons/fi";
-import {
-  groupEvents,
-  type EventIndicators,
-  type TimelineEvent,
-  type TimelineRow,
-} from "../../../utils/lib/crm/timeline";
-import { Avatar, Button } from "../ui";
+import { Stage, Visit, Portrait } from "./EventIndicators";
+import { groupEvents, type TimelineEvent, type TimelineRow } from "../../../utils/lib/crm/timeline";
+import { Button } from "../ui";
 import { rememberPosition, timelinePosition } from "./returnPosition";
 import s from "./events.module.css";
-
 import { formatInr } from "./RecordSections";
 
 export function estimateLabel(paise: number | null) {
   return paise === null ? "No quote yet" : "Est. " + formatInr(paise);
-}
-
-export function Stage({ value }: { value: string }) {
-  const names: Record<string, string> = {
-    new_inquiry: "New",
-    quote_sent: "Quote sent",
-    lost: "Lost",
-    converted: "Converted",
-  };
-  return (
-    <span className={s.stage} data-stage={value}>
-      {names[value] ?? value}
-    </span>
-  );
-}
-
-export function Visit({ visit }: Pick<EventIndicators, "visit">) {
-  if (!visit) return null;
-  return (
-    <>
-      {visit.completed > 0 && (
-        <span className={s.visited}>
-          <FiMapPin aria-hidden />
-          {visit.completed} {visit.completed === 1 ? "visit" : "visits"}
-        </span>
-      )}
-      {visit.scheduled && (
-        <span className={s.scheduled}>
-          <FiClock aria-hidden />
-          Scheduled
-        </span>
-      )}
-      {!visit.scheduled && !visit.completed && <span>No visits</span>}
-    </>
-  );
-}
-
-export function Portrait({ name, url }: { name: string; url: string | null }) {
-  const [failed, setFailed] = useState<string>();
-  const initials = name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => Array.from(part)[0])
-    .join("")
-    .toUpperCase();
-  return (
-    <span role="img" aria-label={"Assigned to " + name} className={s.portrait} title={name}>
-      {url && url !== failed ? (
-        // Staff portraits can be short-lived private URLs. Keep them out of the image optimizer.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img alt="" src={url} referrerPolicy="no-referrer" onError={() => setFailed(url)} />
-      ) : (
-        <Avatar initials={initials} />
-      )}
-    </span>
-  );
 }
 
 function DateColumn({ first, last }: Pick<TimelineRow, "first" | "last">) {

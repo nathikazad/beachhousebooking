@@ -272,13 +272,7 @@ export async function integration(db: Client) {
     "update crm_staff set active=false where id=$1 returning active as result",
   );
   assert.equal(revocation, "23514");
-  const linked = await createEvent(a.token, {
-    ...input,
-    request_id: randomUUID(),
-    contacts: [{ key: "a", existing_person_id: record.contacts[0].person_id, is_primary: true }],
-    follow_ups: [input.follow_ups[0]],
-  });
-  const other = await getEvent(a.client, linked.event_id);
+  const other = shared;
   assert(other);
   const contact = {
     eventId: other.id,
@@ -344,6 +338,24 @@ export async function integration(db: Client) {
   const refreshed = (await listTimeline(a.client, a.staff.id)).find((row) => row.id === other.id);
   assert.equal(refreshed?.contacts[0].person.full_name, "Corrected Name");
   assert.equal(refreshed.functions.find((f) => f.position === 1)?.event_date, change.event_date);
+  const [, staleAfterCompletion] = await race(
+    b.staff.auth_user_id,
+    "select crm_private.complete_follow_up($1,$2,$3) as result",
+    [
+      other.id,
+      other.follow_ups[0].id,
+      JSON.stringify({
+        recipient_contact_id: other.contacts[0].id,
+        action: "visit",
+        assignee_staff_id: b.staff.id,
+        due_at: "2027-02-01T12:00+05:30",
+      }),
+    ],
+    [other.id, 4, JSON.stringify({ ...inquiry, notes: "Stale" })],
+    "select crm_private.edit_event_section($1,$2,$3) as result",
+  );
+  assert.equal(staleAfterCompletion, "CR003");
+  assert.equal((await getEvent(a.client, other.id))?.notes, inquiry.notes);
   console.log("Scoped section edits, stale writers, shared identity and timeline refresh passed");
   assert.deepEqual(await bookings(), before);
   console.log("Overlapping saves, last two completions and unchanged Booking rows passed");
