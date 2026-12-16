@@ -23,14 +23,6 @@ export const indiaDate = (date: Date) => day.format(date);
 
 type Person = { person: { full_name: string } };
 type FunctionSummary = { name: string; event_date: string | null };
-export type Summary = {
-  id: string;
-  stage: string;
-  estimate_paise: number | null;
-  owner: { display_name: string };
-  contacts: Person[];
-  functions: FunctionSummary[];
-};
 export type Reminder = {
   id: string;
   event_id: string;
@@ -41,8 +33,7 @@ export type Reminder = {
   event: { functions: FunctionSummary[] };
 };
 
-// Fetch smaller pages than the PostgREST cap. Apply the date sort only
-// once all pages have arrived, so the first wedding cannot be hidden by UUID.
+// Fetch reminders in pages below the PostgREST cap.
 const pageSize = 500;
 async function allPages<T>(
   read: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
@@ -63,25 +54,6 @@ export function groupReminders(items: Reminder[], today: string) {
     groups[past ? "Overdue" : item.action === "visit" ? "Site visit" : "Follow up today"].push(item);
   }
   return groups;
-}
-
-export async function listEvents(client: SupabaseClient) {
-  const data = await allPages<Summary>((from, to) =>
-    client
-      .from("crm_events")
-      .select(
-        "id,stage,estimate_paise,owner:crm_staff!owner_staff_id(display_name),contacts:crm_event_contacts(person:crm_people(full_name)),functions:crm_functions(name,event_date)",
-      )
-      .eq("contacts.is_primary", true)
-      .order("event_date", { referencedTable: "functions", nullsFirst: false })
-      .order("position", { referencedTable: "functions" })
-      .order("id")
-      .range(from, to)
-      .returns<Summary[]>(),
-  );
-  return data.sort((a, b) =>
-    (a.functions[0]?.event_date ?? "Z").localeCompare(b.functions[0]?.event_date ?? "Z"),
-  );
 }
 
 export async function listReminders(client: SupabaseClient, staffId: string, today: string) {

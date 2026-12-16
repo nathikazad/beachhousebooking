@@ -2,13 +2,17 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
-import { asStaff, createEvent, editPricing } from "../src/utils/lib/crm/events.server";
-import { listEvents } from "../src/utils/lib/crm/workspace";
+import { asStaff, createEvent, editNotes, editPricing } from "../src/utils/lib/crm/events.server";
+import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { getEvent } from "../src/utils/lib/crm/reads";
 import { applyInquiryPricing } from "../src/utils/lib/crm/pricing.server";
 import type { CrmRows } from "../src/utils/lib/crm/database.types";
 
-type Session = { client: SupabaseClient; token: string; staff: CrmRows["crm_staff"] | null };
+type Session = {
+  client: SupabaseClient;
+  token: string;
+  staff: CrmRows["crm_staff"] | null;
+};
 type Race = (subject: string, sql: string, first: unknown[], second: unknown[]) => Promise<unknown[]>;
 
 export async function pricingIntegration(a: Session, b: Session, outsider: Session, race: Race) {
@@ -78,13 +82,12 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
     budget_paise: 0,
     estimate_paise: 123456789,
     next_promise: "Confirm timing",
-    notes: null,
   };
   await assert.rejects(editPricing(outsider.token, edit), { code: "42501" });
   for (const invalid of [-1, Number.MAX_SAFE_INTEGER + 1]) {
     await assert.rejects(
       asStaff(b.token, (db) =>
-        db.query("select crm_private.edit_pricing($1,1,null,$2,null,null)", [eventId, invalid]),
+        db.query("select crm_private.edit_pricing($1,1,null,$2,null)", [eventId, invalid]),
       ),
       { code: "23514" },
     );
@@ -96,26 +99,25 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
   assert(after && after.revision === 2 && after.history.length === 2);
   assert.equal(after.budget_paise, 0);
   assert.equal(after.estimate_paise, 123456789);
-  const row = (await listEvents(b.client)).find((item) => item.id === eventId);
-  assert(row && row.estimate_paise === after.estimate_paise);
+  const row = (await listTimeline(b.client, b.staff.id)).find((item) => item.id === eventId);
+  assert(row && row.estimatePaise === after.estimate_paise);
   assert(!("budget_paise" in row || "next_promise" in row || "notes" in row));
   assert.equal(after.next_promise, "Confirm timing");
-  assert.equal(after.notes, null);
+  assert.equal(after.notes, "Keep original");
   assert.equal(after.updated_by, b.staff.id);
   assert.equal(after.history[1].actor_staff_id, b.staff.id);
   assert.equal(after.history[1].kind, "pricing_edited");
   assert.deepEqual(after.history[1].details, {
     revision: 2,
-    fields: ["budget_paise", "estimate_paise", "next_promise", "notes"],
+    fields: ["budget_paise", "estimate_paise", "next_promise"],
   });
-  const clear = [eventId, 2, null, null, null, null];
+  const clear = [eventId, 2, null, null, null];
   assert.deepEqual(
-    await race(a.staff.auth_user_id, "select crm_private.edit_pricing($1,$2,$3,$4,$5,$6) as result", clear, [
+    await race(a.staff.auth_user_id, "select crm_private.edit_pricing($1,$2,$3,$4,$5) as result", clear, [
       eventId,
       2,
       1,
       2,
-      "stale",
       "stale",
     ]),
     [3, "CR003"],
@@ -130,5 +132,14 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
   assert.deepEqual(final.follow_ups, first.follow_ups);
   assert.deepEqual(final.functions, first.functions);
   assert.deepEqual(final.contacts, first.contacts);
+  assert.equal(await editNotes(a.token, eventId, 3, "Updated by another rep"), 4);
+  await assert.rejects(editPricing(b.token, { ...edit, revision: 3 }), {
+    code: "CR003",
+  });
+  assert.equal(await editPricing(b.token, { ...edit, revision: 4 }), 5);
+  const latest = await read();
+  assert.equal(latest?.notes, "Updated by another rep");
+  assert.equal(latest?.estimate_paise, edit.estimate_paise);
+  assert.equal(latest?.stage, first.stage);
   console.log("Pricing create, replay, access, merge rollback, edit contention and clear passed");
 }

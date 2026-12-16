@@ -5,7 +5,12 @@ export type Pricing = Pick<
   CrmRows["crm_events"],
   "budget_paise" | "estimate_paise" | "next_promise" | "notes"
 >;
-export type PricingDraft = { budget: string; estimate: string; next_promise: string; notes: string };
+export type PricingDraft = {
+  budget: string;
+  estimate: string;
+  next_promise: string;
+  notes: string;
+};
 
 // Accept plain decimals and pasted Indian currency. Validate grouping before
 // removing commas so a misplaced decimal separator cannot multiply a price.
@@ -44,7 +49,7 @@ export function estimateLabel(paise: number | null) {
 }
 
 export function pricingDraft(value: Pricing): PricingDraft {
-  const estimate = effectiveEstimate(value);
+  const estimate = value.estimate_paise;
   return {
     budget: value.budget_paise === null ? "" : rupees(value.budget_paise, false),
     estimate: estimate === null ? "" : rupees(estimate, false),

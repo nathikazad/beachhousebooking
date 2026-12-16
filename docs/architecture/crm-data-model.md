@@ -148,13 +148,15 @@ current offer, its selection must update that projection in the same
 transaction. Keep sent terms on the immutable version. Editing an estimate
 does not change the stage, book a date, take payment or schedule the promise.
 
-On create, pass the full normalized input to `crm_private.create_event`
+The server’s createEvent transaction owns the complete save. Pass the full normalized input to `crm_private.create_event`
 for retry identity. Call `applyInquiryPricing(db, event, saved)` after the
 parent write inside the same `asStaff` transaction. The same hook works
 after appending an explicitly matched inquiry, before recording its receipt.
-It fills unanswered fields only and skips replays. Exclude the private
-budget from any append history payload while keeping it in the fingerprint.
-Use `editPricing` for deliberate replacements. POST all four fields with
+It skips replays and uses the private SQL operation to fill unanswered fields only.
+Exclude budget, promise and notes from append history while retaining
+them in the fingerprint. Intake collects event notes alongside pricing.
+After creation only the separate notes editor can change saved notes.
+Use `editPricing` for deliberate replacements. POST budget, estimate and next promise with
 `eventId` and `revision` to `/api/crm/events/pricing`. Explicit null clears
 an answer. A changed edit increments the revision once and records the actor
 and changed keys. A stale editor must compare against the saved values

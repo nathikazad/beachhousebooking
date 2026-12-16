@@ -1,4 +1,4 @@
-import { parseRupees, pricingAnswers, type PricingDraft } from "./pricing";
+import { pricingAnswers, type PricingDraft } from "./pricing";
 import moment from "moment-timezone";
 import { normalizePhone, CrmInputError, parseEvent, type CreateEvent } from "./contracts";
 
@@ -88,10 +88,6 @@ export function newIntake(now: Date, staffId: string): IntakeDraft {
     notes: "",
     follow_ups: [defaultFollowUp(now, staffId, primaryKey)],
   };
-}
-
-export function budgetPaise(input: string) {
-  return parseRupees(input, "budget_paise");
 }
 
 export function validGuests(value: string) {

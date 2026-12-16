@@ -12,9 +12,10 @@ type Props = {
   value: PricingDraft;
   onChange: (value: PricingDraft) => void;
   disabled?: boolean;
+  showNotes?: boolean;
 };
 
-export function PricingFields({ value, onChange, disabled }: Props) {
+export function PricingFields({ value, onChange, disabled, showNotes = true }: Props) {
   const errors = pricingErrors(value);
   function field(key: keyof PricingDraft) {
     return {
@@ -45,7 +46,7 @@ export function PricingFields({ value, onChange, disabled }: Props) {
       <FormHint>This estimate covers the whole event. It won’t mark a quote as sent.</FormHint>
       <h3 style={{ fontWeight: 580, fontSize: "var(--crm-field)" }}>What did you promise?</h3>
       <TextField label="Next step" placeholder="e.g. Send a quote tomorrow" {...field("next_promise")} />
-      <TextAreaField label="Event notes · Optional" rows={2} {...field("notes")} />
+      {showNotes && <TextAreaField label="Event notes · Optional" rows={2} {...field("notes")} />}
     </>
   );
 }

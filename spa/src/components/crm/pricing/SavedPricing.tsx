@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { pricingAnswers, pricingDraft, pricingErrors, type Pricing } from "../../../utils/lib/crm/pricing";
-import { BottomSheet, Button, TextAction } from "../ui";
+import { BottomSheet, Button, CheckboxTile } from "../ui";
 import { PricingFields, PricingSummary } from "./PricingFields";
 import { savePricing } from "./save";
 
@@ -12,114 +11,101 @@ type Props = {
   client: SupabaseClient;
   subject: string;
   recheck: () => void;
-  onChanged: () => void;
-  router?: Pick<NextRouter, "beforePopState" | "asPath">;
-  disabled?: boolean;
-  notesBelow?: boolean;
+  onDismiss: () => void;
+  onChanged: (committed: boolean) => void;
+  onDirty: (dirty: boolean) => void;
+  onPending: (pending: boolean) => void;
 };
 
-export function SavedPricing(props: Props) {
-  const [editing, setEditing] = useState<{ subject: string; id: string }>();
-  return (
-    <>
-      <PricingSummary
-        value={props.event}
-        showNotes={!props.notesBelow}
-        action={
-          <TextAction
-            aria-label="Edit budget and quote"
-            aria-disabled={props.disabled}
-            onClick={() => {
-              // Keep the trigger focusable when the closing sheet refreshes the record.
-              if (!props.disabled) setEditing({ subject: props.subject, id: props.event.id });
-            }}
-          >
-            Edit
-          </TextAction>
-        }
-      />
-      {editing?.subject === props.subject && editing.id === props.event.id && (
-        <PricingEditor {...props} close={() => setEditing(undefined)} />
-      )}
-    </>
-  );
-}
+type Conflict = {
+  current: RecordPricing;
+  edited: { budget: boolean; estimate: boolean; promise: boolean };
+};
 
-function PricingEditor({
+export function SavedPricing({
   event,
   client,
-  router,
   subject,
   recheck,
+  onDismiss,
   onChanged,
-  close,
-}: Props & { close: () => void }) {
-  // Pin the opening revision with the draft. A background refresh must never
-  // silently authorize overwriting someone else's changes.
+  onPending,
+  onDirty,
+}: Props) {
+  // Only a conflict the rep has reviewed can advance the draft's revision.
   const [original] = useState(event);
-  const [draft, setDraft] = useState(() => pricingDraft(original));
-  const [conflict, setConflict] = useState<RecordPricing>();
+  const [initial] = useState(() => pricingDraft(original));
+  const [draft, setDraft] = useState(initial);
+  const dirty =
+    draft.budget !== initial.budget ||
+    draft.estimate !== initial.estimate ||
+    draft.next_promise !== initial.next_promise;
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  const [conflict, setConflict] = useState<Conflict>();
+  const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const saving = useRef(false);
-  const active = useRef(true);
+  const saving = useRef<AbortController | null>(null);
   const refreshOnCancel = useRef(false);
   useEffect(() => {
-    active.current = true;
     return () => {
-      active.current = false;
+      saving.current?.abort();
+      saving.current = null;
     };
   }, []);
   const errors = pricingErrors(draft);
-  const invalid = !!(errors.budget || errors.estimate);
+  const disabled = !!(errors.budget || errors.estimate || (conflict && !confirmed));
 
   function cancel() {
     if (saving.current) return;
-    close();
-    if (refreshOnCancel.current) onChanged();
+    if (refreshOnCancel.current) onChanged(false);
+    else onDismiss();
   }
 
-  useEffect(() => {
-    if (!router) return;
-    function warn(e: BeforeUnloadEvent) {
-      e.preventDefault();
-      e.returnValue = true;
-    }
-    window.addEventListener("beforeunload", warn);
-    router.beforePopState(({ as }) => {
-      if (as === router.asPath) return true;
-      history.forward();
-      cancel();
-      return false;
-    });
-    return () => {
-      router.beforePopState(() => true);
-      window.removeEventListener("beforeunload", warn);
-    };
-  });
-
   async function save() {
-    if (saving.current || invalid) return;
-    saving.current = true;
+    if (saving.current || disabled) return;
+    const controller = new AbortController();
+    saving.current = controller;
+    onPending(true);
     setPending(true);
     setError("");
+    const timer = setTimeout(() => controller.abort(), 30000);
     const uncertain = "Couldn’t confirm the save. Your edits are here. Try again to check.";
     try {
-      const result = await savePricing(client, subject, {
-        eventId: original.id,
-        revision: conflict?.revision ?? original.revision,
-        ...pricingAnswers(draft),
-      });
-      if (!active.current) return;
+      const base = conflict?.current ?? original;
+      const answers = pricingAnswers(draft);
+      const result = await savePricing(
+        client,
+        subject,
+        { eventId: original.id, revision: base.revision, ...answers },
+        controller.signal,
+      );
+      if (!saving.current) return;
       switch (result.kind) {
         case "saved":
-          close();
-          onChanged();
+          onChanged(true);
           return;
-        case "conflict":
+        case "conflict": {
           refreshOnCancel.current = true;
-          setConflict(result.current);
+          // Keep edits even if an intermediate revision happened to match them.
+          // Untouched fields follow the latest saved values on every conflict.
+          const previous = pricingAnswers(pricingDraft(base));
+          const edited = {
+            budget: conflict?.edited.budget || answers.budget_paise !== previous.budget_paise,
+            estimate: conflict?.edited.estimate || answers.estimate_paise !== previous.estimate_paise,
+            promise: conflict?.edited.promise || answers.next_promise !== previous.next_promise,
+          };
+          const latest = pricingDraft(result.current);
+          setDraft({
+            ...latest,
+            budget: edited.budget ? draft.budget : latest.budget,
+            estimate: edited.estimate ? draft.estimate : latest.estimate,
+            next_promise: edited.promise ? draft.next_promise : latest.next_promise,
+          });
+          setConflict({ current: result.current, edited });
+          setConfirmed(false);
           return;
+        }
         case "denied":
           setError("Check your staff access before trying again.");
           recheck();
@@ -127,32 +113,45 @@ function PricingEditor({
         case "invalid":
           setError("Check the amounts and try again.");
           return;
+        case "too_large":
+          setError("The next step is too long. Shorten your promise and try again.");
+          return;
         case "uncertain":
           refreshOnCancel.current = true;
           setError(uncertain);
       }
     } catch {
       refreshOnCancel.current = true;
-      if (active.current) setError(uncertain);
+      if (saving.current) setError(uncertain);
     } finally {
-      saving.current = false;
-      if (active.current) setPending(false);
+      clearTimeout(timer);
+      if (saving.current) {
+        saving.current = null;
+        onPending(false);
+        setPending(false);
+      }
     }
   }
 
   return (
     <BottomSheet open title="Budget and quote" onDismiss={cancel} pending={pending}>
-      <PricingFields value={draft} onChange={setDraft} disabled={pending} />
+      <PricingFields value={draft} onChange={setDraft} disabled={pending} showNotes={false} />
       {conflict && (
         <>
           <p role="alert">
             This event changed. Compare your edits above with the saved details before replacing them.
           </p>
-          <PricingSummary title="Currently saved" value={conflict} />
+          <PricingSummary title="Currently saved" value={conflict.current} showNotes={false} />
+          <CheckboxTile
+            label="I’ve reviewed the saved pricing"
+            checked={confirmed}
+            disabled={pending}
+            onChange={(e) => setConfirmed(e.target.checked)}
+          />
         </>
       )}
       {error && <p role="alert">{error}</p>}
-      <Button disabled={invalid} pending={pending} onClick={save}>
+      <Button disabled={disabled} pending={pending} onClick={save}>
         {conflict ? "Replace with my edits" : "Done"}
       </Button>
       <Button tone="secondary" disabled={pending} onClick={cancel}>

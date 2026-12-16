@@ -266,12 +266,19 @@ describe("follow-up completion", () => {
 });
 
 describe("event pricing", () => {
-  const answers = { budget_paise: null, estimate_paise: 0, next_promise: " Call ", notes: " " };
+  const answers = {
+    budget_paise: null,
+    estimate_paise: 0,
+    next_promise: " Call ",
+  };
   const edit = { eventId: id, revision: 1, ...answers };
   it("normalizes both commands and preserves omitted keys on older creates", () => {
     const normalized = { ...answers, next_promise: "Call", notes: null };
-    expect(parseEvent({ ...input, ...answers })).toMatchObject(normalized);
-    expect(parsePricingEdit(edit)).toStrictEqual({ ...edit, ...normalized });
+    expect(parseEvent({ ...input, ...answers, notes: " " })).toMatchObject(normalized);
+    expect(parsePricingEdit(edit)).toStrictEqual({
+      ...edit,
+      next_promise: "Call",
+    });
     expect(parseEvent(input)).not.toHaveProperty("estimate_paise");
     expect(parseEvent(input)).not.toHaveProperty("next_promise");
   });
@@ -285,6 +292,7 @@ describe("event pricing", () => {
     expectInvalid(() => parsePricingEdit({ ...edit, [key]: undefined }), key);
   });
   it("rejects unrelated fields and invalid revisions", () => {
+    expectInvalid(() => parsePricingEdit({ ...edit, notes: null }), "input");
     expectInvalid(() => parsePricingEdit({ ...edit, stage: "quote_sent" }), "input");
     expectInvalid(() => parsePricingEdit({ ...edit, revision: 0 }), "revision");
   });

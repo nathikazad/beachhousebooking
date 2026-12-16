@@ -46,11 +46,6 @@
   display: block;
   margin: 3px 0;
 }
-.row .estimate {
-  color: var(--crm-ink);
-  font-size: 14px;
-  font-weight: 550;
-}
 .row > small {
   max-width: 30%;
 }

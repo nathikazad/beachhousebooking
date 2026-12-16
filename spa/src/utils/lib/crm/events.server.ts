@@ -5,7 +5,9 @@ import { applyInquiryPricing } from "./pricing.server";
 
 type Failure =
   | { kind: "invalid"; path?: string }
-  | { kind: "denied" | "changed_retry" | "stale" | "needs_follow_up" | "retry" | "unexpected" };
+  | {
+      kind: "denied" | "changed_retry" | "stale" | "needs_follow_up" | "retry" | "unexpected";
+    };
 
 // Routes should only send this classification to the client. Never serialize
 // raw SQL or validation errors (they can include customer input).
@@ -83,13 +85,12 @@ export async function createEvent(token: string, input: unknown): Promise<SaveRe
 export async function editPricing(token: string, input: unknown): Promise<number> {
   const edit = parsePricingEdit(input);
   return asStaff(token, async (db) => {
-    const result = await db.query("select crm_private.edit_pricing($1,$2,$3,$4,$5,$6) as revision", [
+    const result = await db.query("select crm_private.edit_pricing($1,$2,$3,$4,$5) as revision", [
       edit.eventId,
       edit.revision,
       edit.budget_paise,
       edit.estimate_paise,
       edit.next_promise,
-      edit.notes,
     ]);
     return result.rows[0].revision;
   });
