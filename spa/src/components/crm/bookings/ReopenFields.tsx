@@ -23,6 +23,11 @@ export function ReopenFields({ event, team, owner, onOwner, draft, onDraft, disa
   return (
     <fieldset className={s.stack} disabled={disabled}>
       <SelectField required label="Event owner" value={owner} onChange={(e) => onOwner(e.target.value)}>
+        {!team.some((m) => m.id === owner) && (
+          <option value={owner} disabled>
+            Choose an owner
+          </option>
+        )}
         {team.map((m) => (
           <option value={m.id} key={m.id}>
             {rep(m.id)}
@@ -36,6 +41,11 @@ export function ReopenFields({ event, team, owner, onOwner, draft, onDraft, disa
         value={draft.recipient_contact_id}
         onChange={(e) => onDraft({ ...draft, recipient_contact_id: e.target.value })}
       >
+        {!event.contacts.some((c) => c.id === draft.recipient_contact_id) && (
+          <option value={draft.recipient_contact_id} disabled>
+            Choose a contact
+          </option>
+        )}
         {event.contacts.map((c) => (
           <option value={c.id} key={c.id}>
             {contact(c.id)}
@@ -48,6 +58,11 @@ export function ReopenFields({ event, team, owner, onOwner, draft, onDraft, disa
         value={draft.assignee_staff_id}
         onChange={(e) => onDraft({ ...draft, assignee_staff_id: e.target.value })}
       >
+        {!team.some((m) => m.id === draft.assignee_staff_id) && (
+          <option value={draft.assignee_staff_id} disabled>
+            Choose an assignee
+          </option>
+        )}
         {team.map((m) => (
           <option value={m.id} key={m.id}>
             {rep(m.id)}

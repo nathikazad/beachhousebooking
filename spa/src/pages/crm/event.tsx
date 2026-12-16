@@ -79,7 +79,8 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const session = useCrmSession();
   const { client, staff, recheck, listVersion } = session;
   const [record, setRecord] = useState(initial);
-  const bookings = useBookingLinks(session, record);
+  const [bookingVersion, setBookingVersion] = useState(0);
+  const bookings = useBookingLinks(session, record, bookingVersion);
   const visits = useVisitHistory(record);
   const [unresolvedVisit, setUnresolvedVisit] = useState(false);
   const [draft, setDraft] = useState<{ text: string; baseline: string | null } | null>(null);
@@ -131,6 +132,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           void recheck();
           throw Error("Missing event");
         }
+        setBookingVersion(version => version + 1);
         setRecord((current) => (latest.revision >= current.revision ? latest : current));
         return latest;
       } catch (cause) {
@@ -413,8 +415,8 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
               authUserId={staff.auth_user_id}
               recheck={recheck}
               onChanged={onChanged}
-              disabled={refresh !== "ready" || record.stage === "converted"}
-              linked={bookings?.links.flatMap(link => link.retired ? [] : link.functions)}
+              disabled={refresh !== "ready" || !bookings}
+              linked={bookings?.links.flatMap(link => link.current)}
             />
             {isOpenStage(record.stage) && (
               <Button

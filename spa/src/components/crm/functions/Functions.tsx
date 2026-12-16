@@ -121,6 +121,7 @@ export function SavedFunctions(props: SavedProps) {
       apply={apply}
       disabled={props.disabled}
       linked={props.linked}
+      converted={event.stage === "converted"}
       refresh={onChanged}
     />
   );
@@ -138,6 +139,19 @@ function deletionMessage(name: string) {
 
 type Editing = { host: HTMLElement; original?: FunctionItem; value: FunctionItem; revision: number };
 type Removal = { item: FunctionItem; index: number; revision: number; until: number };
+
+// A link can arrive while the editor is open. Display and submit the same
+// schedule from the opened revision, keeping unrelated draft changes.
+function withSavedSchedule(draft: FunctionItem, original: FunctionItem): FunctionItem {
+  return {
+    ...draft,
+    name: original.name,
+    event_date: original.event_date,
+    start_time: original.start_time,
+    end_time: original.end_time,
+    choices: { ...draft.choices, venues: original.choices.venues },
+  };
+}
 
 // Session lookup and the parent read may not support cancellation. Stop waiting
 // for them too, and never start a POST after its deadline or a session switch.
@@ -168,6 +182,7 @@ function Functions({
   refresh,
   disabled,
   linked,
+  converted,
   progress,
   editorHost,
 }: {
@@ -180,6 +195,7 @@ function Functions({
   refresh?: SavedProps["onChanged"];
   disabled?: boolean;
   linked?: readonly string[];
+  converted?: boolean;
 }) {
   const [editing, setEditing] = useState<Editing>();
   const [undo, setUndo] = useState<Removal>();
@@ -286,9 +302,21 @@ function Functions({
     }
   }
 
+  const scheduleLocked = !!editing?.original && !!linked?.includes(editing.original.key);
+  const working =
+    editing?.original && scheduleLocked
+      ? withSavedSchedule(editing.value, editing.original)
+      : editing?.value;
+  const blocked = disabled
+    ? "Saving is unavailable until the event and Booking details are up to date."
+    : converted && !editing?.original
+      ? "Reopen this event before adding a function."
+      : undefined;
+  const canDelete = !scheduleLocked && (origin !== "saved" || value.length > 1);
+
   function finish(remove: boolean) {
-    if (!editing || recovery || busy.current) return;
-    const { original, value: working, revision } = editing;
+    if (!editing || !working || blocked || recovery || busy.current || (remove && !canDelete)) return;
+    const { original, revision } = editing;
     const item =
       remove && original
         ? original
@@ -327,9 +355,8 @@ function Functions({
     <div ref={list} tabIndex={-1}>
       <FunctionList
         value={value}
-        linked={linked}
         onEdit={open}
-        onAdd={() => open()}
+        onAdd={converted ? undefined : () => open()}
         pending={disabled || pending || !!recovery}
       />
       {!editing && message && (
@@ -343,13 +370,14 @@ function Functions({
         </div>
       )}
       {editing &&
+        working &&
         createPortal(
           <FunctionEditor
             key={editing.revision}
             progress={progress}
             origin={origin}
             original={editing.original}
-            value={editing.value}
+            value={working}
             onChange={(item) => setEditing({ ...editing, value: item })}
             onSave={() => finish(false)}
             onBack={() => {
@@ -357,7 +385,9 @@ function Functions({
               setError(undefined);
               if (latest) setRecovery(undefined);
             }}
-            onDelete={origin === "saved" && value.length === 1 ? undefined : () => finish(true)}
+            onDelete={canDelete ? () => finish(true) : undefined}
+            scheduleLocked={scheduleLocked}
+            blocked={blocked}
             pending={pending}
             error={message}
             recovery={

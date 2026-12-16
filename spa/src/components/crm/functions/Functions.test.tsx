@@ -382,9 +382,20 @@ it("never forwards an edit under a replacement session", async () => {
   expect(recheck).toHaveBeenCalledOnce();
 });
 
-function saved(record = event, refresh: () => void | Promise<void> = vi.fn()) {
+function saved(
+  record = event,
+  refresh: () => void | Promise<void> = vi.fn(),
+  booking: Pick<React.ComponentProps<typeof SavedFunctions>, "disabled" | "linked"> = {},
+) {
   return (
-    <SavedFunctions authUserId="demo" event={record} client={client} recheck={vi.fn()} onChanged={refresh} />
+    <SavedFunctions
+      authUserId="demo"
+      event={record}
+      client={client}
+      recheck={vi.fn()}
+      onChanged={refresh}
+      {...booking}
+    />
   );
 }
 
@@ -400,6 +411,116 @@ async function deleteSangeet() {
     confirm();
   });
 }
+
+it("keeps linked schedule fields locked on a converted event while saving the other details", async () => {
+  const fetch = vi.fn().mockResolvedValue(success(7));
+  vi.stubGlobal("fetch", fetch);
+  const record = { ...overnightEvent("Annex"), stage: "converted" };
+  render(saved(record, vi.fn(), { linked: [sangeet.key] }));
+  expect(screen.queryByRole("button", { name: "Add function" })).toBeNull();
+  edit();
+  expect(screen.getByText(/linked to Booking/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  for (const label of ["Function", "Date", "Start time (IST)", "End time (IST)"]) {
+    expect(screen.getByLabelText(label).matches(":disabled")).toBe(true);
+  }
+  for (const venue of screen.getAllByRole("checkbox")) expect(venue.matches(":disabled")).toBe(true);
+  change("Guests", "125");
+  change("Schedule notes · Optional", "Terrace entrance");
+  click("Clear DJ answer");
+  change("Service notes · Optional", "Check sound");
+  click("Edit stay details");
+  change("Property", "Glass House");
+  click("Done");
+  await submitEdit();
+  expect(parseFunctionChange(JSON.parse(fetch.mock.calls[0][1].body))).toMatchObject({
+    action: "edit",
+    functionId: sangeet.key,
+    value: {
+      name: sangeet.name,
+      event_date: sangeet.event_date,
+      start_time: sangeet.start_time,
+      end_time: sangeet.end_time,
+      guest_count: 125,
+      notes: "Terrace entrance",
+      choices: { venues: ["Meadow Lane"], dj: null, service_notes: "Check sound", stay_requested: "yes" },
+      stays: [{ property: "Glass House" }],
+    },
+  });
+});
+
+it("cancels an open deletion on refresh and keeps only permitted draft edits after linking", async () => {
+  const fetch = vi.fn().mockResolvedValue(success(7));
+  vi.stubGlobal("fetch", fetch);
+  const { rerender } = render(saved());
+  edit();
+  change("Guests", "142");
+  change("Function", "Dinner");
+  change("Date", "2027-02-18");
+  fireEvent.click(screen.getByLabelText("Annex"));
+  click("Delete");
+  rerender(saved(event, vi.fn(), { disabled: true }));
+  expect(screen.queryByRole("dialog", { name: "Delete Sangeet?" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Delete" }).matches(":disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: "Save changes" }).matches(":disabled")).toBe(true);
+  await act(async () => {
+    fireEvent.submit(screen.getByLabelText("Guests").closest("form")!);
+  });
+  expect(fetch).not.toHaveBeenCalled();
+  rerender(saved(event, vi.fn(), { linked: [sangeet.key] }));
+  expect(screen.getByDisplayValue("142")).toBeTruthy();
+  expect(screen.getByDisplayValue("Sangeet").matches(":disabled")).toBe(true);
+  expect(screen.getByRole("checkbox", { name: "Annex", checked: false })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  await submitEdit();
+  expect(JSON.parse(fetch.mock.calls[0][1].body).value).toMatchObject({
+    name: sangeet.name,
+    event_date: sangeet.event_date,
+    guest_count: 142,
+    choices: { venues: ["Meadow Lane"] },
+  });
+});
+
+it("prevents submitting an open Add after conversion and still allows Back", async () => {
+  vi.stubGlobal("fetch", vi.fn());
+  const { rerender } = render(saved());
+  click("Add function");
+  change("Function", "Dinner");
+  rerender(saved({ ...event, stage: "converted", revision: 7 }));
+  expect(screen.getByText(/Reopen this event/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Add function" }).matches(":disabled")).toBe(true);
+  await act(async () => {
+    fireEvent.submit(screen.getByLabelText("Function").closest("form")!);
+  });
+  expect(fetch).not.toHaveBeenCalled();
+  click("Back");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add function" })).toBeNull();
+});
+
+it("allows deleting and restoring the last unlinked function after its link retires", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(success(7)).mockResolvedValueOnce(success(8));
+  vi.stubGlobal("fetch", fetch);
+  const booking = { linked: [wedding.key, haldi.key] };
+  const { rerender } = render(saved(event, vi.fn(), { linked: [...booking.linked, sangeet.key] }));
+  edit();
+  expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  rerender(saved(event, vi.fn(), booking));
+  expect(screen.getByLabelText("Date").matches(":disabled")).toBe(false);
+  click("Delete");
+  await act(async () => {
+    confirm();
+  });
+  const remaining = event.functions.filter((row) => row.id !== sangeet.key);
+  rerender(saved({ ...event, revision: 7, functions: remaining }, vi.fn(), booking));
+  await act(async () => {
+    click("Undo");
+  });
+  expect(fetch.mock.calls.map(([, request]) => JSON.parse(request.body))).toEqual([
+    { action: "delete", eventId: event.id, revision: 6, functionId: sangeet.key },
+    { action: "restore", eventId: event.id, revision: 7, functionId: sangeet.key },
+  ]);
+});
 
 it("closes a normalized no-op without posting or refreshing", async () => {
   const refresh = vi.fn();

@@ -26,9 +26,6 @@
   gap: 6px;
   line-height: 1.5;
 }
-.card strong {
-  color: var(--crm-active);
-}
 .review,
 .stack [role="alert"] {
   color: #914b34;
@@ -36,4 +33,11 @@
 .heading button {
   flex: none;
   white-space: nowrap;
+}
+.card h4 {
+  font-weight: 600;
+}
+.stack :is(select, input, textarea) {
+  min-width: 0;
+  max-width: 100%;
 }

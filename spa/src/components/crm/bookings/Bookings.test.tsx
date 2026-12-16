@@ -1,22 +1,27 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import type { Session } from "../follow-ups/model";
 import { stubDialog } from "../ui/stubDialog";
-import { Bookings } from "./Bookings";
+import { Bookings, dismissBookingDialog, useBookingLinks } from "./Bookings";
 
+const auth = { data: { session: { user: { id: "verified" }, access_token: "fixture" } } };
+const getSession = vi.fn(async () => auth);
 const session = {
   staff: { id: "a", auth_user_id: "verified" },
-  client: {
-    auth: {
-      getSession: async () => ({ data: { session: { user: { id: "verified" }, access_token: "fixture" } } }),
-    },
-  },
+  client: { auth: { getSession } },
   recheck: vi.fn(),
 } as unknown as Session;
 vi.mock("../session", () => ({ useCrmSession: () => session }));
+vi.mock("../../../utils/lib/crm/reads", () => ({
+  listActiveStaff: async () => [
+    { id: "a", display_name: "Arun" },
+    { id: "b", display_name: "Bina" },
+    { id: "c", display_name: "Chitra" },
+  ],
+}));
 const event = {
   id: "event",
   revision: 4,
@@ -40,6 +45,19 @@ const preview = {
     periods: [{ properties: ["bluehouse"], start: "2027-02-14T03:30:00Z", end: "2027-02-14T09:30:00Z" }],
   },
 };
+const link = {
+  id: "51",
+  verified_status: "preconfirmed",
+  booking: preview.booking,
+  functions: ["r", "w", "old"],
+  names: { old: "Lunch" },
+  current: ["r", "w"],
+  covered: ["r"],
+  retired: false,
+};
+const list = { links: [link], review: "first", covered: ["r"] };
+const complete = { ...list, covered: ["r", "w"], links: [{ ...link, covered: ["r", "w"] }] };
+const acknowledge = () => fireEvent.click(screen.getByRole("checkbox", { name: /I’ve reviewed/ }));
 const click = (label: string) => fireEvent.click(screen.getByRole("button", { name: label }));
 function show() {
   stubDialog();
@@ -49,7 +67,7 @@ function show() {
       session={session}
       event={event}
       disabled={false}
-      data={{ covered: ["r"], links: [] }}
+      data={{ ...list, links: [] }}
       onChanged={onChanged}
     />,
   );
@@ -64,6 +82,8 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 it("requires explicit review and retries a lost response with the exact selection and request", async () => {
@@ -77,7 +97,11 @@ it("requires explicit review and retries a lost response with the exact selectio
   await screen.findByText("Blue House");
   screen.getByText("Confirmed");
   screen.getByText(/14 Feb 2027, 9:00 am/);
+  screen.getByText(/2\. Wedding .*14 Feb 2027/);
+  click("Confirm link and convert");
+  fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
   expect(fetch).toHaveBeenCalledTimes(1);
+  acknowledge();
   click("Confirm link and convert");
   await screen.findByText("Retry save");
   expect(saved).not.toHaveBeenCalled();
@@ -101,6 +125,7 @@ it("withdraws stale confirmation and retains the reference for a new check", asy
   vi.stubGlobal("fetch", fetch);
   const saved = show();
   await screen.findByText("Confirmed");
+  acknowledge();
   click("Confirm link and convert");
   await screen.findByText(/Booking changed/);
   expect(screen.queryByText("Confirmed")).toBeNull();
@@ -118,4 +143,194 @@ it("keeps a failed live read distinct from an empty list and blocks linking", ()
   expect(screen.queryByText("Link existing booking")).toBeNull();
   click("Refresh event");
   expect(refresh).toHaveBeenCalledWith(false);
+});
+
+it("rechecks denied access once and reads anew only on a new read version", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 403 }))
+    .mockResolvedValueOnce(Response.json(list));
+  vi.stubGlobal("fetch", fetch);
+  const { result, rerender } = renderHook(
+    ({ version, listVersion }) =>
+      useBookingLinks({ ...session, staff: { ...session.staff }, listVersion }, { ...event }, version),
+    { initialProps: { version: 1, listVersion: 1 } },
+  );
+  await waitFor(() => expect(result.current).toBeNull());
+  rerender({ version: 1, listVersion: 2 });
+  expect(result.current).toBeNull();
+  expect(getSession).toHaveBeenCalledOnce();
+  expect(session.recheck).toHaveBeenCalledOnce();
+  rerender({ version: 2, listVersion: 2 });
+  expect(result.current).toBeUndefined();
+  await waitFor(() => expect(result.current).toEqual(list));
+});
+
+function openConversion() {
+  stubDialog();
+  const onChanged = vi.fn();
+  render(<Bookings event={event} session={session} disabled={false} data={complete} onChanged={onChanged} />);
+  expect(screen.queryByText("Link existing booking")).toBeNull();
+  click("Review conversion");
+  acknowledge();
+  click("Confirm conversion");
+  return onChanged;
+}
+
+it("bounds authentication and never sends a late POST after timing out", async () => {
+  vi.useFakeTimers();
+  const slow = Promise.withResolvers<typeof auth>();
+  getSession.mockReturnValueOnce(slow.promise);
+  const fetch = vi.fn().mockResolvedValue(Response.json({ revision: 5 }));
+  vi.stubGlobal("fetch", fetch);
+  const saved = openConversion();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(15001);
+  });
+  screen.getByText(/request wasn’t sent/);
+  await act(async () => slow.resolve(auth));
+  expect(fetch).not.toHaveBeenCalled();
+  vi.useRealTimers();
+  acknowledge();
+  click("Confirm conversion");
+  await waitFor(() => expect(saved).toHaveBeenCalledWith(true));
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("submits conversion once and provides a way out after a lost response", async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn().mockReturnValue(new Promise<Response>(() => {}));
+  vi.stubGlobal("fetch", fetch);
+  const saved = openConversion();
+  fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(15001);
+  });
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
+    action: "convert",
+    review: "first",
+    event_id: event.id,
+    revision: 4,
+    request_id: expect.any(String),
+  });
+  screen.getByText("Retry save");
+  click("Close and refresh event");
+  expect(saved).toHaveBeenCalledWith(false);
+});
+
+it("distinguishes current, invalid and past functions and releases just the reviewed booking", async () => {
+  stubDialog();
+  const fetch = vi.fn().mockResolvedValue(Response.json({ kind: "changed" }, { status: 409 }));
+  vi.stubGlobal("fetch", fetch);
+  const onChanged = vi.fn();
+  const sameName = { ...event, functions: event.functions.map((row) => ({ ...row, name: "Wedding" })) };
+  const past = { ...link, id: "52", current: [], covered: [], retired: true, booking: null };
+  render(
+    <Bookings
+      event={sameName}
+      session={session}
+      disabled={false}
+      data={{ ...list, links: [link, past] }}
+      onChanged={onChanged}
+    />,
+  );
+  screen.getByText(/Booking #52 · Previous link/);
+  expect(screen.queryByText("Link existing booking")).toBeNull();
+  expect(screen.queryByText("Review release of #52")).toBeNull();
+  click("Review release of #51");
+  const review = within(screen.getByRole("dialog"));
+  review.getByText("Confirmed");
+  review.getByText(/Verified as Preconfirmed/);
+  review.getByText(/Lunch · Removed/);
+  expect(review.getByText("Covered").parentElement?.textContent).toMatch(/1\. Wedding .*12 Feb/);
+  expect(review.getByText("Needs review").parentElement?.textContent).toMatch(/2\. Wedding .*14 Feb/);
+  acknowledge();
+  click("Confirm release");
+  await review.findByText(/Booking changed/);
+  expect(review.queryByText("Confirm release")).toBeNull();
+  fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+    action: "release",
+    booking_id: "51",
+    event_id: "event",
+    revision: 4,
+    review: "first",
+    request_id: expect.any(String),
+  });
+  click("Refresh event");
+  expect(onChanged).toHaveBeenCalledWith(false);
+});
+
+it("preserves the reopen draft across Back, Close and a changed review, requiring fresh consent", async () => {
+  stubDialog();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ kind: "changed" }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ revision: 5 }));
+  vi.stubGlobal("fetch", fetch);
+  const onChanged = vi.fn();
+  const props = { event: { ...event, stage: "converted" as const }, session, disabled: false, onChanged };
+  const { rerender } = render(<Bookings {...props} data={list} />);
+  click("Reopen event");
+  const owner = await screen.findByRole("combobox", { name: /Event owner/ });
+  acknowledge();
+  fireEvent.change(owner, { target: { value: "b" } });
+  expect(screen.getByRole("button", { name: "Reopen with follow-up" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.change(screen.getByLabelText(/Note/), { target: { value: "Keep this note" } });
+  acknowledge();
+  fireEvent.change(screen.getByRole("combobox", { name: /Assigned to/ }), { target: { value: "c" } });
+  click("Reopen with follow-up");
+  expect(getSession).not.toHaveBeenCalled();
+  act(() => {
+    dismissBookingDialog();
+  });
+  click("Close");
+  expect(confirm).toHaveBeenCalledTimes(2);
+  acknowledge();
+  click("Reopen with follow-up");
+  await screen.findByText(/Booking changed/);
+  expect(screen.queryByText("Reopen with follow-up")).toBeNull();
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
+    action: "reopen",
+    review: "first",
+    owner: "b",
+    item: { assignee_staff_id: "c", note: "Keep this note" },
+  });
+  click("Refresh event");
+  expect(onChanged).toHaveBeenCalledWith(false);
+  rerender(<Bookings {...props} data={{ ...list, review: "latest" }} />);
+  click("Review updated event");
+  await screen.findByDisplayValue("Keep this note");
+  screen.getByDisplayValue("Bina");
+  screen.getByDisplayValue("Chitra");
+  click("Reopen with follow-up");
+  expect(fetch).toHaveBeenCalledOnce();
+  acknowledge();
+  click("Reopen with follow-up");
+  await waitFor(() => expect(onChanged).toHaveBeenLastCalledWith(true));
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
+    review: "latest",
+    owner: "b",
+    item: { assignee_staff_id: "c", note: "Keep this note" },
+  });
+});
+
+it.each(["invalid", "unexpected"])("allows correction after a definite %s response", async (kind) => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(preview))
+    .mockResolvedValueOnce(Response.json({ kind }, { status: kind === "invalid" ? 400 : 500 }));
+  vi.stubGlobal("fetch", fetch);
+  show();
+  await screen.findByText("Confirmed");
+  acknowledge();
+  click("Confirm link and convert");
+  await screen.findByRole("alert");
+  expect(screen.queryByText("Retry save")).toBeNull();
+  screen.getByDisplayValue("51");
+  click("Close");
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

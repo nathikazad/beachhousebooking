@@ -18,7 +18,6 @@ type Props = {
   onEdit?: (item: FunctionItem) => void;
   onAdd?: () => void;
   pending?: boolean;
-  linked?: readonly string[];
 };
 
 function FunctionRow({
@@ -67,7 +66,7 @@ function FunctionRow({
   );
 }
 
-export function FunctionList({ value, onAdd, onEdit, pending, linked }: Props) {
+export function FunctionList({ value, onAdd, onEdit, pending }: Props) {
   return (
     <section className={s.list} aria-label="Functions">
       {value.length ? (
@@ -77,7 +76,7 @@ export function FunctionList({ value, onAdd, onEdit, pending, linked }: Props) {
           </h2>
           <ol>
             {orderFunctions(value).map((item, i) => (
-              <FunctionRow key={item.key} item={item} number={i + 1} onEdit={linked?.includes(item.key) ? undefined : onEdit} pending={pending} />
+              <FunctionRow key={item.key} item={item} number={i + 1} onEdit={onEdit} pending={pending} />
             ))}
           </ol>
         </>
