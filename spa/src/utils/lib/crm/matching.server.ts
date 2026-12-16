@@ -2,7 +2,7 @@ import { applyInquiryPricing } from "./pricing.server";
 import type { QueryExecutor } from "../helper";
 import { CrmInputError, parseEvent, type CreateEvent, type SaveResult } from "./contracts";
 import { attachPhotos } from "./photos.server";
-import { asStaff, saveIntakeProgress } from "./events.server";
+import { asStaff, insertFunctionChoices, saveIntakeProgress } from "./events.server";
 import {
   canUpdate,
   matchContacts,
@@ -141,6 +141,7 @@ export async function saveMatchedInquiry(
       .rows[0].result;
   }
   // The parent owns the revision and history. Fill blanks before recording the receipt.
+  await insertFunctionChoices(db, saved, event.functions);
   await applyInquiryPricing(db, event, saved);
   await saveIntakeProgress(db, saved, progress_note);
   await attachPhotos(db, photos, saved);

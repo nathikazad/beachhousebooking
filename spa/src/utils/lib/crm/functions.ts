@@ -1,5 +1,6 @@
 import { CrmInputError, parseFunction, type FunctionInput } from "./contracts";
-import type { CrmRows } from "./database.types";
+import type { EventRecord } from "./reads";
+import { functionChoices, type FunctionChoices } from "./functionChoices";
 
 export type FunctionDraft = {
   key: string;
@@ -9,10 +10,12 @@ export type FunctionDraft = {
   start_time: string;
   end_time: string;
   notes: string;
+  choices: FunctionChoices;
 };
 
-export function functionDraft(row?: CrmRows["crm_functions"]): FunctionDraft {
+export function functionDraft(row?: EventRecord["functions"][number]): FunctionDraft {
   return {
+    choices: functionChoices(row?.choices),
     key: row?.id ?? crypto.randomUUID(),
     name: row?.name ?? "",
     guest_count: row?.guest_count?.toString() ?? "",
@@ -33,6 +36,7 @@ export function functionInput(draft: FunctionDraft): FunctionInput {
     start_time,
     end_time,
     notes,
+    choices: draft.choices,
     guest_count: guests ? Number(guests) : null,
   });
 }

@@ -1,7 +1,7 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { attachPhotos } from "./photos.server";
 import { QueryExecutor, withTransaction } from "../helper";
-import { parseEvent, parseNotes, parsePricingEdit, parseProgress, SaveResult } from "./contracts";
+import { type CreateEvent, parseEvent, parseNotes, parsePricingEdit, parseProgress, SaveResult } from "./contracts";
 import { applyInquiryPricing } from "./pricing.server";
 
 type Failure =
@@ -96,12 +96,26 @@ export async function staffTransactions(token: string) {
     });
 }
 
+// The owning save has already appended its functions and still holds the event lock.
+export async function insertFunctionChoices(
+  db: QueryExecutor,
+  saved: SaveResult,
+  items: CreateEvent["functions"],
+) {
+  if (saved.replayed || !items.some((item) => item.choices)) return;
+  await db.query("select crm_private.insert_function_choices($1,$2)", [
+    saved.event_id,
+    JSON.stringify(items),
+  ]);
+}
+
 /** Low-level BH-31 command for resolved contacts. Intake routes must use saveInquiry. */
 export async function createEvent(token: string, input: unknown): Promise<SaveResult> {
   const event = parseEvent(input);
   return asStaff(token, async (db) => {
     const result = await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(event)]);
     const saved: SaveResult = result.rows[0].saved;
+    await insertFunctionChoices(db, saved, event.functions);
     await applyInquiryPricing(db, event, saved);
     await saveIntakeProgress(db, saved, event.progress_note);
     await attachPhotos(db, event.photos, saved);

@@ -284,13 +284,13 @@ function Functions({
             ...working,
             name: working.name.trim(),
             notes: working.notes.trim(),
+            choices: { ...working.choices, service_notes: working.choices.service_notes?.trim() || null },
             guest_count: working.guest_count.trim(),
           };
     if (origin === "saved" && original && !remove) {
       const before = functionInput(original);
       const after = functionInput(item);
-      const fields = Object.keys(before) as (keyof typeof before)[];
-      if (fields.every((key) => before[key] === after[key])) {
+      if (JSON.stringify(before) === JSON.stringify(after)) {
         setEditing(undefined);
         return;
       }
