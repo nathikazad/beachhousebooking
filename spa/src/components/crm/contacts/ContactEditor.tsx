@@ -36,7 +36,7 @@ export function ContactEditor({ contacts, initial, reminders, onBack, onSave, on
   const form = useId();
   const fields = useRef<HTMLFieldSetElement>(null);
   const primary = contacts.find((c) => c.is_primary)!;
-  const label = contactLabels(contacts);
+  const contactLabel = contactLabels(contacts);
   const adding = !initial;
   const canRemove = initial && !initial.is_primary;
   const complete = reminders.every((r) => !!recipients[r.key]);
@@ -175,7 +175,7 @@ export function ContactEditor({ contacts, initial, reminders, onBack, onSave, on
                 .filter((c) => c.key !== initial.key)
                 .map((c) => (
                   <option key={c.key} value={c.key}>
-                    {label(c.key)}
+                    {contactLabel(c.key)}
                     {c.relationship && " · " + c.relationship}
                     {c.is_primary && " · Primary"}
                   </option>

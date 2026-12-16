@@ -7,6 +7,7 @@ import React, {
   useEffect,
   useId,
   useRef,
+  useState,
 } from "react";
 import { FiCheckCircle } from "react-icons/fi";
 import { IconButton } from "./layout";
@@ -66,6 +67,57 @@ export const TextAction = forwardRef<
 
 export const ModalVisibility = createContext(true);
 
+export function Modal({
+  initialFocus,
+  children,
+  ...props
+}: Omit<ComponentPropsWithoutRef<"dialog">, "open" | "onFocus"> & {
+  initialFocus?: React.RefObject<HTMLElement>;
+}) {
+  const visible = useContext(ModalVisibility);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const lastFocus = useRef<HTMLElement | null>(null);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const el = dialog.current!;
+    // Keep the original trigger across rechecks, never a control on the access screen.
+    const trigger = el.isConnected ? document.activeElement : null;
+    return () => {
+      el.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => {
+    const el = dialog.current!;
+    if (!visible || !el.isConnected) {
+      if (el.open) el.close();
+      setShown(false);
+      return;
+    }
+    if (!el.open) {
+      // Native autofocus can change lastFocus during showModal.
+      const target = lastFocus.current;
+      el.showModal();
+      const focus = target?.isConnected && !target.matches(":disabled") ? target : initialFocus?.current;
+      focus?.focus({ preventScroll: true });
+    }
+    setShown(true);
+  }, [visible, initialFocus]);
+  return (
+    <dialog
+      {...props}
+      ref={dialog}
+      onFocus={(e) => {
+        if (e.target.closest("dialog") === e.currentTarget) lastFocus.current = e.target;
+      }}
+    >
+      {/* Effects run child-first. Open each parent before its nested native dialogs. */}
+      <ModalVisibility.Provider value={visible && shown}>{children}</ModalVisibility.Provider>
+    </dialog>
+  );
+}
+
 export function BottomSheet({
   open,
   title,
@@ -82,32 +134,17 @@ export function BottomSheet({
   children: ReactNode;
 }) {
   const visible = useContext(ModalVisibility);
-  const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (!open) return;
-    const el = dialog.current!;
-    // Keep the original trigger across rechecks, never a control on the access screen.
-    const trigger = el.isConnected ? document.activeElement : null;
-    return () => {
-      el.close();
-      if (trigger instanceof HTMLElement && trigger.isConnected)
-        trigger.focus({ preventScroll: true });
-    };
-  }, [open]);
-  useEffect(() => {
-    const el = dialog.current;
-    if (!open || !visible || !el?.isConnected) return;
-    if (!el.open) el.showModal();
     // The initiating button can become disabled during a save.
-    if (pending) titleRef.current?.focus({ preventScroll: true });
+    if (open && visible && pending && titleRef.current?.isConnected)
+      titleRef.current.focus({ preventScroll: true });
   }, [open, pending, visible]);
   if (!open) return null;
   return (
-    <dialog
+    <Modal
       className={s.sheet}
-      ref={dialog}
       aria-labelledby={heading}
       onCancel={(e) => {
         e.preventDefault();
@@ -132,7 +169,7 @@ export function BottomSheet({
         {children}
         {footer}
       </div>
-    </dialog>
+    </Modal>
   );
 }
 

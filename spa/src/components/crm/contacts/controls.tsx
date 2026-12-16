@@ -1,7 +1,8 @@
-import React, { ReactNode, useEffect, useId, useRef } from "react";
+import React, { ReactNode, useId, useRef } from "react";
 import { FiPhone } from "react-icons/fi";
 import { mobile, type ContactDraft } from "../../../utils/lib/crm/contactDraft";
 import { Header, MobileLayout, PersonRow, TextField } from "../ui";
+import { Modal } from "../ui/feedback";
 import s from "./contacts.module.css";
 
 export function ContactFields({
@@ -139,23 +140,12 @@ export function ContactScreen({
   bottom?: ReactNode;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    const dialog = ref.current!;
-    const trigger = document.activeElement;
-    dialog.showModal();
-    heading.current?.focus();
-    return () => {
-      dialog.close();
-      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
-    };
-  }, []);
   return (
-    <dialog
+    <Modal
       data-contact-screen=""
       className={s.screen}
-      ref={ref}
+      initialFocus={heading}
       aria-label={title}
       onCancel={(e) => {
         if (e.target !== e.currentTarget) return;
@@ -166,7 +156,7 @@ export function ContactScreen({
       <MobileLayout header={<Header titleRef={heading} title={title} onBack={onBack} />} bottom={bottom}>
         {children}
       </MobileLayout>
-    </dialog>
+    </Modal>
   );
 }
 

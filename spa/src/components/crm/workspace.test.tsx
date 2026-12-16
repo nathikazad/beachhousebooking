@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import EventPage from "../../pages/crm/event";
 import { confirmSave } from "./intake/SaveConfirmation";
@@ -40,6 +40,7 @@ vi.mock("../../utils/lib/crm/timeline", async (original) => ({
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.resetAllMocks();
   session.listVersion = 0;
   router.query.from = "today";
@@ -170,17 +171,18 @@ it("offers the exact saved event once and only to the saving rep", async () => {
   expect(listTimeline).toHaveBeenCalledTimes(2);
 });
 
+function unloadBlocked() {
+  return !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+}
+
 it("refreshes only the read after a committed edit and a failed reload", async () => {
   stubDialog();
   const event = { ...record, contacts: [{ ...record.contacts[0], id: router.query.id }] };
+  const retry = Promise.withResolvers<EventRecord>();
   vi.mocked(getEvent)
     .mockResolvedValueOnce(event)
     .mockRejectedValueOnce(Error("offline"))
-    .mockResolvedValueOnce({
-      ...event,
-      revision: 2,
-      contacts: [{ ...event.contacts[0], person: { ...event.contacts[0].person, full_name: "Revised" } }],
-    });
+    .mockReturnValueOnce(retry.promise);
   const post = vi.fn().mockResolvedValue(Response.json({ revision: 2 }));
   vi.stubGlobal("fetch", post);
   render(<EventPage />);
@@ -192,11 +194,96 @@ it("refreshes only the read after a committed edit and a failed reload", async (
   await userEvent.click(screen.getByText("Save"));
   await screen.findByText(/Changes saved. Couldn’t refresh/);
   expect(document.activeElement).toBe(screen.getByRole("alert"));
+  expect(unloadBlocked()).toBe(false);
+  expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("Refreshing event…");
+  expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
+  await act(async () =>
+    retry.resolve({
+      ...event,
+      revision: 2,
+      contacts: [
+        {
+          ...event.contacts[0],
+          person: { ...event.contacts[0].person, full_name: "Revised", phone_e164: "+919876543211" },
+        },
+      ],
+    }),
+  );
   await screen.findByRole("heading", { name: "Revised" });
+  expect(screen.getByRole("link", { name: "Call Revised" }).getAttribute("href")).toBe("tel:+919876543211");
   expect(post).toHaveBeenCalledOnce();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit contacts" }));
   expect(getEvent).toHaveBeenCalledTimes(3);
+});
+
+it.each(["Reload event", "Back"])("keeps stale numbers hidden after a conflict and %s", async (exit) => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockRejectedValueOnce(Error("offline"));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 409 })));
+  render(<EventPage />);
+  await userEvent.click(await screen.findByLabelText("Edit contacts"));
+  await userEvent.click(screen.getByLabelText("Edit Sample"));
+  await userEvent.type(screen.getByLabelText("Full name"), " draft");
+  await userEvent.click(screen.getByText("Save"));
+  const reload = await screen.findByText("Reload event");
+  expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
+  if (exit === "Back") {
+    for (const name of ["Edit contact", "Event contacts"]) {
+      await userEvent.click(within(screen.getByRole("dialog", { name })).getByLabelText("Back"));
+    }
+  } else {
+    await userEvent.click(reload);
+  }
+  await screen.findByText(/Couldn’t refresh/);
+  expect(screen.queryByText(/Changes saved/)).toBeNull();
+  expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
+  expect(unloadBlocked()).toBe(false);
+});
+
+it("guards a pending contact save until timeout, then unwinds one dialog per Back", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValueOnce(record);
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  const back = () =>
+    act(() => {
+      expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+    });
+  const post = vi.fn((_url: string, { signal }: { signal: AbortSignal }) =>
+    new Promise<Response>((_, reject) => signal.addEventListener("abort", () => reject(Error("timeout")))),
+  );
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  const trigger = await screen.findByLabelText("Edit contacts");
+  await userEvent.click(trigger);
+  const edit = screen.getByLabelText("Edit Sample");
+  await userEvent.click(edit);
+  await userEvent.type(screen.getByLabelText("Full name"), " draft");
+  expect(unloadBlocked()).toBe(true);
+  vi.useFakeTimers();
+  await act(async () => {
+    fireEvent.click(screen.getByText("Save"));
+  });
+  back();
+  expect(screen.getAllByRole("dialog")).toHaveLength(2);
+  expect(unloadBlocked()).toBe(true);
+  const { signal } = post.mock.calls[0][1];
+  expect(signal.aborted).toBe(false);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30000);
+  });
+  expect(signal.aborted).toBe(true);
+  expect(screen.getByDisplayValue("Sample draft")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("Couldn’t confirm");
+  back();
+  expect(screen.getByRole("dialog", { name: "Event contacts" })).toBeTruthy();
+  expect(document.activeElement).toBe(edit);
+  expect(unloadBlocked()).toBe(false);
+  back();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(forward).toHaveBeenCalledTimes(3);
 });
 
 const afterFollowUp = {
@@ -205,6 +292,26 @@ const afterFollowUp = {
   notes: "Other rep confirmed the venue",
   follow_ups: [{ ...record.follow_ups[0], note: "Call after lunch" }],
 };
+
+it("does not return focus to a cancelled contact edit when Next steps refreshes", async () => {
+  stubDialog();
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(record)
+    .mockResolvedValueOnce(afterFollowUp)
+    .mockResolvedValueOnce(afterFollowUp);
+  vi.mocked(listActiveStaff).mockResolvedValueOnce([
+    { id: "second", display_name: "Demo One", active: true, auth_user_id: "other" },
+  ]);
+  render(<EventPage />);
+  const trigger = await screen.findByLabelText("Edit contacts");
+  await userEvent.click(trigger);
+  await userEvent.click(within(screen.getByRole("dialog")).getByLabelText("Back"));
+  expect(document.activeElement).toBe(trigger);
+  await userEvent.click(screen.getByRole("button", { name: /Sample · Demo One/ }));
+  await userEvent.click(await screen.findByText("Refresh event"));
+  await screen.findByText("Call after lunch");
+  expect(document.activeElement).not.toBe(trigger);
+});
 
 async function editFollowUp() {
   stubDialog();

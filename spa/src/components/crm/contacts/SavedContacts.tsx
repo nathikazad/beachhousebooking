@@ -1,7 +1,7 @@
 import { actionLabel } from "../../../utils/lib/crm/labels";
-import React, { ReactNode, useState } from "react";
+import React, { ReactNode, useEffect, useState } from "react";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
-import type { ContactChange, ContactResult } from "../../../utils/lib/crm/contacts";
+import { contactResult, type ContactChange, type ContactResult } from "../../../utils/lib/crm/contacts";
 import type { ContactDraft } from "../../../utils/lib/crm/contactDraft";
 import { useCrmSession } from "../session";
 import { Button, ReviewRow, ReviewSection, TextAction } from "../ui";
@@ -11,7 +11,8 @@ import { ContactEditor } from "./ContactEditor";
 type Props = {
   event: EventRecord;
   disabled?: boolean;
-  onEdit?: (trigger: HTMLButtonElement) => void;
+  stale?: boolean;
+  onEdit?: (trigger: HTMLButtonElement | null) => void;
   onChanged: (saved: boolean) => void;
   historyAction?: (contact: EventRecord["contacts"][number]) => ReactNode;
 };
@@ -33,21 +34,26 @@ export function SavedContacts(props: Props) {
       void session.recheck();
       throw "denied";
     }
-    const response = await fetch("/api/crm/contacts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + data.session.access_token },
-      body: JSON.stringify(change),
-    });
-    if (response.status === 401 || response.status === 403) {
-      void session.recheck();
-      throw "denied";
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      const response = await fetch("/api/crm/contacts", {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + data.session.access_token },
+        body: JSON.stringify(change),
+      });
+      if (response.status === 401 || response.status === 403) {
+        void session.recheck();
+        throw "denied";
+      }
+      if (response.status === 409) throw "stale";
+      if (response.status === 400) throw "invalid";
+      if (!response.ok) throw Error();
+      return contactResult(await response.json(), change.revision);
+    } finally {
+      clearTimeout(timer);
     }
-    if (response.status === 409) throw "stale";
-    if (response.status === 400) throw "invalid";
-    if (!response.ok) throw Error();
-    const result = await response.json();
-    if (!Array.isArray(result?.matches) && result?.revision !== change.revision + 1) throw Error();
-    return result;
   }
   return <ContactSection key={session.staff.id + props.event.id} {...props} save={save} />;
 }
@@ -56,11 +62,16 @@ export function ContactSection({
   event,
   onChanged,
   disabled,
+  stale,
   onEdit,
   historyAction,
   save,
 }: Props & { save: (change: ContactChange) => Promise<ContactResult> }) {
-  const [editing, setEditing] = useState<{ record: EventRecord; person?: ContactDraft | "add" }>();
+  const [editing, setEditing] = useState<{
+    record: EventRecord;
+    person?: ContactDraft | "add";
+    conflict?: boolean;
+  }>();
   const record = editing?.record ?? event;
   const contacts = record.contacts.map(
     (c): ContactDraft => ({
@@ -74,6 +85,15 @@ export function ContactSection({
     }),
   );
   const person = editing?.person;
+  useEffect(() => {
+    if (!person) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [person]);
   const reminders =
     person && person !== "add"
       ? record.follow_ups
@@ -83,7 +103,7 @@ export function ContactSection({
             label: `${i + 1}. ${actionLabel(f.action)} · ${when.format(new Date(f.due_at))} IST${f.note ? " · " + f.note : ""}`,
           }))
       : [];
-  function reload(saved = false) {
+  function reload(saved: boolean) {
     setEditing(undefined);
     onChanged(saved);
   }
@@ -93,7 +113,7 @@ export function ContactSection({
       action={
         <TextAction
           aria-label="Edit contacts"
-          disabled={disabled}
+          disabled={disabled || stale}
           onClick={(e) => {
             onEdit?.(e.currentTarget);
             setEditing({ record: event });
@@ -105,24 +125,32 @@ export function ContactSection({
     >
       <ContactList
         contacts={contacts}
-        call
+        call={!stale && !editing?.conflict}
         action={historyAction && ((p) => historyAction(record.contacts.find((c) => c.id === p.key)!))}
       />
       {record.bride_name && <ReviewRow label="Bride" value={record.bride_name} />}
       {editing && (
-        <ContactScreen title="Event contacts" onBack={() => setEditing(undefined)}>
+        <ContactScreen
+          title="Event contacts"
+          onBack={() => {
+            // Back can also leave a conflicted editor without pressing Reload.
+            if (editing.conflict) return reload(false);
+            setEditing(undefined);
+            onEdit?.(null);
+          }}
+        >
           <ContactList
             contacts={contacts}
             action={(p) => (
               <TextAction
                 aria-label={"Edit " + p.full_name}
-                onClick={() => setEditing({ record, person: p })}
+                onClick={() => setEditing({ ...editing, person: p })}
               >
                 Edit
               </TextAction>
             )}
           />
-          <Button tone="secondary" onClick={() => setEditing({ record, person: "add" })}>
+          <Button tone="secondary" onClick={() => setEditing({ ...editing, person: "add" })}>
             + Add contact
           </Button>
           {person && (
@@ -130,8 +158,8 @@ export function ContactSection({
               initial={person === "add" ? undefined : person}
               contacts={contacts}
               reminders={reminders}
-              onBack={() => setEditing({ record })}
-              onReload={reload}
+              onBack={() => setEditing({ ...editing, person: undefined })}
+              onReload={() => reload(false)}
               onSave={async (edit, choice) => {
                 const target = { event_id: record.id, revision: record.revision };
                 let command: ContactChange;
@@ -161,7 +189,10 @@ export function ContactSection({
                           make_primary: edit.person.is_primary,
                         };
                 }
-                const result = await save(command);
+                const result = await save(command).catch((error) => {
+                  if (error === "stale") setEditing({ ...editing, conflict: true });
+                  throw error;
+                });
                 if ("revision" in result) reload(true);
                 return result;
               }}

@@ -230,9 +230,11 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         contacts={
           <SavedContacts
             event={record}
-            disabled={draft !== null || refresh !== "ready"}
+            disabled={draft !== null}
+            stale={refresh !== "ready"}
             onEdit={(button) => {
               trigger.current = button;
+              if (!button) return;
               setConfirmed(false);
               setSaved(false);
             }}
