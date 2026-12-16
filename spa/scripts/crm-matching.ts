@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseEvent, type CreateEvent } from "../src/utils/lib/crm/contracts";
-import { asStaff, editNotes } from "../src/utils/lib/crm/events.server";
-import { checkInquiry, saveMatchedInquiry } from "../src/utils/lib/crm/matching.server";
+import { editNotes } from "../src/utils/lib/crm/events.server";
+import { checkInquiry, saveInquiry, saveMatchedInquiry } from "../src/utils/lib/crm/matching.server";
 import { getEvent } from "../src/utils/lib/crm/reads";
 import type { MatchDecision } from "../src/utils/lib/crm/matching";
 
@@ -69,7 +69,7 @@ export async function verifyMatches(
     functions: [{ name: "Wedding", event_date: "2027-03-23" }],
   });
   const save = (token: string, input: CreateEvent, decision?: MatchDecision) =>
-    asStaff(token, (db) => saveMatchedInquiry(db, parseEvent(input), decision));
+    saveInquiry(token, { ...input, match: decision });
   await assert.rejects(checkInquiry(outsider.token, [planner]), { code: "42501" });
   await assert.rejects(save(outsider.token, event), { code: "42501" });
   assert.deepEqual((await checkInquiry(a.token, [planner])).people, []);
@@ -148,6 +148,10 @@ export async function verifyMatches(
   assert.deepEqual(added, { event_id: first.event_id, replayed: false });
   assert.deepEqual(await save(a.token, incoming, update), { ...added, replayed: true });
   await assert.rejects(save(a.token, incoming, { ...update, event: { kind: "create" } }), { code: "CR002" });
+  await assert.rejects(save(a.token, { ...incoming, notes: "Changed" }, update), {
+    code: "CR002",
+    eventId: first.event_id,
+  });
   const result = await getEvent(b.client, first.event_id);
   assert(result);
   assert.equal(result.revision, 2);

@@ -1,5 +1,5 @@
 import type { QueryExecutor } from "../helper";
-import { CrmInputError, type CreateEvent, type SaveResult } from "./contracts";
+import { CrmInputError, parseEvent, type CreateEvent, type SaveResult } from "./contracts";
 import { asStaff } from "./events.server";
 import {
   canUpdate,
@@ -22,8 +22,24 @@ export function checkInquiry(token: string, input: unknown) {
   return asStaff(token, (db) => candidates(db, contacts));
 }
 
-function conflict(code: "CR002" | "CR003"): never {
-  throw Object.assign(new Error("Review inquiry again"), { code });
+// Return the caller's own committed event for changed retries on either
+// branch. BH-31's create-only recovery cannot find an append by request ID.
+export class ChangedInquiry extends Error {
+  readonly code = "CR002";
+  constructor(readonly eventId: string) {
+    super("Submission changed");
+  }
+}
+
+function stale(): never {
+  throw Object.assign(new Error("Review inquiry again"), { code: "CR003" });
+}
+
+export function saveInquiry(token: string, input: unknown) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new CrmInputError("input");
+  const { match, ...raw } = input as Record<string, unknown>;
+  const event = parseEvent(raw);
+  return asStaff(token, (db) => saveMatchedInquiry(db, event, match));
 }
 
 // Call inside asStaff with the parsed, still-unresolved BH-31 event.
@@ -51,12 +67,12 @@ export async function saveMatchedInquiry(
     [...request, JSON.stringify({ event, match })],
   );
   if (submission.saved) {
-    if (!submission.hash.equals(submission.previous)) conflict("CR002");
+    if (!submission.hash.equals(submission.previous)) throw new ChangedInquiry(submission.saved);
     return { event_id: submission.saved, replayed: true };
   }
   // A submission created before matching shipped can only replay its original create.
   if (submission.created) {
-    if (match) conflict("CR002");
+    if (match) throw new ChangedInquiry(submission.created);
     return (await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(event)])).rows[0]
       .saved;
   }
@@ -70,7 +86,7 @@ export async function saveMatchedInquiry(
     [contacts.map((c) => c.phone)],
   );
   const current = await candidates(db, contacts);
-  if (match ? match.snapshot !== current.snapshot : current.people.length) conflict("CR003");
+  if (match ? match.snapshot !== current.snapshot : current.people.length) stale();
 
   const choices = match?.people ?? [];
   if (
@@ -95,7 +111,7 @@ export async function saveMatchedInquiry(
   let saved: SaveResult;
   if (target?.kind === "update") {
     const candidate = current.events.find((e) => e.id === target.eventId);
-    if (!candidate || !canUpdate(candidate) || candidate.revision !== target.revision) conflict("CR003");
+    if (!candidate || !canUpdate(candidate) || candidate.revision !== target.revision) stale();
     saved = (
       await db.query("select crm_private.add_inquiry($1,$2,$3) as result", [
         target.eventId,
