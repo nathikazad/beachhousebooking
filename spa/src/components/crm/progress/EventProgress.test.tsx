@@ -132,3 +132,20 @@ it("protects a hidden progress draft when the pricing editor has no changes", as
   fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
   expect(screen.getByDisplayValue("Call tomorrow")).toBe(field());
 });
+
+it("dismisses the Booking sheet before guarding a hidden progress draft", async () => {
+  stubDialog();
+  fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  fireEvent.click(screen.getByRole("button", { name: "Prepare a hold in Booking" }));
+  await screen.findByRole("link", { name: /Open Booking/ });
+  expect(reloadBlocked()).toBe(true);
+  act(() => {
+    expect(back()).toBe(false);
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(back()).toBe(false);
+  expect(confirm).toHaveBeenCalledWith("Discard the progress draft?");
+  fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  expect(screen.getByDisplayValue("Call tomorrow")).toBe(field());
+});

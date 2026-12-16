@@ -20,12 +20,21 @@ type Props = {
   event: Pick<EventRecord, "stage" | "functions" | "contacts">;
   owner: string;
   indicators: EventIndicators;
+  titleRef?: React.Ref<HTMLHeadingElement>;
   onBack: () => void;
   children: ReactNode;
   progress?: (active: boolean) => ReactNode;
 };
 
-export function EventDetailsScreen({ event, owner, indicators, onBack, children, progress }: Props) {
+export function EventDetailsScreen({
+  event,
+  owner,
+  indicators,
+  onBack,
+  children,
+  progress,
+  titleRef,
+}: Props) {
   const [tab, setTab] = useState<"details" | "progress">("details");
   const summary = describeFunctions(event.functions);
   const details = (
@@ -51,7 +60,9 @@ export function EventDetailsScreen({ event, owner, indicators, onBack, children,
     </>
   );
   return (
-    <MobileLayout header={<Header title={event.contacts[0].person.full_name} onBack={onBack} />}>
+    <MobileLayout
+      header={<Header titleRef={titleRef} title={event.contacts[0].person.full_name} onBack={onBack} />}
+    >
       {progress ? (
         <Tabs
           label="Event"
