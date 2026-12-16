@@ -122,9 +122,22 @@ it("discards one edit, applies the next, appends reminders and replays identical
   await click("Back");
   expect(screen.getByText("0")).toBeTruthy();
   await click("Edit budget");
+  change("Quoted amount (₹)", "9");
+  await click("Back");
+  expect(screen.getByText("Not quoted yet")).toBeTruthy();
+  expect(document.activeElement).toBe(button("Edit budget"));
+  await click("Edit budget");
   change("Customer budget (₹)", "1.05");
+  change("Quoted amount (₹)", "-1");
+  expect((button("Done") as HTMLButtonElement).disabled).toBe(true);
+  change("Quoted amount (₹)", "3,25,000.05");
+  change("Next step", "Send options");
+  change("Event notes · Optional", "Include parking");
   await click("Done");
   expect(screen.getByText("₹1.05")).toBeTruthy();
+  expect(document.activeElement).toBe(button("Edit budget"));
+  expect(screen.getByText("₹3,25,000.05")).toBeTruthy();
+  expect(screen.getByText("Send options")).toBeTruthy();
   await click("Continue");
   expect(field("Event owner").value).toBe(staff.id);
   change("Event owner", other.id);
@@ -158,6 +171,9 @@ it("discards one edit, applies the next, appends reminders and replays identical
   expect(command).toMatchObject({
     owner_staff_id: other.id,
     budget_paise: 105,
+    estimate_paise: 32500005,
+    next_promise: "Send options",
+    notes: "Include parking",
     follow_ups: [
       {
         assignee_staff_id: staff.id,

@@ -1,6 +1,8 @@
 import React from "react";
 import moment from "moment-timezone";
-import { mobile, budgetPaise, type IntakeDraft } from "../../../utils/lib/crm/intake";
+import { mobile, type IntakeDraft } from "../../../utils/lib/crm/intake";
+import { pricingAnswers } from "../../../utils/lib/crm/pricing";
+import { PricingSummary } from "../pricing/PricingFields";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { ReviewRow, ReviewSection, TextAction } from "../ui";
 import { channelLabels, actionLabel, repLabels } from "../../../utils/lib/crm/labels";
@@ -8,16 +10,6 @@ import { channelLabels, actionLabel, repLabels } from "../../../utils/lib/crm/la
 export type Section = "contact" | "function" | "budget";
 const day = (date: string) => moment.utc(date).format("D MMM YYYY");
 const time = (value: string) => moment.utc(value, "HH:mm").format("h:mm a");
-
-function amount(paise: number | null) {
-  if (paise === null) return "Budget unknown";
-  const fraction = paise % 100;
-  return (
-    "₹" +
-    Math.floor(paise / 100).toLocaleString("en-IN") +
-    (fraction ? "." + String(fraction).padStart(2, "0") : "")
-  );
-}
 
 type ReviewData = {
   contacts: { key: string; name: string; phone: string; relationship?: string | null; is_primary: boolean }[];
@@ -33,7 +25,6 @@ type ReviewData = {
   channel: string;
   received_on: string;
   referral_source: string | null;
-  budget_paise: number | null;
 };
 
 function Summary({ value, onEdit }: { value: ReviewData; onEdit?: (section: Section) => void }) {
@@ -80,14 +71,19 @@ function Summary({ value, onEdit }: { value: ReviewData; onEdit?: (section: Sect
           </React.Fragment>
         ))}
       </ReviewSection>
-      <ReviewSection title="Budget" action={edit("budget")}>
-        <ReviewRow label="Budget" value={amount(value.budget_paise)} />
-      </ReviewSection>
     </>
   );
 }
 
-export function EventReview({ value, onEdit }: { value: IntakeDraft; onEdit?: (section: Section) => void }) {
+export function EventReview({
+  value,
+  onEdit,
+  budgetAction,
+}: {
+  value: IntakeDraft;
+  budgetAction?: React.Ref<HTMLButtonElement>;
+  onEdit?: (section: Section) => void;
+}) {
   return (
     <>
       <Summary
@@ -95,7 +91,6 @@ export function EventReview({ value, onEdit }: { value: IntakeDraft; onEdit?: (s
         value={{
           ...value,
           channel: channelLabels[value.channel],
-          budget_paise: budgetPaise(value.budget),
           contacts: value.contacts.map((c) => ({
             ...c,
             name: c.full_name,
@@ -107,12 +102,21 @@ export function EventReview({ value, onEdit }: { value: IntakeDraft; onEdit?: (s
           })),
         }}
       />
-      {value.notes && <ReviewRow label="Notes" value={value.notes} />}
+      <PricingSummary
+        value={pricingAnswers(value)}
+        action={
+          onEdit && (
+            <TextAction ref={budgetAction} aria-label="Edit budget" onClick={() => onEdit("budget")}>
+              Edit
+            </TextAction>
+          )
+        }
+      />
     </>
   );
 }
 
-export function SavedEventSummary({ event }: { event: EventRecord }) {
+export function SavedEventSummary({ event, pricing }: { event: EventRecord; pricing?: React.ReactNode }) {
   const outstanding = event.follow_ups.filter((f) => !f.completed_at);
   const label = repLabels([
     { id: event.owner_staff_id, ...event.owner },
@@ -154,6 +158,7 @@ export function SavedEventSummary({ event }: { event: EventRecord }) {
           functions: event.functions.map((f) => ({ ...f, key: f.id })),
         }}
       />
+      {pricing ?? <PricingSummary value={event} />}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { parseRupees, pricingAnswers, type PricingDraft } from "./pricing";
 import moment from "moment-timezone";
 import { normalizePhone, CrmInputError, parseEvent, type CreateEvent } from "./contracts";
 
@@ -38,14 +39,13 @@ export type FollowUpDraft = {
   note: string;
 };
 
-export type IntakeDraft = Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on" | "channel"> & {
-  referral_source: string;
-  contacts: ContactDraft[];
-  functions: FunctionDraft[];
-  budget: string;
-  notes: string;
-  follow_ups: FollowUpDraft[];
-};
+export type IntakeDraft = PricingDraft &
+  Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on" | "channel"> & {
+    referral_source: string;
+    contacts: ContactDraft[];
+    functions: FunctionDraft[];
+    follow_ups: FollowUpDraft[];
+  };
 
 export const indiaDay = (now: Date, days = 0) =>
   moment.tz(now, "Asia/Kolkata").add(days, "days").format("YYYY-MM-DD");
@@ -83,20 +83,15 @@ export function newIntake(now: Date, staffId: string): IntakeDraft {
       },
     ],
     budget: "",
+    estimate: "",
+    next_promise: "",
     notes: "",
     follow_ups: [defaultFollowUp(now, staffId, primaryKey)],
   };
 }
 
-// Concatenate the decimal digits before conversion. Even 1.15 * 100 isn't exact.
 export function budgetPaise(input: string) {
-  const value = input.trim();
-  if (!value) return null;
-  if (!/^\d+(\.\d{0,2})?$/.test(value)) throw new CrmInputError("budget_paise");
-  const [whole, fraction = ""] = value.split(".");
-  const amount = Number(whole + fraction.padEnd(2, "0"));
-  if (!Number.isSafeInteger(amount)) throw new CrmInputError("budget_paise");
-  return amount;
+  return parseRupees(input, "budget_paise");
 }
 
 export function validGuests(value: string) {
@@ -110,8 +105,7 @@ export function toCreateEvent(draft: IntakeDraft): CreateEvent {
     received_on: draft.received_on,
     referral_source: draft.referral_source,
     channel: draft.channel,
-    notes: draft.notes,
-    budget_paise: budgetPaise(draft.budget),
+    ...pricingAnswers(draft),
     contacts: draft.contacts.map(
       ({ key, is_primary, relationship, full_name, phone, existing_person_id }) => {
         const role = { key, is_primary, relationship };

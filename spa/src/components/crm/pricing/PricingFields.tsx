@@ -54,10 +54,12 @@ export function PricingSummary({
   value,
   action,
   title = "Budget and quote",
+  showNotes = true,
 }: {
   value: Pricing;
   action?: ReactNode;
   title?: string;
+  showNotes?: boolean;
 }) {
   const estimate = effectiveEstimate(value);
   return (
@@ -68,7 +70,7 @@ export function PricingSummary({
       />
       <ReviewRow label="Estimate" value={estimate === null ? "Not quoted yet" : formatRupees(estimate)} />
       <ReviewRow label="Next step" value={value.next_promise || "Not agreed yet"} />
-      {value.notes && (
+      {showNotes && value.notes && (
         <ReviewRow label="Notes" value={<span style={{ whiteSpace: "pre-wrap" }}>{value.notes}</span>} />
       )}
     </ReviewSection>

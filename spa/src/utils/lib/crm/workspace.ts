@@ -26,6 +26,7 @@ type FunctionSummary = { name: string; event_date: string | null };
 export type Summary = {
   id: string;
   stage: string;
+  estimate_paise: number | null;
   owner: { display_name: string };
   contacts: Person[];
   functions: FunctionSummary[];
@@ -69,7 +70,7 @@ export async function listEvents(client: SupabaseClient) {
     client
       .from("crm_events")
       .select(
-        "id,stage,owner:crm_staff!owner_staff_id(display_name),contacts:crm_event_contacts(person:crm_people(full_name)),functions:crm_functions(name,event_date)",
+        "id,stage,estimate_paise,owner:crm_staff!owner_staff_id(display_name),contacts:crm_event_contacts(person:crm_people(full_name)),functions:crm_functions(name,event_date)",
       )
       .eq("contacts.is_primary", true)
       .order("event_date", { referencedTable: "functions", nullsFirst: false })

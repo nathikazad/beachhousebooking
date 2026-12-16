@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { pricingAnswers, pricingDraft, pricingErrors, type Pricing } from "../../../utils/lib/crm/pricing";
 import { BottomSheet, Button, TextAction } from "../ui";
@@ -12,6 +13,9 @@ type Props = {
   subject: string;
   recheck: () => void;
   onChanged: () => void;
+  router?: Pick<NextRouter, "beforePopState" | "asPath">;
+  disabled?: boolean;
+  notesBelow?: boolean;
 };
 
 export function SavedPricing(props: Props) {
@@ -20,10 +24,15 @@ export function SavedPricing(props: Props) {
     <>
       <PricingSummary
         value={props.event}
+        showNotes={!props.notesBelow}
         action={
           <TextAction
             aria-label="Edit budget and quote"
-            onClick={() => setEditing({ subject: props.subject, id: props.event.id })}
+            aria-disabled={props.disabled}
+            onClick={() => {
+              // Keep the trigger focusable when the closing sheet refreshes the record.
+              if (!props.disabled) setEditing({ subject: props.subject, id: props.event.id });
+            }}
           >
             Edit
           </TextAction>
@@ -36,7 +45,15 @@ export function SavedPricing(props: Props) {
   );
 }
 
-function PricingEditor({ event, client, subject, recheck, onChanged, close }: Props & { close: () => void }) {
+function PricingEditor({
+  event,
+  client,
+  router,
+  subject,
+  recheck,
+  onChanged,
+  close,
+}: Props & { close: () => void }) {
   // Pin the opening revision with the draft. A background refresh must never
   // silently authorize overwriting someone else's changes.
   const [original] = useState(event);
@@ -61,6 +78,25 @@ function PricingEditor({ event, client, subject, recheck, onChanged, close }: Pr
     close();
     if (refreshOnCancel.current) onChanged();
   }
+
+  useEffect(() => {
+    if (!router) return;
+    function warn(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    router.beforePopState(({ as }) => {
+      if (as === router.asPath) return true;
+      history.forward();
+      cancel();
+      return false;
+    });
+    return () => {
+      router.beforePopState(() => true);
+      window.removeEventListener("beforeunload", warn);
+    };
+  });
 
   async function save() {
     if (saving.current || invalid) return;

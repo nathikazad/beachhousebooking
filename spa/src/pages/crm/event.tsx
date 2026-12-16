@@ -1,6 +1,7 @@
 import { useRouter } from "next/router";
 import React, { useCallback, useEffect, useState } from "react";
 import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
+import { SavedPricing } from "../../components/crm/pricing/SavedPricing";
 import { SavedEventSummary } from "../../components/crm/intake/Review";
 import { useCrmSession } from "../../components/crm/session";
 import { useRead } from "../../components/crm/useRead";
@@ -50,6 +51,23 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
   const router = useRouter();
   const { client, staff, recheck } = useCrmSession();
   const [record, setRecord] = useState(initial);
+  const [refresh, setRefresh] = useState<"ready" | "loading" | "failed">("ready");
+  async function refreshPricing() {
+    setRefresh("loading");
+    setSaved(false);
+    try {
+      const updated = await getEvent(client, record.id);
+      if (!updated) {
+        void recheck();
+        setRefresh("failed");
+        return;
+      }
+      setRecord(updated);
+      setRefresh("ready");
+    } catch {
+      setRefresh("failed");
+    }
+  }
   const [draft, setDraft] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -132,12 +150,34 @@ function Details({ initial, back }: { initial: EventRecord; back: () => void }) 
         />
       }
     >
-      <SavedEventSummary event={record} />
+      <SavedEventSummary
+        event={record}
+        pricing={
+          <SavedPricing
+            event={record}
+            client={client}
+            subject={staff.auth_user_id}
+            router={router}
+            recheck={recheck}
+            onChanged={refreshPricing}
+            disabled={draft !== null || refresh !== "ready"}
+            notesBelow
+          />
+        }
+      />
+      {refresh === "loading" && <p role="status">Refreshing event…</p>}
+      {refresh === "failed" && (
+        <>
+          <p role="alert">These details may be out of date. Reload to see the latest changes.</p>
+          <Button onClick={refreshPricing}>Reload event</Button>
+        </>
+      )}
       <ReviewSection
         title="Event notes"
         action={
           draft === null ? (
             <TextAction
+              disabled={refresh !== "ready"}
               onClick={() => {
                 setDraft(record.notes ?? "");
                 setSaved(false);

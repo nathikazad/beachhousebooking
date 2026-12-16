@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { asStaff, createEvent, editPricing } from "../src/utils/lib/crm/events.server";
+import { listEvents } from "../src/utils/lib/crm/workspace";
 import { getEvent } from "../src/utils/lib/crm/reads";
 import { applyInquiryPricing } from "../src/utils/lib/crm/pricing.server";
 import type { CrmRows } from "../src/utils/lib/crm/database.types";
@@ -95,6 +96,9 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
   assert(after && after.revision === 2 && after.history.length === 2);
   assert.equal(after.budget_paise, 0);
   assert.equal(after.estimate_paise, 123456789);
+  const row = (await listEvents(b.client)).find((item) => item.id === eventId);
+  assert(row && row.estimate_paise === after.estimate_paise);
+  assert(!("budget_paise" in row || "next_promise" in row || "notes" in row));
   assert.equal(after.next_promise, "Confirm timing");
   assert.equal(after.notes, null);
   assert.equal(after.updated_by, b.staff.id);

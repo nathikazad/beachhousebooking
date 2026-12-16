@@ -20,7 +20,8 @@ import {
   staffLabel,
   groupReminders,
 } from "../../utils/lib/crm/workspace";
-import {actionLabel} from "../../utils/lib/crm/labels";
+import { effectiveEstimate, estimateLabel } from "../../utils/lib/crm/pricing";
+import { actionLabel } from "../../utils/lib/crm/labels";
 import { useCrmSession } from "./session";
 import { SaveConfirmation } from "./intake/SaveConfirmation";
 import { useRead } from "./useRead";
@@ -210,6 +211,9 @@ function Events() {
                 <small>{event.functions.map((f) => f.name).join(", ")}</small>
                 <small>
                   {event.stage.replace("_", " ")} · {staffLabel(event.owner.display_name)}
+                </small>
+                <small className={s.estimate}>
+                  {estimateLabel(effectiveEstimate(event))}
                 </small>
               </span>
               <Avatar initials={initials(staffLabel(event.owner.display_name))} />

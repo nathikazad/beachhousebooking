@@ -59,6 +59,8 @@ const record = {
   ],
   owner_staff_id: "first",
   budget_paise: 0,
+  estimate_paise: null,
+  next_promise: null,
   received_on: "2026-12-17",
   channel: "call",
   owner: { display_name: "Thejas" },
@@ -125,6 +127,8 @@ it("checks approval on empty, refreshes on return and shows undated events and o
   session.listVersion++;
   rerender(<Workspace tab="events" />);
   await screen.findByText("Date pending");
+  expect(screen.getByText("No quote yet")).toBeTruthy();
+  expect(screen.queryByText(/₹/)).toBeNull();
   await userEvent.click(screen.getByLabelText("Add event"));
   await userEvent.click(screen.getByText("Scan a paper form"));
   await screen.findByText(/Keep both sides/);
@@ -155,4 +159,27 @@ it("offers the exact saved event once and only to the saving rep", async () => {
   await screen.findByText("No events yet");
   expect(screen.queryByText("Event saved")).toBeNull();
   expect(listEvents).toHaveBeenCalledTimes(2);
+});
+
+it("refreshes saved pricing in place, recovering a failed read without repeating the write", async () => {
+  stubDialog();
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(record)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ ...record, estimate_paise: 12500000, revision: 2 });
+  const post = vi.fn().mockResolvedValueOnce(Response.json({ revision: 2 }));
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  await userEvent.click(await screen.findByLabelText("Edit budget and quote"));
+  await userEvent.type(screen.getByLabelText("Quoted amount (₹)"), "125000");
+  await userEvent.click(screen.getByText("Done"));
+  const reload = await screen.findByText("Reload event");
+  const trigger = screen.getByLabelText("Edit budget and quote");
+  expect(document.activeElement).toBe(trigger);
+  await userEvent.click(trigger);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await userEvent.click(reload);
+  expect(await screen.findByText("₹1,25,000")).toBeTruthy();
+  expect(post).toHaveBeenCalledOnce();
+  expect(router.replace).not.toHaveBeenCalled();
 });
