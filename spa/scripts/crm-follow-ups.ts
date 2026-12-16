@@ -1,9 +1,9 @@
+import { getEventWithHistory as getEvent } from "./crm-record";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { createEvent } from "../src/utils/lib/crm/events.server";
-import { getEvent } from "../src/utils/lib/crm/reads";
 import { listToday } from "../src/utils/lib/crm/today";
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
 import type { login, race } from "./crm-integration";

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CrmInputError } from "../../../utils/lib/crm/contracts";
+import { CrmInputError, PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import {
   mobile,
   newIntake,
@@ -10,7 +10,7 @@ import {
   type IntakeDraft,
 } from "../../../utils/lib/crm/intake";
 import { listActiveStaff } from "../../../utils/lib/crm/reads";
-import { Button, BottomSheet, Header, MobileLayout, StepProgress, FormHint } from "../ui";
+import { Button, BottomSheet, Header, MobileLayout, StepProgress, TextAreaField, FormHint } from "../ui";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
 import { ContactEditor } from "./ContactEditor";
@@ -372,13 +372,23 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
             </>
           )}
           {step === "review" && (
-            <EventReview
-              editorHost={layout}
-              value={draft}
-              onEdit={edit}
-              budgetAction={budgetAction}
-              onFunctionsChange={updateFunctions}
-            />
+            <>
+              <EventReview
+                editorHost={layout}
+                value={draft}
+                onEdit={edit}
+                budgetAction={budgetAction}
+                onFunctionsChange={updateFunctions}
+              />
+              <TextAreaField
+                label="Private progress update · Optional"
+                hint="Only staff can see this. Your name and the time are added when you save the event."
+                rows={3}
+                maxLength={PROGRESS_LIMIT}
+                value={draft.progress_note}
+                onChange={(e) => setDraft({ ...draft, progress_note: e.target.value })}
+              />
+            </>
           )}
           {step === "follow" && (
             <>
@@ -406,7 +416,12 @@ export function Intake({ staff, client, recheck, router, listVersion, onSaved, o
           )}
         </fieldset>
       </form>
-      {conflict && <EventReview value={draft} />}
+      {conflict && (
+        <>
+          <EventReview value={draft} />
+          {draft.progress_note && <TextAreaField label="Your private update" readOnly value={draft.progress_note} />}
+        </>
+      )}
       <BottomSheet open={discard} title="Discard this event?" onDismiss={() => setDiscard(false)}>
         <p>Your entries haven’t been saved.</p>
         <Button tone="secondary" onClick={() => setDiscard(false)}>
