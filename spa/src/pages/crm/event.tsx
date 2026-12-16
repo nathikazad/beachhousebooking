@@ -1,3 +1,5 @@
+import { BookingHandoff } from "../../components/crm/events/BookingHandoff";
+import { isOpenStage } from "../../utils/lib/crm/contracts";
 import { SavedFunctions, dismissFunctionDialog } from "../../components/crm/functions";
 import { NextSteps } from "../../components/crm/follow-ups";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
@@ -67,6 +69,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
     "This event changed. Compare the latest notes below with your draft before saving again.";
   const alert = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
+  const [handoff, setHandoff] = useState(false);
   const [section, setSection] = useState<Section>();
   const [refresh, setRefresh] = useState<"ready" | "loading" | "failed">("ready");
   const [confirmed, setConfirmed] = useState(false);
@@ -84,31 +87,37 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   }, [section, refresh]);
 
   // Keep all sections mounted during a refresh so their local state survives.
-  async function readLatest(signal?: AbortSignal) {
-    try {
-      const latest = await getEvent(client, record.id, signal);
-      if (!latest) {
-        await recheck();
-        throw Error("Missing event");
+  const readLatest = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const latest = await getEvent(client, record.id, signal);
+        if (!latest) {
+          await recheck();
+          throw Error("Missing event");
+        }
+        setRecord((current) => (latest.revision >= current.revision ? latest : current));
+        return latest;
+      } catch (cause) {
+        if (
+          cause &&
+          typeof cause === "object" &&
+          "code" in cause &&
+          ["42501", "PGRST301", "PGRST303"].includes(String(cause.code))
+        )
+          void recheck();
+        throw cause;
       }
-      setRecord((current) => (latest.revision >= current.revision ? latest : current));
-      return latest;
-    } catch (cause) {
-      if (
-        cause &&
-        typeof cause === "object" &&
-        "code" in cause &&
-        ["42501", "PGRST301", "PGRST303"].includes(String(cause.code))
-      )
-        void recheck();
-      throw cause;
-    }
-  }
+    },
+    [client, record.id, recheck],
+  );
 
   // Each section owns its retry UI. A failed read must never repeat a write.
-  async function onChanged(signal?: AbortSignal) {
-    await readLatest(signal);
-  }
+  const onChanged = useCallback(
+    async (signal?: AbortSignal) => {
+      await readLatest(signal);
+    },
+    [readLatest],
+  );
 
   function reloadSection() {
     setSection(undefined);
@@ -136,6 +145,11 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
     if (dirty || pending || section) window.addEventListener("beforeunload", warn);
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
+      if (handoff) {
+        setHandoff(false);
+        history.forward();
+        return false;
+      }
       if (section) {
         if (!editing.current) setSection(undefined);
         history.forward();
@@ -150,7 +164,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       router.beforePopState(() => true);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [dirty, pending, mayLeave, router, section]);
+  }, [dirty, pending, mayLeave, router, section, handoff]);
   async function save() {
     if (pending || draft === null) return;
     // A function refresh can advance the record while a notes draft is open.
@@ -233,14 +247,24 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         event={record}
         actions={{ contact: edit("contact"), inquiry: edit("inquiry") }}
         functions={
-          <SavedFunctions
-            event={record}
-            client={client}
-            authUserId={staff.auth_user_id}
-            recheck={recheck}
-            onChanged={onChanged}
-            disabled={refresh !== "ready"}
-          />
+          <>
+            <SavedFunctions
+              event={record}
+              client={client}
+              authUserId={staff.auth_user_id}
+              recheck={recheck}
+              onChanged={onChanged}
+              disabled={refresh !== "ready"}
+            />
+            {isOpenStage(record.stage) && (
+              <Button tone="secondary" disabled={refresh !== "ready"} onClick={() => setHandoff(true)}>
+                Prepare a hold in Booking
+              </Button>
+            )}
+            {handoff && (
+              <BookingHandoff event={record} onChanged={onChanged} onDismiss={() => setHandoff(false)} />
+            )}
+          </>
         }
         nextSteps={
           <NextSteps
