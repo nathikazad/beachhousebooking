@@ -1145,3 +1145,73 @@ it("keeps the budget on phone Back from quote details and submits the selected p
   expect(command.budget_paise).toBe(12000);
   expect(command).not.toHaveProperty("estimateOptionId");
 });
+
+it("only adds checked paper options and keeps corrections, revisions and the original estimate separate", async () => {
+  const { post, click, result, photos, cell } = await scannedForm();
+  const reading = {
+    ...result,
+    inquiry: {
+      received_on: cell("2026-12-14"),
+      channel: cell("call"),
+      estimate: cell("90"),
+    },
+    quotes: [
+      {
+        name: cell("Lunch"),
+        amount: cell("120.50"),
+        gst: cell("GST included"),
+        inclusions: cell("Coffee"),
+        deposit: cell("1?"),
+        extras: cell("Tea 20"),
+      },
+      { name: cell("Dinner"), amount: cell("95"), revision: cell("1?0") },
+    ],
+  };
+  post.mockResolvedValueOnce(Response.json(reading));
+  await click("Read both pages");
+  await click("Continue");
+  await click("Next");
+  await click("Next");
+  const price = () =>
+    within(screen.getByRole("dialog", { name: "Quote option" })).getByLabelText(
+      "Quoted amount (₹)",
+    ) as HTMLInputElement;
+  await click("Review paper option 2 · Dinner");
+  expect(price().value).toBe("");
+  await click("Cancel");
+  expect(field("Quoted amount (₹)").value).toBe("90");
+  await click("Review paper option 1 · Lunch");
+  expect(price().value).toBe("120.50");
+  expect(field("GST").value).toBe("included");
+  fireEvent.change(price(), { target: { value: "115.75" } });
+  await click("Done");
+  await click("Review photos");
+  post.mockResolvedValueOnce(Response.json({ ...reading, quotes: [{ amount: cell("80") }] }));
+  await click("Read both pages");
+  await click("Return to details");
+  expect(screen.queryByText(/Review paper option 1/)).toBeNull();
+  expect(screen.getByText(/Lunch · ₹115.75/)).toBeTruthy();
+  await click("Review");
+  fireEvent.click(button("Continue"));
+  await screen.findByText("Save event");
+  change("Reminder date", "2027-01-01");
+  change("Time (IST)", "10:00");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
+  await click("Save event");
+  const command = JSON.parse(post.mock.calls.at(-1)![1].body);
+  expect(command.photos).toEqual(photos);
+  expect(command.estimate_paise).toBe(9000);
+  expect(command.quotes.options).toMatchObject([
+    { name: "Original estimate", amount_paise: 9000 },
+    {
+      name: "Lunch",
+      amount_paise: 11575,
+      gst: "included",
+      inclusions: "Coffee",
+      deposit_paise: null,
+      extras: [],
+    },
+  ]);
+  expect(command.quotes.current_option_id).toBe(command.quotes.options[0].option_id);
+}, 15000);

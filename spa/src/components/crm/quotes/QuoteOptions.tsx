@@ -8,12 +8,14 @@ import {
   putOption,
   type QuoteBook,
   type QuoteOption,
+  type QuoteSeed,
 } from "../../../utils/lib/crm/quotes";
 import { TextAction } from "../ui";
 import { QuoteOptionForm } from "./QuoteOptionForm";
 import styles from "./quotes.module.css";
 
 type Props = {
+  suggestions?: QuoteSeed[];
   book?: QuoteBook;
   saved?: QuoteBook;
   estimate: number | null;
@@ -21,22 +23,24 @@ type Props = {
   disabled?: boolean;
 };
 
-export function QuoteOptions({ book, saved, estimate, onChange, disabled }: Props) {
+export function QuoteOptions({ book, saved, estimate, onChange, disabled, suggestions }: Props) {
   const [editing, setEditing] = useState<{
     base?: QuoteBook;
     item?: QuoteOption;
+    seed?: QuoteSeed;
     number: number;
   }>();
   const focusAfterConversion = useRef<string | undefined>(undefined);
   const previous = saved?.options.find((row) => row.option_id === editing?.item?.option_id);
   const unchanged = previous && editing?.item && sameTerms(previous, editing.item);
-  function open(item?: QuoteOption) {
+  function open(item?: QuoteOption, seed?: QuoteSeed) {
     const base =
       book ??
       (estimate === null ? undefined : putOption(undefined, plainOption(estimate, "Original estimate")));
     setEditing({
       base,
       item,
+      seed,
       number: item && base ? base.options.indexOf(item) + 1 : (base?.options.length ?? 0) + 1,
     });
   }
@@ -51,6 +55,16 @@ export function QuoteOptions({ book, saved, estimate, onChange, disabled }: Prop
           + Add option
         </TextAction>
       </div>
+      {suggestions?.map((seed, i) =>
+        book?.options.some((item) => item.option_id === seed.option_id) ? null : (
+          <div key={seed.option_id}>
+            <TextAction disabled={disabled} onClick={() => open(undefined, seed)}>
+              Review paper option {i + 1}
+              {seed.name && " · " + seed.name}
+            </TextAction>
+          </div>
+        ),
+      )}
       {!book && estimate !== null && (
         <TextAction
           disabled={disabled}
@@ -106,7 +120,7 @@ export function QuoteOptions({ book, saved, estimate, onChange, disabled }: Prop
       ))}
       {editing && (
         <QuoteOptionForm
-          option={unchanged ? { ...previous, revision_note: null } : editing.item}
+          option={unchanged ? { ...previous, revision_note: null } : editing.item ?? editing.seed}
           number={editing.number}
           onCancel={close}
           onDone={(item) => {

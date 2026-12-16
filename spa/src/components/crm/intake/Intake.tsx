@@ -11,14 +11,23 @@ import {
 } from "../../../utils/lib/crm/intake";
 import { listActiveStaff } from "../../../utils/lib/crm/reads";
 import { dismissQuoteDialog } from "../quotes/QuoteOptionForm";
-import { Button, BottomSheet, Header, MobileLayout, StepProgress, TextAreaField, FormHint, TextAction } from "../ui";
+import {
+  Button,
+  BottomSheet,
+  Header,
+  MobileLayout,
+  StepProgress,
+  TextAreaField,
+  FormHint,
+  TextAction,
+} from "../ui";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
 import type { PhotoSelection } from "../../../utils/lib/crm/photos";
 import { validContact } from "../../../utils/lib/crm/contactDraft";
 import { ScanCamera } from "../photos/ScanCamera";
 import { sameSelection, type ScanDraftV1 } from "../../../utils/lib/crm/scan";
-import { startScannedIntake } from "../../../utils/lib/crm/scanIntake";
+import { startScannedIntake, paperQuotes } from "../../../utils/lib/crm/scanIntake";
 import { PhotoStatus } from "../photos/IntakeCamera";
 import { usePhotos } from "../photos/usePhotos";
 import { ContactEditor } from "./ContactEditor";
@@ -77,6 +86,10 @@ export function Intake({
 }: Props) {
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
   const initial = useRef(draft);
+  const [quoteSeeds, setQuoteSeeds] = useState<{
+    photos: PhotoSelection;
+    options: ReturnType<typeof paperQuotes>;
+  }>();
   const [reading, setReading] = useState<ScanDraftV1>();
   const photos = usePhotos({ staff, client, recheck });
   // Undefined is manual intake. Null means staff reviewed removal of every photo.
@@ -99,7 +112,10 @@ export function Intake({
   const [error, setError] = useState("");
   const [discard, setDiscard] = useState(false);
   const [review, setReview] = useState<Matches>();
-  const [confirmed, setConfirmed] = useState<{ matches: Matches; decision: MatchDecision }>();
+  const [confirmed, setConfirmed] = useState<{
+    matches: Matches;
+    decision: MatchDecision;
+  }>();
   const [correction, setCorrection] = useState<string>();
   const phone = useRef<HTMLInputElement>(null);
   const updating = confirmed?.decision.event.kind === "update";
@@ -272,7 +288,10 @@ export function Intake({
         setBeforeEdit(undefined);
         return;
       }
-      const command = retry ?? { ...toInquiryCommand(draft, confirmed?.decision), photos: photos.selection };
+      const command = retry ?? {
+        ...toInquiryCommand(draft, confirmed?.decision),
+        photos: photos.selection,
+      };
       // The response can be lost after commit. Never re-check our own newly
       // created phone or change the command while the outcome is uncertain.
       setSubmission({ kind: "uncertain", command });
@@ -344,6 +363,10 @@ export function Intake({
           draft === initial.current && step === "contact"
             ? (next, primary) => {
                 setCheckedPhotos(next.photos);
+                setQuoteSeeds({
+                  photos: next.photos,
+                  options: paperQuotes(next),
+                });
                 setDraft(startScannedIntake(draft, next, primary));
                 setCamera(null);
               }
@@ -464,7 +487,15 @@ export function Intake({
           )}
           {step === "budget" && (
             <>
-              <PricingFields value={draft} onChange={(next) => setDraft({ ...draft, ...next })} />
+              <PricingFields
+                value={draft}
+                suggestions={
+                  quoteSeeds && sameSelection(quoteSeeds.photos, photos.selection)
+                    ? quoteSeeds.options
+                    : undefined
+                }
+                onChange={(next) => setDraft({ ...draft, ...next })}
+              />
               <FormHint>You’ll set the reminder after reviewing the event.</FormHint>
             </>
           )}

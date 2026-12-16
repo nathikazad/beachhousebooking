@@ -1,3 +1,5 @@
+import { GST_LABELS, type Gst, type QuoteSeed } from "./quotes";
+import { parseRupees } from "./pricing";
 import { CHANNELS } from "./contracts";
 import { functionDraft } from "./functions";
 import type { IntakeDraft } from "./intake";
@@ -8,6 +10,25 @@ import { readVenues, type Reading, type ScanDraftV1 } from "./scan";
 // manual edit (including clearing a field), rereads are for comparison only.
 function answer(cell?: Reading) {
   return cell && !cell.uncertain ? cell.raw : "";
+}
+
+// A paper option is only a suggestion. Never infer a current price from
+// multiple revisions, split free text into charges or invent a revision.
+export function paperQuotes(reading: ScanDraftV1): QuoteSeed[] {
+  return reading.quotes.map((q) => {
+    const gst = answer(q.gst).toLowerCase();
+    return {
+      option_id: crypto.randomUUID(),
+      name: answer(q.name),
+      amount_paise: q.revision ? null : parseRupees(answer(q.amount), "estimate_paise"),
+      gst: (Object.keys(GST_LABELS) as Gst[]).find((key) => GST_LABELS[key].toLowerCase() === gst) ?? null,
+      inclusions: answer(q.inclusions) || null,
+      extras: [],
+      deposit_paise: parseRupees(answer(q.deposit), "estimate_paise"),
+      deposit_terms: answer(q.deposit_terms) || null,
+      revision_note: null,
+    };
+  });
 }
 
 function choicesFromPaper(f: ScanDraftV1["functions"][number]) {
@@ -56,6 +77,10 @@ export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV1, p
       notes: answer(f.notes),
     })),
     // Paper promises and historical updates are not assigned work.
-    follow_ups: initial.follow_ups.map((f) => ({ ...f, due_date: "", due_time: "" })),
+    follow_ups: initial.follow_ups.map((f) => ({
+      ...f,
+      due_date: "",
+      due_time: "",
+    })),
   };
 }

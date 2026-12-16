@@ -62,6 +62,10 @@ export const quotesSchema = object({
 export type QuoteBook = NonNullable<InferType<typeof quotesSchema>>;
 export type QuoteOption = QuoteBook["options"][number];
 
+// An editor seed has no price until one can be read or supplied by staff.
+// Only a validated QuoteOption can enter the book.
+export type QuoteSeed = Omit<QuoteOption, "amount_paise"> & { amount_paise: number | null };
+
 export function currentOption(book: QuoteBook) {
   return book.options.find((item) => item.option_id === book.current_option_id)!;
 }
