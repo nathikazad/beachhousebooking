@@ -9,6 +9,12 @@ export async function getCurrentStaff(client: SupabaseClient): Promise<Staff | n
   return data;
 }
 
+// RLS may end a paged read early instead of returning a permission error.
+export async function assertCurrentStaff(client: SupabaseClient, staffId: string) {
+  if ((await getCurrentStaff(client))?.id !== staffId)
+    throw Object.assign(new Error("Staff access changed"), { code: "42501" });
+}
+
 export async function findSubmission(client: SupabaseClient, requestId: string): Promise<string | null> {
   const { data, error } = await client.rpc("crm_find_submission", { submission: requestId });
   if (error) throw error;
