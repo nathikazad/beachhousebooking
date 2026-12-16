@@ -11,8 +11,9 @@ export function visitFields(now: Date) {
   return { date: local.format("YYYY-MM-DD"), time: local.format("HH:mm") };
 }
 
-export function visitTime(value: string) {
-  return moment(value).tz(zone).format("D MMM YYYY · h:mm a");
+export function visitTime(value: string, now: Date) {
+  const date = moment(value).tz(zone);
+  return date.format(date.year() === moment(now).tz(zone).year() ? "D MMM · h:mm a" : "D MMM YYYY · h:mm a");
 }
 
 export function visitInstant(date: string, time: string) {
@@ -87,4 +88,24 @@ export async function loadVisitIndicators(client: SupabaseClient, eventIds: read
     }
   }
   return result;
+}
+
+export async function submitVisit(client: SupabaseClient, userId: string, command: VisitCommand) {
+  const {
+    data: { session },
+    error,
+  } = await client.auth.getSession();
+  if (error || !session || session.user.id !== userId) return "denied";
+  const response = await fetch("/api/crm/visits", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
+    body: JSON.stringify(command),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (response.status === 401 || response.status === 403) return "denied";
+  const result = await response.json();
+  if (response.ok && typeof result?.visit_id === "string") return "saved";
+  if (response.status === 400 && result?.kind === "invalid") return "invalid";
+  if (response.status === 409) return "conflict";
+  return "uncertain";
 }

@@ -161,3 +161,31 @@ rechecks outstanding work after the competing transaction commits. Every
 future change affecting this invariant must lock the same parent first.
 Deferred constraint triggers check final membership, primary, function and
 work counts. No external effects occur during save.
+
+### Completed site visits
+
+A row in `crm_visits` records one actual visit. `visited_at` is the actual
+instant selected by staff in India time. `recorded_at` is the database time
+of the write, also used for activity ordering. Each event’s visit numbers
+are permanent in recording order. The history section sorts by actual time,
+then number, newest first. Logging an older visit leaves existing numbers
+unchanged. A follow-up with action Visit does not count as an actual visit.
+
+Pass the signed-in CRM bearer and `{event_id, request_id, visited_at, note}`
+to POST `/api/crm/visits`. Each new log gets a random request UUID. Retry
+that exact command on an uncertain result. The server derives the actor and
+locks the event. A replay returns the original visit ID and number without
+changing the revision or history. A changed replay fails with CR002.
+Two independent visits can have identical notes and times.
+
+Scheduling can call `crm_private.record_visit(target, submission, visited,
+notes, 'visit_completed')` in its completion transaction. Lock the parent
+event first and guard the appointment against a second completion. Link it
+to the returned `visit_id`. The function already appends history and
+increments the revision. Keep upcoming appointments out of this table.
+
+Use `readVisits` for the detail section and `loadVisitIndicators` for lists.
+The latter takes event IDs and returns a map of counts via RLS-protected
+parent reads. A missing key indicates unavailable data. A visible event
+with no visits has a count of zero. Scheduling supplies the separate
+scheduled flag when appointments are available.

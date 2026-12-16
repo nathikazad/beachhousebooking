@@ -20,7 +20,8 @@ const input = {
 };
 it("round trips India midnight across the UTC date and accepts exactly now", () => {
   expect(visitFields(now)).toEqual({ date: "2026-12-18", time: "00:05" });
-  expect(visitTime(now.toISOString())).toBe("18 Dec 2026 · 12:05 am");
+  expect(visitTime(now.toISOString(), now)).toBe("18 Dec · 12:05 am");
+  expect(visitTime(now.toISOString(), new Date("2026-12-31T19:00Z"))).toBe("18 Dec 2026 · 12:05 am");
   expect(parseVisit(input, now)).toEqual({ ...input, note: null });
   expect(parseVisit({ ...input, note: "  Another visit " }, now).note).toBe("Another visit");
 });
