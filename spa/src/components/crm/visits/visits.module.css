@@ -1,0 +1,65 @@
+.row {
+  display: grid;
+  grid-template-columns: minmax(33px, max-content) minmax(0, 1fr);
+  gap: 11px;
+  padding-block: 8px;
+}
+.number {
+  display: grid;
+  place-items: center;
+  align-self: start;
+  min-height: 33px;
+  padding-inline: 5px;
+  background: #e5f5ef;
+  color: #207259;
+  border-radius: 10px;
+  font-weight: 600;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 2px 8px;
+}
+.meta time {
+  font-weight: 605;
+}
+.meta span {
+  font-size: var(--crm-caption);
+  color: var(--crm-muted);
+}
+.row p,
+.muted {
+  color: var(--crm-muted);
+  font-size: 14px;
+  margin-top: 4px;
+  white-space: pre-wrap;
+}
+.actions {
+  padding: 10px 0 20px;
+}
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--crm-md);
+}
+.form button {
+  margin-top: 6px;
+}
+.when {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: var(--crm-gap);
+}
+.when input {
+  width: 100%;
+}
+.error {
+  color: var(--crm-danger);
+}
+@media (max-width: 374px) {
+  .when {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

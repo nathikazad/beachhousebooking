@@ -1,3 +1,4 @@
+import { verifyVisits } from "./crm-visits";
 import { quoteIntegration } from "./crm-quotes";
 import { testFunctionChoices } from "./crm-function-choices";
 import { contactChecks } from "./crm-contacts";
@@ -438,6 +439,7 @@ export async function integration(db: Client) {
   await contactChecks(a.client, a.token, b.token, outsider.token, a.staff.id, a.staff.auth_user_id, race);
   await checkEventSearch(a.token, a.staff.id, b.client, b.staff.id, outsider.client, browser());
   await photoIntegration(db, input, a.token, b.token, outsider.token);
+  await verifyVisits(db, a, b, outsider, browser(), input, race);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
     await db.query(

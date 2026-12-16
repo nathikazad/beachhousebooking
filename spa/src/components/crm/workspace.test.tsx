@@ -9,6 +9,8 @@ import { EventsView } from "./events/EventsView";
 import { Workspace } from "./Workspace";
 import { getEvent, listActiveStaff, type EventRecord } from "../../utils/lib/crm/reads";
 import { listSearchContacts } from "../../utils/lib/crm/searchContacts";
+import { readProgress } from "../../utils/lib/crm/progress";
+import { readVisits } from "../../utils/lib/crm/visits";
 import { listTimeline } from "../../utils/lib/crm/timeline";
 import { rememberPosition } from "./events/returnPosition";
 import { requestPhotos } from "./photos/requests";
@@ -34,11 +36,16 @@ const { router, session } = vi.hoisted(() => ({
     listVersion: 0,
   },
 }));
+vi.mock("../../utils/lib/crm/progress", () => ({ readProgress: vi.fn() }));
 vi.mock("../../utils/lib/crm/searchContacts", () => ({ listSearchContacts: vi.fn() }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
 vi.mock("./photos/requests", () => ({ requestPhotos: vi.fn(async () => Response.json([])) }));
 vi.mock("./session", () => ({ useCrmSession: () => session }));
-vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn() }));
+vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn(), assertCurrentStaff: async () => {} }));
+vi.mock("../../utils/lib/crm/visits", async (original) => ({
+  ...(await original<typeof import("../../utils/lib/crm/visits")>()),
+  readVisits: vi.fn(async () => []),
+}));
 vi.mock("../../utils/lib/crm/timeline", async (original) => ({
   ...(await original<typeof import("../../utils/lib/crm/timeline")>()),
   listTimeline: vi.fn(),
@@ -420,7 +427,7 @@ it("moves completed days into Past across midnight in India without another list
 
 it("restores a searched row once, without refocusing it when search clears", async () => {
   stubDialog();
-  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const event = { ...record, estimatePaise: null, visit: { completed: 2, scheduled: false }, ownerPhotoUrl: null };
   vi.mocked(listTimeline).mockResolvedValue([event, { ...event, id: "another" }]);
   vi.mocked(listSearchContacts).mockResolvedValue([
     {
@@ -435,6 +442,7 @@ it("restores a searched row once, without refocusing it when search clears", asy
   await userEvent.type(await screen.findByRole("searchbox"), "FAmi");
   const row = await screen.findByRole("link", { name: /Family Contact/ });
   expect(screen.getAllByRole("link")).toHaveLength(1);
+  expect(within(row).getByText("2 visits")).toBeTruthy();
   expect(row.getAttribute("href")).toBe("/crm/event?id=" + record.id + "&from=events");
   row.addEventListener("click", (event) => event.preventDefault());
   await userEvent.click(row);
@@ -742,6 +750,105 @@ it("retries only a failed read and preserves Undo across saved details refreshes
   await waitFor(() => expect(screen.getAllByText("₹0")).toHaveLength(3));
   expect(JSON.parse(post.mock.calls[2][1].body)).toMatchObject({ revision: 3, estimate_paise: 0 });
   expect(screen.getByLabelText("Edit Haldi, function 1")).toBeTruthy();
+});
+
+it("refreshes the overview and visit history from the same read while leaving the reminder intact", async () => {
+  stubDialog();
+  const user = userEvent.setup();
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValueOnce({ ...record, revision: 2 });
+  const visit = {
+    id: crypto.randomUUID(),
+    number: 1,
+    recorder: { display_name: "Rep" },
+    recorded_by: "rep",
+    request_id: crypto.randomUUID(),
+    visited_at: "2025-12-12T10:30:00Z",
+    recorded_at: "2026-01-01T20:00:00Z",
+    note: "Discussed seating",
+  };
+  vi.mocked(readVisits).mockResolvedValueOnce([]).mockResolvedValueOnce([visit]);
+  const request = vi.fn().mockResolvedValue(Response.json({visit_id: visit.id}));
+  vi.stubGlobal("fetch", request);
+  render(<EventPage />);
+  await screen.findByText("No visits");
+  await user.click(screen.getByText("Log a visit"));
+  const form = within(screen.getByRole("dialog"));
+  fireEvent.change(form.getByLabelText("Visit date"), {target:{value:"2025-12-12"}});
+  fireEvent.change(form.getByLabelText("Visit time"), {target:{value:"16:00"}});
+  await user.type(form.getByRole("textbox"), visit.note);
+  await user.click(form.getByRole("button", { name: "Log a visit" }));
+  await screen.findByText("1 visit");
+  expect(screen.getByText("Site visits · 1 completed")).toBeTruthy();
+  expect(screen.getByText(visit.note)).toBeTruthy();
+  expect(screen.getByText("Demo One", {exact:false})).toBeTruthy();
+  expect(readVisits).toHaveBeenCalledTimes(2);
+  expect(getEvent).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({
+    visited_at:"2025-12-12T16:00:00+05:30", note:visit.note, event_id: record.id,
+  });
+});
+
+it("reads another rep’s visit on returning from Progress without a focus change", async () => {
+  const visit = {
+    id: crypto.randomUUID(), number: 1, recorded_by: "other", request_id: crypto.randomUUID(),
+    recorder: { display_name: "Demo One" }, visited_at: "2025-01-01T12:00:00Z",
+    recorded_at: "2025-01-02T12:00:00Z", note: "Backdated",
+  };
+  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(readVisits).mockResolvedValueOnce([]).mockResolvedValue([visit]);
+  vi.mocked(readProgress).mockResolvedValue({
+    names: new Map([["other", "Demo One"]]),
+    history: [{
+      id: crypto.randomUUID(), actor_staff_id: "other", event_id: record.id,
+      occurred_at: visit.recorded_at, kind: "visit_logged",
+      details: { number: 1, visited_at: visit.visited_at, note: visit.note, visit_id: visit.id },
+    }],
+  });
+  render(<EventPage />);
+  await screen.findByText("No visits");
+  await userEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  await screen.findByText("Site visit 1");
+  expect(screen.getByText(/Demo One logged a visit/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  await screen.findByText("1 visit");
+  expect(screen.getByText("Site visits · 1 completed")).toBeTruthy();
+  expect(readVisits).toHaveBeenCalledTimes(2);
+});
+
+it("protects pending Back, keeps uncertain retries and locks editors through failed refresh", async () => {
+  stubDialog();
+  const user = userEvent.setup();
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValueOnce(record)
+    .mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce({ ...record, revision: 2 });
+  vi.mocked(readVisits).mockResolvedValue([]);
+  let reject!: () => void;
+  const post = vi.fn().mockImplementationOnce(() => new Promise((_, fail) => {
+    reject = () => fail(Error("timeout"));
+  })).mockResolvedValueOnce(Response.json({ visit_id: crypto.randomUUID(), replayed: true }));
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  await user.click(await screen.findByText("Log a visit"));
+  const form = within(screen.getByRole("dialog"));
+  await user.click(form.getByRole("button", { name: "Log a visit" }));
+  const back = () => act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+  });
+  back();
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  reject();
+  await form.findByRole("alert");
+  back();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect((screen.getByText("Retry visit") as HTMLButtonElement).disabled).toBe(false));
+  await user.click(screen.getByText("Retry visit"));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Retry visit" }));
+  await screen.findByText(/Changes saved. Couldn’t refresh/);
+  expect((screen.getByLabelText("Edit contacts") as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByText("Edit notes") as HTMLButtonElement).disabled).toBe(true);
+  await user.click(screen.getByText("Try again"));
+  await waitFor(() => expect((screen.getByLabelText("Edit contacts") as HTMLButtonElement).disabled).toBe(false));
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[0][1].body).toBe(post.mock.calls[1][1].body);
 });
 
 it("prepares a hold without a quote or write, retries reads and handles Back on the event", async () => {

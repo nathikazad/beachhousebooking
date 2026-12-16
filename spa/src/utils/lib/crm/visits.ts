@@ -1,0 +1,140 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import moment from "moment-timezone";
+import { object, string, ValidationError } from "yup";
+import { CrmInputError } from "./contracts";
+import type { CrmRows } from "./database.types";
+
+const zone = "Asia/Kolkata";
+
+export function visitFields(now: Date) {
+  const local = moment(now).tz(zone);
+  return { date: local.format("YYYY-MM-DD"), time: local.format("HH:mm") };
+}
+
+export function visitTime(value: string, now: Date) {
+  const date = moment(value).tz(zone);
+  return date.format(date.year() === moment(now).tz(zone).year() ? "D MMM · h:mm a" : "D MMM YYYY · h:mm a");
+}
+
+export function visitInstant(date: string, time: string) {
+  return date + "T" + time + ":00+05:30";
+}
+
+export const VISIT_NOTE_LIMIT = 2000;
+
+const schema = object({
+  event_id: string().uuid().required(),
+  request_id: string().uuid().required(),
+  visited_at: string()
+    .required()
+    .matches(/^\d{4}-\d\d-\d\dT([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?(Z|[+-](0\d|1[0-4]):[0-5]\d)$/)
+    .test(
+      "instant",
+      "Invalid instant",
+      (s) => !s.startsWith("0000") && moment.parseZone(s, moment.ISO_8601, true).isValid(),
+    ),
+  note: string()
+    .max(VISIT_NOTE_LIMIT)
+    .matches(/^[^\u0000]*$/)
+    .nullable(),
+})
+  .noUnknown()
+  .required();
+
+export function parseVisit(input: unknown, now: Date) {
+  try {
+    const value = schema.validateSync(input, { strict: true });
+    if (Date.parse(value.visited_at) > now.getTime()) throw new CrmInputError("visited_at");
+    return { ...value, note: value.note?.trim() || null };
+  } catch (error) {
+    if (error instanceof ValidationError) throw new CrmInputError(error.path || "input");
+    throw error;
+  }
+}
+
+export type VisitCommand = ReturnType<typeof parseVisit>;
+export type VisitResult = { visit_id: string; number: number; replayed: boolean };
+export type Visit = Pick<
+  CrmRows["crm_visits"],
+  "id" | "visited_at" | "recorded_at" | "recorded_by" | "request_id" | "number" | "note"
+> & {
+  recorder: { display_name: string };
+};
+
+export async function readVisits(client: SupabaseClient, eventId: string, signal?: AbortSignal) {
+  const rows: Visit[] = [];
+  // Page by permanent number. An older visit logged during this read cannot shift earlier pages.
+  for (;;) {
+    let query = client
+      .from("crm_visits")
+      .select(
+        "id,number,visited_at,recorded_at,recorded_by,request_id,note,recorder:crm_staff!recorded_by(display_name)",
+      )
+      .eq("event_id", eventId)
+      .order("number", { ascending: false })
+      .limit(250);
+    if (rows.length) query = query.lt("number", rows[rows.length - 1].number);
+    if (signal) query = query.abortSignal(signal);
+    const { data, error } = await query.returns<Visit[]>();
+    if (error) throw error;
+    rows.push(...data);
+    if (!data.length || data[data.length - 1].number === 1) break;
+  }
+  return rows.sort((a, b) => Date.parse(b.visited_at) - Date.parse(a.visited_at) || b.number - a.number);
+}
+
+export function visitIndicator(completed: number | undefined, scheduled = false) {
+  return typeof completed === "number" ? { completed, scheduled } : null;
+}
+
+export async function loadVisitIndicators(
+  client: SupabaseClient,
+  eventIds: readonly string[],
+  signal?: AbortSignal,
+) {
+  const result = new Map<string, { completed: number; scheduled: boolean }>();
+  // Count on the server. A visible parent with zero children differs from an unavailable parent.
+  for (let i = 0; i < eventIds.length; i += 100) {
+    const batch = eventIds.slice(i, i + 100);
+    let offset = 0;
+    while (offset < batch.length) {
+      signal?.throwIfAborted();
+      let query = client
+        .from("crm_events")
+        .select("id,crm_visits(count)", { count: "exact" })
+        .in("id", batch)
+        .order("id")
+        .range(offset, batch.length - 1);
+      if (signal) query = query.abortSignal(signal);
+      const { data, count, error } = await query.returns<{ id: string; crm_visits: { count: number }[] }[]>();
+      if (error) throw error;
+      for (const row of data) {
+        const visit = visitIndicator(row.crm_visits[0]?.count);
+        if (visit) result.set(row.id, visit);
+      }
+      offset += data.length;
+      if (!data.length || count === null || offset >= count) break;
+    }
+  }
+  return result;
+}
+
+export async function submitVisit(client: SupabaseClient, userId: string, command: VisitCommand) {
+  const {
+    data: { session },
+    error,
+  } = await client.auth.getSession();
+  if (error || !session || session.user.id !== userId) return "denied";
+  const response = await fetch("/api/crm/visits", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
+    body: JSON.stringify(command),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (response.status === 401 || response.status === 403) return "denied";
+  const result = await response.json();
+  if (response.ok && typeof result?.visit_id === "string") return "saved";
+  if (response.status === 400 && result?.kind === "invalid") return "invalid";
+  if (response.status === 409) return "conflict";
+  return "uncertain";
+}
