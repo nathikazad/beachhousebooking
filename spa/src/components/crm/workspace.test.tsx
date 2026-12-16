@@ -9,6 +9,7 @@ import { EventsView } from "./events/EventsView";
 import { Workspace } from "./Workspace";
 import { getEvent, listActiveStaff, type EventRecord } from "../../utils/lib/crm/reads";
 import { listSearchContacts } from "../../utils/lib/crm/searchContacts";
+import { readProgress } from "../../utils/lib/crm/progress";
 import { readVisits } from "../../utils/lib/crm/visits";
 import { listTimeline } from "../../utils/lib/crm/timeline";
 import { rememberPosition } from "./events/returnPosition";
@@ -33,6 +34,7 @@ const { router, session } = vi.hoisted(() => ({
     listVersion: 0,
   },
 }));
+vi.mock("../../utils/lib/crm/progress", () => ({ readProgress: vi.fn() }));
 vi.mock("../../utils/lib/crm/searchContacts", () => ({ listSearchContacts: vi.fn() }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
 vi.mock("./photos/requests", () => ({ requestPhotos: async () => Response.json([]) }));
@@ -756,6 +758,8 @@ it("refreshes the overview and visit history from the same read while leaving th
     id: crypto.randomUUID(),
     number: 1,
     recorder: { display_name: "Rep" },
+    recorded_by: "rep",
+    request_id: crypto.randomUUID(),
     visited_at: "2025-12-12T10:30:00Z",
     recorded_at: "2026-01-01T20:00:00Z",
     note: "Discussed seating",
@@ -780,4 +784,67 @@ it("refreshes the overview and visit history from the same read while leaving th
   expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({
     visited_at:"2025-12-12T16:00:00+05:30", note:visit.note, event_id: record.id,
   });
+});
+
+it("reads another rep’s visit on returning from Progress without a focus change", async () => {
+  const visit = {
+    id: crypto.randomUUID(), number: 1, recorded_by: "other", request_id: crypto.randomUUID(),
+    recorder: { display_name: "Demo One" }, visited_at: "2025-01-01T12:00:00Z",
+    recorded_at: "2025-01-02T12:00:00Z", note: "Backdated",
+  };
+  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(readVisits).mockResolvedValueOnce([]).mockResolvedValue([visit]);
+  vi.mocked(readProgress).mockResolvedValue({
+    names: new Map([["other", "Demo One"]]),
+    history: [{
+      id: crypto.randomUUID(), actor_staff_id: "other", event_id: record.id,
+      occurred_at: visit.recorded_at, kind: "visit_logged",
+      details: { number: 1, visited_at: visit.visited_at, note: visit.note, visit_id: visit.id },
+    }],
+  });
+  render(<EventPage />);
+  await screen.findByText("No visits");
+  await userEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  await screen.findByText("Site visit 1");
+  expect(screen.getByText(/Demo One logged a visit/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  await screen.findByText("1 visit");
+  expect(screen.getByText("Site visits · 1 completed")).toBeTruthy();
+  expect(readVisits).toHaveBeenCalledTimes(2);
+});
+
+it("protects pending Back, keeps uncertain retries and locks editors through failed refresh", async () => {
+  stubDialog();
+  const user = userEvent.setup();
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValueOnce(record)
+    .mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce({ ...record, revision: 2 });
+  vi.mocked(readVisits).mockResolvedValue([]);
+  let reject!: () => void;
+  const post = vi.fn().mockImplementationOnce(() => new Promise((_, fail) => {
+    reject = () => fail(Error("timeout"));
+  })).mockResolvedValueOnce(Response.json({ visit_id: crypto.randomUUID(), replayed: true }));
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  await user.click(await screen.findByText("Log a visit"));
+  const form = within(screen.getByRole("dialog"));
+  await user.click(form.getByRole("button", { name: "Log a visit" }));
+  const back = () => act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+  });
+  back();
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  reject();
+  await form.findByRole("alert");
+  back();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect((screen.getByText("Retry visit") as HTMLButtonElement).disabled).toBe(false));
+  await user.click(screen.getByText("Retry visit"));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Retry visit" }));
+  await screen.findByText(/Changes saved. Couldn’t refresh/);
+  expect((screen.getByLabelText("Edit contacts") as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByText("Edit notes") as HTMLButtonElement).disabled).toBe(true);
+  await user.click(screen.getByText("Try again"));
+  await waitFor(() => expect((screen.getByLabelText("Edit contacts") as HTMLButtonElement).disabled).toBe(false));
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[0][1].body).toBe(post.mock.calls[1][1].body);
 });

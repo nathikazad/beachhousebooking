@@ -20,6 +20,8 @@ export function visitInstant(date: string, time: string) {
   return date + "T" + time + ":00+05:30";
 }
 
+export const VISIT_NOTE_LIMIT = 2000;
+
 const schema = object({
   event_id: string().uuid().required(),
   request_id: string().uuid().required(),
@@ -31,7 +33,10 @@ const schema = object({
       "Invalid instant",
       (s) => !s.startsWith("0000") && moment.parseZone(s, moment.ISO_8601, true).isValid(),
     ),
-  note: string().nullable(),
+  note: string()
+    .max(VISIT_NOTE_LIMIT)
+    .matches(/^[^\u0000]*$/)
+    .nullable(),
 })
   .noUnknown()
   .required();
@@ -49,7 +54,10 @@ export function parseVisit(input: unknown, now: Date) {
 
 export type VisitCommand = ReturnType<typeof parseVisit>;
 export type VisitResult = { visit_id: string; number: number; replayed: boolean };
-export type Visit = Pick<CrmRows["crm_visits"], "id" | "visited_at" | "recorded_at" | "number" | "note"> & {
+export type Visit = Pick<
+  CrmRows["crm_visits"],
+  "id" | "visited_at" | "recorded_at" | "recorded_by" | "request_id" | "number" | "note"
+> & {
   recorder: { display_name: string };
 };
 
@@ -59,7 +67,9 @@ export async function readVisits(client: SupabaseClient, eventId: string, signal
   for (;;) {
     let query = client
       .from("crm_visits")
-      .select("id,number,visited_at,recorded_at,note,recorder:crm_staff!recorded_by(display_name)")
+      .select(
+        "id,number,visited_at,recorded_at,recorded_by,request_id,note,recorder:crm_staff!recorded_by(display_name)",
+      )
       .eq("event_id", eventId)
       .order("number", { ascending: false })
       .limit(250);
@@ -71,6 +81,10 @@ export async function readVisits(client: SupabaseClient, eventId: string, signal
     if (!data.length || data[data.length - 1].number === 1) break;
   }
   return rows.sort((a, b) => Date.parse(b.visited_at) - Date.parse(a.visited_at) || b.number - a.number);
+}
+
+export function visitIndicator(completed: number | undefined, scheduled = false) {
+  return typeof completed === "number" ? { completed, scheduled } : null;
 }
 
 export async function loadVisitIndicators(
@@ -95,8 +109,8 @@ export async function loadVisitIndicators(
       const { data, count, error } = await query.returns<{ id: string; crm_visits: { count: number }[] }[]>();
       if (error) throw error;
       for (const row of data) {
-        const completed = row.crm_visits[0]?.count;
-        if (typeof completed === "number") result.set(row.id, { completed, scheduled: false });
+        const visit = visitIndicator(row.crm_visits[0]?.count);
+        if (visit) result.set(row.id, visit);
       }
       offset += data.length;
       if (!data.length || count === null || offset >= count) break;

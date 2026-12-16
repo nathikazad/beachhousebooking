@@ -49,12 +49,8 @@ it("fetches all event and reminder pages before sorting, including an early wedd
     global: {
       fetch: async (input) => {
         const url = new URL(String(input));
-        if (url.pathname.endsWith("/crm_current_staff")) return Response.json({ id: "staff" });
-        if (url.searchParams.get("select") === "id,crm_visits(count)") {
-          const ids = url.searchParams.get("id")!.slice(4, -1).split(",");
-          return Response.json(ids.map((id) => ({ id, crm_visits: [{ count: 0 }] })));
-        }
         requests.push(url);
+        if (url.pathname.endsWith("/crm_current_staff")) return Response.json({ id: "staff" });
         const cursor = url.searchParams.get("id");
         const last = url.searchParams.get("or")?.match(/id\.gt\.([0-9]+)/)?.[1];
         const offset = last
@@ -65,6 +61,7 @@ it("fetches all event and reminder pages before sorting, including an early wedd
         const limit = Number(url.searchParams.get("limit"));
         const data = Array.from({ length: Math.min(1001 - offset, limit) }, (_, i) => ({
           id: String(offset + i),
+          crm_visits: offset + i === 1000 ? [] : [{ count: 0 }],
           due_at: "2026-12-17T10:00:00Z",
           contacts: [{ person: { full_name: "Customer" } }],
           owner: { display_name: "Owner" },
@@ -78,7 +75,12 @@ it("fetches all event and reminder pages before sorting, including an early wedd
   });
   const events = await listTimeline(client, "staff");
   expect(events).toHaveLength(1001);
+  expect(events[1000].visit).toBeNull();
   expect(groupEvents(events, "2026-12-17")[0].rows[0].id).toBe("1000");
+  // Five data pages, the empty page and one final access check.
+  expect(requests).toHaveLength(7);
+  expect(requests.pop()?.pathname).toMatch(/\/crm_current_staff$/);
+  for (const page of requests) expect(page.searchParams.get("select")).toContain("crm_visits(count)");
   expect(requests.splice(0).map((r) => r.searchParams.get("id"))).toEqual([
     null,
     "gt.249",

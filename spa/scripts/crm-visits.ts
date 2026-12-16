@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { presentActivity } from "../src/utils/lib/crm/activity";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { createEvent } from "../src/utils/lib/crm/events.server";
 import { getEventWithHistory as getEvent } from "./crm-record";
@@ -69,6 +70,8 @@ export async function verifyVisits(
   const event = await getEvent(rep.client, event_id);
   assert(event);
   assert.equal(event.revision, initial.revision + 2);
+  assert.equal(event.stage, initial.stage);
+  assert.deepEqual(event.contacts, initial.contacts);
   assert.deepEqual(event.follow_ups, initial.follow_ups);
   const history = event.history.filter((h) => h.kind === "visit_logged");
   assert.equal(history.length, 2);
@@ -79,6 +82,14 @@ export async function verifyVisits(
     number: 1,
     visited_at: visits[0].visited_at,
     note: "Walkthrough",
+  });
+  const [activity] = presentActivity(event, history, new Map([[staff.id, staff.display_name]]));
+  assert.equal(activity.actor, staff.display_name);
+  assert.deepEqual(activity.content, {
+    type: "change",
+    title: "Site visit 1",
+    description: staff.display_name + " logged a visit. · 2 Jan 2025, 12:05 am · Walkthrough",
+    visit: true,
   });
   assert.deepEqual(await readVisits(outsider.client, event_id), []);
   assert.equal((await loadVisitIndicators(outsider.client, [event_id])).size, 0);
@@ -98,6 +109,10 @@ export async function verifyVisits(
     distinct.map((row) => (row as { number: number }).number),
     [4, 5],
   );
+  assert.deepEqual(
+    (await readVisits(owner.client, event_id)).map((visit) => visit.number),
+    [5, 4, 3, 1, 2],
+  );
   // Force a failure after the visit and revision writes inside a disposable transaction.
   await db.query("begin");
   try {
@@ -109,6 +124,11 @@ export async function verifyVisits(
       code: "23514",
     });
     await db.query("rollback to future");
+    await db.query("savepoint long_note");
+    await assert.rejects(db.query(sql, [event_id, randomUUID(), command.visited_at, "x".repeat(2001)]), {
+      code: "23514",
+    });
+    await db.query("rollback to long_note");
     await db.query(
       "alter table crm_event_history add constraint fail_visit check (kind <> 'visit_logged') not valid",
     );

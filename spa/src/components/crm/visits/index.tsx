@@ -4,7 +4,9 @@ import { assertCurrentStaff, type EventRecord } from "../../../utils/lib/crm/rea
 import {
   readVisits,
   submitVisit,
+  VISIT_NOTE_LIMIT,
   visitFields,
+  visitIndicator,
   visitInstant,
   visitTime,
   type Visit,
@@ -30,20 +32,21 @@ export function useVisitHistory(event: VisitEvent) {
     },
     [client, event.id, staff.id],
   );
-  const { result, reload } = useRead(load, listVersion);
+  const { result, reload } = useRead(load, listVersion + ":" + event.revision);
   const visits = result && "data" in result ? result.data.visits : undefined;
   return {
     visits,
     reload,
     failed: !!result && "failed" in result,
-    indicator: visits ? { completed: visits.length, scheduled: false } : null,
+    indicator: visitIndicator(visits?.length),
   };
 }
 
 type Props = {
   event: VisitEvent;
   history: ReturnType<typeof useVisitHistory>;
-  onChanged: () => void | Promise<void>;
+  onChanged: (committed: boolean) => void;
+  onUnresolved?: (value: boolean) => void;
   disabled?: boolean;
 };
 
@@ -55,30 +58,64 @@ export function dismissVisitDialog() {
 }
 
 export function SiteVisits(props: Props) {
-  return <VisitHistory key={props.event.id} {...props} />;
+  const { staff } = useCrmSession();
+  const scope = "crm-visit:" + staff.id + ":" + props.event.id;
+  return <VisitHistory key={scope} scope={scope} {...props} />;
 }
 
-function VisitHistory({ event, history, onChanged, disabled }: Props) {
+// Drafts stay inside the staff tree. Only an opaque retry ID survives reload.
+type Retry = { id: string; command?: VisitCommand };
+function restoreRetry(scope: string): Retry | undefined {
+  try {
+    const id = sessionStorage.getItem(scope);
+    if (id) return { id };
+  } catch {
+    // Tab storage can be disabled. The in-memory command still survives dismissal.
+  }
+}
+
+function VisitHistory({
+  event,
+  history,
+  onChanged,
+  onUnresolved,
+  disabled,
+  scope,
+}: Props & { scope: string }) {
+  const { staff } = useCrmSession();
+  const [retry, setRetry] = useState(() => restoreRetry(scope));
   const { visits, reload, failed } = history;
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [refreshFailed, setRefreshFailed] = useState(false);
+  const remember = useCallback(
+    (next?: Retry) => {
+      setRetry(next);
+      try {
+        if (next) sessionStorage.setItem(scope, next.id);
+        else sessionStorage.removeItem(scope);
+      } catch {
+        // The retry remains available in this screen.
+      }
+    },
+    [scope],
+  );
+
+  useEffect(() => {
+    onUnresolved?.(!!retry);
+  }, [retry, onUnresolved]);
+
+  useEffect(() => {
+    if (!open && retry && visits?.some((v) => v.recorded_by === staff.id && v.request_id === retry.id)) {
+      remember();
+      setSaved(true);
+    }
+  }, [open, retry, visits, staff.id, remember]);
 
   useEffect(() => {
     if (!saved) return;
     const timer = window.setTimeout(() => setSaved(false), 3000);
     return () => window.clearTimeout(timer);
   }, [saved]);
-
-  async function refresh() {
-    setRefreshFailed(false);
-    reload();
-    try {
-      await onChanged();
-    } catch {
-      setRefreshFailed(true);
-    }
-  }
 
   return (
     <ReviewSection title={visits ? "Site visits · " + visits.length + " completed" : "Site visits"}>
@@ -90,29 +127,42 @@ function VisitHistory({ event, history, onChanged, disabled }: Props) {
       )}
       {visits?.length === 0 && <p className={s.muted}>No completed visits yet.</p>}
       {visits?.map((visit) => <SiteVisit key={visit.id} visit={visit} />)}
-      {refreshFailed && (
-        <div role="alert">
-          Couldn’t refresh this event. <TextAction onClick={refresh}>Refresh event</TextAction>
-        </div>
+      {retry && !open && (
+        <p role="status">The last visit may already be saved. Retry it to avoid logging it twice.</p>
       )}
       <div className={s.actions}>
         <Button
-          disabled={disabled}
+          disabled={disabled || (!!retry && !visits)}
           onClick={() => {
             setSaved(false);
             setOpen(true);
           }}
         >
-          <FiEdit2 aria-hidden /> Log a visit
+          <FiEdit2 aria-hidden /> {retry ? "Retry visit" : "Log a visit"}
         </Button>
+        {retry && visits && (
+          <TextAction
+            disabled={disabled}
+            onClick={() => {
+              if (!window.confirm("The previous visit may still be saved. Log a different visit?")) return;
+              remember();
+              setOpen(true);
+            }}
+          >
+            Log a separate visit
+          </TextAction>
+        )}
       </div>
       {open && (
         <LogVisitSheet
           eventId={event.id}
+          retry={retry}
+          remember={remember}
           onClose={(outcome) => {
             setOpen(false);
             if (outcome === "saved") setSaved(true);
-            if (outcome !== "cancel") void refresh();
+            if (outcome === "refresh") reload();
+            if (outcome !== "cancel") onChanged(outcome === "saved");
           }}
         />
       )}
@@ -140,14 +190,21 @@ function SiteVisit({ visit }: { visit: Visit }) {
 
 function LogVisitSheet({
   eventId,
+  retry,
+  remember,
   onClose,
 }: {
   eventId: string;
+  retry?: Retry;
+  remember: (next?: Retry) => void;
   onClose: (outcome: "saved" | "cancel" | "refresh") => void;
 }) {
   const { client, staff, recheck } = useCrmSession();
-  const [fields, setFields] = useState(() => ({ ...visitFields(new Date()), note: "" }));
-  const [submitted, setSubmitted] = useState<VisitCommand>();
+  const [fields, setFields] = useState(() => ({
+    ...visitFields(retry?.command ? new Date(retry.command.visited_at) : new Date()),
+    note: retry?.command?.note ?? "",
+  }));
+  const submitted = retry?.command;
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const [error, setError] = useState("");
@@ -166,8 +223,12 @@ function LogVisitSheet({
       setError("That time is in the future. Choose Schedule a visit instead.");
       return;
     }
+    if (fields.note.includes("\u0000") || fields.note.length > VISIT_NOTE_LIMIT) {
+      setError("Check the note for invalid characters or shorten it to 2,000 characters.");
+      return;
+    }
     const command = submitted ?? {
-      request_id: crypto.randomUUID(),
+      request_id: retry?.id ?? crypto.randomUUID(),
       event_id: eventId,
       visited_at,
       note: fields.note.trim() || null,
@@ -176,16 +237,21 @@ function LogVisitSheet({
     setPending(true);
     setError("");
     // A lost response may hide a committed visit. Only replay that exact command.
-    setSubmitted(command);
+    remember({ id: command.request_id, command });
     try {
       const result = await submitVisit(client, staff.auth_user_id, command).catch(() => "uncertain");
-      if (result === "saved") return onClose("saved");
+      if (result === "saved") {
+        remember();
+        return onClose("saved");
+      }
       if (result === "denied") {
         void recheck();
         setError("Check your staff access before trying again.");
       } else if (result === "invalid") {
-        setSubmitted(undefined);
-        setError("Check the visit date and time in India. Use Schedule a visit for future visits.");
+        remember(retry ? { id: retry.id } : undefined);
+        setError(
+          "Check your device clock and the visit time in India. Use Schedule a visit for future visits.",
+        );
       } else if (result === "conflict") {
         setConflict(true);
         setError("This record changed. Close and check the visit history.");
@@ -206,6 +272,12 @@ function LogVisitSheet({
       onDismiss={() => onClose(submitted ? "refresh" : "cancel")}
     >
       <form data-visit="" onSubmit={save} className={s.form}>
+        {retry && !submitted && (
+          <p>
+            Re-enter the previous visit. This retry uses the same ID even if the first save is still in
+            progress.
+          </p>
+        )}
         <div className={s.when}>
           <TextField
             label="Visit date"
@@ -226,6 +298,7 @@ function LogVisitSheet({
         </div>
         <TextAreaField
           label="Notes · Optional"
+          maxLength={VISIT_NOTE_LIMIT}
           rows={2}
           placeholder="Add a note…"
           value={fields.note}
@@ -238,7 +311,7 @@ function LogVisitSheet({
           </p>
         )}
         <Button type="submit" pending={pending} disabled={conflict}>
-          {pending ? "Saving…" : submitted ? "Retry visit" : "Log a visit"}
+          {pending ? "Saving…" : retry ? "Retry visit" : "Log a visit"}
         </Button>
       </form>
     </BottomSheet>

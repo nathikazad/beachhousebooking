@@ -74,6 +74,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const { client, staff, recheck, listVersion } = session;
   const [record, setRecord] = useState(initial);
   const visits = useVisitHistory(record);
+  const [unresolvedVisit, setUnresolvedVisit] = useState(false);
   const [draft, setDraft] = useState<{ text: string; baseline: string | null } | null>(null);
   const conflictMessage =
     "This event changed. Compare the latest notes below with your draft before saving again.";
@@ -186,11 +187,11 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   }, [dirty, pending, progress]);
   useEffect(() => {
     function warn(event: BeforeUnloadEvent) {
-      if (section === "pricing" && !pricingDirty.current && !editing.current && progress === "clean") return;
+      if (section === "pricing" && !pricingDirty.current && !editing.current && progress === "clean" && !unresolvedVisit) return;
       event.preventDefault();
       event.returnValue = true;
     }
-    if (dirty || pending || contactDraft || section || progress !== "clean")
+    if (dirty || pending || contactDraft || section || progress !== "clean" || unresolvedVisit)
       window.addEventListener("beforeunload", warn);
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
@@ -215,7 +216,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       router.beforePopState(() => true);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection]);
+  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection, unresolvedVisit]);
   async function save() {
     if (pending || draft === null) return;
     // A function refresh can advance the record while a notes draft is open.
@@ -294,6 +295,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         visit: visits.indicator,
         estimatePaise: effectiveEstimate(record),
       }}
+      onReturnToDetails={visits.reload}
       progress={(active) => (
         <ProgressUpdates
           event={record}
@@ -362,7 +364,13 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         }
       />
       <OriginalPhotos eventId={record.id} revision={record.revision} session={session} />
-      <SiteVisits event={record} history={visits} onChanged={onChanged} disabled={draft !== null || refresh !== "ready"} />
+      <SiteVisits
+        event={record}
+        history={visits}
+        onChanged={refreshAfterEdit}
+        onUnresolved={setUnresolvedVisit}
+        disabled={draft !== null || refresh !== "ready"}
+      />
       {section === "pricing" && (
         <SavedPricing
           event={record}

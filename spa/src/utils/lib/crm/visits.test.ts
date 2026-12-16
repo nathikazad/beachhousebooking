@@ -22,6 +22,7 @@ it("round trips India midnight across the UTC date and accepts exactly now", () 
   expect(visitFields(now)).toEqual({ date: "2026-12-18", time: "00:05" });
   expect(visitTime(now.toISOString(), now)).toBe("18 Dec · 12:05 am");
   expect(visitTime(now.toISOString(), new Date("2026-12-31T19:00Z"))).toBe("18 Dec 2026 · 12:05 am");
+  expect(parseVisit({ ...input, note: "x".repeat(2000) }, now).note).toHaveLength(2000);
   expect(parseVisit(input, now)).toEqual({ ...input, note: null });
   expect(parseVisit({ ...input, note: "  Another visit " }, now).note).toBe("Another visit");
 });
@@ -32,6 +33,8 @@ it.each([
   { visited_at: "2026-01-01T24:00Z" },
   { visited_at: undefined },
   { note: 12 },
+  { note: "x".repeat(2001) },
+  { note: "a\u0000b" },
   { actor_staff_id: crypto.randomUUID() },
   { number: 42 },
   { kind: "visit_completed" },

@@ -25,7 +25,10 @@ erDiagram
   FUNCTIONS ||..o{ FUNCTION_VENUES : selects
   FUNCTIONS ||..o{ FUNCTION_SERVICES : needs
   FUNCTIONS ||..o{ STAYS : includes
-  EVENTS ||..o{ VISITS : arranges
+  EVENTS ||--o{ VISITS : records
+  STAFF ||--o{ VISITS : logs
+  EVENTS ||..o{ VISIT_APPOINTMENTS : arranges
+  VISIT_APPOINTMENTS o|..o| VISITS : completes
   EVENTS ||..o{ QUOTE_VERSIONS : negotiates
   QUOTE_VERSIONS ||..o{ QUOTE_ITEMS : prices
   EVENTS ||..o{ OUTCOMES : decides
@@ -52,6 +55,7 @@ their own activity.
 | crm_event_contacts | Current event/person membership with a unique pair, relationship, responsibilities and primary flag. Exactly one primary per saved event. |
 | crm_functions | At least one per event. Stable ID, display position, name, optional date, local times, guests and notes. Derive date range from known dates. Group by earliest date or show date pending if none. |
 | crm_follow_ups | One assignee, recipient contact ID, action, due instant and optional note per row. The generated linked_recipient_id enforces the same-event contact while work is open. Completion records actor and time together. Outstanding means completed_at is null. |
+| crm_visits | Each completed visit has a permanent number within its event. Actual time, recording staff, recorded time and optional note. A staff member’s request UUID makes a retry safe. |
 | crm_event_history | Append-only for app callers. Event, kind, actor, server time and details such as revision or affected reminder IDs. |
 
 ## Planned tables and decisions
@@ -60,7 +64,7 @@ their own activity.
 |---|---|
 | Venues and services | function_venues pairs a function with each requested venue. function_services pairs it with DJ, kitchen, valet, beach setup or overnight requirement. An explicit false means No. Missing answer means unknown. |
 | Stays | stays links property, guest count, arrival, departure and notes to a function. No standalone stay sales. |
-| Visits | visits stores scheduled and actual instants plus notes and staff. Complete the same appointment once. A reminder to visit is separate from the actual visit. |
+| Visit appointments | Store plans separately. Link each appointment to at most one completed visit. Open appointments and reminders never count as completed visits. |
 | Quotes | quote_versions identifies event, version, estimate, options, GST treatment, promises, inclusions, extras, refundable deposit terms and sent time. quote_items holds priced components. Preserve sent terms immutably. |
 | Decisions | outcomes appends event, relevant quote version, decision, reason, note, staff and timestamp. Keep previous decisions through reopening. |
 | Paper intake | source_photos links reviewed front and back private object keys to an event with upload attribution. Restrict storage and metadata to approved staff. No processing here. |
@@ -206,7 +210,11 @@ unchanged. A follow-up with action Visit does not count as an actual visit.
 
 Pass the signed-in CRM bearer and `{event_id, request_id, visited_at, note}`
 to POST `/api/crm/visits`. Each new log gets a random request UUID. Retry
-that exact command on an uncertain result. The server derives the actor and
+that exact command on an uncertain result. Keep the command in the staff
+screen and only the opaque request ID in tab storage scoped to staff and
+event. Use the same ID after reload if the write is still unresolved.
+Optional notes accept up to 2,000 characters, matching Progress.
+The server derives the actor and
 locks the event. A replay returns the original visit ID and number without
 changing the revision or history. A changed replay fails with CR002.
 Two independent visits can have identical notes and times.
@@ -217,8 +225,9 @@ event first and guard the appointment against a second completion. Link it
 to the returned `visit_id`. The function already appends history and
 increments the revision. Keep upcoming appointments out of this table.
 
-Use `readVisits` for the detail section and `loadVisitIndicators` for lists.
-The latter takes event IDs and returns a map of counts via RLS-protected
+Use `readVisits` for the detail section. The timeline embeds
+`crm_visits(count)` on each page. For separate projections,
+`loadVisitIndicators` takes event IDs and returns a map of counts via RLS-protected
 parent reads. A missing key indicates unavailable data. A visible event
 with no visits has a count of zero. Scheduling supplies the separate
 scheduled flag when appointments are available.

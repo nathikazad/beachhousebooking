@@ -22,10 +22,19 @@ type Props = {
   indicators: EventIndicators;
   onBack: () => void;
   children: ReactNode;
+  onReturnToDetails?: () => void;
   progress?: (active: boolean) => ReactNode;
 };
 
-export function EventDetailsScreen({ event, owner, indicators, onBack, children, progress }: Props) {
+export function EventDetailsScreen({
+  event,
+  owner,
+  indicators,
+  onBack,
+  children,
+  progress,
+  onReturnToDetails,
+}: Props) {
   const [tab, setTab] = useState<"details" | "progress">("details");
   const summary = describeFunctions(event.functions);
   const details = (
@@ -56,7 +65,10 @@ export function EventDetailsScreen({ event, owner, indicators, onBack, children,
         <Tabs
           label="Event"
           value={tab}
-          onChange={setTab}
+          onChange={(key) => {
+            if (tab === "progress" && key === "details") onReturnToDetails?.();
+            setTab(key);
+          }}
           items={[
             { key: "details", label: "Event details", panel: details },
             { key: "progress", label: "Progress updates", panel: progress(tab === "progress") },
