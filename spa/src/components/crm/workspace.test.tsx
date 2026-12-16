@@ -302,10 +302,14 @@ it("restores a searched row once, without refocusing it when search clears", asy
   stubDialog();
   const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
   vi.mocked(listTimeline).mockResolvedValue([event, { ...event, id: "another" }]);
-  vi.mocked(listSearchContacts).mockResolvedValue([{
-    id: "secondary", event_id: record.id, is_primary: false,
-    person: { full_name: "Family Contact", phone_e164: "+919123456780" },
-  }]);
+  vi.mocked(listSearchContacts).mockResolvedValue([
+    {
+      id: "secondary",
+      event_id: record.id,
+      is_primary: false,
+      person: { full_name: "Family Contact", phone_e164: "+919123456780" },
+    },
+  ]);
   const list = <Workspace tab="events" />;
   const view = render(list, { wrapper: EventsView });
   await userEvent.type(await screen.findByRole("searchbox"), "FAmi");
@@ -319,6 +323,80 @@ it("restores a searched row once, without refocusing it when search clears", asy
   expect(await screen.findByRole("link", { name: /Family Contact/ })).toBe(document.activeElement);
   expect(screen.getByDisplayValue("FAmi")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
-  expect(screen.getAllByRole("link")).toHaveLength(2);
+  expect(await screen.findAllByRole("link")).toHaveLength(2);
   expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+});
+
+it("refreshes on search and retries the timeline and contacts as one result", async () => {
+  stubDialog();
+  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const added = { ...event, id: "added" };
+  vi.mocked(listTimeline).mockResolvedValueOnce([event]).mockResolvedValue([event, added]);
+  vi.mocked(listSearchContacts)
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValue([
+      {
+        id: "a",
+        event_id: event.id,
+        is_primary: true,
+        person: { full_name: "New name", phone_e164: "+919123456780" },
+      },
+      {
+        id: "b",
+        event_id: added.id,
+        is_primary: true,
+        person: { full_name: "New event", phone_e164: "+919123456780" },
+      },
+    ]);
+  render(<Workspace tab="events" />, { wrapper: EventsView });
+  await screen.findByText("Sample");
+  await userEvent.type(screen.getByRole("searchbox"), "new");
+  await userEvent.click(await screen.findByText("Try again"));
+  await screen.findByText("New name");
+  expect(screen.getByText("New event")).toBeTruthy();
+  expect(screen.getByText("2 matching events")).toBeTruthy();
+  expect(screen.queryByText("Sample")).toBeNull();
+  expect(listTimeline).toHaveBeenCalledTimes(3);
+  expect(listSearchContacts).toHaveBeenCalledTimes(2);
+});
+
+it("clearing before a delayed return finishes keeps focus in the search field", async () => {
+  stubDialog();
+  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  vi.mocked(listTimeline).mockResolvedValue([event]);
+  vi.mocked(listSearchContacts)
+    .mockResolvedValueOnce([
+      {
+        id: "a",
+        event_id: event.id,
+        is_primary: true,
+        person: event.contacts[0].person,
+      },
+    ])
+    .mockReturnValueOnce(new Promise(() => {}));
+  const list = <Workspace tab="events" />;
+  const view = render(list, { wrapper: EventsView });
+  await userEvent.type(screen.getByRole("searchbox"), "Sample");
+  await screen.findByText("1 matching event");
+  rememberPosition({ staffId: "rep", id: record.id, top: 400, offset: 50, month: "pending" });
+  view.rerender(<div>Details</div>);
+  view.rerender(list);
+  await screen.findByText("Loading events…");
+  await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  await screen.findByText("Sample");
+  expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+  expect(sessionStorage.getItem("crm-events-position")).toBeNull();
+});
+
+it("rechecks once without a second contact read for an empty CRM", async () => {
+  stubDialog();
+  session.recheck.mockResolvedValue(true);
+  vi.mocked(listTimeline).mockResolvedValue([]);
+  render(<Workspace tab="events" />, { wrapper: EventsView });
+  await screen.findByText("No events yet");
+  session.recheck.mockClear();
+  await userEvent.type(screen.getByRole("searchbox"), "n");
+  await screen.findByText("No events yet");
+  expect(session.recheck).toHaveBeenCalledOnce();
+  expect(listSearchContacts).not.toHaveBeenCalled();
 });

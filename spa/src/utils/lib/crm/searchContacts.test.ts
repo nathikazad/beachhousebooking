@@ -39,3 +39,23 @@ it("never publishes a partial or previous staff member's contact list", async ()
   await expect(listSearchContacts(pagedClient("hidden"), "a")).rejects.toThrow("Incomplete");
   await expect(listSearchContacts(pagedClient("revoked"), "a")).rejects.toMatchObject({ code: "42501" });
 });
+
+it("stops before downloading another page when search is cleared", async () => {
+  const controller = new AbortController();
+  let pages = 0;
+  const client = createClient("http://127.0.0.1:1", "fixture", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (_, init) => {
+        pages++;
+        expect(init?.signal).toBe(controller.signal);
+        controller.abort();
+        return Response.json([{ id: "a", event_id: "one", person: { full_name: "Example" } }]);
+      },
+    },
+  });
+  await expect(listSearchContacts(client, "staff", controller.signal)).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(pages).toBe(1);
+});

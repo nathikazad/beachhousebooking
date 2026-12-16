@@ -83,11 +83,10 @@ type Props = {
   staffId: string;
   scroll: RefObject<HTMLDivElement>;
   matchedNames?: ReadonlyMap<string, string[]>;
-  controls?: ReactNode;
   empty?: ReactNode;
 };
 
-export function EventsTimeline({ events, failed, retry, today, staffId, scroll, controls, empty, matchedNames }: Props) {
+export function EventsTimeline({ events, failed, retry, today, staffId, scroll, empty, matchedNames }: Props) {
   const remember = useCallback(
     (link: HTMLAnchorElement, entry?: string) => {
       const screen = scroll.current;
@@ -153,10 +152,6 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
   if (!events) return <p role="status">Loading events…</p>;
   return (
     <>
-      {controls}
-      <span className="sr-only" role="status">
-        {matchedNames && (events.length === 1 ? "1 matching event" : events.length + " matching events")}
-      </span>
       {!events.length &&
         (empty ?? (
           <div className={s.empty}>

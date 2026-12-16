@@ -100,13 +100,13 @@ it("restores the same row after a fresh read only for the staff and list entry t
   expect(sessionStorage.getItem("crm-events-position")).toBeNull();
 });
 
-it("announces only visible rows after filtering a shared-phone search", () => {
+it("shows only visible rows after filtering a shared-phone search", () => {
   const matchedNames = new Map([["event", ["Kumar"]], ["other", ["Another relative"]]]);
   const { rerender } = render(<EventsTimeline {...props} events={[row]} matchedNames={matchedNames} />);
-  expect(screen.getByRole("status").textContent).toBe("1 matching event");
+  expect(screen.getByText("1 event")).toBeTruthy();
   expect(screen.getByRole("link").textContent).toContain("Matched contact · Kumar");
   expect(screen.queryByText(/Another relative/)).toBeNull();
   rerender(<EventsTimeline {...props} events={[]} matchedNames={matchedNames} empty="Reset" />);
-  expect(screen.getByRole("status").textContent).toBe("0 matching events");
+  expect(screen.queryByRole("link")).toBeNull();
   expect(screen.getByText("Reset")).toBeTruthy();
 });

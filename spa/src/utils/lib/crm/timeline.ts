@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
-import { getCurrentStaff } from "./reads";
+import { assertCurrentStaff } from "./reads";
 
 export type EventIndicators = {
   estimatePaise: number | null;
@@ -24,9 +24,10 @@ export type TimelineEvent = Summary & EventIndicators;
 
 // Page by immutable identity. Dates and primary contacts can change while scrolling.
 // Don't fetch phone numbers, notes, history or budget for the timeline.
-export async function listTimeline(client: SupabaseClient, staffId: string): Promise<TimelineEvent[]> {
+export async function listTimeline(client: SupabaseClient, staffId: string, signal?: AbortSignal): Promise<TimelineEvent[]> {
   const rows: TimelineEvent[] = [];
   for (;;) {
+    signal?.throwIfAborted();
     let query = client
       .from("crm_events")
       .select(
@@ -42,6 +43,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string): Pro
       .order("id")
       .limit(250);
     if (rows.length) query = query.gt("id", rows[rows.length - 1].id);
+    if (signal) query = query.abortSignal(signal);
     const { data, error } = await query.returns<Summary[]>();
     if (error) throw error;
     if (!data.length) break;
@@ -51,9 +53,8 @@ export async function listTimeline(client: SupabaseClient, staffId: string): Pro
       rows.push({ ...event, ...unknownIndicators });
     }
   }
-  // RLS can silently return zero rows after revocation. Never turn that into an empty list.
-  if ((await getCurrentStaff(client))?.id !== staffId)
-    throw Object.assign(new Error("Staff access changed"), { code: "42501" });
+  signal?.throwIfAborted();
+  await assertCurrentStaff(client, staffId);
   return rows;
 }
 

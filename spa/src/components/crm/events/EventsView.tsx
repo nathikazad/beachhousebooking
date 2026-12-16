@@ -3,7 +3,7 @@ import React, { createContext, ReactNode, useContext, useState } from "react";
 const Context = createContext<[string, (value: string) => void] | null>(null);
 
 // Mounted inside the keyed staff tree only for Events and its details.
-// A fresh visit, reload or staff change discards the private query.
+// Leaving these routes, reloading or changing staff discards the private query.
 export function EventsView({ children }: { children: ReactNode }) {
   return <Context.Provider value={useState("")}>{children}</Context.Provider>;
 }

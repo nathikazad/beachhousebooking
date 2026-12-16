@@ -5,14 +5,16 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { listSearchContacts } from "../../../utils/lib/crm/searchContacts";
 import { EventsView } from "./EventsView";
-import { useEventSearch } from "./EventSearch";
+import { NoSearchMatches, useEventSearch } from "./EventSearch";
 
 const session = vi.hoisted(() => ({ client: {}, staff: { id: "a" }, listVersion: 0, recheck: vi.fn() }));
+vi.mock("../../../utils/lib/crm/timeline", () => ({
+  listTimeline: async () => [{ id: "one" }, { id: "two" }],
+}));
 vi.mock("../session", () => ({ useCrmSession: () => session }));
 vi.mock("../../../utils/lib/crm/searchContacts", () => ({ listSearchContacts: vi.fn() }));
 
 const read = vi.mocked(listSearchContacts);
-const events = [{ id: "one" }, { id: "two" }];
 const link = {
   id: "1",
   event_id: "one",
@@ -21,12 +23,12 @@ const link = {
 };
 
 function List() {
-  const search = useEventSearch(events);
+  const search = useEventSearch();
   return (
     <>
       {search.controls}
       {search.failed && <button onClick={search.retry}>Retry</button>}
-      {search.empty}
+      {search.active && search.events?.length === 0 && <NoSearchMatches clear={search.clear} />}
       {search.events?.map(({ id }) => <span key={id}>{id}</span>)}
     </>
   );
@@ -37,6 +39,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   read.mockReset();
   session.listVersion = 0;
+  session.recheck.mockReset();
 });
 
 it("loads only on search, handles no matches and resets without dropping focus", async () => {
@@ -53,7 +56,7 @@ it("loads only on search, handles no matches and resets without dropping focus",
   expect(session.recheck).not.toHaveBeenCalled();
   await userEvent.click(screen.getByText("Reset search"));
   expect(document.activeElement).toBe(input);
-  expect(screen.getByText("two")).toBeTruthy();
+  expect(await screen.findByText("two")).toBeTruthy();
   await userEvent.type(input, "9123{Escape}");
   expect(screen.getByDisplayValue("")).toBe(input);
 });
@@ -83,7 +86,7 @@ it("preserves text across details in this staff tree only and writes no browser 
     </EventsView>,
   );
   expect(screen.getByDisplayValue("")).toBeTruthy();
-  expect(screen.getByText("two")).toBeTruthy();
+  expect(await screen.findByText("two")).toBeTruthy();
 });
 
 it("ignores a cleared pending read, retries failures and applies a focus refresh to the current text", async () => {
@@ -113,4 +116,22 @@ it("ignores a cleared pending read, retries failures and applies a focus refresh
   await act(async () => finish([link]));
   expect(screen.queryByText("one")).toBeNull();
   expect(screen.getByDisplayValue("ravi")).toBe(input);
+});
+
+it("cancels a superseded read but still rechecks a late access denial", async () => {
+  let deny!: (error: unknown) => void;
+  read.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        deny = reject;
+      }),
+  );
+  render(<List />, { wrapper: EventsView });
+  await userEvent.type(screen.getByRole("searchbox"), "Ravi");
+  const signal = read.mock.calls[0][2];
+  await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(signal?.aborted).toBe(true);
+  await act(async () => deny({ code: "42501" }));
+  expect(session.recheck).toHaveBeenCalledOnce();
+  expect(screen.queryByText("Retry")).toBeNull();
 });

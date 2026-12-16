@@ -68,6 +68,14 @@ export async function checkEventSearch(
   }
   assert.deepEqual(searchEvents(events, links, "Asha").events, [engagement]);
   assert.deepEqual(searchEvents(events, links, "No such person").events, []);
+  // Prove the underlying policies independently of the final membership check.
+  for (const table of ["crm_event_contacts", "crm_people"]) {
+    const denied = await outsider.from(table).select("id").limit(1);
+    assert.equal(denied.error, null);
+    assert.deepEqual(denied.data, []);
+    const guest = await anonymous.from(table).select("id").limit(1);
+    assert.equal(guest.error?.code, "42501");
+  }
   await assert.rejects(listSearchContacts(outsider, staffId), { code: "42501" });
   await assert.rejects(listSearchContacts(anonymous, staffId), { code: "42501" });
   console.log("Event search across shared phones, linked people, inquiries and access boundaries passed");
