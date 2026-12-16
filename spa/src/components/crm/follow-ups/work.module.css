@@ -104,7 +104,6 @@
   gap: var(--crm-sm);
   padding-block: var(--crm-sm);
 }
-.footer[data-in-flow],
 .form:focus-within:has(textarea:focus) .footer {
   position: static;
 }
