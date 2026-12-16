@@ -31,6 +31,7 @@ export async function findPeopleByPhone(
 }
 
 export type EventRecord = CrmRows["crm_events"] & {
+  owner: Pick<Staff, "display_name">;
   contacts: (CrmRows["crm_event_contacts"] & { person: CrmRows["crm_people"] })[];
   functions: CrmRows["crm_functions"][];
   follow_ups: CrmRows["crm_follow_ups"][];
@@ -42,7 +43,7 @@ export async function getEvent(client: SupabaseClient, id: string) {
     .from("crm_events")
     .select(
       `
-    *, contacts:crm_event_contacts(*,person:crm_people(*)), functions:crm_functions(*),
+    *, owner:crm_staff!owner_staff_id(display_name), contacts:crm_event_contacts(*,person:crm_people(*)), functions:crm_functions(*),
     follow_ups:crm_follow_ups(*), history:crm_event_history(*)
   `,
     )
