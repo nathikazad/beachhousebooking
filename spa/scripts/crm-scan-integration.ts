@@ -6,6 +6,9 @@ import { asStaff } from "../src/utils/lib/crm/events.server";
 import { newIntake, toInquiryCommand } from "../src/utils/lib/crm/intake";
 import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
 import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
+import { reopenInquiry } from "../src/utils/lib/crm/reopen.server";
+import type { FixtureSession } from "./crm-integration";
+import { getEventWithHistory } from "./crm-record";
 import {
   beginPhotos,
   discardPhotos,
@@ -17,7 +20,10 @@ import {
 import { readForm } from "../src/utils/lib/crm/scan.server";
 import { startScannedIntake } from "../src/utils/lib/crm/scanIntake";
 
-export async function scanIntegration(db: Client, token: string, colleague: string, outsider: string) {
+export async function scanIntegration(db: Client, a: FixtureSession, b: FixtureSession, outsider: string) {
+  assert(a.staff && b.staff);
+  const { token } = a;
+  const colleague = b.token;
   const counts = async () =>
     (
       await db.query(
@@ -86,10 +92,7 @@ export async function scanIntegration(db: Client, token: string, colleague: stri
     "Scan draft access, versions, retake and discard during inference, and zero event/history writes passed",
   );
 
-  const staffId = await asStaff(token, async (tx) => {
-    const { rows } = await tx.query("select public.crm_current_staff_id() as id");
-    return rows[0].id;
-  });
+  const staffId = a.staff.id;
   async function scannedInquiry(frontVersion: number, backVersion: number) {
     const draft_id = await asStaff(token, beginPhotos);
     await asStaff(token, async (tx) => {
@@ -142,7 +145,7 @@ export async function scanIntegration(db: Client, token: string, colleague: stri
   };
 
   // Another rep closes the event after the append decision, before the save.
-  await markEventLost(colleague, {
+  const loss = await markEventLost(colleague, {
     request_id: randomUUID(),
     event_id: target.id,
     revision: target.revision,
@@ -181,4 +184,67 @@ export async function scanIntegration(db: Client, token: string, colleague: stri
   await assertOriginals(separate.event_id, next.photos);
   await assertOriginals(target.id, first.photos);
   console.log("Scan corrections, originals, stale append after closure, replay and separate retry passed");
+
+  // Restore the first event with a new owner and a separately assigned reminder.
+  // A new scan with the same phone must leave both events untouched until Save.
+  const read = () => getEventWithHistory(a.client, target.id);
+  const lost = await read();
+  assert(lost);
+  await reopenInquiry(colleague, {
+    request_id: randomUUID(),
+    event_id: target.id,
+    revision: lost.revision,
+    loss_id: loss.id,
+    owner_staff_id: b.staff.id,
+    item: {
+      action: "call",
+      recipient_contact_id: lost.contacts[0].id,
+      assignee_staff_id: staffId,
+      due_at: "2027-04-15T09:30:00+05:30",
+      note: "Reconfirm menu",
+    },
+  });
+  const restored = await read();
+  assert(restored && restored.stage === "new_inquiry");
+  assert.equal(restored.owner_staff_id, b.staff.id);
+  const open = restored.follow_ups.filter((item) => !item.completed_at);
+  assert.equal(open.length, 1);
+  assert.equal(open[0].assignee_staff_id, staffId);
+  const other = await getEventWithHistory(a.client, separate.event_id);
+  const incoming = await scannedInquiry(7, 8);
+  await readForm(token, incoming.photos, reader);
+  const matches = await checkInquiry(token, incoming.contacts);
+  const current = matches.events.find((row) => row.id === target.id);
+  assert(current && current.revision === restored.revision);
+  const choice = { key: incoming.contacts[0].key, kind: "existing", personId: review.people[0].id };
+  await assert.rejects(
+    saveInquiry(token, { ...incoming, match: { ...match, people: [choice] } }),
+    { code: "CR003" },
+  );
+  assert.deepEqual(await read(), restored);
+  assert.deepEqual(await getEventWithHistory(a.client, separate.event_id), other);
+  await assertOriginals(target.id, first.photos);
+  await assert.rejects(asStaff(colleague, (tx) => readOriginal(tx, incoming.photos.draft_id, "back")), invalid);
+
+  const confirmed = {
+    ...incoming,
+    match: {
+      snapshot: matches.snapshot,
+      people: [choice],
+      event: { kind: "update", eventId: target.id, revision: current.revision },
+    },
+  };
+  const appended = await saveInquiry(token, confirmed);
+  assert.equal(appended.event_id, target.id);
+  assert.deepEqual(await saveInquiry(token, confirmed), { ...appended, replayed: true });
+  const updated = await read();
+  assert(updated);
+  assert.equal(updated.owner_staff_id, restored.owner_staff_id);
+  assert.deepEqual(updated.follow_ups.find((item) => item.id === open[0].id), open[0]);
+  assert.equal(updated.follow_ups.length, restored.follow_ups.length + 1);
+  assert.equal(updated.functions.length, restored.functions.length + 1);
+  const pairs = await asStaff(colleague, (tx) => listOriginals(tx, target.id));
+  assert.deepEqual(pairs.map((pair) => pair.draft_id), [incoming.photos.draft_id, first.photos.draft_id]);
+  assert.deepEqual(await getEventWithHistory(a.client, separate.event_id), other);
+  console.log("Restored inquiry, independent assignment, stale scan refusal and explicit append passed");
 }

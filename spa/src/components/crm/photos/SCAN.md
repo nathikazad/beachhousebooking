@@ -51,6 +51,11 @@ A definitive rejection during reading re-uploads the local pages to a fresh
 draft without deleting a potentially newer pair. Reload loses unsaved work.
 Only explicit event save attaches the selected originals.
 
+After staff reopen an inquiry, reading or comparing a new form does not
+change its owner, recipient, reminders or attachments. Confirm the person
+and the current event again before updating. A stale match must return to
+review. Saving an update keeps the restored owner and existing reminders.
+
 The stay editor owns check-in and check-out rules. If a date range is reversed,
 both dates stay in review as unclear. For an invalid same-day time range, both
 times stay unclear. Staff can still edit the other fields. A row with no clear
@@ -98,7 +103,9 @@ answer keys, transcriptions, screenshots or database exports.
    ambiguous labels with the form owner and obtain their sign-off. Run the
    blank through the reader and check for invented answers.
 2. Keep approved redacted inputs and independent expected answers outside
-   the checkout in a restricted local folder. Use a disposable isolated local
+   the checkout in a restricted local folder. Confirm redaction on both sides,
+   including margins and metadata, before uploading. Stop if the revision or
+   approval differs or any personal information remains. Use a disposable isolated local
    database, an approved loopback model with request logging disabled and
    outbound access blocked. Confirm the model and projector versions. Do
    not use the test responder for this evaluation.
@@ -111,7 +118,7 @@ answer keys, transcriptions, screenshots or database exports.
    and check the correction survives. For the unreadable page, check that
    no values come from it, both photos remain accessible and retry or manual
    completion works. Record any failure of the readable side too.
-5. Discard each draft before saving a live inquiry. Follow the approved
+5. Discard each evaluation draft without saving an inquiry. Follow the approved
    cleanup procedure for the local copies, database and any backups.
    Record only the form and model revisions, aggregate correct, missed,
    extra and falsely certain values by field, recovery outcomes and reviewer
