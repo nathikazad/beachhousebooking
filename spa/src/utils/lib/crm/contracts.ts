@@ -112,6 +112,19 @@ export const replacementSchema = object({
   .required();
 export type Replacement = InferType<typeof replacementSchema>;
 
+export const PROGRESS_LIMIT = 2000;
+const progress = text.max(PROGRESS_LIMIT).matches(/^[^\u0000]*$/);
+const progressSchema = object({
+  event_id: id,
+  request_id: id,
+  body: progress.matches(/\S/).required(),
+}).noUnknown().required();
+
+export type ProgressCommand = InferType<typeof progressSchema>;
+export function parseProgress(input: unknown): ProgressCommand {
+  return validate(progressSchema, input);
+}
+
 const createSchema = object({
   request_id: id,
   owner_staff_id: id,
@@ -121,6 +134,7 @@ const createSchema = object({
   form_number: optional,
   bride_name: optional,
   notes: optional,
+  progress_note: progress.nullable(),
   budget_paise: number().integer().min(0).max(Number.MAX_SAFE_INTEGER).nullable(),
   contacts: array().of(contact).min(1).required(),
   functions: array()

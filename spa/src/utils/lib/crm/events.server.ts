@@ -1,6 +1,6 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { QueryExecutor, withTransaction } from "../helper";
-import { parseCompletion, parseEvent, parseNotes, SaveResult } from "./contracts";
+import { parseCompletion, parseEvent, parseNotes, parseProgress, SaveResult } from "./contracts";
 
 type Failure =
   | { kind: "invalid"; path?: string }
@@ -48,7 +48,7 @@ function denied() {
 
 // Get the subject from Auth, never the request body. All queries use the same
 // checked-out connection and COMMIT/ROLLBACK clears the transaction-local claim.
-async function asStaff<T>(token: string, operation: (db: QueryExecutor) => Promise<T>) {
+export async function asStaff<T>(token: string, operation: (db: QueryExecutor) => Promise<T>) {
   if (!token) throw denied();
   const auth = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -72,7 +72,9 @@ export async function createEvent(token: string, input: unknown): Promise<SaveRe
   const event = parseEvent(input);
   return asStaff(token, async (db) => {
     const result = await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(event)]);
-    return result.rows[0].saved;
+    const saved: SaveResult = result.rows[0].saved;
+    await saveIntakeProgress(db, saved, event.progress_note);
+    return saved;
   });
 }
 
@@ -109,5 +111,22 @@ export async function completeFollowUp(
     // Read before releasing the event lock so this revision belongs to our change.
     const event = await db.query("select revision from public.crm_events where id=$1", [command.eventId]);
     return { next_id: result.rows[0].next_id, revision: event.rows[0].revision };
+  });
+}
+
+// Call before committing the intake transaction. The original request hash
+// covers the note as well, including retries after a lost response.
+export async function saveIntakeProgress(db: QueryExecutor, saved: SaveResult, body?: string | null) {
+  if (!body || saved.replayed) return;
+  await db.query("select crm_private.append_progress($1,null,$2)", [saved.event_id, body]);
+}
+
+export async function postProgress(token: string, input: unknown): Promise<{ id: string; replayed: boolean }> {
+  const { event_id, request_id, body } = parseProgress(input);
+  return asStaff(token, async (db) => {
+    const result = await db.query("select crm_private.append_progress($1,$2,$3) as saved", [
+      event_id, request_id, body,
+    ]);
+    return result.rows[0].saved;
   });
 }

@@ -1,0 +1,28 @@
+import type { NextApiRequest, NextApiResponse } from "next";
+import { classifyCrmError, postProgress } from "../../../utils/lib/crm/events.server";
+
+export default async function progress(req: NextApiRequest, res: NextApiResponse) {
+  res.setHeader("Cache-Control", "private, no-store");
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    return res.status(405).end();
+  }
+  const token = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? "")?.[1];
+  if (!token) return res.status(401).json({ kind: "denied" });
+  try {
+    const saved = await postProgress(token, req.body);
+    return res.status(200).json(saved);
+  } catch (error) {
+    const { kind } = classifyCrmError(error);
+    const status = {
+      invalid: 400,
+      denied: 403,
+      changed_retry: 409,
+      stale: 409,
+      needs_follow_up: 409,
+      retry: 503,
+      unexpected: 500,
+    }[kind];
+    return res.status(status).json({ kind });
+  }
+}
