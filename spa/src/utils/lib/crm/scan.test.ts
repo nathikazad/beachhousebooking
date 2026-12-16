@@ -1,0 +1,98 @@
+import { expect, it } from "vitest";
+import { needsCheck, parseReading, parseScanResponse, parseSelection, validReading } from "./scan";
+
+const photos = { draft_id: crypto.randomUUID(), front: 1, back: 2 };
+const front = (raw: string) => ({ raw, side: "front", uncertain: false });
+const back = (raw: string) => ({ raw, side: "back", uncertain: false });
+const form = {
+  pages: { front: "read", back: "read" },
+  inquiry: {
+    form_number: front("001"),
+    budget: back("0"),
+    estimate: front("3,50,00"),
+    received_on: front("2027-02-29"),
+  },
+  contacts: [{ full_name: front("Example"), phone: front("98?") }],
+  functions: [
+    {
+      name: front("Lunch"),
+      event_date: front("4 Mar"),
+      guest_count: front("0"),
+      dj: front("no"),
+      kitchen: front("?"),
+      stays: [],
+    },
+    {
+      name: front("Dinner"),
+      venues: front("Lawn"),
+      valet: front("yes"),
+      stays: [{ property: front("Sample House"), guest_count: front("15") }],
+    },
+  ],
+  quotes: [{ amount: front("1,20,000.50"), revision: front("3.5L") }],
+  next_steps: [{ note: back("Send sample menu") }],
+  progress: [{ notes: back("Asked for a call") }],
+};
+
+it("retains two pages, ordered rows, provenance, zero, No, blanks and ambiguous fragments", () => {
+  const result = parseReading(form, photos);
+  expect(result.functions.map((f) => f.name?.raw)).toEqual(["Lunch", "Dinner"]);
+  expect(result.functions[1].stays[0].guest_count?.raw).toBe("15");
+  expect(result.functions[0].guest_count?.raw).toBe("0");
+  expect(result.functions[0].dj?.raw).toBe("no");
+  expect(result.functions[0].valet).toBeUndefined();
+  expect(result.inquiry.budget).toEqual(back("0"));
+  expect(result.quotes[0].amount?.uncertain).toBe(false);
+  expect(needsCheck("amount", result.quotes[0].amount!)).toBe(true);
+  for (const field of [
+    result.inquiry.estimate,
+    result.inquiry.received_on,
+    result.contacts[0].phone,
+    result.functions[0].kitchen,
+    result.functions[0].event_date,
+    result.quotes[0].revision,
+  ])
+    expect(field?.uncertain).toBe(true);
+  expect(form.inquiry.estimate.uncertain).toBe(false);
+  expect(parseScanResponse(result, photos)).toEqual(result);
+  expect(() => parseScanResponse(result, { ...photos, back: 3 })).toThrow();
+  expect(() => parseScanResponse({ ...result, version: 2 }, photos)).toThrow();
+});
+
+it("keeps a readable half without accepting text from an unreadable side", () => {
+  const partial = {
+    ...form,
+    pages: { front: "read", back: "unreadable" },
+    inquiry: {},
+    next_steps: [],
+    progress: [],
+  };
+  expect(parseReading(partial, photos).pages.back).toBe("unreadable");
+  expect(() => parseReading({ ...form, pages: partial.pages }, photos)).toThrow();
+  expect(() => parseReading({ ...partial, functions: [], quotes: [], contacts: [] }, photos)).toThrow();
+});
+
+it("rejects malformed, excessive or unrecognized data and non-versioned selections", () => {
+  for (const input of [
+    {},
+    null,
+    { ...photos, back: 0 },
+    { ...photos, front: "1" },
+    { ...photos, token: "x" },
+  ])
+    expect(() => parseSelection(input)).toThrow();
+  for (const patch of [
+    { contacts: [{}] },
+    { owner: "test" },
+    { inquiry: { phone: front("test") } },
+    { contacts: [{ phone: { ...front("test"), uncertain: "false" } }] },
+    { inquiry: { notes: front("x".repeat(2001)) } },
+    { functions: Array(13).fill(form.functions[0]) },
+    { functions: [{ name: front("sample") }] },
+    { progress: undefined },
+    { inquiry: { notes: null } },
+  ])
+    expect(() => parseReading({ ...form, ...patch }, photos)).toThrow();
+  expect(validReading("start_time", "24:00")).toBe(false);
+  expect(validReading("event_date", "2028-02-29")).toBe(true);
+});
