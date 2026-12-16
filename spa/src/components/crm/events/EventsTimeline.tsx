@@ -12,14 +12,10 @@ import { Avatar, Button } from "../ui";
 import { rememberPosition, timelinePosition } from "./returnPosition";
 import s from "./events.module.css";
 
+import { formatInr } from "./RecordSections";
+
 export function estimateLabel(paise: number | null) {
-  if (paise === null) return "No quote yet";
-  const fraction = paise % 100;
-  return (
-    "Est. ₹" +
-    Math.floor(paise / 100).toLocaleString("en-IN") +
-    (fraction ? "." + String(fraction).padStart(2, "0") : "")
-  );
+  return paise === null ? "No quote yet" : "Est. " + formatInr(paise);
 }
 
 export function Stage({ value }: { value: string }) {

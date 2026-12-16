@@ -121,11 +121,14 @@ const functionFields = {
   notes: optional,
 };
 
+const receivedOn = string().required().test("date", "Invalid date", isDate);
+const channel = mixed<(typeof CHANNELS)[number]>().oneOf(CHANNELS).required();
+
 const createSchema = object({
   request_id: id,
   owner_staff_id: id,
-  received_on: string().required().test("date", "Invalid date", isDate),
-  channel: mixed<(typeof CHANNELS)[number]>().oneOf(CHANNELS).required(),
+  received_on: receivedOn,
+  channel,
   referral_source: optional,
   form_number: optional,
   bride_name: optional,
@@ -176,9 +179,9 @@ export function parseEvent(input: unknown): CreateEvent {
   return { ...event, contacts };
 }
 
+const editTarget = { eventId: id, revision: number().integer().positive().max(2147483647).required() };
 const notesSchema = object({
-  eventId: id,
-  revision: number().integer().positive().max(2147483647).required(),
+  ...editTarget,
   notes: label.nullable(),
 }).required();
 
@@ -197,7 +200,6 @@ export function parseCompletion(eventId: unknown, workId: unknown, next?: unknow
 }
 
 // Edits replace one complete section. Missing keys cannot silently erase data.
-const editTarget = { eventId: id, revision: notesSchema.fields.revision };
 const contactEdit = object({
   ...editTarget,
   section: mixed<"contact">().oneOf(["contact"]).required(),
@@ -212,8 +214,8 @@ const contactEdit = object({
 const inquiryEdit = object({
   ...editTarget,
   section: mixed<"inquiry">().oneOf(["inquiry"]).required(),
-  received_on: createSchema.fields.received_on,
-  channel: createSchema.fields.channel,
+  received_on: receivedOn,
+  channel,
   referral_source: optional.defined(),
   form_number: optional.defined(),
   bride_name: optional.defined(),
