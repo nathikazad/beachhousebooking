@@ -1,3 +1,4 @@
+import { formatRupees } from "./pricing";
 import moment from "moment-timezone";
 import { actionLabel, stageLabel } from "./labels";
 import type { EventRecord } from "./reads";
@@ -40,12 +41,6 @@ const when = (value: unknown) => {
   const date = local(text(value));
   return date.isValid() ? date.format("D MMM YYYY, h:mm a") : "";
 };
-const money = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  minimumFractionDigits: 0,
-});
-
 // Rows arrive in database order (occurred_at, id). Keep microsecond precision
 // by using that order directly, even if displayed times share a minute.
 export function presentActivity(
@@ -192,7 +187,7 @@ export function presentActivity(
       case "quote_declined": {
         const amount =
           typeof d.amount_paise === "number" && Number.isSafeInteger(d.amount_paise)
-            ? money.format(d.amount_paise / 100)
+            ? formatRupees(d.amount_paise)
             : "";
         return change(
           row.kind === "quote_sent" ? "Quote sent" : "Quote declined",
