@@ -113,6 +113,29 @@ it("shows schedule and zeroes, edits one stable key and returns to the reordered
   ]);
 });
 
+it("keeps native time edits across Tab and resize, and discards both on Back", async () => {
+  const user = userEvent.setup();
+  render(<Draft />);
+  edit();
+  const start = screen.getByLabelText("Start time (IST)");
+  const end = screen.getByLabelText("End time (IST)");
+  expect(start).toHaveProperty("type", "time");
+  expect(end).toHaveProperty("type", "time");
+  start.focus();
+  change("Start time (IST)", "18:30");
+  await user.tab();
+  expect(document.activeElement).toBe(end);
+  change("End time (IST)", "21:45");
+  await user.tab();
+  fireEvent(window, new Event("resize"));
+  expect(screen.getByLabelText("Start time (IST)")).toHaveProperty("value", "18:30");
+  expect(screen.getByLabelText("End time (IST)")).toHaveProperty("value", "21:45");
+  click("Back");
+  edit();
+  expect(screen.getByLabelText("Start time (IST)")).toHaveProperty("value", sangeet.start_time);
+  expect(screen.getByLabelText("End time (IST)")).toHaveProperty("value", sangeet.end_time);
+});
+
 it("cancels a new function and rejects blank names or fractional guests", async () => {
   render(<Draft items={[]} />);
   click("Add function");

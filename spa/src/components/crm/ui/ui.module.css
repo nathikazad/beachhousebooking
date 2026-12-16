@@ -461,13 +461,14 @@
   container-type: inline-size;
 }
 .segment[data-inline="true"] {
-  --answer-width: 172px;
-  --answer-columns: 48px 48px 68px;
+  --answer-width: 11.5em;
+  --choices: 3.2em 3.2em 4.55em;
+  --answer-columns: var(--choices);
 }
 /* Reserve Clear even when unanswered so tapping a radio never moves the row. */
 .segment[data-inline="true"][data-clearable="true"] {
-  --answer-width: 220px;
-  --answer-columns: 48px 48px 68px var(--crm-target);
+  --answer-width: 14.7em;
+  --answer-columns: var(--choices) max(var(--crm-target), 2.7em);
 }
 .segment[data-inline="true"] legend {
   float: left;
@@ -500,8 +501,8 @@
 }
 @media (max-width: 360px) {
   .segment[data-inline="true"][data-clearable="true"] {
-    --answer-width: 200px;
-    --answer-columns: 44px 44px 56px var(--crm-target);
+    --answer-width: 14.3em;
+    --answer-columns: 2.94em 2.94em 3.75em max(var(--crm-target), 2.7em);
   }
   .segment[data-inline="true"] legend {
     font-size: 14px;
@@ -520,6 +521,14 @@
   .segment[data-inline="true"] label {
     flex-basis: max-content;
     min-width: var(--crm-target);
+  }
+  .segment[data-clearable="true"] > div:not(:has(button))::after {
+    content: "";
+  }
+  .segment[data-clearable="true"] > div::after,
+  .segment[data-clearable="true"] button {
+    flex: 0 0 max(var(--crm-target), 2.7em);
+    min-height: var(--crm-target);
   }
 }
 .tile input {

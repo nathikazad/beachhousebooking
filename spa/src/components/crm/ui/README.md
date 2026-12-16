@@ -64,3 +64,20 @@ Extend a feature locally first. Add an export and interaction test here when two
 Compare Intake and Saved event to B1 and Events 04 at 390×844, then 320×568. Expect 20px side insets, 66px fields, 46px primary buttons and at least 44px touch areas. Inline and segment targets are taller than Paper. Check long names, INR values, errors, focus rings, native radio arrows, tab arrows/Home/End, sheet focus return and reduced motion. Simulate safe areas with the root's `--crm-safe-top` and `--crm-safe-bottom` variables. Check real keyboards separately from resized browser viewports.
 
 To prove sharing, change only `--crm-heading` in `ui.module.css` from 18px to 20px, restart the gallery and inspect both detail headings. Both should compute to 20px, while Booking has no such variable. Restore the token to 18px, restart and check both again.
+
+### Native date and time regression check
+
+Use `DateTimeRow` around a date/time pair. Nest a second row for Start and End
+when both belong to a single date. Each native control keeps its own label,
+value, picker and validation as the row wraps.
+
+In a signed-in synthetic local CRM, run the contents of
+[check-form-layout.js](../../../../dev/crm-ui/check-form-layout.js) as one
+browser expression on Primary contact, Add function, Overnight stay and Plan
+follow-up. Repeat on review and saved editing, Reopen and Schedule a visit.
+Use 320×568, 390×844, 390×320 and desktop. Enter both times before tabbing out.
+The check measures the current form at normal, 150% and 200% text, restores
+inline styles and throws for undersized native editors, split radio words,
+small radio targets or horizontal overflow. Confirm visually that the hour,
+minutes, day period and year remain visible after Tab. Native editor internals
+are not exposed to the script. This simulation does not test a physical keyboard.
