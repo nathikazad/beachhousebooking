@@ -1,3 +1,4 @@
+import { currentOption, quotesSchema } from "./quotes";
 import { optionalChoices } from "./functionChoices";
 import { parsePhoneNumberFromString } from "libphonenumber-js/core";
 import metadata from "libphonenumber-js/metadata.max.json";
@@ -165,6 +166,7 @@ const progressSchema = object({
 
 const paise = number().integer().min(0).max(Number.MAX_SAFE_INTEGER).nullable();
 const pricing = {
+  quotes: quotesSchema,
   budget_paise: paise,
   estimate_paise: paise,
   next_promise: optional,
@@ -172,10 +174,12 @@ const pricing = {
 };
 
 const pricingEdit = object({
+  estimate_option_id: id.lowercase().optional(),
+  quotes: quotesSchema,
   eventId: id,
   revision: number().integer().positive().max(2147483647).required(),
   budget_paise: pricing.budget_paise.defined(),
-  estimate_paise: pricing.estimate_paise.defined(),
+  estimate_paise: pricing.estimate_paise,
   next_promise: pricing.next_promise.defined(),
 })
   .noUnknown()
@@ -186,8 +190,25 @@ export function parseProgress(input: unknown): ProgressCommand {
   return validate(progressSchema, input);
 }
 
+// A package determines its own estimate on both intake and saved edits.
+function checkedEstimate({ quotes, estimate_paise }: Pick<CreateEvent, "quotes" | "estimate_paise">) {
+  if (!quotes) {
+    if (estimate_paise === undefined) throw new CrmInputError("estimate_paise");
+    return estimate_paise;
+  }
+  const amount = currentOption(quotes).amount_paise;
+  if (estimate_paise != null && estimate_paise !== amount) throw new CrmInputError("estimate_paise");
+  return amount;
+}
+
 export function parsePricingEdit(input: unknown) {
-  return validate(pricingEdit, input);
+  const edit = validate(pricingEdit, input);
+  if (
+    edit.estimate_option_id &&
+    !edit.quotes?.options.some((item) => item.option_id === edit.estimate_option_id)
+  )
+    throw new CrmInputError("estimate_option_id");
+  return { ...edit, estimate_paise: checkedEstimate(edit) };
 }
 
 const functionFields = {
@@ -293,7 +314,8 @@ export type CreateEvent = Omit<InferType<typeof createSchema>, "contacts"> & {
 export type SaveResult = { event_id: string; replayed: boolean };
 
 export function parseEvent(input: unknown): CreateEvent {
-  const event = validate(createSchema, input);
+  let event = validate(createSchema, input);
+  if (event.quotes) event = { ...event, estimate_paise: checkedEstimate(event) };
   const keys = new Set<string>();
   const people = new Set<string>();
   const contacts = event.contacts.map((contact, index): Contact => {
@@ -398,7 +420,11 @@ const change = {
   revision: number().integer().positive().max(2147483647).required(),
 };
 const changes = {
-  add: object({ ...change, operation: mixed<"add">().oneOf(["add"]).required(), item: replacementSchema })
+  add: object({
+    ...change,
+    operation: mixed<"add">().oneOf(["add"]).required(),
+    item: replacementSchema,
+  })
     .noUnknown()
     .required(),
   edit: object({

@@ -1,9 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { matchesQuotes } from "../../../utils/lib/crm/quoteHistory";
 import type { Pricing } from "../../../utils/lib/crm/pricing";
 import { getEvent } from "../../../utils/lib/crm/reads";
 
-export type PricingEdit = Omit<Pricing, "notes"> & {
+export type PricingEdit = Omit<Pricing, "notes" | "packages"> & {
   eventId: string;
+  estimate_option_id?: string;
   revision: number;
 };
 type Outcome =
@@ -35,6 +37,8 @@ export async function savePricing(
       budget_paise,
       estimate_paise,
       next_promise,
+      quotes: edit.quotes,
+      estimate_option_id: edit.estimate_option_id,
     }),
     signal,
   });
@@ -50,7 +54,8 @@ export async function savePricing(
     if (
       current.budget_paise === budget_paise &&
       current.estimate_paise === estimate_paise &&
-      current.next_promise === next_promise
+      current.next_promise === next_promise &&
+      matchesQuotes(current.quotes, edit.quotes)
     )
       return { kind: "saved" };
     return { kind: "conflict", current };

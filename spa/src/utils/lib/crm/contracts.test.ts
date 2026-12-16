@@ -1,3 +1,4 @@
+import { plainOption, putOption } from "./quotes";
 import { describe, expect, it } from "vitest";
 import {
   CrmInputError,
@@ -188,9 +189,20 @@ describe("CRM first save boundary", () => {
     });
   });
   it("keeps existing contacts separate from new people on a second parse", () => {
-    const existing = { key: "other", is_primary: false, existing_person_id: id, relationship: "  " };
-    const event = parseEvent({ ...input, contacts: [...input.contacts, existing] });
-    expect(event.contacts[1]).toStrictEqual({ ...existing, relationship: null });
+    const existing = {
+      key: "other",
+      is_primary: false,
+      existing_person_id: id,
+      relationship: "  ",
+    };
+    const event = parseEvent({
+      ...input,
+      contacts: [...input.contacts, existing],
+    });
+    expect(event.contacts[1]).toStrictEqual({
+      ...existing,
+      relationship: null,
+    });
     expect(parseEvent(event)).toStrictEqual(event);
   });
   it.each([
@@ -342,6 +354,22 @@ describe("event pricing", () => {
     next_promise: " Call ",
   };
   const edit = { eventId: id, revision: 1, ...answers };
+  it("derives the selected amount on intake and edit, and validates estimate identity", () => {
+    const item = plainOption(105, "Dinner");
+    const quotes = putOption(undefined, item);
+    const change = {
+      ...edit,
+      quotes,
+      estimate_paise: undefined,
+      estimate_option_id: item.option_id,
+    };
+    expect(parseEvent({ ...input, quotes }).estimate_paise).toBe(105);
+    expect(parsePricingEdit(change).estimate_paise).toBe(105);
+    expectInvalid(() => parsePricingEdit({ ...edit, quotes }), "estimate_paise");
+    expectInvalid(() => parseEvent({ ...input, quotes, estimate_paise: 0 }), "estimate_paise");
+    expectInvalid(() => parsePricingEdit({ ...change, estimate_option_id: id }), "estimate_option_id");
+    expectInvalid(() => parsePricingEdit({ ...edit, estimate_option_id: id }), "estimate_option_id");
+  });
   it("normalizes both commands and preserves omitted keys on older creates", () => {
     const normalized = { ...answers, next_promise: "Call", notes: null };
     expect(parseEvent({ ...input, ...answers, notes: " " })).toMatchObject(normalized);
