@@ -5,9 +5,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { presentActivity } from "../src/utils/lib/crm/activity";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { functionChoices } from "../src/utils/lib/crm/functionChoices";
-import { createEvent } from "../src/utils/lib/crm/events.server";
+import { asStaff, createEvent } from "../src/utils/lib/crm/events.server";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import { getCurrentStaff } from "../src/utils/lib/crm/reads";
+import { plainOption, putOption } from "../src/utils/lib/crm/quotes";
+import { editQuotePricing, readCurrentOffer } from "../src/utils/lib/crm/quotes.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { logVisit } from "../src/utils/lib/crm/visits.server";
 import { loadVisitIndicators, readVisits } from "../src/utils/lib/crm/visits";
@@ -26,9 +28,11 @@ export async function verifyVisits(
 ) {
   const staff = await getCurrentStaff(rep.client);
   assert(staff);
+  const offer = plainOption(25000000, "Annex");
   const { event_id } = await createEvent(owner.token, {
     ...input,
     request_id: randomUUID(),
+    quotes: putOption(undefined, offer),
     functions: [
       { ...input.functions[0], choices: { ...functionChoices(), venues: ["Annex"], dj: "yes" } },
       ...input.functions.slice(1),
@@ -36,8 +40,25 @@ export async function verifyVisits(
     contacts: [{ key: "v", is_primary: true, full_name: "Visit fixture", phone: "9876543291" }],
     follow_ups: [{ ...input.follow_ups[0], recipient_key: "v", action: "visit" }],
   });
+  const createdEvent = await getEvent(owner.client, event_id);
+  assert(createdEvent);
+  await asStaff(owner.token, (tx) =>
+    editQuotePricing(tx, {
+      eventId: event_id,
+      revision: createdEvent.revision,
+      budget_paise: null,
+      next_promise: null,
+      estimate_paise: offer.amount_paise,
+      quotes: putOption(createdEvent.quotes, { ...offer, inclusions: "DJ", revision_note: "Staff only" }),
+    }),
+  );
   const initial = await getEvent(owner.client, event_id);
   assert(initial);
+  assert.equal(initial.packages[0].versions.length, 2);
+  const currentOffer = () => asStaff(rep.token, (tx) => readCurrentOffer(tx, event_id));
+  const selected = await currentOffer();
+  assert.equal(selected?.inclusions, "DJ");
+  assert(!JSON.stringify(selected).includes("Staff only"));
   const summary = async () => (await loadVisitIndicators(owner.client, [event_id])).get(event_id);
   assert.deepEqual(await summary(), { completed: 0, scheduled: false });
   const command = {
@@ -152,6 +173,8 @@ export async function verifyVisits(
   }
   const final = await getEvent(owner.client, event_id);
   assert.equal(final?.revision, initial.revision + 5);
+  assert.deepEqual(final?.packages, initial.packages);
+  assert.deepEqual(await currentOffer(), selected);
   assert.equal(final?.history.filter((h) => h.kind === "visit_logged").length, 5);
   assert.deepEqual(await summary(), { completed: 5, scheduled: false });
   console.log("Visit history, access, cross-owner logging, retries, concurrent returns and rollback passed");
