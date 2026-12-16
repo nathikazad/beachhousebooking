@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import sharp from "sharp";
+import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
 import type { FixtureSession } from "./crm-integration";
 import { getEventWithHistory } from "./crm-record";
 import { defaultFollowUp, newIntake, toInquiryCommand } from "../src/utils/lib/crm/intake";
@@ -27,7 +28,7 @@ export async function verifyCorrections(a: FixtureSession, b: FixtureSession) {
   let first = "";
   let relative = "";
   for (const path of ["new", "update", "separate"]) {
-    const previous = first && (await read(first));
+    let previous = first ? await read(first) : null;
     const priorForms = first ? await originals(first) : [];
     const draft = newIntake(now, path === "update" ? b.staff.id : a.staff.id);
     draft.form_number = "Test " + path;
@@ -84,6 +85,34 @@ export async function verifyCorrections(a: FixtureSession, b: FixtureSession) {
         .toBuffer();
       const page = await preparePage(bytes);
       await asStaff(a.token, (tx) => putPage(tx, draft_id, side, photos[side], page));
+    }
+    if (path === "separate") {
+      assert(previous && match);
+      // A colleague closes the event while the rep checks the family number.
+      // Reject both the old decision and an update against a fresh closed match.
+      const tryUpdate = (snapshot: string, revision: number) =>
+        saveInquiry(a.token, {
+          ...toInquiryCommand(draft),
+          photos,
+          match: { ...match, snapshot, event: { kind: "update", eventId: first, revision } },
+        });
+      await markEventLost(b.token, {
+        event_id: first,
+        revision: previous.revision,
+        request_id: crypto.randomUUID(),
+        quote_id: null,
+        decision: "no_response",
+        reason: null,
+      });
+      await assert.rejects(tryUpdate(found.snapshot, previous.revision), { code: "CR003" });
+      previous = await read(first);
+      assert(previous && previous.stage === "lost" && previous.loss?.kind === "no_response");
+      const fresh = await checkInquiry(a.token, draft.contacts);
+      assert.equal(fresh.events.find((event) => event.id === first)?.stage, "lost");
+      await assert.rejects(tryUpdate(fresh.snapshot, previous.revision), { code: "CR003" });
+      assert.deepEqual(await read(first), previous);
+      assert.deepEqual(await originals(first), priorForms);
+      match = { ...match, snapshot: fresh.snapshot };
     }
     const command = { ...toInquiryCommand(draft, match), photos };
     const save = () => saveInquiry(a.token, command);
@@ -175,6 +204,6 @@ export async function verifyCorrections(a: FixtureSession, b: FixtureSession) {
     );
   }
   console.log(
-    "Corrected paper forms, shared family, two reminders, exact originals, rollback and replay passed",
+    "Corrected paper forms, shared family, closed match, two reminders, exact originals, rollback and replay passed",
   );
 }
