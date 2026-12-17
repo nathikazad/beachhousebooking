@@ -22,16 +22,16 @@
   }
   if (button.disabled || box.width < 44 || box.height < 44) throw Error("Page switch unavailable or too small");
   const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-  if (!button.contains(hit)) throw Error("Page switch covered");
+  if (!button.contains(hit) || !button.checkVisibility({ opacityProperty: true })) throw Error("Page switch covered");
   if (sheet.scrollWidth > sheet.clientWidth + 1) throw Error("Horizontal overflow");
   const photo = sheet.querySelector("img");
   if (photo) {
     await photo.decode();
     const frame = photo.getBoundingClientRect();
-    if (photo.alt !== title || !frame.height || getComputedStyle(photo).objectFit !== "contain") {
+    if (photo.alt !== title || !frame.width || !frame.height || getComputedStyle(photo).objectFit !== "contain") {
       throw Error("Wrong, hidden or cropped original");
     }
     if (frame.top < box.bottom && frame.bottom > box.top) throw Error("Switch overlaps the original");
-  }
+  } else if (!sheet.querySelector('[role="status"], [role="alert"]')) throw Error("Missing original");
   return { width: innerWidth, height: innerHeight, label, top: box.top, bottom: box.bottom };
 })()

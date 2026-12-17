@@ -120,6 +120,17 @@
   border-radius: 5px;
 }
 
+.pageSwitch {
+  max-width: 45%;
+  text-wrap: balance;
+}
+/* Fit the saved original below the sheet header without shrinking the camera. */
+.frame.original {
+  flex-shrink: 1;
+  min-height: 144px;
+  overflow-y: auto;
+}
+
 @media (max-height: 680px) {
   .frame {
     max-height: max(200px, calc(100dvh - 330px));
