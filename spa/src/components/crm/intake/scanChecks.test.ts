@@ -2,8 +2,68 @@ import { expect, it } from "vitest";
 import { newIntake, toInquiryCommand } from "../../../utils/lib/crm/intake";
 import { parseReading } from "../../../utils/lib/crm/scan";
 import { paperQuotes, startScannedIntake } from "../../../utils/lib/crm/scanIntake";
+import { stayDraft } from "../../../utils/lib/crm/stays";
 import { visibleChecks } from "./PaperChecks";
 import { scanChecks } from "./scanChecks";
+
+it("keeps each paper stay tied to its seeded row across skipped stays, moves, removal and Undo", () => {
+  const cell = (raw: string, uncertain = false) => ({ side: "front", raw, uncertain });
+  const reading = parseReading(
+    {
+      pages: { front: "read", back: "read" },
+      inquiry: {},
+      contacts: [],
+      functions: [
+        {
+          name: cell("Lunch"),
+          stays: [
+            { property: cell("Villa?", true) },
+            { guest_count: cell("0"), property: cell("Garden?", true) },
+            { property: cell("Annex"), guest_count: cell("4?", true) },
+          ],
+        },
+        { name: cell("Dinner"), stays: [{ property: cell("Annex"), guest_count: cell("6?", true) }] },
+      ],
+      quotes: [],
+      progress: [],
+      next_steps: [],
+    },
+    { draft_id: crypto.randomUUID(), front: 1, back: 2 },
+  );
+  const draft = startScannedIntake(newIntake(new Date(), crypto.randomUUID()), reading, 0);
+  const lunch = draft.functions[0];
+  expect(lunch.stays).toMatchObject([
+    { property: "", guest_count: "0" },
+    { property: "Annex", guest_count: "" },
+  ]);
+  const checks = scanChecks(reading, draft);
+  const visible = () => visibleChecks(checks, draft);
+  expect(visible().map((check) => check.group)).toEqual([
+    "Paper function 1 · Lunch · Paper stay 1 · Not imported",
+    "Paper function 1 · Lunch · Paper stay 2 · Draft stay 1 · Property pending",
+    "Paper function 1 · Lunch · Paper stay 3 · Draft stay 2 · Annex",
+    "Paper function 2 · Dinner · Paper stay 1 · Draft stay 1 · Annex",
+  ]);
+  const [garden, annex] = lunch.stays!;
+  draft.functions.reverse();
+  lunch.name = "Brunch";
+  garden.property = "Garden";
+  lunch.stays = [annex, garden];
+  const gardenCheck = () => visible().find((check) => check.raw === "Garden?");
+  expect(gardenCheck()).toMatchObject({
+    id: "Paper function 1 · Stay 2/property",
+    group: "Paper function 1 · Brunch · Paper stay 2 · Draft stay 2 · Garden",
+  });
+  lunch.stays = [annex, { ...stayDraft(), property: "Garden" }];
+  expect(gardenCheck()?.group).toContain("Paper stay 2 · Removed from draft");
+  expect(visible()[0].group).toContain("Paper stay 1 · Not imported");
+  draft.functions.pop();
+  expect(visible().map((check) => check.raw)).toEqual(["6?"]);
+  draft.functions.push(lunch);
+  lunch.stays = [garden, annex];
+  expect(gardenCheck()?.group).toContain("Paper stay 2 · Draft stay 1 · Garden");
+  expect(visible().map((check) => check.id)).toEqual(checks.map((check) => check.id));
+});
 
 it("keeps ambiguous annotations for comparison without copying any to the event", () => {
   const cell = (raw: string, uncertain = false) => ({ side: "front", raw, uncertain });
@@ -76,6 +136,7 @@ it("keeps ambiguous annotations for comparison without copying any to the event"
       },
     ],
   });
+  expect(command.functions[1].stays?.[0]).not.toHaveProperty("key");
   expect(command.quotes).toBeUndefined();
   expect(JSON.stringify(command)).not.toMatch(/uncertain|001\/B|4\?/);
 });

@@ -14,21 +14,33 @@ export type PaperCheck = {
   raw: string;
   side: Side;
   uncertain: boolean;
-  subject?: { kind: "contact" | "function"; key: string };
+  subject?:
+    | { kind: "contact" | "function"; key: string }
+    | { kind: "stay"; key: string; paperNumber: number; stayKey: string | null };
 };
 
 export function visibleChecks(items: PaperCheck[], draft: IntakeDraft) {
   return items.flatMap((item) => {
     const subject = item.subject;
     if (!subject) return [item];
-    const row =
-      subject.kind === "contact"
-        ? draft.contacts.find((c) => c.key === subject.key)
-        : draft.functions.find((f) => f.key === subject.key);
-    // Retain checks in the session for Undo, but don't block a deleted row.
+    // Retain checks in the session for Undo, but don't block a deleted contact or function.
+    if (subject.kind === "contact") {
+      const contact = draft.contacts.find((c) => c.key === subject.key);
+      if (!contact) return [];
+      return [{ ...item, group: [item.group, contact.full_name.trim()].filter(Boolean).join(" · ") }];
+    }
+    const row = draft.functions.find((f) => f.key === subject.key);
     if (!row) return [];
-    const name = "full_name" in row ? row.full_name : row.name;
-    return [{ ...item, group: name.trim() ? item.group + " · " + name : item.group }];
+    const parts = [item.group, row.name.trim()];
+    if (subject.kind === "stay") {
+      parts.push("Paper stay " + subject.paperNumber);
+      const stays = row.stays ?? [];
+      const index = stays.findIndex((s) => s.key === subject.stayKey);
+      if (subject.stayKey === null) parts.push("Not imported");
+      else if (index < 0) parts.push("Removed from draft");
+      else parts.push("Draft stay " + (index + 1), stays[index].property.trim() || "Property pending");
+    }
+    return [{ ...item, group: parts.filter(Boolean).join(" · ") }];
   });
 }
 
