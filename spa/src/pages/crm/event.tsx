@@ -444,6 +444,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       {section === "reopen" && (
         <ReopenSheet
           event={record}
+          readLatest={readLatest}
           onPending={(value) => {
             editing.current = value;
           }}

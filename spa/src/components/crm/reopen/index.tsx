@@ -7,32 +7,59 @@ import { ReopenFields } from "../follow-ups/FollowUpFields";
 import { initialDraft, reminder, type Draft } from "../follow-ups/model";
 import { submitDecision, type Attempt, type DecisionChange } from "../outcomes/submit";
 import { useCrmSession } from "../session";
-import { BottomSheet, Button } from "../ui";
+import { BottomSheet, Button, CheckboxTile } from "../ui";
 import { useRead } from "../useRead";
 import s from "../follow-ups/work.module.css";
 
 type Props = {
   event: EventRecord;
+  readLatest: (signal: AbortSignal) => Promise<EventRecord>;
   onDismiss: () => void;
   onChanged: (change: DecisionChange) => void;
   onPending: (pending: boolean) => void;
 };
 
-export function ReopenSheet({ event: latest, onDismiss, onChanged, onPending }: Props) {
+function sameLoss(before: EventRecord, after: EventRecord) {
+  return after.id === before.id && after.stage === "lost" && !!before.loss && after.loss?.id === before.loss.id;
+}
+
+function reviewChanges(previous: EventRecord, current: EventRecord, recipientId: string) {
+  const before = previous.contacts.find((contact) => contact.id === recipientId);
+  const after = current.contacts.find((contact) => contact.id === recipientId);
+  // A correction can change the person or phone without changing the membership ID.
+  let contactWarning: string | undefined;
+  if (!after) contactWarning = "The selected contact was removed. Choose another contact.";
+  else if (
+    before?.person_id !== after.person_id ||
+    before?.person.full_name !== after.person.full_name ||
+    before?.person.phone_e164 !== after.person.phone_e164
+  ) {
+    contactWarning = `The contact changed to ${after.person.full_name} · ${after.person.phone_e164}. Choose who to contact.`;
+  }
+  return {
+    contactWarning,
+    notesChanged: previous.notes !== current.notes,
+    primaryChanged: previous.contacts[0].id !== current.contacts[0].id,
+  };
+}
+
+type Review = { event: EventRecord; changes?: ReturnType<typeof reviewChanges> };
+
+export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, onPending }: Props) {
   const session = useCrmSession();
   const { client, staff } = session;
-  const load = useCallback(() => listActiveStaff(client), [client]);
-  const { result, reload } = useRead(load);
-  const team = result && "data" in result ? result.data : [];
   // A background read must not retarget the draft or an outstanding request.
-  const [event] = useState(latest);
+  const [{ event, changes }, setReview] = useState<Review>({ event: latest });
+  const [accepted, setAccepted] = useState(false);
   const { loss } = event;
-  const changed =
-    latest.id !== event.id ||
-    latest.revision !== event.revision ||
-    latest.stage !== "lost" ||
-    !loss ||
-    latest.loss?.id !== loss.id;
+  const load = useCallback(async () => {
+    const team = await listActiveStaff(client);
+    // An empty list asks useRead to verify access before offering a retry.
+    return team.some((member) => member.id === staff.id && member.auth_user_id === staff.auth_user_id) ? team : [];
+  }, [client, staff.id, staff.auth_user_id]);
+  const { result, reload } = useRead(load, event.revision);
+  const team = result && "data" in result ? result.data : [];
+  const changed = !sameLoss(event, latest) || latest.revision > event.revision;
   const [ownerId, setOwner] = useState(loss?.owner_staff_id);
   const [edits, setDraft] = useState<Draft>();
   const activeId = (id?: string) => team.find((member) => member.id === id)?.id ?? "";
@@ -47,31 +74,75 @@ export function ReopenSheet({ event: latest, onDismiss, onChanged, onPending }: 
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<"unavailable" | "denied" | "stale" | "invalid" | "uncertain">();
   const [retry, setRetry] = useState<ReopenCommand>();
+  const [refresh, setRefresh] = useState<"reading" | "failed" | "ended">();
+  const reading = useRef<AbortController>();
+  const instruction = useRef<HTMLDivElement>(null);
   const active = useRef<Attempt>();
+  // An open record can be our own unconfirmed save. Only the identical receipt
+  // retry can check it. A subsequent loss or conversion ends that option.
+  const superseded = latest.id !== event.id || latest.stage === "converted" ||
+    (latest.stage === "lost" && !sameLoss(event, latest));
+  const ended = refresh === "ended" || (superseded && !pending);
   useLayoutEffect(
     () => () => {
       active.current?.controller.abort();
       active.current = undefined;
+      reading.current?.abort();
+      reading.current = undefined;
     },
     [],
   );
   useLayoutEffect(() => {
-    if (changed && !retry && !active.current?.posted) active.current?.controller.abort();
-  }, [changed, retry]);
+    if (changed && (!retry || superseded) && !active.current?.posted) active.current?.controller.abort();
+  }, [changed, retry, superseded]);
+
+  useLayoutEffect(() => {
+    if (changes || ended) instruction.current?.focus();
+  }, [changes, ended]);
 
   const stale = problem === "stale" || (changed && !retry && !pending);
   const blocked = stale || problem === "denied";
-  const refresh = blocked || !!retry;
+  const frozen = blocked || !!retry;
   function close() {
     if (active.current) return;
-    if (refresh) onChanged("refresh");
+    if (frozen) onChanged("refresh");
     else onDismiss();
   }
 
-  const ready =
-    !!retry || !!(owner && draft.date && draft.time && draft.recipient_contact_id && draft.assignee_staff_id);
+  async function refreshEvent() {
+    if (reading.current || active.current) return;
+    const controller = new AbortController();
+    reading.current = controller;
+    const timer = setTimeout(() => controller.abort(), 30000);
+    setRefresh("reading");
+    setAccepted(false);
+    try {
+      const current = await readLatest(controller.signal);
+      controller.signal.throwIfAborted();
+      if (!sameLoss(event, current)) {
+        setRefresh("ended");
+        return;
+      }
+      if (current.revision <= event.revision) throw Error("No newer revision");
+      const changes = reviewChanges(event, current, draft.recipient_contact_id);
+      setDraft(changes.contactWarning ? { ...draft, recipient_contact_id: "" } : draft);
+      setReview({ event: current, changes });
+      setProblem(undefined);
+      setRefresh(undefined);
+    } catch {
+      if (reading.current === controller) setRefresh("failed");
+    } finally {
+      clearTimeout(timer);
+      if (reading.current === controller) reading.current = undefined;
+    }
+  }
+
+  const canAssign = !!(
+    owner && draft.assignee_staff_id && event.contacts.some((contact) => contact.id === draft.recipient_contact_id)
+  );
+  const ready = !!retry || !!(canAssign && draft.date && draft.time && (!changes || accepted));
   async function save() {
-    if (active.current || !ready || blocked || !loss) return;
+    if (active.current || reading.current || !ready || blocked || !loss) return;
     const command = retry ?? {
       event_id: event.id,
       revision: event.revision,
@@ -93,11 +164,25 @@ export function ReopenSheet({ event: latest, onDismiss, onChanged, onPending }: 
     if (outcome === "saved" || outcome === "replayed") return onChanged(outcome);
     setProblem(outcome);
     if (outcome === "uncertain") setRetry(command);
+    if (outcome === "stale") setRetry(undefined);
     if (outcome === "invalid") {
       setRetry(undefined);
+      setAccepted(false);
       reload();
     }
     if (outcome === "denied") void session.recheck();
+  }
+
+  if (ended) {
+    return (
+      <BottomSheet title="Reopen inquiry?" open onDismiss={onDismiss}>
+        <div data-outcome data-sheet-instruction="" ref={instruction} tabIndex={-1} role="alert">
+          {latest.stage === "lost" ? "The loss decision changed." : "This inquiry is no longer lost."}{" "}
+          {retry ? "Check Progress updates for the earlier request." : "Your draft hasn’t been applied."}
+        </div>
+        <Button onClick={onDismiss}>View event</Button>
+      </BottomSheet>
+    );
   }
 
   return (
@@ -121,31 +206,65 @@ export function ReopenSheet({ event: latest, onDismiss, onChanged, onPending }: 
           void save();
         }}
       >
+        {changes && !frozen && (
+          <div className={s.callout} data-sheet-instruction="" ref={instruction} tabIndex={-1} role="status">
+            <p>The loss decision is unchanged. Review your draft before reopening.</p>
+            {changes.notesChanged && <p>Updated event notes · {event.notes || "Cleared"}</p>}
+            {changes.primaryChanged && <p>New primary contact · {event.contacts[0].person.full_name}</p>}
+          </div>
+        )}
+        {!!team.length && changes && !frozen && !canAssign && (
+          <p role="alert">
+            {!owner && "Choose an active event owner. "}
+            {!draft.recipient_contact_id && changes.contactWarning}
+            {!draft.assignee_staff_id && " Choose an active assignee."}
+          </p>
+        )}
         {team.length ? (
           <ReopenFields
             event={event}
             owner={owner}
-            onOwner={setOwner}
+            onOwner={(value) => {
+              setAccepted(false);
+              setOwner(value);
+            }}
             team={team}
             staffId={staff.id}
             draft={draft}
-            onDraft={setDraft}
-            disabled={pending || refresh}
+            onDraft={(value) => {
+              setAccepted(false);
+              setDraft(value);
+            }}
+            disabled={pending || frozen}
           />
         ) : blocked ? null : !result ? (
           <p role="status">Loading staff…</p>
         ) : (
           <>
-            <p role="alert">Couldn’t load active staff.</p>
+            <p role="alert">Couldn’t load active staff.{changes && " Your draft is still here."}</p>
             <Button onClick={reload}>Try again</Button>
           </>
+        )}
+        {changes && !!team.length && !frozen && (
+          <CheckboxTile
+            label="I’ve reviewed the updated event and follow-up"
+            checked={accepted}
+            disabled={pending || !canAssign}
+            onChange={(e) => setAccepted(e.target.checked)}
+          />
         )}
         <div className={s.footer} data-sheet-actions="">
           {problem === "invalid" && !!team.length && !stale && (
             <p role="alert">Check the active owner, contact, rep and reminder time.</p>
           )}
           {problem === "unavailable" && !stale && <p role="alert">Couldn’t check your sign-in. Try again.</p>}
-          {stale && <p role="alert">This event changed. Check the latest decision.</p>}
+          {stale && refresh === "reading" ? (
+            <p role="status">Refreshing event…</p>
+          ) : stale && refresh === "failed" ? (
+            <p role="alert">Couldn’t refresh the event. Your draft is still here.</p>
+          ) : stale && (
+            <p role="alert">This event changed. Check the latest decision.</p>
+          )}
           {problem === "denied" && <p role="alert">Check your staff access and refresh the event.</p>}
           {problem === "uncertain" && (
             <p role="alert">
@@ -154,8 +273,13 @@ export function ReopenSheet({ event: latest, onDismiss, onChanged, onPending }: 
           )}
           <div className={s.actions}>
             <Button tone="secondary" onClick={close} disabled={pending}>
-              {refresh ? "Refresh event" : "Cancel"}
+              {problem === "denied" || retry ? "Refresh event" : "Cancel"}
             </Button>
+            {stale && problem !== "denied" && (
+              <Button onClick={refreshEvent} pending={refresh === "reading"}>
+                {refresh === "failed" ? "Try again" : "Refresh event"}
+              </Button>
+            )}
             {!blocked && (!!team.length || retry) && (
               <Button
                 type="submit"
