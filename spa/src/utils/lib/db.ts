@@ -1,10 +1,9 @@
 import {
     BookingDB,
-    BookingForm,
     getProperties,
     convertPropertiesForDb,
 } from "./bookingType";
-import { query, QueryExecutor, withTransaction } from "./helper";
+import { query, QueryExecutor } from "./helper";
 import {
     BookingConflict,
     BookingOccupancyInput,
@@ -304,50 +303,98 @@ export async function fetchUpcomingBookingConflicts(
     );
 }
 
+// A blocking SELECT may wait for a newer version. Hydrate the child rows in
+// a separate READ COMMITTED statement after the row lock has been acquired.
+export async function lockCurrentBooking(
+    client: QueryExecutor,
+    bookingId: number,
+    expectedRevision: number
+): Promise<BookingDB | null> {
+    const { rows } = await client.query(
+        `SELECT status FROM public.bookings
+         WHERE id = $1 AND array_length(json, 1) = $2::bigint
+         FOR UPDATE`,
+        [bookingId, expectedRevision]
+    );
+    if (!rows.length) return null;
+    const { history, historyCount } = await fetchLatestBooking(bookingId, client);
+    const latest = history[history.length - 1];
+    if (historyCount !== expectedRevision || !latest || latest.status?.toLowerCase() !== rows[0].status) {
+        return null;
+    }
+    return latest;
+}
+
+// The booking row (if any) is already locked. Every writer takes the same
+// transaction locks in property order, including the old side of a move.
+// Use persisted periods rather than the summary, which can include other venues.
+export async function lockBookingInventory(
+    client: QueryExecutor,
+    bookingId: number | undefined,
+    periods: BookingOccupancyInput[]
+) {
+    if (bookingId === undefined && !periods.length) return;
+    const { rows } = await client.query(
+        `SELECT pg_advisory_xact_lock(hashtext('booking.inventory'), hashtext(venue)),
+                current_setting('transaction_isolation') AS isolation
+         FROM (
+             SELECT unnest($1::text[]) AS venue
+             UNION
+             SELECT property::text FROM public.booking_occupancies WHERE booking_id = $2
+         ) AS affected
+         ORDER BY venue`,
+        [periods.map(period => period.property), bookingId ?? null]
+    );
+    // A transaction-wide snapshot could miss a committed competing hold
+    // even after waiting. Never write in that case.
+    if (rows.length && rows[0].isolation !== "read committed") {
+        throw new Error("Booking inventory requires a READ COMMITTED transaction.");
+    }
+}
+
+// The caller owns the transaction, row lock and availability decision.
 export async function createBooking(
     booking: BookingDB,
     name: string,
-    executor?: QueryExecutor
+    client: QueryExecutor
 ): Promise<number> {
     validateBookingFinancials(booking);
     const totals = calculateFinancialTotals(extractBookingFinancials(booking));
 
-    return withTransaction(async (client) => {
-        const { rows } = await client.query(`
-            INSERT INTO bookings(email, json, client_name, client_phone_number, referred_by, status, properties, check_in, check_out, created_at, updated_at, starred, total_cost, paid, outstanding, tax, after_tax_total, client_view_id)
-            VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
-            RETURNING id`,
-            [
-                name,
-                [stripFinancialData(booking)],
-                booking.client.name,
-                booking.client.phone,
-                booking.refferral,
-                booking.status.toLocaleLowerCase(),
-                convertPropertiesForDb(getProperties(booking)),
-                booking.startDateTime,
-                booking.endDateTime,
-                booking.createdDateTime,
-                booking.updatedDateTime,
-                booking.starred ?? false,
-                totals.totalCost,
-                totals.paid,
-                totals.outstanding,
-                totals.tax,
-                totals.afterTaxTotal,
-                booking.clientViewId!
-            ]);
-        const bookingId = Number(rows[0].id);
-        await replaceBookingOccupancies(client, bookingId, booking);
-        await replaceBookingFinancials(client, bookingId, booking);
-        return bookingId;
-    }, executor);
+    const { rows } = await client.query(`
+        INSERT INTO bookings(email, json, client_name, client_phone_number, referred_by, status, properties, check_in, check_out, created_at, updated_at, starred, total_cost, paid, outstanding, tax, after_tax_total, client_view_id)
+        VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+        RETURNING id`,
+        [
+            name,
+            [stripFinancialData(booking)],
+            booking.client.name,
+            booking.client.phone,
+            booking.refferral,
+            booking.status.toLocaleLowerCase(),
+            convertPropertiesForDb(getProperties(booking)),
+            booking.startDateTime,
+            booking.endDateTime,
+            booking.createdDateTime,
+            booking.updatedDateTime,
+            booking.starred ?? false,
+            totals.totalCost,
+            totals.paid,
+            totals.outstanding,
+            totals.tax,
+            totals.afterTaxTotal,
+            booking.clientViewId!
+        ]);
+    const bookingId = Number(rows[0].id);
+    await replaceBookingOccupancies(client, bookingId, booking);
+    await replaceBookingFinancials(client, bookingId, booking);
+    return bookingId;
 }
 
 export async function updateBooking(
     lastBooking: BookingDB,
     id: number,
-    executor?: QueryExecutor
+    client: QueryExecutor
 ) {
     validateBookingFinancials(lastBooking, true);
     const totals = calculateFinancialTotals(
@@ -358,53 +405,68 @@ export async function updateBooking(
             ? stripFinancialData(lastBooking)
             : lastBooking;
 
-    await withTransaction(async (client) => {
-        await client.query(`
-          UPDATE bookings
-            SET
-              json = array_append(
-                coalesce(json, array[]::jsonb[]),
-                $2::jsonb
-              ),
-              client_name = $3,
-              client_phone_number = $4,
-              referred_by = $5,
-              status = $6,
-              properties = $7,
-              updated_at = $8,
-              check_in = $9,
-              check_out = $10,
-              starred = $11,
-              total_cost = $12,
-              paid = $13,
-              outstanding = $14,
-              tax = $15,
-              after_tax_total = $16,
-              client_view_id = $17,
-              created_at = $18
-            WHERE id = $1`,
-            [id,
-                JSON.stringify(persistedSnapshot),
-                lastBooking.client.name,
-                lastBooking.client.phone,
-                lastBooking.refferral,
-                lastBooking.status.toLocaleLowerCase(),
-                convertPropertiesForDb(getProperties(lastBooking)),
-                lastBooking.updatedDateTime,
-                lastBooking.startDateTime,
-                lastBooking.endDateTime,
-                lastBooking.starred ?? false,
-                totals.totalCost,
-                totals.paid,
-                totals.outstanding,
-                totals.tax,
-                totals.afterTaxTotal,
-                lastBooking.clientViewId,
-                lastBooking.createdDateTime
-            ]);
-        await replaceBookingOccupancies(client, id, lastBooking);
-        await replaceBookingFinancials(client, id, lastBooking);
-    }, executor);
+    await client.query(`
+      UPDATE bookings
+        SET
+          json = array_append(
+            coalesce(json, array[]::jsonb[]),
+            $2::jsonb
+          ),
+          client_name = $3,
+          client_phone_number = $4,
+          referred_by = $5,
+          status = $6,
+          properties = $7,
+          updated_at = $8,
+          check_in = $9,
+          check_out = $10,
+          starred = $11,
+          total_cost = $12,
+          paid = $13,
+          outstanding = $14,
+          tax = $15,
+          after_tax_total = $16,
+          client_view_id = $17,
+          created_at = $18
+        WHERE id = $1`,
+        [id,
+            JSON.stringify(persistedSnapshot),
+            lastBooking.client.name,
+            lastBooking.client.phone,
+            lastBooking.refferral,
+            lastBooking.status.toLocaleLowerCase(),
+            convertPropertiesForDb(getProperties(lastBooking)),
+            lastBooking.updatedDateTime,
+            lastBooking.startDateTime,
+            lastBooking.endDateTime,
+            lastBooking.starred ?? false,
+            totals.totalCost,
+            totals.paid,
+            totals.outstanding,
+            totals.tax,
+            totals.afterTaxTotal,
+            lastBooking.clientViewId,
+            lastBooking.createdDateTime
+        ]);
+    await replaceBookingOccupancies(client, id, lastBooking);
+    await replaceBookingFinancials(client, id, lastBooking);
+}
+
+// Copy the stored snapshot directly. Legacy snapshots may contain money and
+// version-two snapshots deliberately omit it. Neither should be re-encoded.
+export async function appendHoldRelease(
+    client: QueryExecutor,
+    bookingId: number,
+    change: Pick<BookingDB, "updatedBy" | "updatedDateTime"> & { status: "Inquiry" }
+) {
+    await client.query(
+        `UPDATE public.bookings
+         SET json = array_append(json, json[array_upper(json, 1)] || $2::jsonb),
+             status = 'inquiry', updated_at = $3
+         WHERE id = $1`,
+        [bookingId, JSON.stringify(change), change.updatedDateTime]
+    );
+    await client.query("DELETE FROM public.booking_occupancies WHERE booking_id = $1", [bookingId]);
 }
 
 export async function fetchBooking(id: number): Promise<BookingDB[]> {

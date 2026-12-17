@@ -10,8 +10,10 @@ import { clearOfflineDataForCurrentUser } from "@/utils/lib/offlineBookingStore"
 
 export default function ProtectedLayout({
   children,
+  hideNavigation = false,
 }: Readonly<{
   children: React.ReactNode;
+  hideNavigation?: boolean;
 }>) {
   const router = useRouter();
   const [user, setUser] = useState<any>(null);
@@ -40,6 +42,7 @@ export default function ProtectedLayout({
     };
   }, []);
   useEffect(() => {
+    if (hideNavigation) return;
     const fetchUser = async () => {
       const { data: { session } } = await supabase.auth.getSession();
       let user = session?.user ?? null;
@@ -54,7 +57,7 @@ export default function ProtectedLayout({
     };
 
     fetchUser();
-  }, []);
+  }, [hideNavigation]);
   return (
     <main className="min-h-screen flex flex-col justify-between w-full laptop-up:flex-row-reverse  ">
       {/* Router view */}
@@ -104,11 +107,11 @@ export default function ProtectedLayout({
             </div>
           </div>
         </div>
-        <OfflineStatus />
+        {!hideNavigation && <OfflineStatus />}
         {children}
       </section>
       {/* Bottom Nav bar */}
-      <BottomNav />
+      {!hideNavigation && <BottomNav />}
     </main >
   );
 }
