@@ -11,6 +11,7 @@ import {
   type Reminder,
 } from "../../../utils/lib/crm/today";
 import { Editor, type SavedFollowUp } from "./Editor";
+import { useCompletionFocus } from "./useCompletionFocus";
 import { actionName, context, type Session } from "./model";
 import s from "./work.module.css";
 
@@ -132,6 +133,7 @@ export function TodayList({ session }: { session: Session }) {
 function Day({ session }: { session: Session }) {
   const { groups, now, items, loaded, failed, reload } = useToday(session);
   const [selected, setSelected] = useState<Reminder>();
+  const focus = useCompletionFocus(items ?? []);
   const sections = [
     { id: "overdue", title: "Overdue", rows: groups.overdue, urgent: true },
     {
@@ -142,12 +144,13 @@ function Day({ session }: { session: Session }) {
     },
   ];
   function refreshSelection(receipt?: SavedFollowUp) {
+    if (receipt) focus.afterSave(receipt);
     setSelected(undefined);
     reload(receipt);
   }
   return (
     <>
-      <p className={s.date}>{india(now).format("dddd, D MMMM")}</p>
+      <p className={s.date} ref={focus.fallback} tabIndex={-1}>{india(now).format("dddd, D MMMM")}</p>
       {failed ? (
         <>
           <p role="alert">Couldn’t refresh Today. Check your connection.</p>
@@ -212,6 +215,7 @@ function Day({ session }: { session: Session }) {
                 ) : (
                   <button
                     key={row.id}
+                    ref={focus.rowRef(row.id)}
                     type="button"
                     className={s.row}
                     onClick={({ currentTarget }) => {

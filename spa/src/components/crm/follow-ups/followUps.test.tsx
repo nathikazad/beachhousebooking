@@ -314,8 +314,11 @@ it("requires the last replacement and updates only the chosen contact and assign
   fireEvent.click(screen.getByText("Complete and schedule"));
   expect(post).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("radio", { name: "Tomorrow" }));
+  vi.mocked(listToday).mockResolvedValue([]);
   fireEvent.click(screen.getByText("Complete and schedule"));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await screen.findByText("You’re all caught up");
+  expect(document.activeElement).toBe(screen.getByText(india(now).format("dddd, D MMMM")));
+  expect(post).toHaveBeenCalledOnce();
   expect(postedChange()).toMatchObject({
     operation: "complete",
     work_id: work.id,
