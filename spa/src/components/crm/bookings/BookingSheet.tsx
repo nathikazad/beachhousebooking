@@ -7,10 +7,11 @@ import {
   type Preview,
 } from "../../../utils/lib/crm/bookingLinks";
 import { listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
+import { handoffFunctions } from "../../../utils/lib/crm/handoff";
 import { initialDraft, reminder, type Session } from "../follow-ups/model";
 import { BottomSheet, Button, CheckboxTile, FormHint, TextAction, TextField } from "../ui";
 import { useRead } from "../useRead";
-import { BookingCard, bookingRows, Details, functionLabel, invalidFunctions } from "./BookingCard";
+import { BookingCard, Details, functionLabel, invalidFunctions } from "./BookingCard";
 import { ReopenFields } from "../follow-ups/FollowUpFields";
 import { request, RequestProblem, type Problem } from "./request";
 import s from "./bookings.module.css";
@@ -48,8 +49,8 @@ function message(problem: Problem, mode: Review["mode"]) {
 
 export function BookingSheet({ review, session, stale, latest, refresh, close }: Props) {
   const { event, data, mode } = review;
-  const rows = bookingRows(event, data);
-  const available = rows.filter((row) => row.available);
+  const rows = handoffFunctions(event.functions, data);
+  const available = rows.filter((row) => row.state === "unlinked");
   const [selected, setSelected] = useState(available.length === 1 ? [available[0].id] : []);
   const [number, setNumber] = useState("");
   const [preview, setPreview] = useState<Preview>();
@@ -200,7 +201,7 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
               <FormHint>
                 {preview.converts
                   ? conversion
-                  : "Other functions still need a booking. Follow-ups will stay open."}
+                  : "Some functions still need a verified link. Follow-ups will stay open."}
               </FormHint>
               <TextAction
                 disabled={frozen}
@@ -243,11 +244,11 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
           <>
             <BookingCard link={review.link} rows={rows} />
             <FormHint>
-              Release only the functions marked “Needs review” so their dates can change.
+              Release only the CRM links marked “Needs review” so you can edit those dates.
               {review.link.covered.length
                 ? " Covered functions stay linked."
                 : " You can then link this number again."}{" "}
-              This won’t cancel the booking.
+              This won’t change or cancel the reservation in Booking.
             </FormHint>
           </>
         )}
@@ -275,8 +276,8 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
               <p key={row.id}>Uncovered · {functionLabel(row)}</p>
             ))}
             <FormHint>
-              Reopening releases the functions marked “Needs review” and creates a follow-up. Covered
-              functions stay linked.
+              Reopening releases only the CRM links marked “Needs review” and creates a follow-up.
+              Covered functions stay linked. Reservations in Booking won’t change.
             </FormHint>
             {!!team.length && !canAssign && (
               <p role="alert">An owner, contact or assignee is unavailable. Choose a replacement.</p>
