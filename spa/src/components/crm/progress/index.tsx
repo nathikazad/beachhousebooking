@@ -98,6 +98,7 @@ function Composer({
   refresh: () => void;
 }) {
   const [body, setBody] = useState("");
+  const [wasTooLong, setWasTooLong] = useState(false);
   const [post, setPost] = useState<"idle" | "posting" | Awaited<ReturnType<typeof sendProgress>>>("idle");
   const countId = React.useId();
   const busy = post === "posting";
@@ -153,6 +154,7 @@ function Composer({
       {error && <p role="alert">{error}</p>}
       <span role="status" className="sr-only">
         {tooLong && `Over the ${limitLabel}-character limit. Shorten your update to post.`}
+        {wasTooLong && canPost && "Your update is within the character limit."}
         {post === "saved" && "Update saved"}
       </span>
       <p id={countId} className={s.count} data-invalid={tooLong}>
@@ -170,6 +172,7 @@ function Composer({
           readOnly={busy}
           value={body}
           onChange={(e) => {
+            setWasTooLong(tooLong);
             setBody(e.target.value);
             if (post === "saved") setPost("idle");
           }}

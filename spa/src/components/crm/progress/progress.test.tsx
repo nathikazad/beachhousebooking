@@ -120,7 +120,7 @@ it("keeps the end of a long paste for correction and posts the complete update o
   expect(input.value).toBe(draft);
   expect(input.getAttribute("aria-invalid")).toBe("true");
   expect(screen.getByRole("textbox", { description: /2,000.*Remove 150/ })).toBe(input);
-  expect(screen.getByRole("status").textContent).toMatch(/limit/i);
+  expect(screen.getByRole("status").textContent).toMatch(/over the 2,000-character limit/i);
   expect(post().hasAttribute("disabled")).toBe(true);
   fireEvent.submit(input.form!);
   expect(client.auth.getSession).not.toHaveBeenCalled();
@@ -131,6 +131,7 @@ it("keeps the end of a long paste for correction and posts the complete update o
   expect(corrected).toHaveLength(PROGRESS_LIMIT);
   expect(input.getAttribute("aria-invalid")).not.toBe("true");
   expect(screen.getByRole("textbox", { description: "2,000 of 2,000 characters" })).toBe(input);
+  expect(screen.getByRole("status").textContent).toMatch(/within the character limit/i);
   await user.tab();
   expect(document.activeElement).toBe(post());
   send.mockResolvedValueOnce(response());
@@ -142,7 +143,7 @@ it("keeps the end of a long paste for correction and posts the complete update o
   expect(screen.getByRole("textbox", { description: "0 of 2,000 characters" })).toBe(input);
 });
 
-it("counts multiline text and emoji like the server and keeps typing past the limit", async () => {
+it("counts raw UTF-16 units including emoji and trailing line breaks without stopping typing", async () => {
   const user = userEvent.setup();
   render(<ProgressUpdates {...props} />);
   await screen.findByText("No updates yet.");
@@ -151,6 +152,7 @@ it("counts multiline text and emoji like the server and keeps typing past the li
   await user.click(input);
   await user.paste(prefix + "💬");
   expect(screen.getByRole("textbox", { description: "1,999 of 2,000 characters" })).toBe(input);
+  expect(screen.getByRole("status").textContent).toBe("");
   await user.keyboard("{Enter}");
   expect(input.value).toBe(prefix + "💬\n");
   expect(post().hasAttribute("disabled")).toBe(false);
@@ -158,8 +160,11 @@ it("counts multiline text and emoji like the server and keeps typing past the li
   expect(input.value).toBe(prefix + "💬\n!");
   expect(post().hasAttribute("disabled")).toBe(true);
   expect(screen.getByRole("textbox", { description: /Remove 1$/ })).toBe(input);
-  await user.keyboard("{Backspace}{Enter}");
+  await user.keyboard("{Backspace}");
+  expect(screen.getByRole("status").textContent).toMatch(/within the character limit/i);
+  await user.keyboard("{Enter}");
   expect(post().hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("status").textContent).toMatch(/over the 2,000-character limit/i);
   expect(send).not.toHaveBeenCalled();
 });
 

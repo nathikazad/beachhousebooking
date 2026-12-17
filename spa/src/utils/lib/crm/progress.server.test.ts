@@ -19,6 +19,7 @@ it("accepts the complete final emoji at the limit and rejects a single extra uni
   const body = "x".repeat(PROGRESS_LIMIT - 3) + "\n💬";
   expect(parseProgress({ ...command, body }).body).toBe(body);
   expect(() => parseProgress({ ...command, body: "x" + body })).toThrow("invalid_input");
+  expect(() => parseProgress({ ...command, body: body + "\n" })).toThrow("invalid_input");
 });
 
 it("accepts only an identified submission and trimmed private text", () => {
