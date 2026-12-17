@@ -1,6 +1,6 @@
 ---
 name: harden
-description: Run a requested report-only mixed Astra and Opus review. Harden light uses two reviewers for minor UI fixes, Harden uses six for features and Harden deep uses eight.
+description: Run a requested report-only independent review. Choose Light (1), Standard (2) or Deep (6 or 8) by impact.
 ---
 
 # Harden
@@ -12,29 +12,31 @@ asking about the skill itself.
 
 | Request | Budget for the entire feature |
 | --- | --- |
-| `harden light` | Two reviewers for a local presentation fix |
-| `harden` or `harden review` | Six reviewers |
-| `harden deep` | Eight reviewers, including permissions and end-to-end coverage |
+| `harden light` | One for cosmetic fixes and straightforward navigation |
+| `harden` or `harden review` | Two by default for most fixes, minor logic changes and small features |
+| `harden deep` | Six with `--deep-six` for large or high-risk work, eight with `--deep` for broad cross-system work |
 | `harden plan` | Show the scope, brief and proposed team without dispatching |
 
 The current agent leads. One independent review per role, with no reviewers
 of reviewers, retries, follow-up rounds, implementation agents or nested
 delegation. Eight children is the absolute ceiling across the whole run.
-Count failed launches against the budget. Respect a smaller explicit limit.
-With a narrower scope, assign the other side its affected contract or skip
-a genuinely irrelevant role and explain why. Never fill spare seats.
+Count failed launches against the budget. Never sign off without at least
+one independent reviewer. Require all assigned reports for completion.
+The owner cannot count as a reviewer. Use one review per complete issue
+or feature, even when it spans multiple files.
 
-For light reviews, apply the [CRM eligibility rules](../../../README.md#crm-ui-regression-checks)
-to the full issue diff before dispatch. Include both the reproduction and
-the mobile retest. Use Astra High for UI behavior and Opus 5.5 High for
-accessibility and regression coverage. If either finds a scope mismatch,
-report it to the owner and withhold light sign-off. Do not auto-dispatch
-another team.
+Classify the full issue diff by the likely consequences of a failure using
+the [risk rules](../../../README.md#crm-ui-regression-checks). Honor explicit
+team limits. Default to Standard. Justify Deep explicitly before dispatch. If the scope exceeds
+the budget, report the gap instead of launching another team.
 
 ## 1. Establish the scope
 
 Read the [architecture principles](../../../docs/architecture/principles.md).
-Use the user's feature, base or commit range. Otherwise compare the current
+For CRM QA require the issue ID, verified release ancestor and frozen
+candidate SHAs. Review only that range. If missing, resolve it before
+dispatch and never fall back to main for CRM QA.
+For other work use the user's feature, base or commit range. Otherwise compare the current
 worktree against the merge base of HEAD and the local `origin/main` reference.
 Inspect `git status --short`, `git diff --stat <merge-base>` and relevant
 diffs. Include staged, unstaged and relevant untracked source files for
@@ -57,7 +59,8 @@ JSON. Running it never starts agents. Use the same mode for preview and tasks.
 
 ```sh
 node .agents/skills/harden/scripts/plan.mjs --light
-node .agents/skills/harden/scripts/plan.mjs
+node .agents/skills/harden/scripts/plan.mjs --standard
+node .agents/skills/harden/scripts/plan.mjs --deep-six
 node .agents/skills/harden/scripts/plan.mjs --deep
 ```
 
@@ -72,20 +75,16 @@ invariants, non-goals, test evidence and unresolved questions.
 BRIEF
 ```
 
-| Concern | Frontend | Backend |
-| --- | --- | --- |
-| User-visible or persisted bugs | Astra High | Opus 5.5 High |
-| Architecture and domain ownership | Opus 5.5 High | Astra High |
-| Implementation quality | Astra High | Opus 5.5 High |
-
-Deep adds Astra High for permissions and data integrity and Opus 5.5 High
-for end-to-end coverage. Include `--deep` on the **same** dispatch plan.
-Do not start a second team. The planner supplies the exact role prompts.
+Light uses one Astra High reviewer for UI behavior, accessibility and tests.
+Standard uses Astra High for behavior and implementation and Opus High
+for workflow and regression coverage. Deep-six adds both architecture
+roles, permissions and end-to-end coverage. Deep-eight uses the original
+eight specialists. Use one plan only.
 
 - In T3, follow the host's orchestration rules. Use `orchestrator_capabilities` according to the host's per-thread policy before `delegate_task`. Match each target to a configured, eligible provider. Set the corresponding `target.providerInstanceId` on each request. Respect the user's selected account. Never hard-code personal provider IDs in the repo.
-- Verify `gpt-6.3-astra` with `reasoningEffort=high` and `claude-opus-5-5` with `effort=high` before launching. If either model or setting is unavailable, explain what's missing and ask before changing the lineup. No silent substitution or CLI fallback.
+- Verify `gpt-6.3-astra` with `reasoningEffort=high` and, except for Light, `claude-opus-5-5` with `effort=high` before launching. If a required model or setting is unavailable, explain what's missing and ask before changing the lineup. No silent substitution or CLI fallback.
 - Send each selected row once as an independent read-only task. Keep the shared checkout stable. Use available concurrency, queue remaining roles as needed, track task IDs and honor the host's completion instructions. Record returned model and effort where available. If a task fails, mark that coverage missing. Never claim a complete review with missing reports.
-- Outside T3, use an equivalent host-supported mixed-model facility only if the requested models and effort can be selected. Otherwise show the plan and explain the limitation. A plan is not a review.
+- Outside T3, use an equivalent host-supported review facility only if the requested models and effort can be selected. Otherwise show the plan and explain the limitation. A plan is not a review.
 
 ## 3. Verify and report
 
