@@ -3,8 +3,14 @@
 The intake editing session owns `usePhotos(session)`. Mount `IntakeCamera`
 while scanning and keep the hook mounted through manual entry and review.
 Use `PhotoStatus` to return to the photos without replacing the form. Check
-`present.length` before save. When any page is present, wait for `selection`
-or ask staff to retry or discard. Pass the exact selection as `CreateEvent.photos`.
+`present.length` before save. Only `selection` means the whole set is ready
+to attach. Offer retry for a temporary failure. If the server rejects the
+image, drop its bytes and offer replacement, a previous photo if available,
+or discard. Keeping just the valid side retires the draft and uploads that
+side again. This avoids a rejected save if the server stored another page
+but its upload acknowledgement was lost. Keep the last accepted original
+available to restore until a replacement succeeds or staff discard it.
+Pass the exact selection as `CreateEvent.photos`.
 Keep the whole submitted command unchanged during a save retry.
 
 A page is a front or back JPEG, PNG or WebP up to 4 MiB and 50 million
@@ -12,7 +18,8 @@ pixels. Camera capture encodes the full frame as JPEG. Selected files retain
 the original bytes, including metadata. The server decodes a small thumbnail
 for Event details. Neither file names nor image bytes go in URLs, history,
 browser storage or the event list. Temporary blob URLs last only while the
-corresponding preview is mounted.
+corresponding preview is mounted. A browser preview failure has no effect
+on the upload or which originals can be saved.
 
 ## Server access
 
@@ -42,8 +49,10 @@ backups. Keep those backups private.
   Approved staff can view attached pages. All requests use the CRM bearer
   token and bypass caches. The browser has no direct access to either table.
 - Explicit discard deletes the unsaved form and cascades to its pages.
-  Retry after a rejected upload retires the old ID and sends both current
-  pages to a fresh draft. Abandoned drafts become inaccessible after 24 hours.
+  Retry after a rejected draft retires the old ID and sends the current
+  photos to a fresh draft. Once the server rejects an image, that side
+  still needs a choice and its rejected bytes are never sent again.
+  Abandoned drafts become inaccessible after 24 hours.
   Starting another upload session sweeps expired forms. A reload loses
   in-memory unsaved changes. Saved originals can be reopened from the event.
 

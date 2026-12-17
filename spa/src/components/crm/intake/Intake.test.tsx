@@ -948,6 +948,70 @@ it("keeps keyed roles, a shared phone and independent recipients through review 
   expect(command.follow_ups[0].recipient_key).toBe(command.contacts[1].key);
 });
 
+it("saves only the confirmed Back with manual details after an unreadable Front", async () => {
+  vi.stubGlobal("URL", { createObjectURL: () => "blob:test", revokeObjectURL: vi.fn() });
+  const { click, post, onSaved } = start();
+  const fresh = crypto.randomUUID();
+  const back = new File(["back"], "back.png", { type: "image/png" });
+  let finishDelete!: () => void;
+  const deleting = new Promise<Response>((resolve) => {
+    finishDelete = () => resolve(new Response(null, { status: 204 }));
+  });
+  post
+    .mockResolvedValueOnce(Response.json({ draft_id: crypto.randomUUID() }))
+    .mockResolvedValueOnce(Response.json({ kind: "invalid", path: "image" }, { status: 400 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockReturnValueOnce(deleting)
+    .mockResolvedValueOnce(Response.json({ draft_id: fresh }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  change(paper, "043/B");
+  await click("Scan a paper form");
+  fireEvent.change(screen.getByLabelText("Choose photo"), {
+    target: { files: [new File(["text"], "corrupt.png", { type: "image/png" })] },
+  });
+  await screen.findByText("Front needs replacing");
+  await click("Add back page");
+  fireEvent.change(screen.getByLabelText("Choose photo"), { target: { files: [back] } });
+  await screen.findByText("Front needs replacing · Back uploaded");
+  await click("Enter details instead");
+  expect(field(paper).value).toBe("043/B");
+  await toReview(click);
+  expect(screen.getByText("Front needs replacing · Back uploaded")).toBeTruthy();
+  // Move past the temporary double-tap guard so only unresolved photos block Save.
+  vi.useFakeTimers();
+  await act(async () => {
+    fireEvent.click(button("Continue"));
+  });
+  act(() => {
+    vi.advanceTimersByTime(500);
+  });
+  vi.useRealTimers();
+  change("Note · Optional", "Keep the back");
+  expect((button("Save event") as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText("Check your photos before saving.")).toBeTruthy();
+  await click("Review photos");
+  expect(screen.queryByText("Retry upload")).toBeNull();
+  await click("Keep only the back photo…");
+  await click("Keep back only");
+  expect(button("Keep back only").getAttribute("aria-busy")).toBe("true");
+  expect(button("Discard photos").getAttribute("aria-busy")).not.toBe("true");
+  expect((button("Discard photos") as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => finishDelete());
+  await screen.findByText("Back uploaded");
+  expect(field("Note · Optional").value).toBe("Keep the back");
+  await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
+  await click("Save event");
+  expect(onSaved).toHaveBeenCalledWith(id);
+  expect(post.mock.calls[3][1].method).toBe("DELETE");
+  expect(post.mock.calls[5][1].body).toBe(back);
+  const submits = post.mock.calls.filter(([url]) => url === "/api/crm/events");
+  expect(submits).toHaveLength(1);
+  const command = JSON.parse(submits[0][1].body);
+  expect(command.form_number).toBe("043/B");
+  expect(command.photos).toEqual({ draft_id: fresh, back: 3 });
+});
+
 it("keeps manual edits, retries just the missing page and freezes the selection for save replay", async () => {
   vi.stubGlobal("URL", {
     createObjectURL: () => "blob:test",
