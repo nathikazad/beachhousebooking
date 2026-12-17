@@ -22,7 +22,8 @@ type BrowserNavigation = {
 };
 
 function browserNavigation() {
-  return (window as Window & { navigation?: BrowserNavigation }).navigation;
+  const navigation = (window as Window & { navigation?: BrowserNavigation }).navigation;
+  return typeof navigation?.entries === "function" ? navigation : undefined;
 }
 
 export function timelineEntry(): TimelineEntry {
