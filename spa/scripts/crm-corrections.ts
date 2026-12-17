@@ -5,7 +5,15 @@ import { bookingLinks } from "../src/utils/lib/crm/bookingLinks.server";
 import { reopenInquiry } from "../src/utils/lib/crm/reopen.server";
 import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
 import type { FixtureSession } from "./crm-integration";
-import { bookingSnapshot, bookingStatus, list, nextStep, prepare, read, release } from "./crm-reservation-fixtures";
+import {
+  bookingSnapshot,
+  bookingStatus,
+  list,
+  nextStep,
+  prepare,
+  read,
+  release,
+} from "./crm-reservation-fixtures";
 import { getEventWithHistory } from "./crm-record";
 import { defaultFollowUp, newIntake, toInquiryCommand } from "../src/utils/lib/crm/intake";
 import { newContact } from "../src/utils/lib/crm/contactDraft";
@@ -66,14 +74,13 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
             name: cell("Evening " + path),
             event_date: cell("2027-05-03"),
             stay_requested: cell("yes", true),
-            stays: [
-              { property: cell("Unknown", true) },
-              { property: cell("Annex"), guest_count: cell("0"), notes: cell(path) },
-            ],
+            guest_count: cell("0"),
+            venues: cell("Annex"),
           },
-          { name: cell("Lunch " + path), event_date: cell("2027-05-02"), stays: [] },
+          { name: cell("Lunch " + path), event_date: cell("2027-05-02"), stay_requested: cell("no") },
         ],
-        quotes: [],
+        prices: [{ amount: cell("500") }, { amount: cell("700") }],
+        quote: {},
         next_steps: [],
         progress: [],
       },
@@ -86,7 +93,8 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
     assert.equal(draft.budget, "");
     assert.equal(draft.follow_ups[0].due_time, "");
     assert.equal(evening.choices.stay_requested, null);
-    assert.equal(evening.stays?.length, 1);
+    assert.equal(draft.quote, undefined);
+    assert.equal(draft.functions[1].choices.stay_requested, "no");
     evening.choices.stay_requested = "yes";
     draft.bride_name = "Bride " + path;
     draft.progress_note = "Checked " + path;
@@ -216,11 +224,14 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
     assert(savedEvening.choices);
     assert.equal(savedEvening.choices.stay_requested, "yes");
     assert.equal(savedEvening.choices.dj, null);
-    const stays = savedEvening.stays;
-    assert.equal(stays.length, 1);
-    assert.equal(stays[0].property, "Annex");
-    assert.equal(stays[0].guest_count, 0);
-    assert.equal(saved.functions.find((f) => f.name === draft.functions[1].name)!.stays.length, 0);
+    assert.equal(savedEvening.guest_count, 0);
+    assert.deepEqual(savedEvening.choices.venues, ["Annex"]);
+    assert.equal(
+      saved.functions.find((f) => f.name === draft.functions[1].name)!.choices?.stay_requested,
+      "no",
+    );
+    assert.equal(saved.quote, undefined);
+    assert(saved.functions.every((f) => !("stays" in f)));
     const forms = await originals(saved.id);
     assert.equal(forms.length, path === "update" ? 2 : 1);
     assert.deepEqual(
@@ -294,7 +305,10 @@ async function verifyLinkedCorrection(
 
   const draft = newIntake(now, a.staff.id);
   draft.channel = "call";
-  Object.assign(draft.contacts[0], { full_name: "New caller", phone: reopening ? "9890102525" : "9890102523" });
+  Object.assign(draft.contacts[0], {
+    full_name: "New caller",
+    phone: reopening ? "9890102525" : "9890102523",
+  });
   const family = { ...newContact(), full_name: "Linked family", phone: "" };
   draft.contacts.push(family);
   draft.follow_ups[0].recipient_key = family.key;
@@ -371,10 +385,16 @@ async function verifyLinkedCorrection(
     assert.deepEqual((await list(b, saved)).links, coverage.links);
     assert.equal(coverage.links[0].booking?.status, "preconfirmed");
     assert.deepEqual(await bookingSnapshot(db, [reservation]), originalBooking);
-    assert.deepEqual(saved.follow_ups.filter((f) => f.completed_at), lost.follow_ups);
+    assert.deepEqual(
+      saved.follow_ups.filter((f) => f.completed_at),
+      lost.follow_ups,
+    );
     const open = saved.follow_ups.filter((f) => !f.completed_at);
     assert.equal(open.length, 2);
-    assert.deepEqual(open.find((f) => f.id === active[0].id), active[0]);
+    assert.deepEqual(
+      open.find((f) => f.id === active[0].id),
+      active[0],
+    );
     const added = open.find((f) => f.id !== active[0].id)!;
     assert.equal(added.recipient_contact_id, primary.id);
     assert.equal(added.assignee_staff_id, a.staff.id);
@@ -459,7 +479,10 @@ async function verifyLinkedCorrection(
   assert.equal(opened.stage, "new_inquiry");
   assert.equal(opened.owner_staff_id, b.staff.id);
   assert.deepEqual(opened.functions, closed.functions);
-  assert.deepEqual(opened.follow_ups.filter((f) => f.closed_by_event), closed.follow_ups);
+  assert.deepEqual(
+    opened.follow_ups.filter((f) => f.closed_by_event),
+    closed.follow_ups,
+  );
   const open = opened.follow_ups.filter((f) => !f.completed_at);
   assert.equal(open.length, 1);
   assert.equal(open[0].recipient_contact_id, primary.id);
@@ -475,5 +498,7 @@ async function verifyLinkedCorrection(
   assert.deepEqual(await asStaff(b.token, (tx) => listOriginals(tx, event_id)), [
     { draft_id: command.photos.draft_id, sides: ["front", "back"] },
   ]);
-  console.log("Corrected contact, partial holds, conversion, stale append, separate originals and release passed");
+  console.log(
+    "Corrected contact, partial holds, conversion, stale append, separate originals and release passed",
+  );
 }

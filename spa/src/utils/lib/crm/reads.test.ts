@@ -64,8 +64,8 @@ it.each([false, true])(
                 contacts: [{ id: "a" }],
                 follow_ups: [{ id: "old", completed_at: "done" }],
                 functions: [],
-                packages: [],
-                package_total: [{ count: 0 }],
+                current_quote_version_id: null, estimate_paise: null, versions: [],
+                version_total: [{ count: 0 }],
                 contact_total: [{ count: 2 }],
                 work_total: [{ count: 2 }],
               },
@@ -78,7 +78,7 @@ it.each([false, true])(
               ? []
               : [
                   {
-                    contacts: [{ id: "b" }],
+                    contacts: [{ id: "b" }], versions: [],
                     follow_ups: [{ id: "open", completed_at: null, recipient_contact_id: "b" }],
                   },
                 ],
@@ -98,7 +98,7 @@ it.each([false, true])(
 );
 
 it.each([true, false])(
-  "keeps stays on one function and revision across a short page (stale=%s)",
+  "loads older current terms from the same revision across a short page (stale=%s)",
   async (stale) => {
     const client = createClient("http://127.0.0.1:1", "test", {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -109,25 +109,21 @@ it.each([true, false])(
             return Response.json([
               {
                 revision: 3,
-                functions: [{ id: "w", stays: [{ position: 1 }], stay_total: [{ count: 2 }] }],
-                contacts: [],
-                packages: [],
-                follow_ups: [],
-                contact_total: [{ count: 0 }],
-                work_total: [{ count: 0 }],
-                package_total: [{ count: 0 }],
+                current_quote_version_id: "old", estimate_paise: 1200, functions: [], contacts: [], follow_ups: [],
+                versions: [{ id: "new", amount_paise: 1400 }],
+                contact_total: [{ count: 0 }], work_total: [{ count: 0 }], version_total: [{ count: 2 }],
               },
             ]);
           expect(url.searchParams.get("revision")).toBe("eq.3");
-          expect(url.searchParams.get("functions.id")).toBe("eq.w");
-          expect(url.searchParams.get("functions.stays.offset")).toBe("1");
-          return Response.json(stale ? [] : [{ functions: [{ id: "w", stays: [{ position: 2 }] }] }]);
+          expect(url.searchParams.get("versions.offset")).toBe("1");
+          expect(url.searchParams.get("select")).toContain("crm_quote_versions!crm_quote_event");
+          return Response.json(stale ? [] : [{ versions: [{ id: "old", amount_paise: 1200 }], contacts: [], follow_ups: [] }]);
         },
       },
     });
     const event = getEvent(client, "event");
-    if (stale) await expect(event).rejects.toThrow("Incomplete stays");
-    else expect((await event)?.functions).toEqual([{ id: "w", stays: [{ position: 1 }, { position: 2 }] }]);
+    if (stale) await expect(event).rejects.toThrow("Incomplete event");
+    else expect(await event).toMatchObject({ quote: { amount_paise: 1200 }, previous_quotes: [{ id: "new" }] });
   },
 );
 
@@ -146,9 +142,9 @@ it("distinguishes the staff member who recorded a loss even when names normalize
           return Response.json([team[offset]], { headers: { "Content-Range": offset + "-" + offset + "/2" } });
         }
         return Response.json([{
-          id: "event", stage: "lost", revision: 2, contacts: [], follow_ups: [], packages: [], functions: [],
+          id: "event", stage: "lost", revision: 2, contacts: [], follow_ups: [], current_quote_version_id: null, estimate_paise: null, versions: [], functions: [],
           losses: [{ kind: "no_response", actor_staff_id: "rep-00000002" }],
-          package_total: [{ count: 0 }], contact_total: [{ count: 0 }], work_total: [{ count: 0 }],
+          version_total: [{ count: 0 }], contact_total: [{ count: 0 }], work_total: [{ count: 0 }],
         }]);
       },
     },

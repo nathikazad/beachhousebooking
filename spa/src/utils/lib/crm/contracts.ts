@@ -1,4 +1,4 @@
-import { currentOption, quotesSchema } from "./quotes";
+import { quoteSchema } from "./quotes";
 import { optionalChoices, venueChoices } from "./functionChoices";
 import { parsePhoneNumberFromString } from "libphonenumber-js/core";
 import metadata from "libphonenumber-js/metadata.max.json";
@@ -86,39 +86,6 @@ export const missingDetails = object({
   guest_count: guests.nonNullable().optional(),
   venues: venueChoices.min(1).optional(),
 }).noUnknown().required();
-const stay = object({
-  property: optional,
-  guest_count: guests,
-  arrival_date: date,
-  arrival_time: time,
-  departure_date: date.test("order", "Check departure date", (end, { parent }) => {
-    const start = parent.arrival_date;
-    return !end?.trim() || typeof start !== "string" || !start.trim() || end >= start;
-  }),
-  departure_time: time.test("order", "Check departure time", (end, { parent }) => {
-    const { arrival_date, departure_date, arrival_time } = parent;
-    if (typeof arrival_date !== "string" || !arrival_date.trim() || arrival_date !== departure_date)
-      return true;
-    return (
-      !end?.trim() ||
-      typeof arrival_time !== "string" ||
-      !arrival_time.trim() ||
-      end.slice(0, 5) > arrival_time.slice(0, 5)
-    );
-  }),
-  notes: optional,
-})
-  .noUnknown()
-  .required()
-  .test("has-details", "Empty stay", (value) =>
-    Object.values(value).some((v) => (typeof v === "string" ? v.trim() : v != null)),
-  );
-
-export type StayInput = InferType<typeof stay>;
-export function parseStay(input: unknown): StayInput {
-  return validate(stay, input);
-}
-
 const role = {
   key,
   is_primary: boolean().required(),
@@ -175,20 +142,18 @@ const progressSchema = object({
 
 const paise = number().integer().min(0).max(Number.MAX_SAFE_INTEGER).nullable();
 const pricing = {
-  quotes: quotesSchema,
+  quote: quoteSchema,
   budget_paise: paise,
-  estimate_paise: paise,
   next_promise: optional,
   notes: optional,
 };
 
 const pricingEdit = object({
-  estimate_option_id: id.lowercase().optional(),
-  quotes: quotesSchema,
+  confirm_quote: boolean().optional(),
+  quote: quoteSchema,
   eventId: id,
   revision: number().integer().positive().max(2147483647).required(),
   budget_paise: pricing.budget_paise.defined(),
-  estimate_paise: pricing.estimate_paise,
   next_promise: pricing.next_promise.defined(),
 })
   .noUnknown()
@@ -199,25 +164,8 @@ export function parseProgress(input: unknown): ProgressCommand {
   return validate(progressSchema, input);
 }
 
-// A package determines its own estimate on both intake and saved edits.
-function checkedEstimate({ quotes, estimate_paise }: Pick<CreateEvent, "quotes" | "estimate_paise">) {
-  if (!quotes) {
-    if (estimate_paise === undefined) throw new CrmInputError("estimate_paise");
-    return estimate_paise;
-  }
-  const amount = currentOption(quotes).amount_paise;
-  if (estimate_paise != null && estimate_paise !== amount) throw new CrmInputError("estimate_paise");
-  return amount;
-}
-
 export function parsePricingEdit(input: unknown) {
-  const edit = validate(pricingEdit, input);
-  if (
-    edit.estimate_option_id &&
-    !edit.quotes?.options.some((item) => item.option_id === edit.estimate_option_id)
-  )
-    throw new CrmInputError("estimate_option_id");
-  return { ...edit, estimate_paise: checkedEstimate(edit) };
+  return validate(pricingEdit, input);
 }
 
 const functionFields = {
@@ -228,7 +176,7 @@ const functionFields = {
   guest_count: guests,
   notes: optional,
 };
-const functionSchema = object({ ...functionFields, choices: optionalChoices, stays: array(stay).optional() }).noUnknown().required();
+const functionSchema = object({ ...functionFields, choices: optionalChoices }).noUnknown().required();
 
 export type FunctionInput = InferType<typeof functionSchema>;
 
@@ -323,8 +271,7 @@ export type CreateEvent = Omit<InferType<typeof createSchema>, "contacts"> & {
 export type SaveResult = { event_id: string; replayed: boolean };
 
 export function parseEvent(input: unknown): CreateEvent {
-  let event = validate(createSchema, input);
-  if (event.quotes) event = { ...event, estimate_paise: checkedEstimate(event) };
+  const event = validate(createSchema, input);
   const keys = new Set<string>();
   const people = new Set<string>();
   const contacts = event.contacts.map((contact, index): Contact => {

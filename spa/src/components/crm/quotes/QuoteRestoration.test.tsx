@@ -55,7 +55,7 @@ async function hideWithDraft() {
     owner: { display_name: staff.display_name },
     follow_ups: [],
     functions: [{ id: "f", name: "Wedding", event_date: null }],
-    packages: [],
+    previous_quotes: [],
     budget_paise: null,
     estimate_paise: null,
     next_promise: null,
@@ -71,15 +71,16 @@ async function hideWithDraft() {
   await user.click(await screen.findByRole("button", { name: "Edit budget and quote" }));
   const sheet = screen.getByRole<HTMLDialogElement>("dialog", { name: "Budget and quote" });
   expect(reloadBlocked()).toBe(false);
-  const trigger = within(sheet).getByRole("button", { name: "+ Add option" });
-  await user.click(trigger);
-  const editor = screen.getByRole<HTMLDialogElement>("dialog", { name: "Quote option" });
-  await user.type(within(editor).getByLabelText("Option name"), "Lawn");
+  const trigger = within(sheet).getByLabelText("Quoted amount (₹)");
+  await user.type(trigger, "9");
+  const editor = screen.getByRole<HTMLDialogElement>("dialog", { name: "Quote details" });
+  await user.type(within(editor).getByLabelText("What’s included"), "Lawn");
   expect(reloadBlocked()).toBe(true);
 
   act(() => window.dispatchEvent(new Event("pagehide")));
   expect(screen.getByText(/Checking staff access/)).toBeTruthy();
   expect(editor.isConnected).toBe(false);
+  expect(reloadBlocked()).toBe(true);
   expect(editor.open).toBe(false);
   expect(sheet.open).toBe(false);
   return { trigger, sheet, editor };
@@ -91,11 +92,11 @@ it("restores the draft above the budget sheet and handles browser Back only in t
   const openEditor = vi.spyOn(editor, "showModal");
   vi.spyOn(history, "forward").mockImplementation(() => {});
   act(() => window.dispatchEvent(new Event("pageshow")));
-  expect(await screen.findByRole("dialog", { name: "Quote option" })).toBe(editor);
+  expect(await screen.findByRole("dialog", { name: "Quote details" })).toBe(editor);
   expect(openSheet).toHaveBeenCalledBefore(openEditor);
   expect(sheet.open).toBe(true);
   expect(editor.open).toBe(true);
-  expect(document.activeElement).toBe(within(editor).getByLabelText("Option name"));
+  expect(document.activeElement).toBe(within(editor).getByLabelText("What’s included"));
   expect(within(editor).getByDisplayValue("Lawn")).toBeTruthy();
   expect(reloadBlocked()).toBe(true);
 
@@ -103,9 +104,23 @@ it("restores the draft above the budget sheet and handles browser Back only in t
     expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
   });
   expect(history.forward).toHaveBeenCalledOnce();
-  expect(screen.queryByRole("dialog", { name: "Quote option" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "Quote details" })).toBeNull();
   expect(screen.getByRole("dialog", { name: "Budget and quote" })).toBe(sheet);
   expect(document.activeElement).toBe(trigger);
+  expect(reloadBlocked()).toBe(false);
+});
+
+it("protects the detached quote during a failed check until staff access is verified", async () => {
+  const { editor } = await hideWithDraft();
+  vi.mocked(getCurrentStaff).mockRejectedValueOnce(Error("offline"));
+  act(() => window.dispatchEvent(new Event("pageshow")));
+  await screen.findByText(/Couldn’t verify/);
+  expect(screen.queryByDisplayValue("Lawn")).toBeNull();
+  expect(reloadBlocked()).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("dialog", { name: "Quote details" })).toBe(editor);
+  expect(within(editor).getByDisplayValue("Lawn")).toBeTruthy();
+  await userEvent.click(within(editor).getByText("Cancel"));
   expect(reloadBlocked()).toBe(false);
 });
 
@@ -115,6 +130,7 @@ it("keeps both dialogs closed when staff access is denied", async () => {
   const openEditor = vi.spyOn(editor, "showModal");
   act(() => window.dispatchEvent(new Event("pageshow")));
   await screen.findByText(/isn’t approved/);
+  expect(reloadBlocked()).toBe(false);
   expect(openEditor).not.toHaveBeenCalled();
   expect(sheet.open).toBe(false);
   expect(screen.queryByDisplayValue("Lawn")).toBeNull();

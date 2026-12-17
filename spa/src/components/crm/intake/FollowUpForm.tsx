@@ -93,6 +93,9 @@ export function FollowUpForm({
   // The picker can add a new person before the parent draft is committed.
   const recipient = (c: IntakeDraft["contacts"][number]) => displayName(c.key) ?? matchedName(c);
   const target = confirmed?.decision.event;
+  const matched = target?.kind === "update"
+    ? confirmed?.matches.events.find((event) => event.id === target.eventId)
+    : undefined;
   const primaryContact = value.contacts.find((c) => c.is_primary)!;
   const primary = recipient(primaryContact);
   const today = useIndiaDay();
@@ -139,16 +142,13 @@ export function FollowUpForm({
 
   return (
     <>
-      {remindersOnly ? null : confirmed && target?.kind === "update" ? (
+      {remindersOnly ? null : confirmed && matched ? (
         <>
           <section className={s.notice} aria-label="Event to update">
-            <EventDetails
-              event={confirmed.matches.events.find((event) => event.id === target.eventId)!}
-              matches={confirmed.matches}
-            />
+            <EventDetails event={matched} matches={confirmed.matches} />
           </section>
           <IncomingFunctions functions={value.functions} />
-          <UpdateEffects pricing={value} hasInquiryDetails={!!inquiryDetails(value)} />
+          <UpdateEffects event={matched} pricing={value} hasInquiryDetails={!!inquiryDetails(value)} />
         </>
       ) : (
         <>

@@ -119,7 +119,8 @@ it("withholds a successful reading if access is revoked during inference", async
     inquiry: { notes: { raw: "private-canary", side: "front", uncertain: false } },
     contacts: [],
     functions: [],
-    quotes: [],
+    prices: [],
+    quote: {},
     next_steps: [],
     progress: [],
   });

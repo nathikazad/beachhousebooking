@@ -69,16 +69,6 @@
           requireFields(form, "radio", answers, service);
         }
         break;
-      case "Overnight stay": {
-        requireFields(form, "radio", answers, "Staying overnight?");
-        const stays = form.querySelectorAll("fieldset[data-stay]");
-        if (!stays.length) fail("Missing stay details (choose Yes)");
-        for (const stay of stays) {
-          requireFields(stay, "date", ["Check-in", "Check-out"]);
-          requireFields(stay, "time", ["Arrival time", "Departure time"]);
-        }
-        break;
-      }
       case "Plan follow-up": {
         const rows = form.querySelectorAll('section[aria-label^="Follow-up "]');
         if (!rows.length) fail("Missing follow-up");

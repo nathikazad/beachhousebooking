@@ -1,13 +1,14 @@
-import { splitLegacyContact } from "./legacyContact.server";
+import { prepareInquiry } from "./legacyInquiry.server";
 import { applyInquiryPricing } from "./pricing.server";
 import type { QueryExecutor } from "../helper";
-import { CrmInputError, parseEvent, type CreateEvent, type SaveResult } from "./contracts";
+import { CrmInputError, type CreateEvent, type SaveResult } from "./contracts";
 import { attachPhotos } from "./photos.server";
-import { asStaff, insertFunctionDetails, saveIntakeProgress } from "./events.server";
+import { asStaff, insertFunctionChoices, saveIntakeProgress } from "./events.server";
 import {
   canUpdate,
   matchContacts,
   parseMatch,
+  protectedQuote,
   resolvePeople,
   type MatchContact,
   type Matches,
@@ -41,10 +42,8 @@ function stale(): never {
 export function saveInquiry(token: string, input: unknown) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new CrmInputError("input");
   const { match, ...raw } = input as Record<string, unknown>;
-  const contacts = Array.isArray(raw.contacts) ? raw.contacts.map(splitLegacyContact) : [];
-  const event = parseEvent({ ...raw, contacts: contacts.map((c) => c.contact) });
-  const retired = contacts.map((c) => c.retired);
-  return asStaff(token, (db) => saveMatchedInquiry(db, event, match, retired));
+  const prepared = prepareInquiry(raw);
+  return asStaff(token, (db) => saveMatchedInquiry(db, prepared.event, match, prepared));
 }
 
 // Call inside asStaff with the parsed, still-unresolved BH-31 event.
@@ -53,14 +52,10 @@ export async function saveMatchedInquiry(
   db: QueryExecutor,
   event: CreateEvent,
   input?: unknown,
-  retired?: (string | null | undefined)[],
+  prepared?: Pick<ReturnType<typeof prepareInquiry>, "receipt" | "blocked" | "legacyPrice">,
 ): Promise<SaveResult> {
   const match = parseMatch(input);
-  // Pre-upgrade receipts distinguish absent, null and nonblank answers.
-  // Never pass the retired answers to a fresh create or append.
-  const receiptEvent = retired?.some((value) => value !== undefined)
-    ? { ...event, contacts: event.contacts.map((c, i) => ({ ...c, responsibilities: retired[i] })) }
-    : event;
+  const receiptEvent = prepared?.receipt ?? event;
   const {
     rows: [actor],
   } = await db.query("select crm_private.require_active(public.crm_current_staff_id()) as id");
@@ -86,6 +81,8 @@ export async function saveMatchedInquiry(
     return (await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(receiptEvent)]))
       .rows[0].saved;
   }
+
+  if (prepared?.blocked) throw new CrmInputError(prepared.blocked);
 
   // The ID-only shape is valid for a legacy replay, never for a fresh intake.
   const contacts = matchContacts(event.contacts);
@@ -123,7 +120,7 @@ export async function saveMatchedInquiry(
   if (!people) throw new CrmInputError("match.people");
   // Fingerprint the entire submission above, but never include a private
   // update, quote details or photo references in event fields or the matched inquiry history snapshot.
-  const { progress_note, photos, quotes, ...fields } = event;
+  const { progress_note, photos, quote, ...fields } = event;
   const payload = {
     ...fields,
     contacts: event.contacts.map((contact, i) => {
@@ -138,6 +135,11 @@ export async function saveMatchedInquiry(
   if (target?.kind === "update") {
     const candidate = current.events.find((e) => e.id === target.eventId);
     if (!candidate || !canUpdate(candidate) || candidate.revision !== target.revision) stale();
+    const protection = protectedQuote(candidate, quote);
+    // An older editor cannot present the required consent. Repeating
+    // matching would trap the draft in a stale-review loop.
+    if (prepared?.legacyPrice && protection && !target.keep_quote) throw new CrmInputError("quote");
+    if (!!target.keep_quote !== !!protection) stale();
     saved = (
       await db.query("select crm_private.add_inquiry($1,$2,$3) as result", [
         target.eventId,
@@ -148,13 +150,13 @@ export async function saveMatchedInquiry(
   } else {
     saved = (
       await db.query("select crm_private.create_event($1) as result", [
-        JSON.stringify({ ...payload, quotes }),
+        JSON.stringify({ ...payload, quote }),
       ])
     ).rows[0].result;
   }
   // The parent owns the revision and history. Fill blanks before recording the receipt.
-  await insertFunctionDetails(db, saved, event.functions);
-  await applyInquiryPricing(db, event, saved);
+  await insertFunctionChoices(db, saved, event.functions);
+  await applyInquiryPricing(db, target?.kind === "update" && target.keep_quote ? fields : event, saved);
   await saveIntakeProgress(db, saved, progress_note);
   await attachPhotos(db, photos, saved);
   await db.query(

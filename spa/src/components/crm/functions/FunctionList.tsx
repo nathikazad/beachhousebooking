@@ -1,4 +1,3 @@
-import { StaySummary } from "../stays/StayEditor";
 import { SERVICES, serviceLine } from "../../../utils/lib/crm/functionChoices";
 import { india } from "../../../utils/lib/crm/today";
 import React from "react";
@@ -116,7 +115,6 @@ function FunctionRow({
         <p className={s.note}>{serviceLine(item.choices)}</p>
       )}
       {item.choices.service_notes && <p className={s.note}>Service notes · {item.choices.service_notes}</p>}
-      <StaySummary answer={item.choices.stay_requested} stays={item.stays ?? []} />
       {availability && <FunctionAvailability item={item} {...availability} />}
     </li>
   );

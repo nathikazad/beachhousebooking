@@ -4,7 +4,7 @@ select plan(17);
 
 select ok(bool_and(relrowsecurity) and array_agg(relname::text) @> array[
     'crm_staff','crm_events','crm_event_contacts','crm_people','crm_functions','crm_follow_ups','crm_event_history',
-    'crm_quote_options','crm_quote_versions','crm_function_choices','crm_visits','crm_visit_appointments'
+    'crm_quote_versions','crm_function_choices','crm_visits','crm_visit_appointments'
   ],'Core tables exist and every CRM table has RLS') from pg_class
  where relnamespace='public'::regnamespace and relname ~ '^crm_' and relkind in ('r','p');
 select ok(bool_and(not has_table_privilege('anon',oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')

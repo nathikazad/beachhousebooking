@@ -35,7 +35,7 @@ const preview = {
   amount: "₹3,25,000.01",
   fingerprint: "a".repeat(64),
   terms: [
-    { label: "Option", value: "Wedding" },
+    { label: "Includes", value: "Wedding" },
     { label: "Tax", value: "18% GST extra" },
   ],
 };
@@ -60,7 +60,7 @@ async function review() {
   await screen.findByText(preview.amount);
   return view;
 }
-it("previews the option, tax, owner and first open reminder in India time before any write", async () => {
+it("previews the inclusions, tax, owner and first open reminder in India time before any write", async () => {
   await review();
   expect(screen.getByText("Wedding")).toBeTruthy();
   expect(screen.getByText("18% GST extra")).toBeTruthy();
@@ -93,9 +93,20 @@ it("retries the same request after uncertainty and only refreshes on confirmatio
   expect(changed).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
-it("pins the preview revision across refreshes, and requires a new review on conflict", async () => {
+it("requires a new review before editing or confirming a refreshed event", async () => {
+  const edit = vi.fn();
   const view = await review();
-  view.rerender(<MarkQuoteSent event={{ ...event, revision: 8 }} onChanged={changed} />);
+  view.rerender(<MarkQuoteSent event={{ ...event, revision: 8 }} onChanged={changed} onEdit={edit} />);
+  expect(screen.queryByRole("button", { name: "Edit quote" })).toBeNull();
+  expect(screen.queryByText("Mark as sent")).toBeNull();
+  expect(screen.getByRole("alert").textContent).toContain("This event changed");
+  await click("Refresh event");
+  expect(changed).toHaveBeenCalledWith(false, expect.any(HTMLButtonElement));
+  expect(edit).not.toHaveBeenCalled();
+  expect(fetchQuote).toHaveBeenCalledOnce();
+});
+it("pins the preview revision and requires a new review on server conflict", async () => {
+  await review();
   fetchQuote.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }));
   await click("Mark as sent");
   expect(body(1).revision).toBe(7);
@@ -193,7 +204,7 @@ it("distinguishes missing, failed and zero offers, and rechecks denied access", 
     .mockResolvedValueOnce(new Response(null, { status: 403 }));
   render(<MarkQuoteSent event={{ ...event, stage: "quote_sent" }} onChanged={changed} />);
   await click("Record revised quote");
-  await screen.findByText(/Save an estimate/);
+  await screen.findByText(/Confirm and save the event quote/);
   expect(screen.queryByText("Mark as sent")).toBeNull();
   await click("Cancel");
   await click("Record revised quote");

@@ -1,6 +1,7 @@
 import { DraftFunctions, FunctionList } from "../functions";
 import { ServicesSummary } from "../functions/FunctionChoices";
 import { functionDraft } from "../../../utils/lib/crm/functions";
+import { PricingSummary } from "../pricing/PricingFields";
 import { RecordSections } from "../events/RecordSections";
 import React from "react";
 import moment from "moment-timezone";
@@ -27,7 +28,7 @@ export function EventReview({
   actions?: Partial<Record<Section, React.Ref<HTMLButtonElement>>>;
   editorHost?: React.RefObject<HTMLDivElement>;
   onFunctionsChange?: (items: IntakeDraft["functions"]) => void;
-  onEdit?: (section: Section) => void;
+  onEdit?: (target: Section | "quote") => void;
 }) {
   const edit = (section: Section, label: string = section) =>
     onEdit && (
@@ -42,9 +43,17 @@ export function EventReview({
   const details = inquiryDetails(value);
   const recipient = contactLabels(value.contacts);
   const rep = repLabels(team);
+  const pricing = pricingAnswers(value);
   const sections = (
     <RecordSections
-      actions={{ contact: edit("contact"), inquiry: edit("inquiry"), budget: edit("budget") }}
+      actions={{ contact: edit("contact"), inquiry: edit("inquiry") }}
+      pricing={
+        <PricingSummary
+          value={pricing}
+          action={edit("budget")}
+          onEditQuote={onEdit && (() => onEdit("quote"))}
+        />
+      }
       nextSteps={
         <ReviewSection title="Next steps" action={edit("reminders", "next steps")}>
           {value.follow_ups.map((f) => (
@@ -80,7 +89,7 @@ export function EventReview({
       value={{
         ...value,
         bride_name: details?.bride_name,
-        ...pricingAnswers(value),
+        ...pricing,
         contacts: value.contacts.map((c) => ({
           ...c,
           name: c.full_name.trim() || "Name required",

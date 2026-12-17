@@ -34,17 +34,19 @@ Tejas, Yasmin and Indhu capture inquiries and follow up. Rafica reviews open eve
 | People | One primary contact and any number of additional contacts. Capture a name and valid mobile for each, their relationship, and the bride’s name if different. |
 | Inquiry | Date received, inquiry source. |
 | Functions | Name, date, start and end time, guests, venues and services for each function. Leave unanswered details unknown. |
-| Services and stays | Select venues, DJ, kitchen, valet, beach setup and overnight needs inside the function. For each stay, record property, guests, arrival, departure and notes. |
-| Budget and quotes | Customer budget, estimate, options, GST treatment, inclusions, extras and prices, refundable deposit terms, revisions, promises and notes. |
+| Services | Choose venues, DJ, kitchen, valet, beach setup and overnight stay for each function. Overnight stay takes Yes, No, Unsure or no answer. Save in the same form. |
+| Budget and quote | Keep the customer budget separate. Leave the quote blank or enter one amount for the entire event. Check GST, inclusions, optional extras and prices, refundable deposit and terms. Keep the next promise and event notes here too. |
 | Each follow-up | Person to contact, responsible rep, Call / Send quote / Visit / Other, reminder date and time, optional note. |
 
 **Check for a match.** Compare every normalized number with existing contacts. Staff can correct the number, confirm an existing person or add someone else who shares it. Separately choose whether to update a specific event or create a new one. Never merge people or events on phone alone.
+
+**Quote details.** Entering the first amount opens the details. Tap the saved amount to edit it. Cancel discards that edit. A price change keeps prior terms and never sends anything. Record an external send separately to keep its exact terms and time in Progress updates. If an older event has several offers without a confirmed price, check its history before confirming the event quote.
 
 **Save.** Set the event owner and add one or more follow-ups. For example, Tejas can call the bride tomorrow while Yasmin sends the planner a quote on Friday. Choosing a recipient leaves the primary contact unchanged. Save once, return to Events and show a brief confirmation. Each item appears on its assignee’s Today list when due. Completing one leaves the others intact. If the last one is completed, schedule another or close the event.
 
 ## 2. Find and manage an event
 
-Each list row shows the customer, date or range, function summary, estimate, inquiry stage, visit status and rep photo. The top-right filter opens multi-select controls for **sales associate, inquiry stage and site visit**. Show selected people as photos and other filters as short tags. Keep search, filters and scroll position when returning.
+Each list row shows the customer, date or range, function summary, quoted amount, inquiry stage, visit status and rep photo. The top-right filter opens multi-select controls for **sales associate, inquiry stage and site visit**. Show selected people as photos and other filters as short tags. Keep search, filters and scroll position when returning.
 
 The record has two tabs.
 

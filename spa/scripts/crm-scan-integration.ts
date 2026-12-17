@@ -54,8 +54,9 @@ export async function scanIntegration(db: Client, a: FixtureSession, b: FixtureS
       pages: { front: "read", back: "read" },
       inquiry: { budget: { raw: "2?00", side: "back", uncertain: false } },
       contacts: [],
-      functions: [{ name: { raw: "Demo dinner", side: "front", uncertain: false }, stays: [] }],
-      quotes: [],
+      functions: [{ name: { raw: "Demo dinner", side: "front", uncertain: false } }],
+      prices: [],
+      quote: {},
       next_steps: [],
       progress: [],
     };

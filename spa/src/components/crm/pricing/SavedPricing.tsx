@@ -1,20 +1,8 @@
-import {
-  estimateBase,
-  matchesQuotes,
-  quoteEdits,
-  reconcileQuotes,
-  type QuoteEdits,
-} from "../../../utils/lib/crm/quoteHistory";
-import { currentOption, putOption } from "../../../utils/lib/crm/quotes";
+import { sameTerms } from "../../../utils/lib/crm/quoteHistory";
+import { useRepeatGuard } from "../intake/useRepeatGuard";
 import React, { useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  formatRupees,
-  pricingAnswers,
-  pricingDraft,
-  pricingErrors,
-  type Pricing,
-} from "../../../utils/lib/crm/pricing";
+import { budgetError, pricingAnswers, pricingDraft, type Pricing } from "../../../utils/lib/crm/pricing";
 import { BottomSheet, Button, CheckboxTile } from "../ui";
 import { PricingFields, PricingSummary } from "./PricingFields";
 import { savePricing } from "./save";
@@ -24,6 +12,7 @@ type Props = {
   event: RecordPricing & { id: string };
   client: SupabaseClient;
   subject: string;
+  openQuote?: boolean;
   recheck: () => void;
   onDismiss: () => void;
   onChanged: (committed: boolean) => void;
@@ -33,13 +22,12 @@ type Props = {
 
 type Conflict = {
   current: RecordPricing;
-  quoteChanges: QuoteEdits;
-  proposal?: number | null;
-  edited: { budget: boolean; estimate: boolean; promise: boolean };
+  edited: { budget: boolean; quote: boolean; promise: boolean };
 };
 
 export function SavedPricing({
   event,
+  openQuote,
   client,
   subject,
   recheck,
@@ -53,9 +41,8 @@ export function SavedPricing({
   const [initial] = useState(() => pricingDraft(original));
   const [draft, setDraft] = useState(initial);
   const dirty =
-    !matchesQuotes(draft.quotes, initial.quotes) ||
+    !sameTerms(draft.quote, initial.quote) ||
     draft.budget !== initial.budget ||
-    (!draft.quotes && draft.estimate !== initial.estimate) ||
     draft.next_promise !== initial.next_promise;
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const [conflict, setConflict] = useState<Conflict>();
@@ -70,25 +57,12 @@ export function SavedPricing({
       saving.current = null;
     };
   }, []);
-  const errors = pricingErrors(draft);
-  const resolving = conflict?.proposal !== undefined;
-  const disabled = !!(errors.budget || errors.estimate || resolving || (conflict && !confirmed));
-
-  function resolveAmount(useProposal: boolean) {
-    if (!conflict || !draft.quotes) return;
-    if (useProposal && conflict.proposal != null) {
-      const current = currentOption(draft.quotes);
-      setDraft({
-        ...draft,
-        quotes: putOption(draft.quotes, {
-          ...current,
-          amount_paise: conflict.proposal,
-          revision_note: null,
-        }),
-      });
-    }
-    setConflict({ ...conflict, proposal: undefined });
-  }
+  const body = useRef<HTMLDivElement>(null);
+  const guardTap = useRepeatGuard(body);
+  const base = conflict?.current ?? original;
+  const resolvingQuote = !!(base.quote_needs_review && draft.quote);
+  const needsConfirmation = !!conflict || resolvingQuote;
+  const disabled = !!budgetError(draft) || (needsConfirmation && !confirmed);
 
   function cancel() {
     if (saving.current) return;
@@ -106,7 +80,6 @@ export function SavedPricing({
     const timer = setTimeout(() => controller.abort(), 30000);
     const uncertain = "Couldn’t confirm the save. Your edits are here. Try again to check.";
     try {
-      const base = conflict?.current ?? original;
       const answers = pricingAnswers(draft);
       const result = await savePricing(
         client,
@@ -115,8 +88,7 @@ export function SavedPricing({
           eventId: original.id,
           revision: base.revision,
           ...answers,
-          estimate_option_id:
-            base.estimate_paise !== null && !base.quotes ? draft.estimateOptionId : undefined,
+          confirm_quote: resolvingQuote ? confirmed : undefined,
         },
         controller.signal,
       );
@@ -132,35 +104,17 @@ export function SavedPricing({
           const previous = pricingAnswers(pricingDraft(base));
           const edited = {
             budget: conflict?.edited.budget || answers.budget_paise !== previous.budget_paise,
-            estimate: conflict?.edited.estimate || answers.estimate_paise !== previous.estimate_paise,
+            quote: conflict?.edited.quote || !sameTerms(answers.quote, previous.quote),
             promise: conflict?.edited.promise || answers.next_promise !== previous.next_promise,
           };
           const latest = pricingDraft(result.current);
-          const originalEstimate = estimateBase(previous.estimate_paise, draft.estimateOptionId);
-          const prior = previous.quotes ?? originalEstimate;
-          const quoteChanges = quoteEdits(prior, draft.quotes, conflict?.quoteChanges);
-          const quotes = reconcileQuotes(prior, draft.quotes, latest.quotes, quoteChanges);
-          const proposal =
-            !draft.quotes &&
-            latest.quotes &&
-            edited.estimate &&
-            answers.estimate_paise !== result.current.estimate_paise
-              ? answers.estimate_paise
-              : undefined;
           setDraft({
             ...latest,
             budget: edited.budget ? draft.budget : latest.budget,
-            quotes,
-            estimateOptionId: latest.quotes ? undefined : draft.estimateOptionId,
-            estimate: edited.estimate ? draft.estimate : latest.estimate,
+            quote: edited.quote ? draft.quote : latest.quote,
             next_promise: edited.promise ? draft.next_promise : latest.next_promise,
           });
-          setConflict({
-            current: result.current,
-            edited,
-            quoteChanges,
-            proposal,
-          });
+          setConflict({ current: result.current, edited });
           setConfirmed(false);
           return;
         }
@@ -193,54 +147,48 @@ export function SavedPricing({
 
   return (
     <BottomSheet open title="Budget and quote" onDismiss={cancel} pending={pending}>
-      {conflict && resolving && draft.quotes && (
-        <>
-          <p role="alert">
-            A colleague added a package.{" "}
-            {conflict.proposal === null
-              ? "You cleared the estimate. A package needs a quoted amount."
-              : "Your estimate was " + formatRupees(conflict.proposal!) + "."}{" "}
-            The saved offer is {currentOption(draft.quotes).name} at{" "}
-            {formatRupees(currentOption(draft.quotes).amount_paise)}.
-          </p>
-          {conflict.proposal != null && (
-            <Button onClick={() => resolveAmount(true)}>
-              Apply {formatRupees(conflict.proposal)} to this package
-            </Button>
-          )}
-          <Button tone="secondary" onClick={() => resolveAmount(false)}>
-            Keep saved offer
-          </Button>
-        </>
-      )}
-      <PricingFields
-        value={draft}
-        savedQuotes={(conflict?.current ?? original).quotes}
-        onChange={setDraft}
-        disabled={pending || resolving}
-        showNotes={false}
-      />
-      {conflict && (
-        <>
-          <p role="alert">
-            This event changed. Compare your edits above with the saved details before replacing them.
-          </p>
-          <PricingSummary title="Currently saved" value={conflict.current} showNotes={false} />
+      <div ref={body} style={{ display: "contents" }}>
+        {base.quote_needs_review && !conflict && (
+          <PricingSummary title="Quote needs review" value={base} showNotes={false} />
+        )}
+        <PricingFields
+          value={draft}
+          savedQuote={base.quote}
+          openQuote={openQuote}
+          guardTap={guardTap}
+          onChange={(next) => {
+            setConfirmed(false);
+            setDraft(next);
+          }}
+          disabled={pending}
+          showNotes={false}
+        />
+        {conflict && (
+          <>
+            <p role="alert">
+              This event changed. Compare your edits above with the saved details before replacing them.
+            </p>
+            <PricingSummary title="Currently saved" value={conflict.current} showNotes={false} />
+          </>
+        )}
+        {needsConfirmation && (
           <CheckboxTile
-            label="I’ve reviewed the saved pricing"
+            label={
+              resolvingQuote ? "I’ve confirmed the event quote" : "I’ve reviewed the saved pricing"
+            }
             checked={confirmed}
-            disabled={pending || resolving}
+            disabled={pending}
             onChange={(e) => setConfirmed(e.target.checked)}
           />
-        </>
-      )}
-      {error && <p role="alert">{error}</p>}
-      <Button disabled={disabled} pending={pending} onClick={save}>
-        {conflict ? "Replace with my edits" : "Done"}
-      </Button>
-      <Button tone="secondary" disabled={pending} onClick={cancel}>
-        Cancel
-      </Button>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <Button disabled={disabled} pending={pending} onClick={save}>
+          {conflict ? "Replace with my edits" : "Done"}
+        </Button>
+        <Button tone="secondary" disabled={pending} onClick={cancel}>
+          Cancel
+        </Button>
+      </div>
     </BottomSheet>
   );
 }

@@ -23,7 +23,7 @@ type ReviewData = Pricing & {
 const day = (date: string) => moment.utc(date).format("D MMM YYYY");
 type Props = {
   value: ReviewData;
-  actions?: Partial<Record<"contact" | "inquiry" | "budget", ReactNode>>;
+  actions?: Partial<Record<"contact" | "inquiry", ReactNode>>;
   functions: ReactNode;
   contacts?: ReactNode;
   services?: ReactNode;
@@ -63,7 +63,7 @@ export function RecordSections({ value, actions, contacts, functions, services, 
       )}
       {functions}
       {services}
-      {pricing ?? <PricingSummary title="Budget and quotes" value={value} action={actions?.budget} />}
+      {pricing ?? <PricingSummary value={value} />}
       {nextSteps}
       <ReviewSection title="Inquiry details" action={actions?.inquiry}>
         <ReviewRow label="Received" value={value.received_on ? day(value.received_on) : "Date required"} />

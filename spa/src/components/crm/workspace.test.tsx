@@ -9,6 +9,7 @@ import { confirmSave } from "./intake/SaveConfirmation";
 import { EventsView } from "./events/EventsView";
 import { Workspace } from "./Workspace";
 import type { BookingList } from "../../utils/lib/crm/bookingLinks";
+import { plainQuote } from "../../utils/lib/crm/quotes";
 import { functionChoices } from "../../utils/lib/crm/functionChoices";
 import { getEvent, readEventRevision, listActiveStaff, type EventRecord } from "../../utils/lib/crm/reads";
 import { listSearchContacts } from "../../utils/lib/crm/searchContacts";
@@ -271,7 +272,7 @@ it("keeps the saved record in review order and leaves history to Progress", asyn
   render(<EventPage />);
   const details = within(await screen.findByRole("tabpanel", { name: "Event details" }));
   const headings = details.getAllByRole("heading").map((heading) => heading.textContent);
-  const sections = ["Contacts · 1", "Reception", "Services", "Budget and quotes", "Next steps",
+  const sections = ["Contacts · 1", "Reception", "Services", "Budget and quote", "Next steps",
     "Inquiry details", "Notes"];
   expect(details.queryByText("Latest updates")).toBeNull();
   expect(readProgress).not.toHaveBeenCalled();
@@ -1197,17 +1198,52 @@ it("keeps a search reset available if the last event disappears while typing", a
   await screen.findByText("No events yet");
 });
 
+const price = (paise: number) => ({ estimate_paise: paise, quote: plainQuote(paise) });
+const details = () => within(screen.getByRole("dialog", { name: "Quote details" }));
+async function enterQuote(value: string) {
+  fireEvent.change(screen.getByLabelText("Quoted amount (₹)"), { target: { value } });
+  expect(details().getByDisplayValue(value)).toBeTruthy();
+  await userEvent.click(details().getByRole("button", { name: "Save" }));
+}
+async function expectQuote(amount: string) {
+  expect(await screen.findByRole("button", { name: amount })).toBeTruthy();
+  expect(screen.getByRole("button", { name: amount + " · GST unknown" })).toBeTruthy();
+}
+
+it("opens the saved quote from a sent preview and always rechecks after Cancel", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValue({ ...record, ...price(12500000) });
+  const preview = { kind: "preview", amount: "₹1,25,000", terms: [], fingerprint: "a".repeat(64) };
+  const post = vi.fn(async (_url: string, _request: RequestInit) => Response.json(preview));
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  const open = await screen.findByRole("button", { name: "Mark quote as sent" });
+  await userEvent.click(open);
+  await userEvent.click(await screen.findByRole("button", { name: "Edit quote" }));
+  const amount = details().getByLabelText("Quoted amount (₹)");
+  expect((amount as HTMLInputElement).value).toBe("1,25,000");
+  fireEvent.change(amount, { target: { value: "44" } });
+  await userEvent.click(details().getByText("Cancel"));
+  await userEvent.click(screen.getByText("Cancel"));
+  await waitFor(() => expect(document.activeElement).toBe(open));
+  await userEvent.click(open);
+  await screen.findByRole("button", { name: "Edit quote" });
+  expect(post.mock.calls.map(([, request]) => JSON.parse(String(request.body)).mode)).toEqual(["preview", "preview"]);
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await expectQuote("₹1,25,000");
+});
+
 it("refreshes saved pricing in place, recovering a failed read without repeating the write", async () => {
   stubDialog();
   vi.mocked(getEvent)
     .mockResolvedValueOnce(record)
     .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValueOnce({ ...record, estimate_paise: 12500000, revision: 2 });
+    .mockResolvedValueOnce({ ...record, ...price(12500000), revision: 2 });
   const post = vi.fn().mockResolvedValueOnce(Response.json({ revision: 2 }));
   vi.stubGlobal("fetch", post);
   render(<EventPage />);
   await userEvent.click(await screen.findByLabelText("Edit budget and quote"));
-  await userEvent.type(screen.getByLabelText("Quoted amount (₹)"), "125000");
+  await enterQuote("125000");
   await userEvent.click(screen.getByText("Done"));
   const reload = await screen.findByText("Try again");
   const trigger = screen.getByLabelText("Edit budget and quote");
@@ -1215,33 +1251,34 @@ it("refreshes saved pricing in place, recovering a failed read without repeating
   await userEvent.click(trigger);
   expect(screen.queryByRole("dialog")).toBeNull();
   await userEvent.click(reload);
-  expect(await screen.findAllByText("₹1,25,000")).toHaveLength(2);
+  await expectQuote("₹1,25,000");
   expect(document.activeElement).toBe(trigger);
   expect(post).toHaveBeenCalledOnce();
   expect(router.replace).not.toHaveBeenCalled();
 });
 
-it("refreshes estimates on verified return without replacing an open draft", async () => {
+it("refreshes the event quote on verified return without replacing an open draft", async () => {
   stubDialog();
   vi.mocked(getEvent)
     .mockResolvedValueOnce(record)
-    .mockResolvedValueOnce({ ...record, revision: 2, estimate_paise: 105 })
-    .mockResolvedValueOnce({ ...record, revision: 3, estimate_paise: 500 });
+    .mockResolvedValueOnce({ ...record, revision: 2, ...price(105) })
+    .mockResolvedValueOnce({ ...record, revision: 3, ...price(500) });
   const view = render(<EventPage />);
   await screen.findByText("No quote yet");
   session.listVersion++;
   view.rerender(<EventPage />);
-  expect(await screen.findAllByText("₹1.05")).toHaveLength(2);
-  await userEvent.click(screen.getByLabelText("Edit budget and quote"));
-  const input = screen.getByLabelText("Quoted amount (₹)");
+  await expectQuote("₹1.05");
+  await userEvent.click(screen.getByRole("button", { name: "₹1.05" }));
+  const input = details().getByLabelText("Quoted amount (₹)");
   await userEvent.clear(input);
   await userEvent.type(input, "20");
   session.listVersion++;
   view.rerender(<EventPage />);
   expect(screen.getByDisplayValue("20")).toBe(input);
   expect(getEvent).toHaveBeenCalledTimes(2);
+  await userEvent.click(details().getByText("Cancel"));
   await userEvent.click(screen.getByText("Cancel"));
-  expect(await screen.findAllByText("₹5")).toHaveLength(2);
+  await expectQuote("₹5");
 });
 
 it("bounds a stalled details refresh and allows retry", async () => {
@@ -1251,7 +1288,7 @@ it("bounds a stalled details refresh and allows retry", async () => {
       (_, __, signal) =>
         new Promise((_, reject) => signal!.addEventListener("abort", () => reject(Error("timeout")))),
     )
-    .mockResolvedValueOnce({ ...record, revision: 2, estimate_paise: 100 });
+    .mockResolvedValueOnce({ ...record, revision: 2, ...price(100) });
   const view = render(<EventPage />);
   await screen.findByText("No quote yet");
   vi.useFakeTimers();
@@ -1262,25 +1299,25 @@ it("bounds a stalled details refresh and allows retry", async () => {
   });
   vi.useRealTimers();
   await userEvent.click(screen.getByText("Try again"));
-  expect(await screen.findAllByText("₹1")).toHaveLength(2);
+  await expectQuote("₹1");
 });
 
 it("saves pricing against the refreshed follow-up revision without sending notes", async () => {
   const post = await editFollowUp();
   vi.mocked(getEvent)
     .mockResolvedValueOnce(afterFollowUp)
-    .mockResolvedValueOnce({ ...afterFollowUp, estimate_paise: 105, revision: 4 });
+    .mockResolvedValueOnce({ ...afterFollowUp, ...price(105), revision: 4 });
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await screen.findByText("Call after lunch");
   await userEvent.click(screen.getByLabelText("Edit budget and quote"));
-  await userEvent.type(screen.getByLabelText("Quoted amount (₹)"), "1.05");
+  await enterQuote("1.05");
   post.mockResolvedValueOnce(Response.json({ revision: 4 }));
   await userEvent.click(screen.getByText("Done"));
-  expect(await screen.findAllByText("₹1.05")).toHaveLength(2);
+  await expectQuote("₹1.05");
   expect(JSON.parse(post.mock.calls[1][1].body)).toEqual({
     eventId: record.id,
     revision: afterFollowUp.revision,
-    estimate_paise: 105,
+    quote: plainQuote(105),
     budget_paise: 0,
     next_promise: null,
   });
@@ -1379,7 +1416,7 @@ it("retries only a failed read and preserves Undo across saved details refreshes
   };
   const initial = {
     ...record,
-    estimate_paise: 19500005,
+    ...price(19500005),
     next_promise: "Call on Friday",
     functions: [{ ...record.functions[0], event_date: "2027-02-14", position: 1 }, haldi],
   };
@@ -1401,7 +1438,7 @@ it("retries only a failed read and preserves Undo across saved details refreshes
   await userEvent.click(screen.getByText("Reload event"));
   await screen.findByText("Reception · 14 Feb 2027");
   expect(screen.queryByText("Haldi")).toBeNull();
-  expect(screen.getAllByText("₹1,95,000.05")).toHaveLength(2);
+  await expectQuote("₹1,95,000.05");
   expect(post).toHaveBeenCalledOnce();
   await userEvent.click(screen.getByText("Undo"));
   await screen.findByText("Haldi · 12–14 Feb 2027");
@@ -1413,16 +1450,19 @@ it("retries only a failed read and preserves Undo across saved details refreshes
     revision: 2,
   });
   expect(post).toHaveBeenCalledTimes(2);
-  expect(screen.getAllByText("₹1,95,000.05")).toHaveLength(2);
+  await expectQuote("₹1,95,000.05");
   expect(screen.getByText("Call on Friday")).toBeTruthy();
   await userEvent.click(screen.getByLabelText("Edit budget and quote"));
-  await userEvent.clear(screen.getByLabelText("Quoted amount (₹)"));
-  await userEvent.type(screen.getByLabelText("Quoted amount (₹)"), "0");
+  await userEvent.click(screen.getByRole("button", { name: /Quoted amount.*₹1,95,000.05/ }));
+  await userEvent.clear(details().getByLabelText("Quoted amount (₹)"));
+  await userEvent.type(details().getByLabelText("Quoted amount (₹)"), "0");
+  await userEvent.click(details().getByText("Done"));
   post.mockResolvedValueOnce(Response.json({ revision: 4 }));
-  vi.mocked(getEvent).mockResolvedValueOnce({ ...initial, revision: 4, estimate_paise: 0 });
+  vi.mocked(getEvent).mockResolvedValueOnce({ ...initial, revision: 4, ...price(0) });
   await userEvent.click(screen.getByText("Done"));
-  await waitFor(() => expect(screen.getAllByText("₹0")).toHaveLength(3));
-  expect(JSON.parse(post.mock.calls[2][1].body)).toMatchObject({ revision: 3, estimate_paise: 0 });
+  await expectQuote("₹0");
+  expect(screen.getByText("Budget").nextElementSibling?.textContent).toBe("₹0");
+  expect(JSON.parse(post.mock.calls[2][1].body)).toMatchObject({ revision: 3, quote: plainQuote(0) });
   expect(screen.getByLabelText("Edit Haldi, function 1")).toBeTruthy();
 });
 
@@ -2323,7 +2363,7 @@ it("keeps a long note across reason changes and counts trailing line breaks befo
 it("keeps a negotiation open, retries the exact loss once and refreshes without another write", async () => {
   stubDialog();
   const user = userEvent.setup();
-  const sent = { ...record, stage: "quote_sent", estimate_paise: 818100,
+  const sent = { ...record, stage: "quote_sent", ...price(818100),
     sentPrice: { id: crypto.randomUUID(), amount_paise: 0, gst: "extra" as const } };
   vi.mocked(getEvent).mockResolvedValueOnce(sent).mockRejectedValueOnce(Error("offline")).mockResolvedValue({
     ...sent, stage: "lost", revision: 2, follow_ups: [],
@@ -2378,7 +2418,7 @@ it("keeps a negotiation open, retries the exact loss once and refreshes without 
 
 it("uses inquiry wording, discards the draft on Back and blocks duplicate taps on No response", async () => {
   stubDialog();
-  vi.mocked(getEvent).mockResolvedValue({ ...record, estimate_paise: 500000 });
+  vi.mocked(getEvent).mockResolvedValue({ ...record, ...price(500000) });
   let finish!: (result: Response) => void;
   const fetch = vi.fn().mockImplementation(() => new Promise<Response>((resolve) => { finish = resolve; }));
   vi.stubGlobal("fetch", fetch);

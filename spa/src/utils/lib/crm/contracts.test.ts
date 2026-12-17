@@ -1,4 +1,4 @@
-import { plainOption, putOption } from "./quotes";
+import { plainQuote } from "./quotes";
 import { describe, expect, it } from "vitest";
 import {
   CrmInputError,
@@ -51,13 +51,9 @@ describe("CRM first save boundary", () => {
     expectInvalid(() => parseEvent({ ...input, contacts }), "contacts[0]");
   });
 
-  it("preserves omitted stays and identifies an invalid stay inside its function", () => {
+  it("rejects retired accommodation fields on fresh functions", () => {
     expect(parseEvent(input).functions[0]).not.toHaveProperty("stays");
-    const stays = [{ guest_count: 0 }, { arrival_date: "2027-02-15", departure_date: "2027-02-14" }];
-    expectInvalid(
-      () => parseEvent({ ...input, functions: [...input.functions, { name: "Wedding", stays }] }),
-      "functions[1].stays[1].departure_date",
-    );
+    expectInvalid(() => parseEvent({ ...input, functions: [{ name: "Wedding", stays: [] }] }), "functions[0]");
   });
 
   it.each(["9876543210", "09876543210", "91 98765 43210", "+91 (98765) 43210", "00919876543210"])(
@@ -354,25 +350,22 @@ describe("intake photo selection", () => {
 describe("event pricing", () => {
   const answers = {
     budget_paise: null,
-    estimate_paise: 0,
     next_promise: " Call ",
   };
   const edit = { eventId: id, revision: 1, ...answers };
-  it("derives the selected amount on intake and edit, and validates estimate identity", () => {
-    const item = plainOption(105, "Dinner");
-    const quotes = putOption(undefined, item);
-    const change = {
-      ...edit,
-      quotes,
-      estimate_paise: undefined,
-      estimate_option_id: item.option_id,
-    };
-    expect(parseEvent({ ...input, quotes }).estimate_paise).toBe(105);
-    expect(parsePricingEdit(change).estimate_paise).toBe(105);
-    expectInvalid(() => parsePricingEdit({ ...edit, quotes }), "estimate_paise");
-    expectInvalid(() => parseEvent({ ...input, quotes, estimate_paise: 0 }), "estimate_paise");
-    expectInvalid(() => parsePricingEdit({ ...change, estimate_option_id: id }), "estimate_option_id");
-    expectInvalid(() => parsePricingEdit({ ...edit, estimate_option_id: id }), "estimate_option_id");
+  it("accepts one complete quote, without a second writable price or package identity", () => {
+    const quote = plainQuote(105);
+    expect(parseEvent({ ...input, quote }).quote).toEqual(quote);
+    expect(parsePricingEdit({ ...edit, quote }).quote).toEqual(quote);
+    for (const retired of [{ quotes: {} }, { estimate_paise: 0 }, { estimate_option_id: id }]) {
+      expectInvalid(() => parsePricingEdit({ ...edit, quote, ...retired }), "input");
+      expectInvalid(() => parseEvent({ ...input, quote, ...retired }), "input");
+    }
+  });
+  it("keeps the explicit quote confirmation and rejects coerced answers", () => {
+    const quote = plainQuote(0);
+    expect(parsePricingEdit({ ...edit, quote, confirm_quote: true }).confirm_quote).toBe(true);
+    expectInvalid(() => parsePricingEdit({ ...edit, quote, confirm_quote: "true" }), "confirm_quote");
   });
   it("normalizes both commands and preserves omitted keys on older creates", () => {
     const normalized = { ...answers, next_promise: "Call", notes: null };
@@ -384,10 +377,15 @@ describe("event pricing", () => {
     expect(parseEvent(input)).not.toHaveProperty("estimate_paise");
     expect(parseEvent(input)).not.toHaveProperty("next_promise");
   });
-  it.each(["budget_paise", "estimate_paise"])("checks paise at both boundaries for %s", (key) => {
+  it("checks paise at both boundaries", () => {
     for (const value of ["100", -1, 0.01, Number.MAX_SAFE_INTEGER + 1, true]) {
-      expectInvalid(() => parseEvent({ ...input, [key]: value }), key);
-      expectInvalid(() => parsePricingEdit({ ...edit, [key]: value }), key);
+      for (const [patch, path] of [
+        [{ budget_paise: value }, "budget_paise"],
+        [{ quote: { ...plainQuote(0), amount_paise: value } }, "quote.amount_paise"],
+      ] as const) {
+        expectInvalid(() => parseEvent({ ...input, ...patch }), path);
+        expectInvalid(() => parsePricingEdit({ ...edit, ...patch }), path);
+      }
     }
   });
   it.each(Object.keys(edit))("requires %s on deliberate edits", (key) => {

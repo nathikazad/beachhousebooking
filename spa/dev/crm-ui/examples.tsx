@@ -38,16 +38,16 @@ function Budget({
 }) {
   return (
     <ReviewSection
-      title="Budget and quotes"
+      title="Budget and quote"
       action={
-        <TextAction aria-label="Edit budget and quotes" onClick={edit}>
+        <TextAction aria-label="Edit budget and quote" onClick={edit}>
           Edit
         </TextAction>
       }
     >
       <ReviewRow label="Budget" value="₹3,00,000" />
       <ReviewRow
-        label="Base quote"
+        label="Quoted amount"
         value={long ? "₹12,34,567.89 + 18% GST" : "Not quoted yet"}
       />
       <ReviewRow label="Notes" value={notes || "No notes"} />
@@ -270,7 +270,7 @@ export function SavedEvent({
     <>
       <ReviewSection title="Wedding · 12–14 Feb 2027">
         <ReviewRow label="Stage" value="New inquiry" />
-        <ReviewRow label="Estimate" value="₹3,25,000 + GST" />
+        <ReviewRow label="Quoted amount" value="₹3,25,000 + GST" />
       </ReviewSection>
       <ReviewSection title="Contacts · 3">
         <PersonRow
@@ -318,7 +318,7 @@ export function SavedEvent({
       <BottomSheet
         open={open}
         onDismiss={() => setOpen(false)}
-        title="Budget and quotes"
+        title="Budget and quote"
         pending={pending}
         footer={
           <>

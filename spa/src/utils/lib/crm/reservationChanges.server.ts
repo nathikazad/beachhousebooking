@@ -20,7 +20,7 @@ async function previousStage(db: QueryExecutor, id: string, fallback?: string) {
 }
 
 // Merge only the missing answers with the locked function. Reuse its usual
-// edit operation and audit record, leaving services, stays and notes intact.
+// edit operation and audit record, leaving service answers and notes intact.
 // The event and its hold share this single new revision.
 async function fillFunction(
   db: QueryExecutor,
