@@ -10,6 +10,12 @@
   font-size: var(--crm-field);
   font-weight: 600;
 }
+.review {
+  color: var(--crm-check);
+  background: var(--crm-check-bg);
+  padding: var(--crm-md);
+  border-radius: var(--crm-field-radius);
+}
 .summary {
   white-space: pre-wrap;
   padding: var(--crm-md);
