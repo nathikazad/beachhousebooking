@@ -4,6 +4,7 @@ import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CrmInputError, PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import {
+  inquiryDetails,
   newIntake,
   toInquiryCommand,
   type InquiryCommand,
@@ -105,7 +106,10 @@ export function Intake({
   const busy = useRef(false);
   const active = useRef(true);
   const title = useRef<HTMLHeadingElement>(null);
-  const returnToBudget = useRef(false);
+  const returnTo = useRef<Section>();
+  const inquiry = useRef<HTMLInputElement>(null);
+  const contactAction = useRef<HTMLButtonElement>(null);
+  const inquiryAction = useRef<HTMLButtonElement>(null);
   const budgetAction = useRef<HTMLButtonElement>(null);
   const layout = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -135,10 +139,16 @@ export function Intake({
     };
   }, [client, staff.id, refresh, recheck, listVersion]);
   useEffect(() => {
-    if (step === "review" && returnToBudget.current && budgetAction.current) {
-      returnToBudget.current = false;
-      budgetAction.current.focus({ preventScroll: true });
-      budgetAction.current.scrollIntoView?.({ block: "center" });
+    if (step === "review" && returnTo.current) {
+      const action = { contact: contactAction, inquiry: inquiryAction, budget: budgetAction }[returnTo.current];
+      returnTo.current = undefined;
+      action.current?.focus({ preventScroll: true });
+      action.current?.scrollIntoView?.({ block: "center" });
+      return;
+    }
+    if (step === "contact" && returnTo.current === "inquiry" && inquiry.current) {
+      inquiry.current.focus({ preventScroll: true });
+      inquiry.current.scrollIntoView?.({ block: "center" });
       return;
     }
     if (correction) phone.current?.focus({ preventScroll: true });
@@ -188,9 +198,9 @@ export function Intake({
     setError("");
   }
   function edit(section: Section) {
-    returnToBudget.current = section === "budget";
+    returnTo.current = section;
     setBeforeEdit(draft);
-    go(section);
+    go(section === "inquiry" ? "contact" : section);
   }
   function back() {
     if (locked || busy.current) return;
@@ -329,6 +339,7 @@ export function Intake({
         contacts={draft.contacts}
         functions={draft.functions}
         pricing={draft}
+        hasInquiryDetails={!!inquiryDetails(draft)}
         onBack={back}
         onCorrect={(key) => {
           edit("contact");
@@ -402,7 +413,13 @@ export function Intake({
             <TextAction onClick={() => setCamera("review")}>Scan a paper form</TextAction>
           )}
           {step === "contact" && (
-            <ContactEditor contact={editing} phoneRef={phone} value={draft} onChange={setDraft} />
+            <ContactEditor
+              contact={editing}
+              phoneRef={phone}
+              inquiryRef={inquiry}
+              value={draft}
+              onChange={setDraft}
+            />
           )}
           {step === "function" && (
             <DraftFunctions
@@ -425,7 +442,7 @@ export function Intake({
                 editorHost={layout}
                 value={draft}
                 onEdit={edit}
-                budgetAction={budgetAction}
+                actions={{ contact: contactAction, inquiry: inquiryAction, budget: budgetAction }}
                 onFunctionsChange={updateFunctions}
               />
               <TextAreaField

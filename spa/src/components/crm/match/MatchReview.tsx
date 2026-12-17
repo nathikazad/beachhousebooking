@@ -19,6 +19,7 @@ type Props = {
   matches: Matches;
   functions: { name: string; event_date?: string | null }[];
   pricing: PricingDraft;
+  hasInquiryDetails?: boolean;
   onBack: () => void;
   onCorrect: (key: string) => void;
   onContinue: (choice: MatchDecision) => void;
@@ -94,7 +95,7 @@ export function MatchReview(props: Props) {
   return <Review key={props.matches.snapshot} {...props} />;
 }
 
-function Review({ contacts, matches, functions, pricing, onBack, onCorrect, onContinue }: Props) {
+function Review({ contacts, matches, functions, pricing, hasInquiryDetails, onBack, onCorrect, onContinue }: Props) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     title.current?.focus();
@@ -147,7 +148,7 @@ function Review({ contacts, matches, functions, pricing, onBack, onCorrect, onCo
       <IncomingFunctions functions={functions} />
       {hasOpenEvent && (
         <>
-          <UpdateEffects pricing={pricing} />
+          <UpdateEffects pricing={pricing} hasInquiryDetails={hasInquiryDetails} />
           <Button
             disabled={!people || !target}
             onClick={() =>

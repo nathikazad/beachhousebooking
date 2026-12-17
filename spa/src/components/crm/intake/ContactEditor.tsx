@@ -8,11 +8,13 @@ import { SegmentedControl, TextField } from "../ui";
 export function ContactEditor({
   contact,
   phoneRef,
+  inquiryRef,
   value,
   onChange,
 }: {
   contact?: IntakeDraft["contacts"][number];
   phoneRef: React.Ref<HTMLInputElement>;
+  inquiryRef: React.Ref<HTMLInputElement>;
   value: IntakeDraft;
   onChange: (next: IntakeDraft) => void;
 }) {
@@ -57,6 +59,22 @@ export function ContactEditor({
         label="Date received"
         value={value.received_on}
         onChange={(e) => onChange({ ...value, received_on: e.target.value })}
+      />
+      <TextField
+        ref={inquiryRef}
+        label="Bride’s name · If different"
+        autoComplete="off"
+        value={value.bride_name}
+        onChange={(e) => onChange({ ...value, bride_name: e.target.value })}
+      />
+      <TextField
+        label="Paper form number · Optional"
+        autoComplete="off"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        value={value.form_number}
+        onChange={(e) => onChange({ ...value, form_number: e.target.value })}
       />
     </>
   );
