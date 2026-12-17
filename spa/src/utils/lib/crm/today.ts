@@ -23,7 +23,7 @@ export function belongsOnToday(
 
 export type Reminder = Pick<
   CrmRows["crm_follow_ups"],
-  "id" | "event_id" | "task" | "due_at" | "completed_at"
+  "id" | "event_id" | "task" | "due_at" | "completed_at" | "recipient_contact_id"
 > & {
   recipient: { person: { full_name: string } } | null;
   event: {
@@ -32,6 +32,29 @@ export type Reminder = Pick<
     functions: Pick<CrmRows["crm_functions"], "name" | "event_date" | "start_time">[];
   };
 };
+
+// The live FK is cleared by completion so a contact can later be unlinked.
+// Read only the recipient captured at completion for old structured work.
+async function restoreRecipients(client: SupabaseClient, rows: Reminder[]) {
+  const legacy = rows.filter((row) => row.recipient_contact_id);
+  for (let i = 0; i < legacy.length; i += 40) {
+    const batch = legacy.slice(i, i + 40);
+    const { data, error } = await client
+      .from("crm_event_history")
+      .select("work:details->>follow_up_id,name:details->work->>recipient_name")
+      .eq("kind", "follow_up_completed")
+      .in(
+        "details->>follow_up_id",
+        batch.map((row) => row.id),
+      )
+      .returns<{ work: string; name: string | null }[]>();
+    if (error) throw error;
+    for (const row of batch) {
+      const name = data.find((h) => h.work === row.id)?.name;
+      if (name) row.recipient = { person: { full_name: name } };
+    }
+  }
+}
 
 // Keep the exact recipient association even when the event has several people
 // sharing a phone. The open-stage join filters the parent reminder as well.
@@ -43,7 +66,7 @@ export async function listReminders(client: SupabaseClient, staffId: string, now
       .from("crm_follow_ups")
       .select(
         `
-      id,event_id,due_at,task,completed_at,
+      id,event_id,due_at,task,completed_at,recipient_contact_id,
       recipient:crm_event_contacts(person:crm_people(full_name)),
       event:crm_events!inner(revision,contacts:crm_event_contacts(person:crm_people(full_name)),functions:crm_functions(name,event_date,start_time))
     `,
@@ -69,6 +92,7 @@ export async function listReminders(client: SupabaseClient, staffId: string, now
     const { data, error, count } = await query.returns<Reminder[]>();
     if (error) throw error;
     if (count && !data.length) throw new Error("Incomplete Today list");
+    if (completed) await restoreRecipients(client, data);
     for (const row of data) rows.set(row.id, row);
     if (count === null ? data.length < 500 : data.length >= count) return Array.from(rows.values());
     cursor = data[data.length - 1];

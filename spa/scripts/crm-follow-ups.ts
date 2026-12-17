@@ -29,6 +29,31 @@ export async function testFollowUps(
     return event;
   };
   const item = { task: "Call about lunch", due_at: "2099-12-18T00:00:00+05:30" };
+  // Seed a pre-upgrade receipt independently of the current parser. Fresh
+  // structured requests fail, while an identical old retry returns its revision.
+  const old = {
+    event_id,
+    revision: 1,
+    operation: "add",
+    request_id: randomUUID(),
+    item: {
+      due_at: "2020-01-01T10:10+05:30",
+      action: "call",
+      note: "Old task",
+      recipient_contact_id: (await reload()).contacts[0].id,
+      assignee_staff_id: a.staff.id,
+    },
+  };
+  await db.query(
+    `insert into crm_private.follow_up_receipts(event_id,actor_id,request_id,fingerprint,revision)
+     values($1,$2,$3,sha256(convert_to($4::jsonb::text,'UTF8')),2)`,
+    [event_id, a.staff.id, old.request_id, JSON.stringify(old)],
+  );
+  assert.deepEqual(await changeFollowUp(a.token, old), { revision: 2 });
+  await assert.rejects(changeFollowUp(a.token, { ...old, request_id: randomUUID() }), { code: "22023" });
+  await assert.rejects(changeFollowUp(a.token, { ...old, item: { ...old.item, note: "Changed" } }), {
+    code: "CR002",
+  });
   const at = new Date(item.due_at);
   const mine = async (rep: Account, date = at) =>
     (await listToday(rep.client, rep.staff?.id ?? a.staff!.id, date)).filter(
@@ -41,9 +66,12 @@ export async function testFollowUps(
   await assert.rejects(changeFollowUp(a.token, { ...add, item: { ...item, due_at: "2001-01-01T00:00Z" } }), {
     code: "22023",
   });
-  assert.throws(() => changeFollowUp(a.token, { ...add, item: { ...item, assignee_staff_id: b.staff!.id } }), {
-    code: "invalid_input",
-  });
+  assert.throws(
+    () => changeFollowUp(a.token, { ...add, item: { ...item, assignee_staff_id: b.staff!.id } }),
+    {
+      code: "invalid_input",
+    },
+  );
   const write = (cmd: unknown) => changeFollowUp(b.token, cmd);
   assert.deepEqual(await Promise.all([write(add), write(add)]), [{ revision: 2 }, { revision: 2 }]);
   await assert.rejects(write({ ...add, item: { ...item, task: "Changed" } }), { code: "CR002" });

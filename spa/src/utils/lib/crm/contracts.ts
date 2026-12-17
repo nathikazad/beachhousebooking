@@ -443,8 +443,9 @@ export function parseReopen(input: unknown) {
 }
 export type ReopenCommand = ReturnType<typeof parseReopen>;
 
+export const TASK_LIMIT = 2000;
 const taskSchema = object({
-  task: label.test("visible", "Enter a task", hasProgressText).matches(/^[^\u0000]*$/),
+  task: label.max(TASK_LIMIT).test("visible", "Enter a task", hasProgressText).matches(/^[^\u0000]*$/),
   due_at: reminder.due_at,
 }).noUnknown().required();
 

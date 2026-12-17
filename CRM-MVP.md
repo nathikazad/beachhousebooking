@@ -47,7 +47,7 @@ Each list row shows the customer, date or range, function summary, estimate, inq
 
 The record has two tabs.
 
-- **Event details** shows the expanded intake information, current quote, original photos, next steps and visit history. Change the primary contact or unlink a person from this event. Number each function and show its guest count. Add or edit one function at a time. Confirm deletion in a bottom sheet and offer Undo for five seconds in a top toast.
+- **Event details** shows the expanded intake information, current quote, original photos, visit history and optional reminders. Change the primary contact or unlink a person from this event. Number each function and show its guest count. Add or edit one function at a time. Confirm deletion in a bottom sheet and offer Undo for five seconds in a top toast.
 - **Progress updates** shows dated activity and private staff notes. Record the author and time automatically. Include visits, assignments, quote decisions and stage changes. Keep the composer at the bottom. Switching tabs preserves the reader’s place.
 
 **Log a visit** records a past or current visit. **Schedule a visit** creates an upcoming appointment that can be edited. Both need only date, time and optional notes. Count a scheduled visit once, when marked complete. Keep every visit on the event.

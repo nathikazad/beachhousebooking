@@ -8,7 +8,9 @@ import { attachPhotos } from "../src/utils/lib/crm/photos.server";
 export async function createEvent(token: string, input: unknown): Promise<SaveResult> {
   const event = parseEvent(input);
   return asStaff(token, async (db) => {
-    const result = await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(event)]);
+    const result = await db.query("select crm_private.create_event($1) as saved", [
+      JSON.stringify({ ...event, follow_ups: undefined }),
+    ]);
     const saved: SaveResult = result.rows[0].saved;
     await insertFunctionDetails(db, saved, event.functions);
     await applyInquiryPricing(db, event, saved);

@@ -368,6 +368,10 @@ export async function integration(db: Client) {
   const eventNotes = "Bring flowers";
   const legacy = { ...reuse(record.contacts[0].person_id), notes: eventNotes };
   const another = await createEvent(b.token, legacy);
+  // Simulate the pre-matching hash, including its original structured work.
+  await db.query("update crm_events set request_hash=sha256(convert_to($1::jsonb::text,'UTF8')) where id=$2", [
+    JSON.stringify(parseEvent(legacy)), another.event_id,
+  ]);
   assert.deepEqual(await saveInquiry(b.token, legacy), { ...another, replayed: true });
   await assert.rejects(saveInquiry(b.token, { ...legacy, request_id: randomUUID() }), {
     code: "invalid_input",
@@ -402,6 +406,10 @@ export async function integration(db: Client) {
     ordered.history.slice(-2).map((h) => h.kind),
     ["notes_edited", "follow_up_completed"],
   );
+
+  const completedRelative = (await listReminders(b.client, b.staff.id, new Date(), true))
+    .find((row) => row.id === record.follow_ups[1].id);
+  assert.equal(completedRelative?.recipient?.person.full_name, "Demo Relative");
 
   const payload = [JSON.stringify(parseEvent({ ...input, follow_ups:undefined, request_id: randomUUID() }))];
   const [created, replay] = await race(

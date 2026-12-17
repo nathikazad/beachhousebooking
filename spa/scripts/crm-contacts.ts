@@ -1,3 +1,4 @@
+import { listToday } from "../src/utils/lib/crm/today";
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -182,6 +183,8 @@ export async function contactChecks(
   assert.equal(final.revision, 6);
   assert.equal(final.contacts.length, 2);
   assert(!final.contacts.some((c) => c.id === p.id));
+  const completed = (await listToday(client, actor, new Date())).find((item) => item.id === done.id);
+  assert.equal(completed?.recipient?.person.full_name, after.contacts.find((c) => c.id === p.id)!.person.full_name);
   assert.equal(final.history.at(-1)?.kind, "contact_unlinked");
   assert.equal(final.history.at(-1)?.actor_staff_id, actor);
   assert.deepEqual(

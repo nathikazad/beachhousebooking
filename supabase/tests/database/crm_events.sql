@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(37);
+select plan(44);
 select hasnt_column('public', 'crm_event_contacts', 'responsibilities', 'Only the relationship is recorded for a contact role');
 select set_config('request.jwt.claims',jsonb_build_object('sub',
   (select auth_user_id from public.crm_staff order by id limit 1))::text,true);
@@ -45,7 +45,7 @@ create temp table first_save as select (pg_temp.save(pg_temp.wedding())->>'event
 select is((select count(*) from crm_follow_ups),0::bigint,'Skipping creates no tasks');
 create function pg_temp.change(op text) returns integer language sql as $$
   select crm_private.change_follow_up(jsonb_build_object('operation',op,'request_id',gen_random_uuid(),
-    'event_id',id,'revision',revision,'work_id',(select id from crm_follow_ups limit 1),
+    'event_id',id,'revision',revision,'work_id',(select id from crm_follow_ups where completed_at is null limit 1),
     'item',case when op='add' then jsonb_build_object('task','Check menu','due_at',now()+interval '1 day') end))
     from crm_events where id=(select id from first_save)
 $$;
@@ -87,6 +87,26 @@ select is((select count(*) from crm_follow_ups where completed_by=public.crm_cur
   and completed_at is not null and not closed_by_event and deleted_at is null),1::bigint,'One actual completion');
 select throws_ok($$update crm_staff set active=false where id=public.crm_current_staff_id()$$,
   '23514','Reassign outstanding work first','Cannot deactivate an open owner without reminders');
+-- An older server must not acknowledge a legacy reminder it didn't write.
+create function pg_temp.older_server() returns jsonb language sql stable as $$
+  select pg_temp.wedding() || jsonb_build_object('request_id',gen_random_uuid(),
+    'follow_ups',jsonb_build_array(jsonb_build_object('recipient_key','a','action','call',
+      'assignee_staff_id',public.crm_current_staff_id(),'due_at','2099-12-17T18:00+05:30')))
+$$;
+select throws_ok($$select crm_private.create_event(pg_temp.older_server())$$,
+  '22023','Refresh intake before saving','Reject old-server create');
+select throws_ok($$select crm_private.add_inquiry((select id from first_save),5,pg_temp.older_server())$$,
+  '22023','Refresh intake before saving','Reject old-server append');
+select is((select count(*) from crm_events),2::bigint,'Rejected create leaves no event');
+select is((select revision from crm_events join first_save using(id)),5,'Rejected append leaves no revision');
+select is(crm_private.legacy_task('other', E'\t \n'),'Other','Blank historical Other falls back to its label');
+select throws_ok($$select crm_private.change_follow_up(jsonb_build_object('operation','add','request_id',gen_random_uuid(),
+  'event_id',id,'revision',revision,'item',jsonb_build_object('task',repeat('x',2001),'due_at',now()+interval '1 day')))
+  from crm_events where id=(select id from first_save)$$,'22023',null,'Bound new task text without truncating old records');
+select pg_temp.change('add');
+select pg_temp.change('delete');
+update crm_events set revision=revision+1 where id=(select id from first_save);
+select throws_ok($$select pg_temp.change('restore')$$,'CR003',null,'Undo cannot adopt a later revision');
 set constraints all immediate;
 select * from finish();
 rollback;

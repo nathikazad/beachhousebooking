@@ -13,7 +13,7 @@ type Context = {
   contacts: { id: string; person: { full_name: string } }[];
   follow_ups: Pick<
     EventRecord["follow_ups"][number],
-    "id" | "action" | "recipient_contact_id" | "assignee_staff_id" | "due_at"
+    "id" | "action" | "task" | "recipient_contact_id" | "assignee_staff_id" | "due_at"
   >[];
 };
 type Detail = Record<string, unknown>;
@@ -168,7 +168,7 @@ export function presentActivity(
     const due = when(row?.due_at);
     return join(
       row && !snapshot ? "Current details" : "",
-      text(fields(snapshot).task) || actionLabel(text(row?.action)) || "Follow-up",
+      text(row?.task) || actionLabel(text(row?.action)) || "Follow-up",
       text(fields(snapshot).recipient_name),
       due ? "Due " + due : "",
       assignee ? "Assigned to " + assignee : "",

@@ -8,9 +8,11 @@ const task = (when: string): Reminder => ({
   due_at: when,
   id: crypto.randomUUID(),
   event_id: crypto.randomUUID(),
-  task:"Call",completed_at:null,
+  task: "Call",
+  completed_at: null,
+  recipient_contact_id: null,
   recipient: { person: { full_name: "Bride" } },
-  event: { revision: 1, functions: [],contacts:[] },
+  event: { revision: 1, functions: [], contacts: [] },
 });
 describe("India work day", () => {
   it("includes open reminders assigned to me before the next India midnight", () => {
@@ -54,18 +56,19 @@ const command = {
   work_id: crypto.randomUUID(),
   revision: 1,
   item: {
-    task:"  revised  ",
+    task: "  revised  ",
     due_at: "2026-12-18T00:05+05:30",
   },
 };
 it("validates the operation without trusting the caller for identity or time zone", () => {
-  expect((parseFollowUpChange(command).item as {task:string}).task).toBe("revised");
+  expect((parseFollowUpChange(command).item as { task: string }).task).toBe("revised");
   for (const change of [
     { operation: "delete" },
     { work_id: undefined },
     { revision: "1" },
     { actor: "other" },
     { item: null },
+    { item: { ...command.item, task: "x".repeat(2001) } },
     { item: { ...command.item, due_at: "2026-12-18T00:05" } },
     { operation: "add" },
   ])
@@ -98,5 +101,12 @@ it("continues past a smaller REST cap with stable order and a strict midnight bo
   expect((await listToday(client, "staff", midnight)).map((item) => item.id)).toEqual(["0", "1", "2"]);
   expect(requests.at(-1)!.searchParams.get("or")).toContain("id.gt.1");
   expect(requests[0].searchParams.get("order")).toBe("due_at.asc,id.asc");
+  for (const request of requests) expect(request.searchParams.get("deleted_at")).toBe("is.null");
+  const completed = requests.find((request) => request.searchParams.has("closed_by_event"))!;
+  expect(completed.searchParams.get("closed_by_event")).toBe("eq.false");
+  expect(completed.searchParams.getAll("completed_at")).toEqual([
+    "gte.2026-12-17T18:30:00.000Z",
+    "lt.2026-12-18T18:30:00.000Z",
+  ]);
   expect(requests[0].searchParams.get("due_at")).toBe("lt.2026-12-18T18:30:00.000Z");
 });

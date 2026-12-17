@@ -17,8 +17,8 @@ erDiagram
   PEOPLE ||--o{ EVENT_CONTACTS : participates
   EVENTS ||--|{ EVENT_CONTACTS : includes
   EVENTS ||--|{ FUNCTIONS : requests
-  EVENTS ||--|{ FOLLOW_UPS : plans
-  EVENT_CONTACTS ||--o{ FOLLOW_UPS : receives
+  EVENTS ||--o{ FOLLOW_UPS : plans
+  EVENT_CONTACTS |o--o{ FOLLOW_UPS : receives
   STAFF ||--o{ FOLLOW_UPS : handles
   STAFF ||--o{ EVENT_HISTORY : acts
   EVENTS ||--|{ EVENT_HISTORY : records
@@ -295,7 +295,11 @@ Keep action, note and recipient_contact_id for older rows, contact transfers
 and reviewed reopen assignments. New simple reminders leave all three null.
 The migration derives task text once and keeps original notes and historical
 activity intact. Legacy request parsing exists for receipt recovery only.
-Refresh older clients when rolling out the nullable relationship.
+Finish in-progress drafts and refresh older tabs during rollout. Both SQL
+writers reject fresh embedded work after checking receipts. New task text
+is limited to 2,000 characters. Backfill keeps longer historical text intact.
+Completed structured work uses the historical recipient snapshot because
+the active contact link is released on completion.
 
 Normalize Indian mobile input with region IN, including local ten digits,
 leading 0 or 91. Use + or 00 for international input. Validate with phone
