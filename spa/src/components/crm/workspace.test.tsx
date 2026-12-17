@@ -45,6 +45,10 @@ const { router, session } = vi.hoisted(() => ({
     listVersion: 0,
   },
 }));
+vi.mock("../../utils/lib/crm/today", async (original) => ({
+  ...(await original<typeof import("../../utils/lib/crm/today")>()),
+  listToday: vi.fn(async () => []),
+}));
 vi.mock("../../utils/lib/crm/appointments", () => ({ readAppointments:vi.fn(async()=>[]), listOwnerAppointments:vi.fn(async()=>[]) }));
 vi.mock("../../utils/lib/crm/progress", () => ({ readProgress: vi.fn() }));
 vi.mock("../../utils/lib/crm/searchContacts", () => ({ listSearchContacts: vi.fn() }));
@@ -154,6 +158,16 @@ it("recognizes a committed retry without another revision", async () => {
   await screen.findByText("Notes saved");
   expect(fetch).toHaveBeenCalledOnce();
 });
+it("keeps Account and opens Events for Team review from Today", async () => {
+  stubDialog();
+  render(<Workspace tab="today" />);
+  await userEvent.click(screen.getByRole("button", { name: "Account" }));
+  screen.getByRole("dialog", { name: "Staff account" });
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  await userEvent.click(screen.getByRole("button", { name: "Team review" }));
+  expect(router.push).toHaveBeenCalledWith("/crm/events");
+});
+
 it("checks approval on empty, refreshes on return and shows undated events and opens both intake paths", async () => {
   stubDialog();
   session.recheck.mockResolvedValue(true);
@@ -172,9 +186,22 @@ it("checks approval on empty, refreshes on return and shows undated events and o
   const { rerender } = render(<Workspace tab="events" />, { wrapper: EventsView });
   await screen.findByText("No events yet");
   expect(session.recheck).toHaveBeenCalledOnce();
+  screen.getByText("Scan a paper form or enter the details to add your first event.");
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Filters" })).toBeNull();
+  screen.getByRole("button", { name: "Account" });
+  const add = screen.getByText("Add event");
+  await userEvent.click(add);
+  const chooser = within(screen.getByRole("dialog", { name: "New event" }));
+  chooser.getByText("Scan a paper form");
+  chooser.getByText("Enter details");
+  await userEvent.click(chooser.getByRole("button", { name: "Close" }));
+  expect(document.activeElement).toBe(add);
   session.listVersion++;
   rerender(<Workspace tab="events" />);
   await screen.findByText("Date pending");
+  expect(screen.queryByText("No events yet")).toBeNull();
+  screen.getByRole("searchbox");
   expect(screen.getByText("No quote yet")).toBeTruthy();
   expect(screen.queryByText(/₹/)).toBeNull();
   await userEvent.click(screen.getByLabelText("Add event"));
@@ -1067,17 +1094,20 @@ it("clearing before a delayed return finishes keeps focus in the search field", 
   expect(sessionStorage.getItem("crm-events-position")).toBeNull();
 });
 
-it("rechecks once without a second contact read for an empty CRM", async () => {
-  stubDialog();
+it("keeps a search reset available if the last event disappears while typing", async () => {
   session.recheck.mockResolvedValue(true);
-  vi.mocked(listTimeline).mockResolvedValue([]);
+  vi.mocked(listTimeline).mockResolvedValueOnce([{
+    ...record, ownerPhotoUrl: null, visit: null, estimatePaise: null,
+    functions: [{ name: "Wedding", position: 1, event_date: null }],
+  }]).mockResolvedValue([]);
   render(<Workspace tab="events" />, { wrapper: EventsView });
-  await screen.findByText("No events yet");
-  session.recheck.mockClear();
+  await screen.findByText("Sample");
   await userEvent.type(screen.getByRole("searchbox"), "n");
-  await screen.findByText("No events yet");
-  expect(session.recheck).toHaveBeenCalledOnce();
+  await screen.findByText("No matching events");
+  expect(screen.queryByText("No events yet")).toBeNull();
   expect(listSearchContacts).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByText("Reset search"));
+  await screen.findByText("No events yet");
 });
 
 it("refreshes saved pricing in place, recovering a failed read without repeating the write", async () => {
@@ -1828,6 +1858,7 @@ it("filters search hits before grouping, returns once and clears filters indepen
   await click("Lost");
   await click("Show 0 events");
   screen.getByText("0 matching events");
+  expect(screen.queryByText("No events yet")).toBeNull();
   await click("Reset filters");
   screen.getByText("3 matching events");
   screen.getByDisplayValue("Rel");
@@ -1846,6 +1877,44 @@ it("filters search hits before grouping, returns once and clears filters indepen
   await screen.findByText("Date pending");
   screen.getByRole("button", { name: "Filters" });
   expect(screen.getAllByRole("link")).toHaveLength(4);
+});
+
+it.each(["apply", "dismiss"])("keeps a pending filter draft through an empty read until %s", async (choice) => {
+  stubDialog();
+  session.recheck.mockResolvedValue(true);
+  let finish!: (events: []) => void;
+  vi.mocked(listTimeline).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  render(<Workspace tab="events" />, { wrapper: EventsView });
+  const click = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+  await click("Filters");
+  await click("Lost");
+  await act(async () => finish([]));
+  expect(screen.getByRole("button", { name: "Lost" }).getAttribute("aria-pressed")).toBe("true");
+  if (choice === "apply") {
+    await click("Show 0 events");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Filters, 1 selected" }));
+    await click("Reset filters");
+  } else {
+    await click("Close");
+  }
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Filters" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByText("Add event"));
+});
+
+it("returns to the nav Add button if refreshing replaces the illustrated opener", async () => {
+  stubDialog();
+  session.recheck.mockResolvedValue(true);
+  vi.mocked(listTimeline).mockResolvedValueOnce([]).mockResolvedValueOnce([
+    { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null },
+  ]);
+  const view = render(<Workspace tab="events" />, { wrapper: EventsView });
+  await userEvent.click(await screen.findByText("Add event"));
+  session.listVersion++;
+  view.rerender(<Workspace tab="events" />);
+  await screen.findByText("Sample");
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(document.activeElement).toBe(screen.getByLabelText("Add event"));
 });
 
 it("preserves filter edits through a failed focus refresh and returns focus on clearing", async () => {

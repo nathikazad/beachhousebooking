@@ -81,7 +81,7 @@ type Props = {
   staffId: string;
   scroll: RefObject<HTMLDivElement>;
   matchedNames?: ReadonlyMap<string, string[]>;
-  empty?: ReactNode;
+  empty: ReactNode;
 };
 
 export function EventsTimeline({ events, failed, retry, today, staffId, scroll, empty, matchedNames }: Props) {
@@ -163,13 +163,7 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
   if (!events) return <p role="status">Loading events…</p>;
   return (
     <>
-      {!events.length &&
-        (empty ?? (
-          <div className={s.empty}>
-            <h2>No events yet</h2>
-            <p>Tap + to add your first inquiry.</p>
-          </div>
-        ))}
+      {!events.length && empty}
       {groupEvents(events, today).map((group) => (
         <section data-month={group.key} key={group.key}>
           <div className={s.month}>

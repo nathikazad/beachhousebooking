@@ -11,6 +11,7 @@ import { STAGES } from "../../../utils/lib/crm/contracts";
 import { repLabels, stageLabel } from "../../../utils/lib/crm/labels";
 import type { TimelineEvent } from "../../../utils/lib/crm/timeline";
 import { Portrait } from "./EventIndicators";
+import { useFocusFallback } from "../ui/useFocusFallback";
 import { BottomSheet, Button, TextAction } from "../ui";
 import s from "./filters.module.css";
 
@@ -146,15 +147,22 @@ type SheetProps = Controls & { events: FilterEvent[] | undefined; retry?: () => 
 
 // Opening the sheet should not regroup the timeline or reformat every row.
 export function FilterMenu({
+  empty,
+  emptyAdd,
   trigger,
   onOpen,
   onApply,
   ...props
 }: SheetProps & {
+  empty: boolean;
+  emptyAdd: React.RefObject<HTMLButtonElement>;
   trigger: React.Ref<HTMLButtonElement>;
   onOpen: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  useFocusFallback(open || selectionCount(props.filters) > 0, emptyAdd);
+  // A delayed read may finish after the user has started editing a draft.
+  if (empty && !open) return null;
   return (
     <>
       <FilterButton

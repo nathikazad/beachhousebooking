@@ -21,6 +21,8 @@ vi.mock("../../../utils/lib/crm/today", async (original) => ({
   ...(await original<typeof import("../../../utils/lib/crm/today")>()),
   listToday: vi.fn(),
 }));
+const push = vi.fn();
+vi.mock("next/router", () => ({ useRouter: () => ({ push }) }));
 const eventId = crypto.randomUUID();
 const brideId = crypto.randomUUID();
 const plannerId = crypto.randomUUID();
@@ -162,6 +164,7 @@ async function selectToday() {
     </CrmRoot>,
   );
   const trigger = await screen.findByRole("button", { name: /Bride/ });
+  expect(screen.queryByText("You’re all caught up")).toBeNull();
   trigger.focus();
   fireEvent.click(trigger);
   return trigger;
@@ -383,6 +386,9 @@ it("distinguishes a failed read from an empty day", async () => {
   expect(screen.queryByText("You’re all caught up")).toBeNull();
   fireEvent.click(screen.getByText("Try again"));
   await screen.findByText("You’re all caught up");
+  screen.getByText("You have no follow-ups or site visits due today.");
+  await userEvent.click(screen.getByRole("button", { name: "View events" }));
+  expect(push).toHaveBeenCalledWith("/crm/events");
 });
 
 it.each(["reminders", "appointments"])(
@@ -756,6 +762,7 @@ it("drops yesterday's visit and waits for new appointments at India midnight", a
     render(<TodayList session={session} />);
   });
   expect(screen.getByRole("link", { name: /Scheduled visit/ })).toBeTruthy();
+  expect(screen.queryByText("You’re all caught up")).toBeNull();
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1000);
   });

@@ -166,7 +166,9 @@ export function BottomNav({
   active,
   onNavigate,
   onAdd,
+  addRef,
 }: {
+  addRef?: React.Ref<HTMLButtonElement>;
   active: Destination;
   onNavigate: (tab: Destination) => void;
   onAdd: () => void;
@@ -188,6 +190,7 @@ export function BottomNav({
       {item("today", "Today")}
       <button
         type="button"
+        ref={addRef}
         aria-label="Add event"
         className={s.add}
         onClick={onAdd}

@@ -1,22 +1,11 @@
 .date,
 .summary small,
 .summary time,
-.empty p,
 .context {
   color: var(--crm-muted);
 }
 .date {
   font-size: var(--crm-field);
-}
-.empty {
-  text-align: center;
-  padding: 56px 0;
-}
-.empty strong {
-  font-size: var(--crm-heading);
-}
-.empty p {
-  margin-top: var(--crm-sm);
 }
 .group {
   margin-top: var(--crm-sm);

@@ -1,3 +1,5 @@
+import { useRouter } from "next/router";
+import { EmptyState } from "../ui/EmptyState";
 import Link from "next/link";
 import { listOwnerAppointments, type TodayAppointment } from "../../../utils/lib/crm/appointments";
 import React, { useEffect, useState } from "react";
@@ -133,6 +135,7 @@ export function TodayList(props: Props) {
   return <Day key={props.session.staff.id} {...props} />;
 }
 function Day({ session, scroll }: Props) {
+  const router = useRouter();
   const { groups, now, items, loaded, failed, reload } = useToday(session);
   const [selected, setSelected] = useState<Reminder>();
   const focus = useCompletionFocus(items ?? []);
@@ -162,10 +165,7 @@ function Day({ session, scroll }: Props) {
       ) : !loaded ? (
         <p role="status">Loading follow-ups…</p>
       ) : !groups.overdue.length && !groups.today.length ? (
-        <div className={s.empty} role="status">
-          <strong>You’re all caught up</strong>
-          <p>No overdue work, follow-ups or visits due today.</p>
-        </div>
+        <EmptyState tab="today" onAction={() => void router.push("/crm/events")} />
       ) : null}
       {sections.map(
         ({ id, title, rows, urgent }) =>

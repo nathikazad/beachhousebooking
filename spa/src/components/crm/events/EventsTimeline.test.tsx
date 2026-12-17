@@ -15,6 +15,7 @@ const props = {
   staffId: "staff",
   scroll: React.createRef<HTMLDivElement>(),
   failed: false,
+  empty: <h2>No events yet</h2>,
   retry: vi.fn(),
 };
 const row: TimelineEvent = {

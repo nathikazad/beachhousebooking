@@ -140,18 +140,6 @@
   font-weight: 550;
   color: #323541;
 }
-.empty {
-  text-align: center;
-  padding-top: 15vh;
-}
-.empty h2 {
-  font-weight: 610;
-  font-size: var(--crm-heading);
-}
-.empty p {
-  margin-top: 6px;
-  color: var(--crm-muted);
-}
 .overview {
   display: grid;
   gap: 12px;
