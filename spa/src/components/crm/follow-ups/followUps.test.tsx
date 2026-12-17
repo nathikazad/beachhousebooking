@@ -12,6 +12,7 @@ import { getEvent, listActiveStaff, type EventRecord } from "../../../utils/lib/
 import { parseFollowUpChange } from "../../../utils/lib/crm/contracts";
 import { dayEnd, india, listToday, type Reminder } from "../../../utils/lib/crm/today";
 import { TodayList } from "./TodayList";
+import { rememberTodayVisit, takeTodayVisit } from "../events/returnPosition";
 import { EventSteps } from "./EventSteps";
 import type { Session } from "./model";
 
@@ -150,6 +151,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   cleanup();
+  takeTodayVisit(staff.id);
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
@@ -800,21 +802,117 @@ it("shows the current task and reapplies only the edited fields after a conflict
   expect(postedChange(1).request_id).not.toBe(postedChange().request_id);
 });
 
-it("links owner appointments in time order while Visit reminders open their editor", async () => {
-  const now = new Date();
-  const due = new Date(+now - 60000).toISOString();
-  vi.mocked(listToday).mockResolvedValueOnce([{ ...row, action: "visit", due_at: due }]);
-  vi.mocked(listOwnerAppointments).mockResolvedValueOnce([appointment(now.toISOString())]);
+it("links each Today visit to its own appointment and keeps Visit reminders separate", async () => {
+  const start = india(new Date()).startOf("day");
+  const morning = appointment(start.clone().hour(11).minute(17).toISOString());
+  const evening = {
+    ...appointment(start.clone().hour(17).minute(23).toISOString()),
+    id: crypto.randomUUID(),
+    note: "Meet the planner",
+  };
+  vi.mocked(listToday).mockResolvedValueOnce([{ ...row, action: "visit" }]);
+  vi.mocked(listOwnerAppointments).mockResolvedValueOnce([evening, morning]);
   render(
     <CrmRoot>
       <TodayList session={session} />
     </CrmRoot>,
   );
-  const plan = await screen.findByRole("link", { name: /Scheduled visit/ });
-  expect(plan.getAttribute("href")).toBe("/crm/event?id=event&from=today");
-  expect(plan.textContent).toContain("Meet at the gate");
-  expect(screen.getByRole("button", { name: /Visit reminder/ })).toBeTruthy();
+  const plans = await screen.findAllByRole("link", { name: /Scheduled visit/ });
+  expect(plans.map((plan) => plan.getAttribute("href"))).toEqual([
+    "/crm/event?id=event&from=today&appointment=" + morning.id,
+    "/crm/event?id=event&from=today&appointment=" + evening.id,
+  ]);
+  expect(plans[0].textContent).toMatch(/11:17 am.*Meet at the gate/);
+  expect(plans[1].textContent).toMatch(/5:23 pm.*Meet the planner/);
+  await userEvent.click(screen.getByRole("button", { name: /Visit reminder/ }));
+  const editor = within(await screen.findByRole("dialog"));
+  expect((await editor.findByRole("link", { name: "Open event" })).getAttribute("href"))
+    .toBe("/crm/event?id=" + eventId + "&from=today");
+  expect(post).not.toHaveBeenCalled();
   expect(screen.queryByText(/caught up/)).toBeNull();
+});
+
+it("restores the exact visit once after a failed Today read, even when rows move", async () => {
+  // Keep both rows in one section while exercising a reorder. At exactly
+  // "now" the due timer can move them to Overdue during the click.
+  const morning = appointment(india(new Date()).startOf("day").toISOString());
+  const evening = { ...morning, id: crypto.randomUUID(), note: "Private plan" };
+  vi.mocked(listOwnerAppointments)
+    .mockResolvedValueOnce([morning, evening])
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue([evening, morning]);
+  const scroll = React.createRef<HTMLDivElement>();
+  const list = <div ref={scroll}><TodayList session={session} scroll={scroll} /></div>;
+  const view = render(list);
+  const row = await screen.findByRole("link", { name: /Private plan/ });
+  row.addEventListener("click", (event) => event.preventDefault());
+  fireEvent.click(row, { ctrlKey: true });
+  expect(takeTodayVisit(staff.id)).toBeUndefined();
+  fireEvent.click(row);
+  const saved = sessionStorage.getItem("crm-today-position");
+  expect(saved).toContain(evening.id);
+  expect(saved).not.toMatch(/Private plan|Bride|Wedding/);
+  view.rerender(<div>Event</div>);
+  view.rerender(list);
+  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  const restored = await screen.findByRole("link", { name: /Private plan/ });
+  expect(document.activeElement).toBe(restored);
+  expect(takeTodayVisit(staff.id)).toBeUndefined();
+  const other = screen.getByRole("link", { name: /Meet at the gate/ });
+  other.focus();
+  await act(async () => { window.dispatchEvent(new Event("online")); });
+  expect(document.activeElement).toBe(other);
+});
+
+it("keeps the exact row focused when a stored Today offset is invalid", async () => {
+  const plan = appointment(india(new Date()).startOf("day").toISOString());
+  vi.mocked(listOwnerAppointments).mockResolvedValueOnce([plan]);
+  sessionStorage.setItem("crm-today-position", JSON.stringify({
+    staffId: staff.id,
+    eventId: plan.event_id,
+    appointmentId: plan.id,
+    entry: history.state?.key,
+    offset: "invalid",
+  }));
+  const scroll = React.createRef<HTMLDivElement>();
+  render(<div ref={scroll}><TodayList session={session} scroll={scroll} /></div>);
+  scroll.current!.scrollTop = 81;
+  const link = await screen.findByRole("link");
+  await waitFor(() => expect(document.activeElement).toBe(link));
+  expect(scroll.current!.scrollTop).toBe(81);
+});
+
+it("uses the date instead of a sibling when a visit no longer belongs to this rep", async () => {
+  const plan = appointment(india(new Date()).startOf("day").toISOString());
+  vi.mocked(listOwnerAppointments).mockResolvedValueOnce([plan]);
+  rememberTodayVisit({ staffId: staff.id, eventId: plan.event_id, appointmentId: "gone", offset: 100 });
+  const scroll = React.createRef<HTMLDivElement>();
+  render(<div ref={scroll}><TodayList session={session} scroll={scroll} /></div>);
+  await screen.findByRole("link", { name: /Meet at the gate/ });
+  expect(document.activeElement).toBe(screen.getByText(india(new Date()).format("dddd, D MMMM")));
+});
+
+it("captures the current Today position again on browser Forward", async () => {
+  const previous = { state: history.state, url: location.href };
+  try {
+    history.replaceState({ key: "day" }, "", "/crm");
+    vi.stubGlobal("navigation", { currentEntry: { key: "day-browser", index: 0 }, entries: () => [] });
+    const plan = appointment(india(new Date()).startOf("day").toISOString());
+    vi.mocked(listOwnerAppointments).mockResolvedValue([plan]);
+    const scroll = React.createRef<HTMLDivElement>();
+    const list = <div ref={scroll}><TodayList session={session} scroll={scroll} /></div>;
+    const view = render(list);
+    const link = await screen.findByRole("link");
+    history.replaceState({ key: "detail" }, "", link.getAttribute("href")!);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    view.rerender(<div>Event</div>);
+    history.replaceState({ key: "day" }, "", "/crm");
+    view.rerender(list);
+    const restored = await screen.findByRole("link");
+    await waitFor(() => expect(document.activeElement).toBe(restored));
+  } finally {
+    history.replaceState(previous.state, "", previous.url);
+  }
 });
 
 it("recovers a denied edit only after verification and hides the old number until review", async () => {

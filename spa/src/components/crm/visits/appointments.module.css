@@ -9,6 +9,10 @@
   font-size: 14px;
   overflow-wrap: anywhere;
 }
+.plan[aria-current] {
+  background: var(--crm-tint);
+  box-shadow: inset 0 0 0 2px var(--crm-active);
+}
 .plan > span {
   display: flex;
   gap: 6px;

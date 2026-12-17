@@ -36,6 +36,13 @@
   margin-top: 4px;
   white-space: pre-wrap;
 }
+.unavailable {
+  margin-bottom: var(--crm-md);
+  padding: var(--crm-md);
+  border-radius: var(--crm-field-radius);
+  background: var(--crm-check-bg);
+  color: var(--crm-check);
+}
 .actions {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
