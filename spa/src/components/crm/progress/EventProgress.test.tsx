@@ -245,6 +245,36 @@ const note = {
 };
 const names = new Map([[session.staff.id, "Rep"], ["second", "Lee"]]);
 
+it("keeps a returning caller’s notes and roles on their own full history entry", async () => {
+  const added = {
+    ...note,
+    id: "inquiry",
+    kind: "inquiry_added",
+    actor_staff_id: "second",
+    details: {
+      inquiry: { form_number: "0054-B", notes: "Garden entrance\nKeep the path clear", budget_paise: 987654 },
+      reported_roles: [{ contact_id: "contact", relationship: "Planner", responsibilities: "Book rehearsal" }],
+    },
+  };
+  vi.mocked(readProgress).mockResolvedValue({ names, history: [added, note] });
+  fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  const preview = await screen.findByText("Inquiry added");
+  expect(preview.parentElement?.textContent).toContain("Lee added another inquiry. · Form number · 0054-B");
+  expect(screen.queryByText(/Garden entrance|Book rehearsal|Planner/)).toBeNull();
+
+  fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  const timeline = within(screen.getByRole("region", { name: "Event history in India time" }));
+  const [inquiry, progress] = await timeline.findAllByRole("listitem");
+  expect(within(inquiry).getByText("Inquiry added")).toBeTruthy();
+  expect(inquiry.textContent).toContain("Lee added another inquiry. · Form number · 0054-B");
+  expect(inquiry.textContent).toContain("Garden entrance\nKeep the path clear");
+  expect(inquiry.textContent).toMatch(/Sample[\s\S]*Planner[\s\S]*Book rehearsal/);
+  expect(inquiry.textContent).not.toMatch(/Call tomorrow|987654|919876/);
+  expect(progress.textContent).toContain("Call tomorrow");
+  expect(progress.textContent).not.toMatch(/Garden entrance|Book rehearsal/);
+  expect(screen.getByDisplayValue("Call tomorrow")).toBe(field());
+});
+
 it("refreshes recent activity when a post finishes after leaving Progress", async () => {
   const pending = Promise.withResolvers<"saved">();
   send.mockReturnValueOnce(pending.promise);

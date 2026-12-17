@@ -69,6 +69,35 @@ it("groups staff changes and posts by the date in India across midnight", async 
   expect(within(edit).getByText("Asha edited the event notes.")).toBeTruthy();
 });
 
+it("keeps long inquiry notes readable on demand without losing the open note or composer across tabs", async () => {
+  const notes = "மாலை\n" + "x".repeat(10000) + "\nLast line <b>here</b>";
+  read.mockResolvedValue({
+    names: new Map([["a", "Asha"]]),
+    history: [{
+      id: "returning",
+      event_id: "event",
+      actor_staff_id: "a",
+      occurred_at: "2026-12-17T18:31:00Z",
+      kind: "inquiry_added",
+      details: { inquiry: { notes } },
+    }],
+  });
+  const { rerender } = render(<ProgressUpdates {...props} />);
+  const disclosure = await screen.findByText("Event notes from this inquiry");
+  const details = disclosure.closest("details")!;
+  expect(details.open).toBe(false);
+  fireEvent.click(disclosure);
+  expect(details.open).toBe(true);
+  expect(details.querySelector("p")?.textContent).toBe(notes);
+  expect(details.querySelector("b")).toBeNull();
+  fireEvent.change(field(), { target: { value: "Draft" } });
+  rerender(<ProgressUpdates {...props} active={false} />);
+  rerender(<ProgressUpdates {...props} />);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  expect(screen.getByText("Event notes from this inquiry").closest("details")?.open).toBe(true);
+  expect(field().value).toBe("Draft");
+});
+
 it("aborts hidden and superseded reads and ignores late failures", async () => {
   const first = Promise.withResolvers<Awaited<ReturnType<typeof readProgress>>>();
   read.mockReturnValueOnce(first.promise);

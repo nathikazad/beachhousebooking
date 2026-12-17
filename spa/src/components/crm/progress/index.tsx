@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FiArrowUp, FiFileText, FiMapPin } from "react-icons/fi";
-import { presentActivity, type Activity } from "../../../utils/lib/crm/activity";
+import { presentProgress, type InquiryReport, type ProgressEntry } from "../../../utils/lib/crm/activity";
 import { hasProgressText, PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import type { CrmRows } from "../../../utils/lib/crm/database.types";
 import { readProgress, sendProgress } from "../../../utils/lib/crm/progress";
@@ -35,11 +35,45 @@ function Portrait({ name }: { name: string }) {
   );
 }
 
-function Timeline({ entries }: { entries: Activity[] }) {
+function InquiryDetails({ notes, roles }: InquiryReport) {
+  // History opens at the latest entry. Keep a long note from pushing its
+  // author and the reported roles several screens away from the composer.
+  const longNote = notes.length > 360 || notes.split("\n").length > 6;
+  const noteLabel = "Event notes from this inquiry";
+  return (
+    <div className={s.inquiry}>
+      {roles.length > 0 && (
+        <dl>
+          <dt>Roles reported in this inquiry</dt>
+          {roles.map(({ name, relationship, responsibilities }, index) => (
+            <dd key={index}>
+              <bdi>{name}</bdi>
+              {relationship && " · " + relationship}
+              {responsibilities && <div>{responsibilities}</div>}
+            </dd>
+          ))}
+        </dl>
+      )}
+      {longNote ? (
+        <details>
+          <summary>{noteLabel}</summary>
+          <p>{notes}</p>
+        </details>
+      ) : notes && (
+        <dl>
+          <dt>{noteLabel}</dt>
+          <dd>{notes}</dd>
+        </dl>
+      )}
+    </div>
+  );
+}
+
+function Timeline({ entries }: { entries: ProgressEntry[] }) {
   if (!entries.length) return <p className={s.message}>No updates yet.</p>;
   return (
     <ol className={s.timeline}>
-      {entries.map(({ id, day, time, at, content, actor }, index) => (
+      {entries.map(({ id, day, time, at, content, actor, inquiry }, index) => (
         <li key={id}>
           {entries[index - 1]?.day !== day && <h2 className={s.day}>{day}</h2>}
           <div className={s.row}>
@@ -68,6 +102,7 @@ function Timeline({ entries }: { entries: Activity[] }) {
               ) : (
                 <p className={s.change}>{content.description}</p>
               )}
+              {inquiry && <InquiryDetails {...inquiry} />}
             </div>
           </div>
         </li>
@@ -211,10 +246,10 @@ function Panel({ event, staff, client, active, recheck, onLeaveStateChange, onPo
     }
   }, [data]);
 
-  const { contacts, follow_ups } = event;
+  const { id, contacts, follow_ups } = event;
   const timeline = React.useMemo(
-    () => data && <Timeline entries={presentActivity({ contacts, follow_ups }, data.history, data.names)} />,
-    [contacts, follow_ups, data],
+    () => data && <Timeline entries={presentProgress({ id, contacts, follow_ups }, data.history, data.names)} />,
+    [id, contacts, follow_ups, data],
   );
 
   return (
