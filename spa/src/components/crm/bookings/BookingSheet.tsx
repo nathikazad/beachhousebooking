@@ -11,6 +11,7 @@ import { listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads"
 import { handoffFunctions } from "../../../utils/lib/crm/handoff";
 import { initialDraft, reminder, type Session } from "../follow-ups/model";
 import { BottomSheet, Button, CheckboxTile, FormHint, TextAction, TextField } from "../ui";
+import ui from "../ui/ui.module.css";
 import { useRead } from "../useRead";
 import { BookingCard, Details, functionLabel, invalidFunctions } from "./BookingCard";
 import { ReopenFields } from "../follow-ups/FollowUpFields";
@@ -39,9 +40,12 @@ const titles = {
 const conversion = "All functions will be covered. Confirming will convert this event and close open work.";
 const numberHint =
   "Enter the digits after /booking/ or paste the page address. No address bar? Open Booking in a browser and tap the hold in Logs. The copy icon gives a client link.";
-const invalidAddress =
-  "Open the booking on this site and copy its address from your browser. The copy icon gives a client link.";
-const invalidNumber = "Enter the digits after /booking/ without spaces or leading zeros.";
+
+function referenceError(input: string) {
+  if (input.includes("/")) return "Use the full address of a Booking details page on this site.";
+  if (/^[1-9]\d*$/.test(input.trim())) return "This Booking number is too large. Check the digits in the address.";
+  return "Enter a positive number without spaces or leading zeros.";
+}
 
 function message(problem: Problem, mode: Review["mode"]) {
   if (problem === "session") return "Couldn’t check your session. This request wasn’t sent. Try again.";
@@ -58,7 +62,8 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
   const rows = handoffFunctions(event.functions, data);
   const available = rows.filter((row) => row.state === "unlinked");
   const [selected, setSelected] = useState(available.length === 1 ? [available[0].id] : []);
-  const [{ number, numberError }, setReference] = useState({ number: "", numberError: "" });
+  const guideId = React.useId();
+  const [reference, setReference] = useState({ text: "", number: "", error: "" });
   const [preview, setPreview] = useState<Preview>();
   const [problem, setProblem] = useState<Problem>();
   const [pending, setPending] = useState(false);
@@ -92,7 +97,7 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
     team.some((m) => m.id === draft.assignee_staff_id) &&
     event.contacts.some((c) => c.id === draft.recipient_contact_id);
   const ready = checking
-    ? !!number && !numberError && !!selected.length
+    ? !!reference.number && !!selected.length
     : acknowledged && (!reopen || canAssign);
 
   useEffect(() => {
@@ -115,14 +120,17 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
     close(refreshEvent || retry || needsRefresh ? false : undefined);
   }
 
-  function editNumber(value: string, pasted = false) {
+  function editNumber(value: string, inserted?: string | null) {
     if (frozen) return;
-    const id = bookingNumber(value, window.location.origin);
-    const address = value.includes("/");
-    setProblem(undefined);
+    // A keyboard can insert a whole address without firing a paste event.
+    const input = inserted && inserted.length > 1 && inserted.includes("/") ? inserted : value;
+    const id = bookingNumber(input, window.location.origin);
+    const replaceAddress = input.includes("/") && inserted?.length !== 1;
+    if (problem !== "unexpected") setProblem(undefined);
     setReference({
-      number: id ?? (pasted ? "" : value),
-      numberError: !value || id ? "" : address ? invalidAddress : invalidNumber,
+      text: replaceAddress ? id ?? "" : value,
+      number: id ?? "",
+      error: !input || id ? "" : referenceError(input),
     });
   }
 
@@ -130,7 +138,7 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
     if (retry) return retry;
     const base = { event_id: event.id, revision: event.revision };
     if (review.mode === "link") {
-      const selection = { ...base, booking_id: number, functions: selected };
+      const selection = { ...base, booking_id: reference.number, functions: selected };
       return preview
         ? { ...selection, action: "link", proof: preview.proof, request_id: crypto.randomUUID() }
         : { ...selection, action: "preview" };
@@ -234,22 +242,29 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
             </>
           ) : (
             <>
-              <div aria-live="polite">
-                <TextField
-                  label="Booking number"
-                  hint={numberHint}
-                  error={numberError}
-                  inputMode="numeric"
-                  required
-                  autoComplete="off"
-                  value={number}
-                  disabled={frozen}
-                  onChange={(e) => editNumber(e.target.value)}
-                  onPaste={(e) => {
-                    e.preventDefault();
-                    editNumber(e.clipboardData.getData("text/plain"), true);
-                  }}
-                />
+              <div>
+                <div aria-live="polite">
+                  <TextField
+                    label="Booking number"
+                    aria-describedby={guideId}
+                    error={reference.error}
+                    inputMode="numeric"
+                    required
+                    autoComplete="off"
+                    value={reference.text}
+                    disabled={frozen}
+                    onChange={(e) => editNumber(e.target.value, (e.nativeEvent as InputEvent).data)}
+                    onBlur={(e) => {
+                      if (e.target.value.includes("/")) editNumber(e.target.value);
+                    }}
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      const text = e.clipboardData.getData("text/plain");
+                      if (text) editNumber(text);
+                    }}
+                  />
+                </div>
+                <p className={ui.hint} id={guideId}>{numberHint}</p>
               </div>
               <h3>Which functions does it cover?</h3>
               {available.map((row) => (

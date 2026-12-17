@@ -2,6 +2,7 @@
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import type { Session } from "../follow-ups/model";
 import { stubDialog } from "../ui/stubDialog";
@@ -103,7 +104,7 @@ it("explains the staff address and keeps missing and invalid references out of r
   fireEvent.click(wedding);
   expect(check).toHaveProperty("disabled", true);
   fireEvent.change(field, { target: { value: "051" } });
-  screen.getByText(/without spaces or leading zeros/);
+  screen.getByText(/positive number/);
   expect(field.getAttribute("aria-invalid")).toBe("true");
   expect(check).toHaveProperty("disabled", true);
   fireEvent.change(field, { target: { value: "51" } });
@@ -113,7 +114,7 @@ it("explains the staff address and keeps missing and invalid references out of r
     "https://other.example/protected/booking/51",
   ]) {
     fireEvent.paste(field, { clipboardData: { getData: () => address } });
-    screen.getByText(/copy its address from your browser/);
+    screen.getByRole("textbox", { description: /address.*browser.*Logs.*client link/i });
     expect(field).toHaveProperty("value", "");
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(check).toHaveProperty("disabled", true);
@@ -126,6 +127,50 @@ it("explains the staff address and keeps missing and invalid references out of r
   expect(field.hasAttribute("aria-invalid")).toBe(false);
   fireEvent.click(check);
   await screen.findByText("Confirmed");
+});
+
+it("keeps typed separators and malformed numbers editable without joining their digits", async () => {
+  const user = userEvent.setup();
+  openLink();
+  const field = screen.getByLabelText("Booking number");
+  const check = screen.getByRole("button", { name: "Check booking" });
+  await user.type(field, "5 1");
+  expect(field).toHaveProperty("value", "5 1");
+  expect(check).toHaveProperty("disabled", true);
+  await user.paste("#51");
+  expect(field).toHaveProperty("value", "#51");
+  expect(check).toHaveProperty("disabled", true);
+  await user.paste("9223372036854775808");
+  screen.getByText(/number is too large/);
+  expect(check).toHaveProperty("disabled", true);
+  await user.paste("51");
+  fireEvent.paste(field, { clipboardData: { getData: () => "" } });
+  expect(field).toHaveProperty("value", "51");
+  expect(check).toHaveProperty("disabled", false);
+  await user.clear(field);
+  await user.type(field, location.origin + "/client?id=51");
+  await user.tab();
+  expect(field).toHaveProperty("value", "");
+  expect(check).toHaveProperty("disabled", true);
+});
+
+it("handles addresses inserted without a paste event and keeps server recovery available", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ kind: "unexpected" }, { status: 500 })));
+  const saved = openLink();
+  const field = screen.getByLabelText("Booking number");
+  fireEvent.change(field, { target: { value: location.origin + "/client?id=private" } });
+  expect(field).toHaveProperty("value", "");
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  fireEvent.change(field, { target: { value: location.origin + "/protected/booking/51" } });
+  expect(field).toHaveProperty("value", "51");
+  const address = location.origin + "/protected/booking/52?returnTo=%2Fprotected%2Flogs";
+  fireEvent.input(field, { target: { value: "51" + address }, inputType: "insertText", data: address });
+  expect(field).toHaveProperty("value", "52");
+  click("Check booking");
+  await screen.findByRole("alert");
+  fireEvent.change(field, { target: { value: "53" } });
+  click("Close and refresh event");
+  expect(saved).toHaveBeenCalledWith(false);
 });
 
 it("replaces the whole field with only the pasted ID and keeps confirmation separate", async () => {
