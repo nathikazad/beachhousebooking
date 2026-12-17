@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { presentActivity, presentProgress } from "./activity";
+import { linkedContactRevision, presentActivity, presentProgress } from "./activity";
 
 const names = new Map([
   ["one", "Tejas"],
@@ -333,6 +333,18 @@ it("keeps the additional inquiry summary limited to the supplied bride and paper
 const planner = { id: "planner", person: { full_name: "Maya", phone_e164: "private phone" } };
 const father = { id: "father", person: { full_name: "Arun", phone_e164: "private phone" } };
 const record = { ...event, id: "e", contacts: [father, planner] };
+
+it("only needs the event revision that introduced the latest real membership", () => {
+  expect(linkedContactRevision("e", [
+    entry("inquiry_added", { contact_ids: ["first"], revision: 2 }),
+    entry("inquiry_added", { contact_ids: ["second"], revision: 4 }),
+    entry("inquiry_added", { contact_ids: [], revision: 5 }),
+    entry("inquiry_added", { contact_ids: [null, " "], revision: 6 }),
+    entry("inquiry_added", { contact_ids: ["broken"], revision: "7" }),
+    entry("inquiry_added", null),
+    { ...entry("inquiry_added", { contact_ids: ["foreign"], revision: 8 }), event_id: "other" },
+  ])).toBe(4);
+});
 
 it("projects only the note and linked reports into full Progress, even for a broader legacy payload", () => {
   const added = entry("inquiry_added", {

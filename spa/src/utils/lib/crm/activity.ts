@@ -61,6 +61,20 @@ type NamedRole = {
   contactsAtCall: { id: string; name: string }[];
 };
 
+// An inquiry can link a new contact without a separate contact_added row.
+// Its name is available on the event starting at this revision.
+export function linkedContactRevision(eventId: string, history: History[]) {
+  let revision = 0;
+  for (const row of history) {
+    if (row.event_id !== eventId || row.kind !== "inquiry_added") continue;
+    const d = fields(row.details);
+    if (!Array.isArray(d.contact_ids) || !d.contact_ids.some(text)) continue;
+    if (typeof d.revision === "number" && Number.isSafeInteger(d.revision))
+      revision = Math.max(revision, d.revision);
+  }
+  return revision;
+}
+
 function inquiryReport(
   details: Detail,
   contacts: ReadonlyMap<string, string>,

@@ -273,6 +273,71 @@ it("keeps a returning caller’s notes and roles on their own full history entry
   expect(progress.textContent).toContain("Call tomorrow");
   expect(progress.textContent).not.toMatch(/Garden entrance|Book rehearsal/);
   expect(screen.getByDisplayValue("Call tomorrow")).toBe(field());
+  expect(getEvent).toHaveBeenCalledOnce();
+});
+
+const linked = {
+  ...note, id: "link", kind: "inquiry_added",
+  details: { revision: 2, contact_ids: ["new-contact"] },
+};
+
+it.each([3, 4])("resolves a newly linked contact’s role at event revision %i", async (revision) => {
+  const reported = {
+    ...note, id: "report", kind: "inquiry_added", occurred_at: "2026-12-17T11:00:00Z",
+    details: {
+      revision: 3, contact_ids: [],
+      reported_roles: [{ contact_id: "new-contact", relationship: "Planner" }],
+    },
+  };
+  const correction = {
+    ...note, id: "correction", kind: "contact_edited", occurred_at: "2026-12-17T12:00:00Z",
+    details: { revision: 4, contact_id: "new-contact", name: "Maya", full_name: "Maya Shah" },
+  };
+  const draft = field();
+  fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  const fresh = Promise.withResolvers<Awaited<ReturnType<typeof readProgress>>>();
+  vi.mocked(readProgress)
+    .mockResolvedValueOnce({ names, history: [linked, reported] })
+    .mockReturnValueOnce(fresh.promise);
+  const refresh = Promise.withResolvers<EventRecord>();
+  vi.mocked(getEvent).mockReturnValueOnce(refresh.promise);
+  fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  const timeline = within(screen.getByRole("region", { name: "Event history in India time" }));
+  await waitFor(() => expect(getEvent).toHaveBeenCalledTimes(2));
+  expect(timeline.getByText("No updates yet.")).toBeTruthy();
+  const contact = {
+    ...event.contacts[0], id: "new-contact", is_primary: false,
+    person: { ...event.contacts[0].person, full_name: revision === 3 ? "Maya" : "Maya Shah", phone_e164: "+919876543211" },
+  };
+  await act(async () => refresh.resolve({ ...event, revision, contacts: [...event.contacts, contact] }));
+  // The correction may have committed after the first history read.
+  expect(timeline.getByText("No updates yet.")).toBeTruthy();
+  await act(async () => fresh.resolve({
+    names, history: revision === 3 ? [linked, reported] : [linked, reported, correction],
+  }));
+  expect(timeline.getByText("Maya").closest("dd")?.textContent).toContain("Planner");
+  expect(timeline.queryByText(/Contact name unavailable|Maya Shah/)).toBeNull();
+  expect(screen.getByDisplayValue("Call tomorrow")).toBe(draft);
+  expect(getEvent).toHaveBeenCalledTimes(2);
+});
+
+it("retries an outdated contact read and cancels the retry when Progress is hidden", async () => {
+  const draft = field();
+  fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  vi.mocked(readProgress).mockResolvedValue({ names, history: [linked] });
+  const retry = Promise.withResolvers<EventRecord>();
+  vi.mocked(getEvent).mockResolvedValueOnce(event).mockReturnValueOnce(retry.promise);
+  fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  const button = await screen.findByText("Retry loading");
+  expect(screen.getByText("No updates yet.")).toBeTruthy();
+  fireEvent.click(button);
+  await waitFor(() => expect(getEvent).toHaveBeenCalledTimes(3));
+  const signal = vi.mocked(getEvent).mock.calls[2][2]!;
+  fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  expect(signal.aborted).toBe(true);
+  await act(async () => retry.reject(Error("offline")));
+  expect(screen.queryByText("Retry loading")).toBeNull();
+  expect(screen.getByDisplayValue("Call tomorrow")).toBe(draft);
 });
 
 it("refreshes recent activity when a post finishes after leaving Progress", async () => {
