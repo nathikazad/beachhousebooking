@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { presentActivity } from "../src/utils/lib/crm/activity";
 import { functionDraft } from "../src/utils/lib/crm/functions";
 import { newIntake, toInquiryCommand } from "../src/utils/lib/crm/intake";
 import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
@@ -25,23 +26,27 @@ export async function verifyManualInquiry(rep: Session, colleague: Session, outs
   assert.equal(original.contacts.length, 1);
   const person = original.contacts[0].person;
 
-  async function linked(value: ReturnType<typeof draft>, update: boolean) {
+  async function linked(
+    value: ReturnType<typeof draft>,
+    eventCount: number,
+    target?: { id: string; revision: number },
+  ) {
     const { key, phone } = value.contacts[0];
     const full_name = "Different spelling";
     value.contacts[0].full_name = full_name;
     const matches = await checkInquiry(colleague.token, [{ key, phone, full_name }]);
     assert.deepEqual(matches.people.map((p) => p.id), [person.id]);
-    assert.equal(matches.events.length, update ? 2 : 1);
+    assert.equal(matches.events.length, eventCount);
     return toInquiryCommand(value, {
       snapshot: matches.snapshot,
       people: [{ key, kind: "existing", personId: person.id }],
-      event: update
-        ? { kind: "update", eventId: original!.id, revision: original!.revision }
+      event: target
+        ? { kind: "update", eventId: target.id, revision: target.revision }
         : { kind: "create" },
     });
   }
 
-  const other = await saveInquiry(colleague.token, await linked(draft("Nila", "0008"), false));
+  const other = await saveInquiry(colleague.token, await linked(draft("Nila", "0008"), 1));
   assert.notEqual(other.event_id, original.id);
   const separate = await getEventWithHistory(rep.client, other.event_id);
   assert(separate);
@@ -49,7 +54,7 @@ export async function verifyManualInquiry(rep: Session, colleague: Session, outs
   assert.equal(separate.form_number, "0008");
   assert.deepEqual(separate.contacts[0].person, person);
 
-  const incoming = await linked(draft("Riya", "0009-B"), true);
+  const incoming = await linked(draft("Riya", "0009-B"), 2, original);
   await assert.rejects(saveInquiry(outsider.token, incoming), { code: "42501" });
   const added = await saveInquiry(colleague.token, incoming);
   assert.deepEqual(added, { event_id: original.id, replayed: false });
@@ -70,8 +75,36 @@ export async function verifyManualInquiry(rep: Session, colleague: Session, outs
     bride_name: "Riya",
     form_number: "0009-B",
   });
+  const [{ content }] = presentActivity(updated, additions, new Map());
+  assert(content.type === "change");
+  assert.match(content.description, /Riya/);
+  assert.match(content.description, /0009-B/);
+  assert(!content.description.includes(original.bride_name));
+  assert(!content.description.includes(original.form_number));
   assert.deepEqual(await getEventWithHistory(rep.client, separate.id), separate);
   assert.equal(await getEventWithHistory(outsider.client, original.id), null);
   assert.deepEqual(await readHistory(outsider.client, original.id), []);
+
+  const created = await saveInquiry(colleague.token, await linked(draft("", ""), 2));
+  const blank = await getEventWithHistory(rep.client, created.event_id);
+  assert(blank);
+  assert.equal(blank.bride_name, null);
+  assert.equal(blank.form_number, null);
+  const append = await linked(draft("Anu", "0010-C"), 3, blank);
+  for (const replayed of [false, true]) {
+    assert.deepEqual(await saveInquiry(colleague.token, append), { event_id: blank.id, replayed });
+    const event = await getEventWithHistory(rep.client, blank.id);
+    assert(event);
+    assert.equal(event.bride_name, null);
+    assert.equal(event.form_number, null);
+    const rows = event.history.filter((row) => row.kind === "inquiry_added");
+    assert.equal(rows.length, 1);
+    assert.deepEqual((rows[0].details as { inquiry: unknown }).inquiry, {
+      received_on: append.received_on,
+      channel: append.channel,
+      bride_name: "Anu",
+      form_number: "0010-C",
+    });
+  }
   console.log("Manual inquiry details, separate event, update history, access and replay passed");
 }
