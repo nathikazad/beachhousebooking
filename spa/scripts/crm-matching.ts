@@ -375,17 +375,49 @@ async function verifyRetiredDrafts(a: Session, base: CreateEvent) {
   assert.doesNotMatch(JSON.stringify(before), /Annex|responsibilities|Kitchen|option_id/);
   const fresh = { ...request, request_id: randomUUID(), contacts: [{ ...person, phone: "9876500169" }] };
   assert.equal((await post(events, a.token, fresh)).status, 400);
-  const safe = { ...fresh, functions: [{ name: "Dinner", stays: [] }] };
+  const competing = { ...fresh, functions: [{ name: "Dinner", stays: [] }] };
+  assert.deepEqual(await post(events, a.token, competing), {
+    status: 400,
+    body: { kind: "invalid", path: "quote" },
+  });
+  assert.equal((await checkInquiry(a.token, competing.contacts)).events.length, 0);
+  const safe = {
+    ...competing,
+    quotes: { ...competing.quotes, options: [selected] },
+  };
   assert.equal((await post(events, a.token, { ...safe, estimate_paise: 0 })).status, 400);
   assert.equal((await post(events, a.token, { ...safe, quotes: { options: quotes.options } })).status, 400);
   const saved = await saveInquiry(a.token, safe);
   assert(!saved.replayed);
-  assert.deepEqual(await saveInquiry(a.token, safe), { ...saved, replayed: true });
+  assert.deepEqual(await saveInquiry(a.token, safe), {
+    ...saved,
+    replayed: true,
+  });
   const record = await getEvent(a.client, saved.event_id);
-  assert.deepEqual(record?.quote, { ...plainQuote(12000), gst: "included" });
-  assert.equal(record?.previous_quotes.length, 0);
-  assert.equal(record?.functions.length, 1);
-  console.log("Legacy receipt replay after edits, conflicting drafts and explicit quote selection passed");
+  assert(record);
+  assert.deepEqual(record.quote, { ...plainQuote(12000), gst: "included" });
+  assert.equal(record.previous_quotes.length, 0);
+  assert.equal(record.functions.length, 1);
+  const lookup = await checkInquiry(a.token, safe.contacts);
+  const priceWithoutConsent = {
+    ...safe,
+    request_id: randomUUID(),
+    match: {
+      snapshot: lookup.snapshot,
+      people: [{ key: "a", kind: "existing", personId: lookup.people[0].id }],
+      event: {
+        kind: "update",
+        eventId: saved.event_id,
+        revision: record.revision,
+      },
+    },
+  };
+  assert.deepEqual(await post(events, a.token, priceWithoutConsent), {
+    status: 400,
+    body: { kind: "invalid", path: "quote" },
+  });
+  assert.deepEqual(await getEvent(a.client, saved.event_id), record);
+  console.log("Legacy receipt replay, single offers, conflicting drafts and old-tab match protection passed");
 }
 
 export async function verifyMatches(

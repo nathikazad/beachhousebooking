@@ -26,39 +26,49 @@ function splitFunction(value: unknown) {
   return { fn, retired };
 }
 
+// Preserve the original receipt format independently of the current editor.
+// Blank optional fields were cast to null on every row, selected or otherwise.
+function previousQuotes(value: unknown) {
+  if (!record(value) || !Array.isArray(value.options)) return;
+  const options = value.options.map((item: unknown) => {
+    if (!record(item)) return item;
+    const row = { ...item };
+    for (const key of ["inclusions", "deposit_terms", "revision_note"]) {
+      if (row[key] === "") row[key] = null;
+    }
+    return row;
+  });
+  const current = options.find((row) => record(row) && row.option_id === value.current_option_id);
+  return {
+    receipt: { ...value, options },
+    amount: record(current) ? current.amount_paise : undefined,
+  };
+}
+
+// The previous editor selected its first row by default. Even a valid ID
+// cannot authorize throwing away the rest of an uncommitted draft.
 const legacyId = string().uuid().lowercase().required();
-function decodeQuotes(value: unknown) {
+function singleOffer(value: unknown): Quote | undefined {
   if (
     !record(value) ||
     !Array.isArray(value.options) ||
-    Object.keys(value).some((k) => k !== "options" && k !== "current_option_id")
+    value.options.length !== 1 ||
+    !record(value.options[0]) ||
+    Object.keys(value).some((key) => key !== "options" && key !== "current_option_id")
   )
     return;
-  const ids = new Set<string>();
-  const options = [];
-  let selected: Quote | undefined;
-  for (const row of value.options) {
-    if (!record(row)) return;
-    const { name, option_id, ...terms } = row;
-    if (
-      typeof name !== "string" ||
-      !name.trim() ||
-      !legacyId.isValidSync(option_id, { strict: true }) ||
-      ids.has(option_id) ||
-      "other_terms" in terms
-    )
-      return;
-    ids.add(option_id);
-    const offer = { ...terms, other_terms: null };
-    if (!quoteSchema.isValidSync(offer, { strict: true })) return;
-    // The previous schema normalized blank optional text to null even on
-    // unselected offers. A committed receipt covers the entire original book.
-    const normalized = quoteSchema.cast(offer)!;
-    const { other_terms: _added, ...previous } = normalized;
-    options.push({ ...previous, option_id, name });
-    if (option_id === value.current_option_id) selected = normalized;
-  }
-  if (selected) return { selected, receipt: { current_option_id: value.current_option_id, options } };
+  const { name, option_id, ...terms } = value.options[0];
+  if (
+    typeof name !== "string" ||
+    !name.trim() ||
+    name.trim() !== name ||
+    option_id !== value.current_option_id ||
+    !legacyId.isValidSync(option_id, { strict: true }) ||
+    "other_terms" in terms
+  )
+    return;
+  const offer = { ...terms, other_terms: null };
+  if (quoteSchema.isValidSync(offer, { strict: true })) return quoteSchema.cast(offer);
 }
 
 // Intake drafts live in open tabs. Older clients can retry a whole command
@@ -73,9 +83,9 @@ export function prepareInquiry(raw: Record<string, unknown>) {
     contacts: people.map((p) => p.contact),
     functions: rows.map((r) => r.fn),
   });
-  const legacy = decodeQuotes(quotes);
-  const selected = legacy?.selected;
-  const estimate = estimate_paise ?? (quotes === undefined ? estimate_paise : selected?.amount_paise);
+  const legacy = previousQuotes(quotes);
+  const selected = singleOffer(legacy?.receipt);
+  const estimate = estimate_paise ?? (quotes === undefined ? estimate_paise : legacy?.amount);
   const receipt = {
     ...event,
     contacts: event.contacts.map((c, i) => ({ ...c, responsibilities: people[i].retired })),
@@ -94,5 +104,10 @@ export function prepareInquiry(raw: Record<string, unknown>) {
       ? "quote"
       : undefined;
   const quote = selected ?? (typeof estimate === "number" ? plainQuote(estimate) : undefined);
-  return { event: !blocked && quote ? { ...event, quote } : event, receipt, blocked };
+  return {
+    event: !blocked && quote ? { ...event, quote } : event,
+    receipt,
+    blocked,
+    legacyPrice: quote !== undefined && event.quote === undefined,
+  };
 }

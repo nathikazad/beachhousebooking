@@ -51,7 +51,7 @@ export async function saveMatchedInquiry(
   db: QueryExecutor,
   event: CreateEvent,
   input?: unknown,
-  prepared?: Pick<ReturnType<typeof prepareInquiry>, "receipt" | "blocked">,
+  prepared?: Pick<ReturnType<typeof prepareInquiry>, "receipt" | "blocked" | "legacyPrice">,
 ): Promise<SaveResult> {
   const match = parseMatch(input);
   const receiptEvent = prepared?.receipt ?? event;
@@ -135,6 +135,9 @@ export async function saveMatchedInquiry(
     const candidate = current.events.find((e) => e.id === target.eventId);
     if (!candidate || !canUpdate(candidate) || candidate.revision !== target.revision) stale();
     // Never replace or silently discard a quote while adding a matched inquiry.
+    // An older editor cannot present the required consent. Repeating
+    // matching would trap the draft in a stale-review loop.
+    if (prepared?.legacyPrice && candidate.has_quote && !target.keep_quote) throw new CrmInputError("quote");
     if (!!target.keep_quote !== !!(candidate.has_quote && quote)) stale();
     saved = (
       await db.query("select crm_private.add_inquiry($1,$2,$3) as result", [

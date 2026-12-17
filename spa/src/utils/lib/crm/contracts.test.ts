@@ -362,6 +362,11 @@ describe("event pricing", () => {
       expectInvalid(() => parseEvent({ ...input, quote, ...retired }), "input");
     }
   });
+  it("keeps the explicit quote confirmation and rejects coerced answers", () => {
+    const quote = plainQuote(0);
+    expect(parsePricingEdit({ ...edit, quote, confirm_quote: true }).confirm_quote).toBe(true);
+    expectInvalid(() => parsePricingEdit({ ...edit, quote, confirm_quote: "true" }), "confirm_quote");
+  });
   it("normalizes both commands and preserves omitted keys on older creates", () => {
     const normalized = { ...answers, next_promise: "Call", notes: null };
     expect(parseEvent({ ...input, ...answers, notes: " " })).toMatchObject(normalized);

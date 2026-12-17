@@ -327,10 +327,13 @@ the price. No send can be recorded before that. See the
 The intake draft lives in its browser tab. `legacyInquiry.server.ts` retains
 the old normalized shape only to check the submitting staff member’s
 original receipt, including retired contact and overnight values. A new
-submission can import an unambiguous standalone amount or an explicitly
-selected offer. Conflicting totals, invalid selections and uncommitted
-overnight details require fresh review. Older pricing and function edits
-cannot write retired fields.
+submission can import a standalone amount or a single explicitly selected
+offer. An older editor auto-selected the first offer, so even a valid selection
+cannot authorize discarding the others. Fresh multi-offer drafts, conflicting
+totals, invalid selections and uncommitted overnight details require review.
+An older editor cannot approve excluding a price on a matched, already priced
+event. Keep the draft and review it in the current editor before saving.
+Older pricing and function edits cannot write retired fields.
 
 For a sent quote, call `readCurrentOffer(db, eventId)` after locking the
 event and checking its revision. No current quote returns null. The customer

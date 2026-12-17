@@ -22,15 +22,35 @@ const first = earlierOffer(12000, "Lunch");
 const selected = { ...earlierOffer(12000, "Evening"), gst: "included" };
 const quotes = { current_option_id: selected.option_id, options: [first, selected] };
 
-it("preserves the normalized receipt but only takes the explicitly selected offer into a new event", () => {
-  const prepared = prepareInquiry({ ...event, quotes });
+it("imports a single explicit offer or a plain price without importing retired fields", () => {
+  const single = { ...quotes, options: [selected] };
+  const prepared = prepareInquiry({ ...event, quotes: single });
   expect(prepared.blocked).toBeUndefined();
-  expect(prepared.receipt).toMatchObject({ quotes, estimate_paise: 12000 });
-  expect(prepared.event.quote).toEqual({ ...plainQuote(12000), gst: "included" });
+  expect(prepared.receipt).toMatchObject({
+    quotes: single,
+    estimate_paise: 12000,
+  });
+  expect(prepared.event.quote).toEqual({
+    ...plainQuote(12000),
+    gst: "included",
+  });
   expect(prepared.event).not.toHaveProperty("quotes");
   expect(prepared.event).not.toHaveProperty("estimate_paise");
   expect(prepareInquiry({ ...event, estimate_paise: 0 }).event.quote).toEqual(plainQuote(0));
   expect(prepareInquiry({ ...event, estimate_paise: null }).event.quote).toBeUndefined();
+});
+
+it("preserves full old receipts but never treats a default selection as permission to discard offers", () => {
+  for (const current_option_id of [first.option_id, selected.option_id]) {
+    const book = { ...quotes, current_option_id };
+    const result = prepareInquiry({ ...event, quotes: book });
+    expect(result.receipt).toMatchObject({
+      quotes: book,
+      estimate_paise: 12000,
+    });
+    expect(result.blocked).toBe("quote");
+    expect(result.event.quote).toBeUndefined();
+  }
 });
 
 it("keeps conflicting prices, duplicate identities and unknown selections out of new writes", () => {
@@ -76,5 +96,27 @@ it("compares the prior normalized terms even if an unselected row contained blan
     },
   });
   expect(prepared.receipt.quotes).toEqual(quotes);
-  expect(prepared.event.quote?.revision_note).toBeNull();
+  expect(prepared.blocked).toBe("quote");
+  expect(prepared.event.quote).toBeUndefined();
+});
+
+it("normalizes an old receipt even when the current editor cannot import its terms", () => {
+  const old = {
+    ...selected,
+    gst: "retired",
+    inclusions: "",
+    revision_note: "",
+  };
+  const result = prepareInquiry({
+    ...event,
+    quotes: { ...quotes, options: [old] },
+  });
+  expect(result.blocked).toBe("quote");
+  expect(result.receipt).toMatchObject({
+    estimate_paise: 12000,
+    quotes: {
+      ...quotes,
+      options: [{ ...old, inclusions: null, revision_note: null }],
+    },
+  });
 });
