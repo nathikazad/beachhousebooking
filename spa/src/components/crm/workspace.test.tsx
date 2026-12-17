@@ -13,15 +13,20 @@ import { getEvent, listActiveStaff, type EventRecord } from "../../utils/lib/crm
 import { listSearchContacts } from "../../utils/lib/crm/searchContacts";
 import { readProgress } from "../../utils/lib/crm/progress";
 import { readVisits, visitIndicator } from "../../utils/lib/crm/visits";
+import { readAppointments } from "../../utils/lib/crm/appointments";
 import { listTimeline } from "../../utils/lib/crm/timeline";
-import { rememberPosition, takeTimelinePosition } from "./events/returnPosition";
+import { rememberPosition, rememberTodayVisit, takeTimelinePosition, takeTodayVisit } from "./events/returnPosition";
 import { requestPhotos } from "./photos/requests";
-import { readLinks } from "./bookings/request";
+import { readLinks, request as bookingRequest } from "./bookings/request";
 import { ModalVisibility } from "./ui/feedback";
 import { stubDialog } from "./ui/stubDialog";
 const { router, session } = vi.hoisted(() => ({
   router: {
-    query: { id: "12345678-0000-4567-b123-000000000001", from: "today" },
+    query: {
+      id: "12345678-0000-4567-b123-000000000001",
+      from: "today",
+      appointment: undefined as string | string[] | undefined,
+    },
     replace: vi.fn(),
     push: vi.fn(),
     back: vi.fn(),
@@ -43,7 +48,10 @@ vi.mock("../../utils/lib/crm/appointments", () => ({ readAppointments:vi.fn(asyn
 vi.mock("../../utils/lib/crm/progress", () => ({ readProgress: vi.fn() }));
 vi.mock("../../utils/lib/crm/searchContacts", () => ({ listSearchContacts: vi.fn() }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
-vi.mock("./bookings/request", () => ({ readLinks: vi.fn(async () => ({ links: [], covered: [], review: "fixture" })) }));
+vi.mock("./bookings/request", () => ({
+  readLinks: vi.fn(async () => ({ links: [], covered: [], review: "fixture" })),
+  request: vi.fn(),
+}));
 vi.mock("./photos/requests", () => ({ requestPhotos: vi.fn(async () => Response.json([])) }));
 vi.mock("./session", () => ({ useCrmSession: () => session }));
 vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn(), assertCurrentStaff: async () => {} }));
@@ -64,7 +72,9 @@ afterEach(() => {
   vi.resetAllMocks();
   session.listVersion = 0;
   router.query.from = "today";
+  router.query.appointment = undefined;
   takeTimelinePosition(session.staff.id);
+  takeTodayVisit(session.staff.id);
   sessionStorage.clear();
   vi.useRealTimers();
 });
@@ -180,6 +190,290 @@ it("reads the saved owner and assigned reminder with its recipient and India dat
   expect(screen.getByRole("link", { name: "Call Sample" }).getAttribute("href")).toBe("tel:+919876543210");
   for (const label of [/Date pending · From 6 pm IST/, "0 guests", "₹0"])
     expect(screen.getByText(label)).toBeTruthy();
+});
+
+const morningVisit = {
+  id: crypto.randomUUID(),
+  version: 1,
+  note: "Meet by the garden",
+  scheduled_at: "2026-12-17T11:17:00+05:30",
+  scheduler: { display_name: "Demo rep" },
+};
+const eveningVisit = {
+  ...morningVisit,
+  id: crypto.randomUUID(),
+  note: "Meet the planner",
+  scheduled_at: "2026-12-17T17:23:00+05:30",
+};
+
+it("opens the exact visit from Today without opening a form and tabs to its own controls", async () => {
+  stubDialog();
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.getAttribute("role") === "tabpanel") return new DOMRect(0, 112, 320, 444);
+    if (this.tagName === "ARTICLE") return new DOMRect(0, this.textContent?.includes(eveningVisit.note) ? 880 : 640, 280, 200);
+    return new DOMRect();
+  });
+  const user = userEvent.setup();
+  const post = vi.fn();
+  vi.stubGlobal("fetch", post);
+  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(readAppointments).mockResolvedValue([morningVisit, eveningVisit]);
+  router.query.appointment = eveningVisit.id;
+  render(<EventPage />);
+  await screen.findByText(eveningVisit.note);
+  const selected = screen.getByRole("article", { name: /Selected visit.*5:23 pm/ });
+  expect(document.activeElement).toBe(selected);
+  const panel = screen.getByRole("tabpanel", { name: "Event details" });
+  const top = selected.getBoundingClientRect().top - panel.scrollTop;
+  expect(top).toBeGreaterThanOrEqual(panel.getBoundingClientRect().top);
+  expect(top + selected.getBoundingClientRect().height).toBeLessThan(panel.getBoundingClientRect().bottom);
+  expect(screen.getAllByRole("article")[0].getBoundingClientRect().bottom - panel.scrollTop)
+    .toBeLessThan(panel.getBoundingClientRect().top);
+  expect(selected.getAttribute("aria-current")).toBe("true");
+  expect(within(selected).getByText(eveningVisit.note)).toBeTruthy();
+  expect(screen.getByText(morningVisit.note).closest("article")?.hasAttribute("aria-current")).toBe(false);
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.tab();
+  expect(document.activeElement).toBe(within(selected).getByRole("button", { name: "Edit visit" }));
+  await user.keyboard("{Enter}");
+  expect(screen.getByDisplayValue("17:23")).toBeTruthy();
+  expect(screen.getByDisplayValue(eveningVisit.note)).toBeTruthy();
+  await user.click(screen.getByLabelText("Close"));
+  await user.tab();
+  expect(document.activeElement).toBe(within(selected).getByRole("button", { name: "Mark complete" }));
+  expect(post).not.toHaveBeenCalled();
+});
+
+it.each(["replaced", "removed", "action", "moved", "progress"])(
+  "respects focus when a late activity revision refreshes the selected visit (%s)",
+  async (scenario) => {
+    const recent = Promise.withResolvers<Awaited<ReturnType<typeof readProgress>>>();
+    const plans = Promise.withResolvers<Awaited<ReturnType<typeof readAppointments>>>();
+    vi.mocked(readProgress).mockReturnValueOnce(recent.promise);
+    vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValue({ ...record, revision: 2 });
+    vi.mocked(readAppointments).mockResolvedValueOnce([eveningVisit]).mockReturnValueOnce(plans.promise);
+    router.query.appointment = eveningVisit.id;
+    render(<EventPage />);
+    const original = await screen.findByRole("article", { name: /Selected visit/ });
+    expect(document.activeElement).toBe(original);
+    if (scenario === "action") within(original).getByText("Edit visit").focus();
+
+    await act(async () => recent.resolve({ history: [], names: new Map(), revision: 2 }));
+    await screen.findByText("Loading visits…");
+    expect(original.isConnected).toBe(false);
+    const panel = screen.getByRole("tabpanel", { name: "Event details" });
+    panel.scrollTop = 0;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, this.tagName === "ARTICLE" ? 600 : 0, 320, 300);
+    });
+    const progress = screen.getByRole("tab", { name: "Progress updates" });
+    if (scenario === "progress") await userEvent.click(progress);
+    if (scenario === "moved") {
+      progress.focus();
+      progress.blur();
+    }
+    await act(async () => plans.resolve(scenario === "removed" ? [morningVisit] : [morningVisit, eveningVisit]));
+    if (scenario === "removed") {
+      expect(document.activeElement).toBe(screen.getByText(/no longer scheduled/));
+      expect(screen.getByRole("article").hasAttribute("aria-current")).toBe(false);
+    } else if (scenario === "replaced") {
+      expect(document.activeElement).toBe(screen.getByRole("article", { name: /Selected visit.*5:23 pm/ }));
+      expect(panel.scrollTop).toBe(596);
+    } else {
+      expect(document.activeElement).toBe(scenario === "progress" ? progress : document.body);
+      expect(panel.scrollTop).toBe(0);
+    }
+  },
+);
+
+it("reveals the visit read error, retries the same ID and leaves later interactions alone", async () => {
+  const moved = { ...eveningVisit, scheduled_at: morningVisit.scheduled_at, version: 2 };
+  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(readAppointments)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue([morningVisit, moved]);
+  router.query.appointment = moved.id;
+  render(<EventPage />);
+  const failure = await screen.findByRole("alert");
+  expect(failure).toBe(document.activeElement);
+  expect(screen.queryByText(/no longer scheduled/)).toBeNull();
+  await userEvent.click(within(failure).getByRole("button", { name: "Try again" }));
+  const card = await screen.findByRole("article", { name: /Selected visit.*11:17 am/ });
+  expect(document.activeElement).toBe(card);
+  expect(within(card).getByText(moved.note)).toBeTruthy();
+  await userEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  const details = screen.getByRole("tab", { name: "Event details" });
+  await userEvent.click(details);
+  await screen.findByText(moved.note);
+  expect(readAppointments).toHaveBeenCalledTimes(3);
+  expect(document.activeElement).toBe(details);
+});
+
+it.each(["new_inquiry", "lost", "converted"])("shows a stale visit link without acting on a sibling (%s)", async (stage) => {
+  const post = vi.fn();
+  vi.stubGlobal("fetch", post);
+  vi.mocked(getEvent).mockResolvedValue({ ...record, stage });
+  vi.mocked(readAppointments).mockResolvedValue([morningVisit]);
+  router.query.appointment = eveningVisit.id;
+  render(<EventPage />);
+  const notice = await screen.findByText(/no longer scheduled/);
+  expect(document.activeElement).toBe(notice);
+  if (stage === "new_inquiry") expect(screen.getByRole("article").hasAttribute("aria-current")).toBe(false);
+  else expect(screen.queryByRole("article")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("confirms completion of the selected visit without announcing it as missing", async () => {
+  stubDialog();
+  const post = vi.fn().mockResolvedValue(Response.json({ appointment_id: eveningVisit.id }));
+  vi.stubGlobal("fetch", post);
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValue({ ...record, revision: 2 });
+  vi.mocked(readAppointments).mockResolvedValueOnce([morningVisit, eveningVisit]).mockResolvedValue([morningVisit]);
+  router.query.appointment = eveningVisit.id;
+  render(<EventPage />);
+  const selected = await screen.findByRole("article", { name: /Selected visit/ });
+  expect(post).not.toHaveBeenCalled();
+  await userEvent.click(within(selected).getByText("Mark complete"));
+  await userEvent.click(within(screen.getByRole("dialog")).getByText("Mark complete"));
+  await screen.findByText("Visit completed");
+  await waitFor(() => expect(screen.queryByText(eveningVisit.note)).toBeNull());
+  await screen.findByText(morningVisit.note);
+  expect(screen.getByRole("article").hasAttribute("aria-current")).toBe(false);
+  expect(screen.queryByText(/no longer scheduled/)).toBeNull();
+  expect(post).toHaveBeenCalledOnce();
+  expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({ operation: "complete", appointment_id: eveningVisit.id });
+});
+
+it.each(["lost", "converted"])("does not announce a missing visit after locally closing the event as %s", async (stage) => {
+  stubDialog();
+  router.query.appointment = eveningVisit.id;
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValue({ ...record, revision: 2, stage });
+  vi.mocked(readAppointments).mockResolvedValueOnce([eveningVisit]).mockResolvedValue([]);
+  if (stage === "converted") {
+    vi.mocked(readLinks).mockResolvedValue({ links: [], covered: [record.functions[0].id], review: "proof" });
+    vi.mocked(bookingRequest).mockResolvedValue({ revision: 2 });
+  } else {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ id: "saved" })));
+  }
+  render(<EventPage />);
+  await screen.findByText(eveningVisit.note);
+  if (stage === "converted") {
+    await userEvent.click(await screen.findByText("Review conversion"));
+    const form = within(screen.getByRole("dialog"));
+    await userEvent.click(form.getByRole("checkbox"));
+    await userEvent.click(form.getByText("Confirm conversion"));
+  } else {
+    await userEvent.click(screen.getByRole("button", { name: "New" }));
+    await userEvent.click(screen.getByText("No response"));
+    await userEvent.click(screen.getByText("Mark as lost"));
+    await screen.findByText("Marked as lost");
+  }
+  await screen.findByText("No visits");
+  expect(screen.queryByText(/no longer scheduled/)).toBeNull();
+});
+
+it.each([false, true])("restores the selected card after a staff check replaces it (editing %s)", async (editing) => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(readAppointments).mockResolvedValue([morningVisit, eveningVisit]);
+  router.query.appointment = eveningVisit.id;
+  const page = (visible: boolean) => <ModalVisibility.Provider value={visible}><EventPage /></ModalVisibility.Provider>;
+  const view = render(page(true));
+  const original = await screen.findByRole("article", { name: /Selected visit/ });
+  if (editing) {
+    await userEvent.click(within(original).getByText("Edit visit"));
+    within(screen.getByRole("dialog")).getByLabelText("Notes · Optional").focus();
+  }
+  view.rerender(page(false));
+  // The private host detaches during verification, which drops DOM focus.
+  (document.activeElement as HTMLElement).blur();
+  session.listVersion++;
+  view.rerender(page(true));
+  const replacement = await screen.findByRole("article", { name: /Selected visit/ });
+  expect(original.isConnected).toBe(false);
+  if (editing) {
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await userEvent.click(within(dialog).getByLabelText("Close"));
+  }
+  expect(document.activeElement).toBe(replacement);
+});
+
+it("keeps the selected visit's draft and pending save on Back during staff verification", async () => {
+  stubDialog();
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  const save = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", vi.fn().mockReturnValue(save.promise));
+  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(readAppointments).mockResolvedValue([eveningVisit]);
+  router.query.appointment = eveningVisit.id;
+  const page = (visible: boolean) => <ModalVisibility.Provider value={visible}><EventPage /></ModalVisibility.Provider>;
+  const view = render(page(true));
+  const back = () => router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm" });
+  await userEvent.click(await screen.findByText("Mark complete"));
+  const form = within(screen.getByRole("dialog"));
+  await userEvent.type(form.getByRole("textbox"), "Garden gate");
+  fireEvent.change(form.getByLabelText("Visit date"), { target: { value: "2025-12-10" } });
+  const check = () => {
+    view.rerender(page(false));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(back()).toBe(false);
+    view.rerender(page(true));
+    expect(screen.getByDisplayValue("Garden gate")).toBeTruthy();
+    expect(screen.getByDisplayValue("2025-12-10")).toBeTruthy();
+  };
+  check();
+  await userEvent.click(form.getByText("Mark complete"));
+  await form.findByText("Saving…");
+  check();
+  expect(forward).toHaveBeenCalledTimes(2);
+  await act(async () => save.resolve(Response.json({ kind: "invalid" }, { status: 400 })));
+  await form.findByRole("alert");
+  act(() => { expect(back()).toBe(false); });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(back()).toBe(true);
+});
+
+it.each(["original", "copied"])("uses the safe Today return for an %s visit link", async (kind) => {
+  const today = { key: "today", url: location.origin + "/crm" };
+  const previous = kind === "original" ? today : { key: "intervening", url: location.origin + "/crm/events" };
+  vi.stubGlobal("navigation", { currentEntry: { index: 1 }, entries: () => [previous] });
+  rememberTodayVisit(
+    { staffId: session.staff.id, eventId: record.id, appointmentId: eveningVisit.id, offset: 120 },
+    { browserKey: today.key },
+  );
+  router.query.appointment = eveningVisit.id;
+  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(readAppointments).mockResolvedValue([eveningVisit]);
+  render(<EventPage />);
+  await screen.findByText(eveningVisit.note);
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  if (kind === "original") {
+    expect(router.back).toHaveBeenCalledOnce();
+    expect(router.replace).not.toHaveBeenCalled();
+  } else {
+    expect(router.replace).toHaveBeenCalledWith("/crm");
+    expect(router.back).not.toHaveBeenCalled();
+  }
+});
+
+it.each([
+  ["today", "not-an-id"],
+  ["today", [eveningVisit.id, morningVisit.id]],
+  ["events", eveningVisit.id],
+  ["", eveningVisit.id],
+] as const)("ignores invalid or unrelated appointment links from %s (%s)", async (from, value) => {
+  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(readAppointments).mockResolvedValue([eveningVisit]);
+  router.query.from = from;
+  router.query.appointment = typeof value === "string" ? value : [...value];
+  render(<EventPage />);
+  await screen.findByText(eveningVisit.note);
+  expect(screen.getByRole("article").hasAttribute("aria-current")).toBe(false);
+  expect(screen.queryByText(/no longer scheduled/)).toBeNull();
+  expect(document.activeElement).toBe(document.body);
 });
 
 it("offers the exact saved event once and only to the saving rep", async () => {

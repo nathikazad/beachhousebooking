@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { FiEdit2, FiCalendar } from "react-icons/fi";
 import { assertCurrentStaff, type EventRecord } from "../../../utils/lib/crm/reads";
 import {
@@ -15,6 +15,8 @@ import { VisitSheet, type Retry, type VisitMode } from "./VisitSheet";
 import { staffLabel } from "../../../utils/lib/crm/workspace";
 import { useCrmSession } from "../session";
 import { Button, ReviewSection, TextAction, Toast } from "../ui";
+import { ModalVisibility } from "../ui/feedback";
+import { focusInset } from "../ui/revealFocus";
 import { useRead } from "../useRead";
 import s from "./visits.module.css";
 
@@ -60,8 +62,10 @@ export function useVisitHistory(event: VisitEvent) {
 type Props = {
   event: VisitEvent;
   history: ReturnType<typeof useVisitHistory>;
+  appointmentId?: string;
   onChanged: (committed: boolean) => void;
   onUnresolved?: (value: boolean) => void;
+  onEditingChange?: (open: boolean) => void;
   disabled?: boolean;
 };
 
@@ -95,16 +99,55 @@ function restoreRetry(scope: string): Retry | undefined {
 function VisitHistory({
   event,
   history,
+  appointmentId,
   onChanged,
   onUnresolved,
+  onEditingChange,
   disabled,
   scope,
 }: Props & { scope: string }) {
   const { staff } = useCrmSession();
   const [retry, setRetry] = useState(() => restoreRetry(scope));
   const { visits, plans, reload, failed } = history;
-  const canPlan = isOpenStage(event.stage);
   const [mode, setMode] = useState<VisitMode>();
+  const [completedId, setCompletedId] = useState<string>();
+  const canPlan = isOpenStage(event.stage);
+  const selected = canPlan && appointmentId ? plans?.find((plan) => plan.id === appointmentId) : undefined;
+  const card = useRef<HTMLElement | null>(null);
+  const notice = useRef<HTMLDivElement>(null);
+  const revealed = useRef<string>();
+  const visible = useContext(ModalVisibility);
+  const selectedRef = useCallback((node: HTMLElement | null) => {
+    // A new read replaces the card. A staff check also detaches the whole
+    // private tree. Capture focus before either operation moves it to body.
+    if (visible && !node && card.current === document.activeElement) revealed.current = undefined;
+    card.current = node;
+  }, [visible]);
+  useEffect(() => {
+    if (!appointmentId) {
+      revealed.current = undefined;
+      return;
+    }
+    if (!visible || mode || revealed.current === appointmentId) return;
+    if (!plans && !failed) {
+      // Respect a reader who moves elsewhere, even if that control later disappears.
+      const cancel = () => { revealed.current = appointmentId; };
+      document.addEventListener("focusin", cancel, { once: true });
+      return () => document.removeEventListener("focusin", cancel);
+    }
+    const target = card.current ?? notice.current;
+    if (!target?.isConnected) return;
+    // A failed read can still be retried.
+    if (!failed) revealed.current = appointmentId;
+    if (document.activeElement !== document.body || target.closest("[hidden]")) return;
+    target.focus({ preventScroll: true });
+    // Keep an earlier appointment's actions out of the way. Only scroll
+    // the details panel, leaving the event header and tabs in place.
+    const panel = target.closest<HTMLElement>('[role="tabpanel"]');
+    if (panel && document.activeElement === target) {
+      panel.scrollTop += target.getBoundingClientRect().top - panel.getBoundingClientRect().top - focusInset;
+    }
+  }, [appointmentId, failed, mode, plans, visible]);
   function open(next: VisitMode) {
     setSaved(null);
     setMode(next);
@@ -130,6 +173,10 @@ function VisitHistory({
   }, [retry, onUnresolved]);
 
   useEffect(() => {
+    onEditingChange?.(!!mode);
+  }, [mode, onEditingChange]);
+
+  useEffect(() => {
     if (
       !mode &&
       retry?.mode.kind === "log" &&
@@ -150,8 +197,13 @@ function VisitHistory({
     <ReviewSection title={visits ? "Site visits · " + visits.length + " completed" : "Site visits"}>
       {!visits && !failed && <p role="status">Loading visits…</p>}
       {failed && (
-        <div role="alert">
+        <div ref={notice} role="alert" tabIndex={appointmentId ? -1 : undefined}>
           Couldn’t load visits. <TextAction onClick={reload}>Try again</TextAction>
+        </div>
+      )}
+      {appointmentId && appointmentId !== completedId && plans && !selected && (
+        <div ref={notice} className={s.unavailable} role="status" tabIndex={-1}>
+          The selected visit is no longer scheduled for this event.
         </div>
       )}
       {canPlan &&
@@ -159,6 +211,7 @@ function VisitHistory({
           <AppointmentCard
             key={plan.id}
             plan={plan}
+            selectedRef={plan === selected ? selectedRef : undefined}
             disabled={disabled || !!retry}
             onEdit={() => open({ kind: "edit", plan })}
             onComplete={() => open({ kind: "complete", plan })}
@@ -213,7 +266,12 @@ function VisitHistory({
           remember={remember}
           onClose={(outcome) => {
             setMode(undefined);
-            if (outcome === "saved")
+            // Normally the sheet restores its button. After a recheck the
+            // opener may be gone, so fall back to the same visit if needed.
+            if (outcome === "cancel" && "plan" in mode && mode.plan.id === appointmentId)
+              revealed.current = undefined;
+            if (outcome === "saved") {
+              if (mode.kind === "complete" && mode.plan.id === appointmentId) setCompletedId(mode.plan.id);
               setSaved(
                 {
                   log: "Visit logged",
@@ -222,6 +280,7 @@ function VisitHistory({
                   complete: "Visit completed",
                 }[mode.kind],
               );
+            }
             // Confirmed writes refresh through the event revision, including walk-ins.
             if (outcome === "refresh") reload();
             if (outcome !== "cancel") onChanged(outcome === "saved");
