@@ -6,6 +6,7 @@ import {
   FiX,
   FiChevronRight,
 } from "react-icons/fi";
+import { revealFocus } from "./revealFocus";
 import s from "./ui.module.css";
 
 export function CrmRoot({ children }: { children: ReactNode }) {
@@ -28,6 +29,26 @@ export const MobileLayout = forwardRef<HTMLDivElement, MobileLayoutProps>(
     );
   },
 );
+
+// A covered screen can shrink or reflow. Reveal the destination only in
+// its own scroll area, without scrolling through a dialog to the page below.
+export function restoreFocus(target: HTMLElement | null | undefined) {
+  if (!target?.isConnected) return;
+  target.focus({ preventScroll: true });
+  if (document.activeElement !== target) return;
+
+  const area = target.closest<HTMLElement>(`.${s.screen}, .${s.panel}, dialog`);
+  if (!area || area.matches("dialog")) return; // Sheets manage their own focus.
+  const footer = area.querySelector<HTMLElement>(`:scope > .${s.bottom}`);
+  if (footer?.contains(target)) return;
+
+  const bounds = area.getBoundingClientRect();
+  // The screen owns the safe area. A tab panel already starts below it.
+  const padding = area.classList.contains(s.screen) ? parseFloat(getComputedStyle(area).paddingTop) : 0;
+  const top = bounds.top + (Number.isFinite(padding) ? padding : 0);
+  const bottom = Math.min(bounds.bottom, footer?.getBoundingClientRect().top ?? bounds.bottom);
+  revealFocus(area, target, top, bottom);
+}
 
 const icons = {
   back: FiArrowLeft,

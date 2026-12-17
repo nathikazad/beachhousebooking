@@ -1,6 +1,7 @@
 import { FunctionChoices } from "./FunctionChoices";
 import { StayEditor } from "../stays/StayEditor";
 import { Modal, ModalVisibility } from "../ui/feedback";
+import { restoreFocus } from "../ui/layout";
 import React, { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FiTrash2 } from "react-icons/fi";
 import { BottomSheet, Button, Header, MobileLayout, TextAction, DateTimeRow, TextAreaField, TextField } from "../ui";
@@ -120,7 +121,7 @@ export function FunctionEditor({
   useEffect(() => {
     if (!visible || !focusStayAnswer.current) return;
     focusStayAnswer.current = false;
-    choices.current?.querySelector<HTMLInputElement>(`input[name="${stayAnswerName}"]:checked`)?.focus();
+    restoreFocus(choices.current?.querySelector<HTMLInputElement>(`input[name="${stayAnswerName}"]:checked`));
   }, [visible, stayAnswerName, value.choices.stay_requested]);
   function field(key: "name" | "guest_count" | "start_time" | "end_time" | "event_date" | "notes") {
     return {

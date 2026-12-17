@@ -1,4 +1,4 @@
-const inset = 4; // 2px outline, 1px offset and room for subpixel rounding
+import { focusInset, revealFocus } from "./revealFocus";
 
 // Native scrolling sees the input, not its outlined label or a sticky action row.
 export function watchSheetFocus(sheet: HTMLDialogElement) {
@@ -27,7 +27,7 @@ export function watchSheetFocus(sheet: HTMLDialogElement) {
       const available = viewport.height - height;
       const outside = field && !actions.contains(field) ? field : null;
       const tooTall = height > available ||
-        (outside !== null && outside.getBoundingClientRect().height + 2 * inset > available);
+        (outside !== null && outside.getBoundingClientRect().height + 2 * focusInset > available);
       actions.toggleAttribute("data-in-flow", tooTall);
       if (outside && getComputedStyle(actions).position === "sticky") {
         // Reserve the full row even if only part of it is sticky before scrolling.
@@ -36,13 +36,7 @@ export function watchSheetFocus(sheet: HTMLDialogElement) {
     }
     if (!field || !target) return;
     // An action can move from the sticky row to the end of the form.
-    let box = field.getBoundingClientRect();
-    const room = bottom - viewport.top - 2 * inset;
-    if (box.height > room && field !== target) box = target.getBoundingClientRect();
-    const above = box.top - viewport.top - inset;
-    const below = box.bottom - bottom + inset;
-    if (above < 0 || box.height > room) sheet.scrollTop += Math.floor(above);
-    else if (below > 0) sheet.scrollTop += Math.ceil(below);
+    revealFocus(sheet, target, viewport.top, bottom, field);
   }
 
   const resize = typeof ResizeObserver !== "undefined"
