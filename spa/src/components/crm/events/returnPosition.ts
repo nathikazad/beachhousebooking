@@ -11,10 +11,26 @@ type Position = {
   offset: number;
 };
 const key = "crm-events-position";
-let memory: (Position & { entry: string }) | undefined;
+let memory: (Position & TimelineEntry) | undefined;
 
-export function rememberPosition(position: Position, entry = history.state?.key) {
-  memory = { ...position, entry };
+// Next's key restores the row. The browser's key survives a detail reload
+// and lets us check where a single Back would actually land.
+type TimelineEntry = { entry?: string; browserKey?: string };
+type BrowserNavigation = {
+  currentEntry: { index: number; key: string } | null;
+  entries(): { key: string; url: string | null }[];
+};
+
+function browserNavigation() {
+  return (window as Window & { navigation?: BrowserNavigation }).navigation;
+}
+
+export function timelineEntry(): TimelineEntry {
+  return { entry: history.state?.key, browserKey: browserNavigation()?.currentEntry?.key };
+}
+
+export function rememberPosition(position: Position, entry = timelineEntry()) {
+  memory = { ...position, ...entry };
   try {
     sessionStorage.setItem(key, JSON.stringify(memory));
   } catch {
@@ -33,7 +49,15 @@ function bookmark(staffId: string) {
 }
 
 export function openedFromEvents(staffId: string, id: string) {
-  return bookmark(staffId)?.id === id;
+  const navigation = browserNavigation();
+  // Older browsers can only vouch for a handoff in this document. A
+  // sessionStorage bookmark alone must never authorize a history traversal.
+  if (!navigation) return memory?.staffId === staffId && memory.id === id;
+  const saved = bookmark(staffId);
+  if (saved?.id !== id || !saved.browserKey || !navigation.currentEntry) return false;
+  const previous = navigation.entries()[navigation.currentEntry.index - 1];
+  if (previous?.key !== saved.browserKey || !previous.url) return false;
+  return new URL(previous.url).pathname === "/crm/events";
 }
 
 export function takeTimelinePosition(staffId: string) {

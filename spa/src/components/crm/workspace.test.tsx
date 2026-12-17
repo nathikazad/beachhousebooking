@@ -395,6 +395,26 @@ it("rechecks access and retries only the event read after a follow-up refresh is
   expect(post).toHaveBeenCalledOnce();
 });
 
+it("treats a copied event after Today like a fresh link and still guards unsaved notes", async () => {
+  router.query.from = "events";
+  const entries = [{ key: "list" }, { key: "original" }, { key: "today" }, { key: "copy" }];
+  const navigation = { currentEntry: { index: 0, ...entries[0] }, entries: () => entries };
+  vi.stubGlobal("navigation", navigation);
+  rememberPosition({ staffId: "rep", id: record.id, top: 80, offset: 0, month: "pending" });
+  navigation.currentEntry = { index: 3, ...entries[3] };
+  await edit("Another rep");
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.stubGlobal("confirm", confirm);
+  const back = screen.getByRole("button", { name: "Back" });
+  await userEvent.click(back);
+  expect(router.back).not.toHaveBeenCalled();
+  expect(router.replace).not.toHaveBeenCalled();
+  expect(screen.getByDisplayValue("My draft")).toBeTruthy();
+  await userEvent.click(back);
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(router.replace).toHaveBeenCalledWith("/crm/events");
+});
+
 it("asks once before discarding notes on Back to Events", async () => {
   router.query.from = "events";
   rememberPosition({ staffId: "rep", id: record.id, top: 0, offset: 0, month: "pending" });
