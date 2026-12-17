@@ -61,5 +61,11 @@ export function useReservationSave(session: Session, committed: () => void) {
     }
   }
 
-  return { busy, problem, recovery, submit, clear: () => setProblem(undefined) };
+  function clear() {
+    setProblem(undefined);
+    // A newly reviewed selection needs fresh consent. A lost response
+    // still has to be checked against its original decision.
+    setRecovery((current) => (current?.step === "check" ? current : undefined));
+  }
+  return { busy, problem, recovery, submit, clear };
 }

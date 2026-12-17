@@ -255,3 +255,49 @@ it("rechecks access instead of using an account that changed during consent", as
   await waitFor(() => expect(session.recheck).toHaveBeenCalledOnce());
   expect(calls()).toHaveLength(1);
 });
+
+it("requires a new review when Booking cannot verify the slot at confirmation", async () => {
+  fetcher
+    .mockResolvedValueOnce(response(hold))
+    .mockResolvedValueOnce(response({ kind: "uncertain" }, 409))
+    .mockResolvedValueOnce(response({ ...hold, proof: "b".repeat(64) }))
+    .mockResolvedValueOnce(response(saved));
+  const { close } = sheet();
+  await screen.findByText("Wedding · Blue House");
+  click("Confirm hold");
+  await screen.findByText("Check again");
+  expect(screen.queryByText("Confirm hold")).toBeNull();
+  expect(screen.queryByText("Wedding · Blue House")).toBeNull();
+  click("Check again");
+  await screen.findByText("Wedding · Blue House");
+  click("Confirm hold");
+  await waitFor(() => expect(close).toHaveBeenCalledWith(true));
+  expect(calls().map((c) => c.action)).toEqual(["review_hold", "hold", "review_hold", "hold"]);
+  expect(calls()[3].proof).toBe("b".repeat(64));
+});
+
+it("drops a proven uncommitted retry when the rep reviews another revision", async () => {
+  fetcher
+    .mockResolvedValueOnce(response(hold))
+    .mockRejectedValueOnce(Error("Offline"))
+    .mockResolvedValueOnce(response({ committed: false }))
+    .mockResolvedValueOnce(response({ ...hold, proof: "c".repeat(64) }))
+    .mockResolvedValueOnce(response({ ...saved, revision: 6 }));
+  const props = sheet();
+  await screen.findByText("Wedding · Blue House");
+  click("Confirm hold");
+  await screen.findByText("Retry hold");
+  const latest = vi.fn();
+  props.rerender(<HoldSheet {...props} stale latest={latest} />);
+  click("Review latest");
+  expect(latest).toHaveBeenCalledOnce();
+  props.rerender(
+    <HoldSheet {...props} selection={{ ...props.selection, event: { ...event, revision: 5 } }} />,
+  );
+  await screen.findByText("Wedding · Blue House");
+  expect(screen.queryByText("Retry hold")).toBeNull();
+  click("Confirm hold");
+  await waitFor(() => expect(props.close).toHaveBeenCalledWith(true));
+  expect(calls()[4]).toMatchObject({ action: "hold", revision: 5, proof: "c".repeat(64) });
+  expect(calls()[4].request_id).not.toBe(calls()[1].request_id);
+});

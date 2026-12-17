@@ -132,9 +132,10 @@ export function HoldSheet({ selection, session, stale, close, refresh, latest }:
   const review = useReview(session, input);
   const { submit, recovery, busy, problem, clear } = useReservationSave(session, () => close(true));
   const error = problem ?? review?.error;
+  const needsCheck = error === "uncertain" || error === "denied" || error === "session";
   const needsRefresh =
     stale || error === "stale" || error === "changed" || error === "scope" || error === "conflict";
-  const frozen = !!busy || !!recovery || needsRefresh;
+  const frozen = !!busy || !!recovery || needsRefresh || needsCheck;
   const ready =
     !frozen &&
     (!reopen || canAssign) &&
@@ -208,7 +209,7 @@ export function HoldSheet({ selection, session, stale, close, refresh, latest }:
           </>
         )}
         {input && !review && <p role="status">Checking Booking…</p>}
-        {review?.value && <ReviewedSlots review={review.value} />}
+        {review?.value && !needsRefresh && !needsCheck && <ReviewedSlots review={review.value} />}
         {reopen && (
           <>
             {mode === "release_hold" && (
@@ -242,7 +243,7 @@ export function HoldSheet({ selection, session, stale, close, refresh, latest }:
         )}
         {busy === "checking" ? (
           <p role="status">Checking whether Booking saved the change…</p>
-        ) : recovery && (!stale || recovery.step === "check") ? (
+        ) : recovery && ((!needsRefresh && !needsCheck && !review?.error) || recovery.step === "check") ? (
           <>
             <p role="alert" ref={alert} tabIndex={-1}>
               {recovery.step === "check"
@@ -257,7 +258,7 @@ export function HoldSheet({ selection, session, stale, close, refresh, latest }:
               {recovery.step === "check" ? "Check result" : retry[mode]}
             </Button>
           </>
-        ) : needsRefresh || review?.error ? (
+        ) : needsRefresh || needsCheck || review?.error ? (
           <>
             <p role="alert" ref={alert} tabIndex={-1}>
               {stale ? bookingProblems.stale : message(error!)}
