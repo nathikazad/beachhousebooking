@@ -7,7 +7,9 @@ Use `PhotoStatus` to return to the photos without replacing the form. Check
 to attach. Offer retry for a temporary failure. If the server rejects the
 image, drop its bytes and offer replacement, a previous photo if available,
 or discard. Keeping just the valid side retires the draft and uploads that
-side again so an earlier, unacknowledged version cannot attach.
+side again. This avoids a rejected save if the server stored another page
+but its upload acknowledgement was lost. Keep the last accepted original
+available to restore until a replacement succeeds or staff discard it.
 Pass the exact selection as `CreateEvent.photos`.
 Keep the whole submitted command unchanged during a save retry.
 
@@ -48,8 +50,9 @@ backups. Keep those backups private.
   token and bypass caches. The browser has no direct access to either table.
 - Explicit discard deletes the unsaved form and cascades to its pages.
   Retry after a rejected draft retires the old ID and sends the current
-  photos to a fresh draft. An unreadable side still needs a choice and is
-  never sent again. Abandoned drafts become inaccessible after 24 hours.
+  photos to a fresh draft. Once the server rejects an image, that side
+  still needs a choice and its rejected bytes are never sent again.
+  Abandoned drafts become inaccessible after 24 hours.
   Starting another upload session sweeps expired forms. A reload loses
   in-memory unsaved changes. Saved originals can be reopened from the event.
 

@@ -85,7 +85,7 @@ export function IntakeCamera({ backRef, draft, onManual, onExit }: Props) {
           onBack={back}
           actions={
             draft.present.length ? (
-              <TextAction danger onClick={() => setConfirm(true)}>
+              <TextAction danger disabled={draft.discarding} onClick={() => setConfirm(true)}>
                 Discard
               </TextAction>
             ) : undefined
@@ -176,6 +176,7 @@ export function IntakeCamera({ backRef, draft, onManual, onExit }: Props) {
           <Button
             tone="secondary"
             disabled={draft.discarding}
+            pending={draft.retirement === draft.keepOnly}
             onClick={async () => {
               if (await draft.discard(draft.keepOnly)) onManual();
             }}
@@ -190,7 +191,8 @@ export function IntakeCamera({ backRef, draft, onManual, onExit }: Props) {
         )}
         <Button
           tone="danger"
-          pending={draft.discarding}
+          disabled={draft.discarding}
+          pending={draft.retirement === "discard"}
           onClick={async () => {
             if (await draft.discard()) onManual();
           }}

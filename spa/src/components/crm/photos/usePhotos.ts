@@ -6,7 +6,7 @@ import {
   type PhotoSelection,
   type Side,
 } from "../../../utils/lib/crm/photos";
-import { DraftRejected, ImageRejected, requestPhotos, type PhotoSession } from "./requests";
+import { DraftRejected, ImageRejected, photoSizeError, requestPhotos, type PhotoSession } from "./requests";
 
 type PhotoFile = {
   image: Blob;
@@ -20,6 +20,11 @@ type Page =
   | (PhotoFile & { state: "failed"; message: string })
   | { state: "invalid"; previous?: Blob; message: string };
 type Pages = Partial<Record<Side, Page>>;
+type Phase = "active" | "rejected" | "discarding" | "restarting";
+
+function retrying({ image, version, previous }: PhotoFile): Upload {
+  return { state: "uploading", image, version, previous };
+}
 
 // The accepted original can itself be awaiting upload to a new draft.
 function lastAccepted(page?: Page) {
@@ -29,11 +34,11 @@ function lastAccepted(page?: Page) {
 // Owned by the editing session, so changing steps never tears down uploads.
 export function usePhotos(session: PhotoSession) {
   const [pages, setPages] = useState<Pages>({});
-  const [discarding, setDiscarding] = useState(false);
+  const [retirement, setRetirement] = useState<Side | "all" | "discard">();
   const [discardError, setDiscardError] = useState(false);
   const draft = useRef<Promise<string>>();
   const sequence = useRef(0);
-  const phase = useRef<"active" | "rejected" | "discarding" | "restarting">("active");
+  const phase = useRef<Phase>("active");
   const [draftId, setDraftId] = useState<string>();
 
   // Camera encoding and requests can finish with callbacks from an older render.
@@ -41,6 +46,11 @@ export function usePhotos(session: PhotoSession) {
   function update(next: Pages) {
     latest.current = next;
     setPages(next);
+  }
+
+  function enter(next: Phase) {
+    phase.current = next;
+    if (next !== "active") setDraftId(undefined);
   }
 
   function retiring() {
@@ -92,10 +102,7 @@ export function usePhotos(session: PhotoSession) {
         return;
       }
       if (!current()) return;
-      if (error instanceof DraftRejected) {
-        phase.current = "rejected";
-        setDraftId(undefined);
-      }
+      if (error instanceof DraftRejected) enter("rejected");
       update({
         ...latest.current,
         [side]: {
@@ -110,7 +117,7 @@ export function usePhotos(session: PhotoSession) {
   function choose(side: Side, image: Blob) {
     if (phase.current === "discarding") return;
     if (!image.size || !imageTypes.includes(image.type)) return "Choose a JPEG, PNG or WebP photo.";
-    if (image.size > maxPhotoBytes) return "Choose a photo up to 4 MB or use the camera.";
+    if (image.size > maxPhotoBytes) return photoSizeError;
     const page: Upload = {
       image,
       version: ++sequence.current,
@@ -129,7 +136,7 @@ export function usePhotos(session: PhotoSession) {
     const page = latest.current[side];
     if (retiring() || page?.state !== "failed") return;
     if (phase.current === "rejected") restart();
-    else void upload(side, { ...page, state: "uploading" });
+    else void upload(side, retrying(page));
   }
 
   // Only restart after a definitive rejection. An uncertain save must replay
@@ -140,18 +147,14 @@ export function usePhotos(session: PhotoSession) {
 
   async function retire(keep?: Side | "all") {
     if (retiring()) return false;
-    phase.current = keep === "all" ? "restarting" : "discarding";
-    setDiscarding(true);
+    enter(keep === "all" ? "restarting" : "discarding");
+    setRetirement(keep ?? "discard");
     setDiscardError(false);
-    setDraftId(undefined);
     if (keep === "all") {
       for (const side of sides) {
         const page = latest.current[side];
         if (page?.state === "failed") {
-          update({
-            ...latest.current,
-            [side]: { ...page, state: "uploading" },
-          });
+          update({ ...latest.current, [side]: retrying(page) });
         }
       }
     }
@@ -163,7 +166,7 @@ export function usePhotos(session: PhotoSession) {
     } catch {
       // A lost acknowledgement may mean the ID is already gone. Keep it for
       // another idempotent DELETE, but never save or upload against it again.
-      phase.current = "rejected";
+      enter("rejected");
       setDiscardError(keep !== "all");
       const failed: Pages = {};
       for (const side of sides) {
@@ -183,10 +186,10 @@ export function usePhotos(session: PhotoSession) {
       update(failed);
       return false;
     } finally {
-      setDiscarding(false);
+      setRetirement(undefined);
     }
     draft.current = undefined;
-    phase.current = "active";
+    enter("active");
     const local = latest.current;
     // A restart for the other side must leave a rejected page awaiting a choice.
     if (keep !== "all") update({});
@@ -228,7 +231,8 @@ export function usePhotos(session: PhotoSession) {
     retry,
     restart,
     discard,
-    discarding,
+    discarding: !!retirement,
+    retirement,
     discardError,
     selection,
     present,

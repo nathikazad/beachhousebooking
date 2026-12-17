@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { maxPhotoBytes } from "../../../utils/lib/crm/photos";
 import { stubDialog } from "../ui/stubDialog";
 import { IntakeCamera, PhotoStatus } from "./IntakeCamera";
 import { OriginalPhotos } from "./OriginalPhotos";
@@ -175,9 +176,13 @@ it("allows discard without retry when both a corrupt and an oversized upload are
   put(page("corrupt"));
   await screen.findByText("Front needs replacing");
   click("Add back page");
+  put(new File([new Uint8Array(maxPhotoBytes + 1)], "too-large.png", { type: "image/png" }));
+  const sizeError = screen.getByRole("alert").textContent!;
+  expect(sizeError).toContain("This photo is too large");
+  expect(mockFetch).toHaveBeenCalledTimes(2);
   put(page("large"));
-  await screen.findByText(/This photo is too large/);
-  expect(screen.getByText("Front needs replacing · Back needs replacing")).toBeTruthy();
+  await screen.findByText(sizeError);
+  await screen.findByText("Front needs replacing · Back needs replacing");
   expect(screen.queryByText("Retry upload")).toBeNull();
   expect(screen.queryByText(/with the event when you save/)).toBeNull();
   click("Discard");
@@ -599,6 +604,8 @@ it("retires a rejected draft once and retries both latest photos together", asyn
     result.current.retry("back");
     result.current.retry("back");
   });
+  expect(result.current.pages.back?.state).toBe("uploading");
+  expect(result.current.pages.back).not.toHaveProperty("message");
   expect(mockFetch).toHaveBeenCalledTimes(4);
   expect(mockFetch).toHaveBeenLastCalledWith(
     "/api/crm/photos?draft=form",

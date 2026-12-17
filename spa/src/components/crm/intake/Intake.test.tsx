@@ -953,11 +953,15 @@ it("saves only the confirmed Back with manual details after an unreadable Front"
   const { click, post, onSaved } = start();
   const fresh = crypto.randomUUID();
   const back = new File(["back"], "back.png", { type: "image/png" });
+  let finishDelete!: () => void;
+  const deleting = new Promise<Response>((resolve) => {
+    finishDelete = () => resolve(new Response(null, { status: 204 }));
+  });
   post
     .mockResolvedValueOnce(Response.json({ draft_id: crypto.randomUUID() }))
     .mockResolvedValueOnce(Response.json({ kind: "invalid", path: "image" }, { status: 400 }))
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
-    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockReturnValueOnce(deleting)
     .mockResolvedValueOnce(Response.json({ draft_id: fresh }))
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
     .mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
@@ -990,6 +994,10 @@ it("saves only the confirmed Back with manual details after an unreadable Front"
   expect(screen.queryByText("Retry upload")).toBeNull();
   await click("Keep only the back photo…");
   await click("Keep back only");
+  expect(button("Keep back only").getAttribute("aria-busy")).toBe("true");
+  expect(button("Discard photos").getAttribute("aria-busy")).not.toBe("true");
+  expect((button("Discard photos") as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => finishDelete());
   await screen.findByText("Back uploaded");
   expect(field("Note · Optional").value).toBe("Keep the back");
   await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
