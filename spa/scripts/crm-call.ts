@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { saveInquiry } from "../src/utils/lib/crm/matching.server";
 import { findPeopleByPhone } from "../src/utils/lib/crm/reads";
-import { defaultFollowUp, newIntake, toInquiryCommand } from "../src/utils/lib/crm/intake";
+import { newIntake, toInquiryCommand } from "../src/utils/lib/crm/intake";
 
 // Used only by the disposable local integration suite. Return the ID so later
 // journeys can reopen a real event without copying the draft or seeding rows.
@@ -20,11 +20,7 @@ export async function createSampleCall(client: SupabaseClient, token: string, ow
   draft.referral_source = "Friend";
   draft.budget = "0";
   draft.functions.push({ ...functionDraft(), name: "Reception", guest_count: "0" });
-  draft.follow_ups.push({
-    ...defaultFollowUp(now, other, draft.contacts[0].key),
-    action: "send_quote",
-    due_time: "00:05",
-  });
+
   const command = toInquiryCommand(draft);
   const results = await Promise.all([saveInquiry(token, command), saveInquiry(token, command)]);
   const id = results[0].event_id;
@@ -43,11 +39,7 @@ export async function createSampleCall(client: SupabaseClient, token: string, ow
   assert.equal(event.functions.length, 1);
   assert.equal(event.functions[0].guest_count, 0);
   assert.equal(event.functions[0].event_date, null);
-  assert.equal(event.follow_ups.length, 2);
-  assert(event.follow_ups.every((f) => f.recipient_contact_id === event.contacts[0].id));
-  assert.equal(event.follow_ups[0].assignee_staff_id, other);
-  assert.equal(event.follow_ups[1].assignee_staff_id, owner);
-  assert.equal(new Date(event.follow_ups[0].due_at).toISOString(), "2026-12-18T18:35:00.000Z");
-  console.log("Manual intake replay, shared recipient, independent assignments and IST reload passed");
+  assert.deepEqual(event.follow_ups, []);
+  console.log("Manual intake replay, zero reminders and IST reload passed");
   return id;
 }

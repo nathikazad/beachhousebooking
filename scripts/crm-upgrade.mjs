@@ -78,13 +78,21 @@ export async function rehearseUpgrade(stack, signal) {
     await checkLegacy();
     console.log("Dependency guard, typed recovery and rollback after storage retirement passed");
 
-    stage = "populated upgrade";
-    await start();
+    stage = "populated quote upgrade";
+    await start("20261217195900_crm_legacy_blank_notes.sql");
     await recover();
-    stage = "repeat startup";
-    await start();
-    await recover();
-    stage = "verify both ledger entries";
+    stage = "seed reminders on the prior release";
+    await query(read("tests/upgrades/bh102.sql"));
+    for (const step of ["populated reminder upgrade", "repeat startup"]) {
+      stage = step;
+      await start();
+      await recover();
+      stage = "verify reminder upgrade";
+      await query(read("tests/upgrades/bh102-verify.sql"));
+      await equalRows("old_reminders", "upgraded_reminders");
+    }
+    console.log("Reminder backfill and repeat startup preserved all legacy fields and lifecycle states");
+    stage = "verify ledger entries";
     const { rows } = await query(`select (select count(*) from public.crm_quote_versions) as versions,
       (select count(current_quote_version_id) from public.crm_events) as selected,
       (select count(*) from public.crm_events where quote_needs_review) as flagged,

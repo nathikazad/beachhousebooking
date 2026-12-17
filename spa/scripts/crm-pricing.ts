@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseEvent, type CreateEvent } from "../src/utils/lib/crm/contracts";
-import { asStaff, createEvent, editNotes, editPricing } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
+import { asStaff, editNotes, editPricing } from "../src/utils/lib/crm/events.server";
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
 import { changeFunction } from "../src/utils/lib/crm/functions.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
@@ -61,7 +62,7 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
     event: { kind: "update", eventId, revision: first.revision, keep_quote: true },
   };
   const append = parseEvent({
-    ...input,
+    ...input, follow_ups:undefined,
     request_id: randomUUID(),
     budget_paise: 500,
     quote: plainQuote(600),
@@ -216,7 +217,7 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
 
   // Exercise both branches of the staff intake API on a separate number.
   const incoming = {
-    ...input,
+    ...input, follow_ups: undefined,
     request_id: randomUUID(),
     contacts: [{ key: "payer", full_name: "Second Sample", phone: "9850001002", is_primary: true }],
     budget_paise: 0,
@@ -290,13 +291,7 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
     revision: cleared.revision,
     operation: "add",
     event_id: cleared.id,
-    item: {
-      assignee_staff_id: a.staff.id,
-      recipient_contact_id: cleared.contacts[0].id,
-      action: "call",
-      due_at: "2027-01-05T12:00+05:30",
-      note: "Call about catering",
-    },
+    item: { task:"Call about catering",due_at:"2099-01-05T12:00+05:30" },
   };
   assert.deepEqual(await changeFollowUp(a.token, reminder), { revision: 5 });
   const price = { ...edit, eventId: cleared.id, revision: 5 };

@@ -14,8 +14,8 @@ const work = {
 const event = {
   contacts: [],
   follow_ups: [
-    { ...work, id: "abc12345" },
-    { ...work, id: "xyz98765" },
+    { ...work, task: "Call about the menu", id: "abc12345" },
+    { ...work, task: "Call", id: "xyz98765" },
   ],
 };
 const entry = (kind: string, details: unknown = {}, at = "2026-12-17T18:35:00Z") => ({
@@ -206,7 +206,7 @@ it("retains both historical recipients even before the details panel has the rep
     description: expect.stringMatching(/Call.*Original.*Next.*Send quote.*Planner.*#missing1/),
   });
   expect(entries[1].content).toMatchObject({
-    description: expect.stringMatching(/Current details.*Call.*Next.*Follow-up.*#missing2/),
+    description: expect.stringMatching(/Current details.*Call about the menu.*Next.*Follow-up.*#missing2/),
   });
 });
 
@@ -579,4 +579,13 @@ it("keeps old notes, skips malformed fields and never guesses an unknown contact
     undefined,
   ]);
   expect(JSON.stringify(rows)).not.toMatch(/private|missing/);
+});
+
+it.each(["deleted", "restored", "completed"])("uses the saved task after a reminder is %s", (operation) => {
+  const [item] = presentActivity(event, [
+    entry("follow_up_" + operation, { follow_up_id: "gone", after: { task: "Send menu" } }),
+  ], names);
+  expect(item.content).toMatchObject({
+    title: "Reminder " + operation, description: expect.stringContaining("Send menu"),
+  });
 });

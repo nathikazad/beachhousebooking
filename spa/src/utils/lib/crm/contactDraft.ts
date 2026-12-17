@@ -11,7 +11,6 @@ export type ContactDraft = {
   // Never infer this from a phone number. The key identifies the membership.
   existing_person_id?: string;
 };
-export type DraftReminder = { key: string; recipient_key: string };
 export type ContactEdit =
   | { kind: "save"; person: ContactDraft }
   | { kind: "remove"; key: string; recipients: Record<string, string> };
@@ -42,26 +41,15 @@ export function newContact(): ContactDraft {
   };
 }
 
-// Draft recipient keys are independent of list order and primary status.
-export function editContacts<T extends DraftReminder>(
+export function editContacts(
   contacts: ContactDraft[],
-  follow_ups: T[],
   edit: ContactEdit,
 ) {
   if (edit.kind === "remove") {
     const removed = contacts.find((c) => c.key === edit.key);
     if (!removed || removed.is_primary) throw new Error("Choose a different primary first.");
     const remaining = contacts.filter((c) => c !== removed);
-    return {
-      contacts: remaining,
-      follow_ups: follow_ups.map((item) => {
-        if (item.recipient_key !== edit.key) return item;
-        const recipient_key = edit.recipients[item.key];
-        if (!remaining.some((c) => c.key === recipient_key))
-          throw new Error("Choose a recipient for every follow-up.");
-        return { ...item, recipient_key };
-      }),
-    };
+    return { contacts: remaining };
   }
   const { person } = edit;
   if (!validContact(person)) throw new Error("Check the name and mobile number.");
@@ -74,5 +62,5 @@ export function editContacts<T extends DraftReminder>(
     c === old ? updated : updated.is_primary && c.is_primary ? { ...c, is_primary: false } : c,
   );
   if (!old) next.push(updated);
-  return { contacts: next.sort((a, b) => Number(b.is_primary) - Number(a.is_primary)), follow_ups };
+  return { contacts: next.sort((a, b) => Number(b.is_primary) - Number(a.is_primary)) };
 }

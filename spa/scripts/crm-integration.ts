@@ -35,7 +35,8 @@ import {
   findPeopleByPhone,
 } from "../src/utils/lib/crm/reads";
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
-import { asStaff, createEvent, editNotes } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
+import { asStaff, editNotes } from "../src/utils/lib/crm/events.server";
 import { CreateEvent, parseEvent } from "../src/utils/lib/crm/contracts";
 import { listReminders } from "../src/utils/lib/crm/today";
 import { checkEventSearch } from "./crm-search-integration";
@@ -257,7 +258,7 @@ export async function integration(db: Client) {
   }
   assert.deepEqual(await listReminders(a.client, a.staff.id, new Date("2026-12-17T00:00:00+05:30")), []);
   const today = await listReminders(a.client, a.staff.id, new Date("2026-12-18T00:00:00+05:30"));
-  assert.equal(today[0].recipient.person.full_name, "Demo Bride");
+  assert.equal(today[0].recipient?.person.full_name, "Demo Bride");
   assert.equal(today[0].event.functions.length, 2);
   assert.deepEqual((await outsider.client.from("crm_events").select("id")).data, []);
   assert.deepEqual(
@@ -354,19 +355,23 @@ export async function integration(db: Client) {
   assert.equal(updated.updated_by, b.staff.id);
   assert.equal(updated.follow_ups[0].completed_by, b.staff.id);
   assert.deepEqual(updated.follow_ups[1], record.follow_ups[1]);
-  await assert.rejects(complete(record.follow_ups[1].id, 5), { code: "CR001" });
+  await assert.rejects(complete(record.follow_ups[1].id, 4), { code: "CR003" });
   console.log("Auth, REST access, retry, cross-owner edits and reload passed");
 
   const reuse = (person: string) => ({
     ...input,
     request_id: randomUUID(),
     contacts: [{ key: "a", is_primary: true, existing_person_id: person, relationship: "Planner" }],
-    follow_ups: [input.follow_ups[0]],
+    follow_ups: [input.follow_ups![0]],
   });
   await assert.rejects(createEvent(b.token, reuse(randomUUID())), { code: "23503" });
   const eventNotes = "Bring flowers";
   const legacy = { ...reuse(record.contacts[0].person_id), notes: eventNotes };
   const another = await createEvent(b.token, legacy);
+  // Simulate the pre-matching hash, including its original structured work.
+  await db.query("update crm_events set request_hash=sha256(convert_to($1::jsonb::text,'UTF8')) where id=$2", [
+    JSON.stringify(parseEvent(legacy)), another.event_id,
+  ]);
   assert.deepEqual(await saveInquiry(b.token, legacy), { ...another, replayed: true });
   await assert.rejects(saveInquiry(b.token, { ...legacy, request_id: randomUUID() }), {
     code: "invalid_input",
@@ -392,17 +397,8 @@ export async function integration(db: Client) {
     a.staff.auth_user_id,
     "select crm_private.edit_notes($1,$2,$3) as result",
     [id, 5, "First"],
-    [
-      id,
-      record.follow_ups[1].id,
-      JSON.stringify({
-        recipient_contact_id: record.contacts[0].id,
-        action: "visit",
-        assignee_staff_id: a.staff.id,
-        due_at: "2027-01-01T10:00+05:30",
-      }),
-    ],
-    "select crm_private.complete_follow_up($1,$2,$3) as result",
+    [JSON.stringify({event_id:id,work_id:record.follow_ups[1].id,operation:"complete",revision:6,request_id:randomUUID(),item:null})],
+    "select crm_private.change_follow_up($1) as result",
   );
   const ordered = await getEvent(a.client, id);
   assert(ordered);
@@ -411,7 +407,11 @@ export async function integration(db: Client) {
     ["notes_edited", "follow_up_completed"],
   );
 
-  const payload = [JSON.stringify(parseEvent({ ...input, request_id: randomUUID() }))];
+  const completedRelative = (await listReminders(b.client, b.staff.id, new Date(), true))
+    .find((row) => row.id === record.follow_ups[1].id);
+  assert.equal(completedRelative?.recipient?.person.full_name, "Demo Relative");
+
+  const payload = [JSON.stringify(parseEvent({ ...input, follow_ups:undefined, request_id: randomUUID() }))];
   const [created, replay] = await race(
     a.staff.auth_user_id,
     "select crm_private.create_event($1) as result",
@@ -420,17 +420,8 @@ export async function integration(db: Client) {
   );
   assert.deepEqual(replay, { event_id: created.event_id, replayed: true });
   const wedding = await getEvent(a.client, created.event_id);
-  assert(wedding && wedding.history.length === 1 && wedding.follow_ups.length === 2);
-  const [, code] = await race(
-    b.staff.auth_user_id,
-    "select crm_private.complete_follow_up($1,$2) as result",
-    [wedding.id, wedding.follow_ups[0].id],
-    [wedding.id, wedding.follow_ups[1].id],
-  );
-  assert.equal(code, "CR001");
-  const final = await getEvent(a.client, wedding.id);
-  assert(final);
-  assert.equal(final.follow_ups.filter((f) => !f.completed_at).length, 1);
+  assert(wedding && wedding.history.length === 1 && wedding.follow_ups.length === 0);
+  const final=wedding;
   await contactRaces(a.staff.auth_user_id, a.client, final, record.contacts[0].person_id);
   await checkProgress(db, input, a, b, outsider, browser(), race);
   await pricingIntegration(a, b, outsider, race);
@@ -486,15 +477,10 @@ export async function integration(db: Client) {
   await db.query("update crm_staff set active=true where id=$1", [staff.id]);
   console.log("Concurrent actor revocation rejected at the membership lock");
   await verifyOwnerDeactivation(a, staff.id, input, race);
-  const assign = parseEvent({
-    ...input,
-    request_id: randomUUID(),
-    follow_ups: [{ ...input.follow_ups[0], assignee_staff_id: staff.id }],
-  });
   const [, revocation] = await race(
-    a.staff.auth_user_id,
-    "select crm_private.create_event($1) as result",
-    [JSON.stringify(assign)],
+    staff.auth_user_id,
+    "select crm_private.change_follow_up($1) as result",
+    [JSON.stringify({event_id:other.event_id,operation:"add",item:{task:"Call",due_at:"2099-05-18T12:00Z"},revision:2,request_id:randomUUID()})],
     [staff.id],
     "update crm_staff set active=false where id=$1 returning active as result",
   );
@@ -582,17 +568,8 @@ export async function integration(db: Client) {
   assert.equal(refreshed.functions.find((f) => f.position === 1)?.event_date, change.event_date);
   const [, staleAfterCompletion] = await race(
     b.staff.auth_user_id,
-    "select crm_private.complete_follow_up($1,$2,$3) as result",
-    [
-      shared.id,
-      shared.follow_ups[0].id,
-      JSON.stringify({
-        recipient_contact_id: shared.contacts[0].id,
-        action: "visit",
-        assignee_staff_id: b.staff.id,
-        due_at: "2027-02-01T12:00+05:30",
-      }),
-    ],
+    "select crm_private.change_follow_up($1) as result",
+    [JSON.stringify({event_id:shared.id,work_id:shared.follow_ups[0].id,revision:4,operation:"complete",item:null,request_id:randomUUID()})],
     [shared.id, 4, JSON.stringify({ ...inquiry, bride_name: "Stale" })],
     sectionSql,
   );
@@ -605,7 +582,7 @@ export async function integration(db: Client) {
   await verifyIntakeFollowUps(a, b, sampleId);
   assert.deepEqual(await bookings(), reviewed);
   assert.deepEqual(reviewed.slice(0, before.length), before);
-  console.log("Overlapping saves, last two completions and unchanged existing Booking rows passed");
+  console.log("Overlapping saves, optional reminders and unchanged existing Booking rows passed");
 
   await verifyCorrections(db, a, b);
   const corrected = await bookings();

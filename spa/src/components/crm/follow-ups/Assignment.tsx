@@ -1,24 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import { getEvent, listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
 import { eventStaff } from "../intake/Review";
-import { contactLabels } from "../../../utils/lib/crm/labels";
 import { isOpenStage } from "../../../utils/lib/crm/contracts";
 import { belongsOnToday, india } from "../../../utils/lib/crm/today";
 import { TextAction } from "../ui";
-import { actionName, type Session, type Staff } from "./model";
+import { type Session, type Staff } from "./model";
 import s from "./work.module.css";
 
 export type Assignment = { event: EventRecord; team: Staff[] };
-
-export function recipientLabels(event: EventRecord) {
-  return contactLabels(
-    event.contacts.map((c) => ({
-      key: c.id,
-      full_name: c.person.full_name,
-      phone: c.person.phone_e164,
-    })),
-  );
-}
 
 // A failed read must never replace the form, its draft or a pending retry key.
 export function CurrentAssignment({
@@ -29,6 +18,7 @@ export function CurrentAssignment({
   focus = true,
   unverified = false,
   onReview,
+  showReminders = false,
 }: {
   session: Session;
   eventId: string;
@@ -37,6 +27,7 @@ export function CurrentAssignment({
   focus?: boolean;
   unverified?: boolean;
   onReview?: (current: Assignment) => void;
+  showReminders?: boolean;
 }) {
   const { client, recheck, listVersion } = session;
   const [attempt, retry] = useState(0);
@@ -90,18 +81,27 @@ export function CurrentAssignment({
   return (
     <div className={s.callout} role="status" ref={feedback} tabIndex={-1}>
       <p>Current event owner · {label(event.owner_staff_id)}</p>
+      {!workId &&
+        showReminders &&
+        open &&
+        event.follow_ups
+          .filter((f) => !f.completed_at)
+          .map((f) => (
+            <p key={f.id}>
+              {f.task} · {india(f.due_at).format("D MMM YYYY · h:mm a")} IST
+            </p>
+          ))}
       {!open ? (
         <p>This event is closed.</p>
       ) : (
         workId &&
         (active ? (
           <p>
-            Currently assigned to {label(work.assignee_staff_id)} · {actionName(work.action)} ·{" "}
-            {recipientLabels(event)(work.recipient_contact_id)} ·{" "}
-            {india(work.due_at).format("D MMM YYYY · h:mm a")} IST{work.note && " · " + work.note}
+            Currently assigned to {label(work.assignee_staff_id)} · {work.task} ·{" "}
+            {india(work.due_at).format("D MMM YYYY · h:mm a")} IST
           </p>
         ) : (
-          <p>This follow-up is no longer open.</p>
+          <p>This reminder is no longer open.</p>
         ))
       )}
       {onReview && (!fromToday || stillMine) && open && (!workId || active) && (

@@ -59,7 +59,7 @@ functions by their array index across two reads.
 | General budget (reverse) | inquiry.budget | Keep the customer budget separate from the quote. |
 | Each written total or fragment | prices[].amount | Compare each mark with its original page. Multiple totals, even equal ones, leave the quote blank. Never use a charge, deposit or customer budget as the total. |
 | Terms | quote.gst, inclusions, extras, deposit, deposit_terms, other_terms | A single clear total offers a draft for staff to check. Only exact GST labels and clear inclusions and terms prefill. Staff enter extras and prices. Continue and reread never save a quote or record a send. |
-| What are next steps? (reverse) | inquiry.next_promise and next_steps[].action, recipient, assignee, due_date, due_time, note | Imports a clear promise. Written actions remain for comparison. Set the actual reminder date, time and recipient in intake. |
+| What are next steps? (reverse) | inquiry.next_promise and next_steps[].action, recipient, assignee, due_date, due_time, note | Imports a clear promise. Written actions remain for comparison. Add a reminder separately after saving. |
 | Handwriting and progress rows (reverse Date, Sales Associate Name, Notes) | inquiry.notes and progress[].date, author, notes | General handwriting, including schedule annotations, goes into event notes for review. Historical progress remains for comparison. No impersonation or backdating. |
 
 `needsCheck` flags sensitive answers even when legible. Invalid digits, dates,

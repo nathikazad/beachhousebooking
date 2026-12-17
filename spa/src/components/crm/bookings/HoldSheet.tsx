@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { bookingProblems, bookingStatus, type BookingList } from "../../../utils/lib/crm/bookingLinks";
 import type { HoldReview, ReservationCommand } from "../../../utils/lib/crm/holds";
 import { listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
-import { ReopenFields } from "../follow-ups/FollowUpFields";
-import { initialDraft, reminder, type Session } from "../follow-ups/model";
+import { ReopenFields } from "../reopen/ReopenFields";
+import { initialDraft, reminder } from "../reopen/model";
+import type { Session } from "../follow-ups/model";
 import { BottomSheet, Button, FormHint } from "../ui";
 import { useRead } from "../useRead";
 import { answersFor, MissingFields, ReviewedSlots, type Answers } from "./HoldFields";
@@ -137,7 +138,7 @@ export function HoldSheet({
       item.guest_count === null);
   const reopen = mode === "reopen" || (mode === "release_hold" && event.stage === "converted");
   const [owner, setOwner] = useState(event.owner_staff_id);
-  const [initial] = useState(() => initialDraft(event, session.staff.id, undefined, new Date()));
+  const [initial] = useState(() => initialDraft(event, session.staff.id, new Date()));
   const [draft, setDraft] = useState(initial);
   const dirty =
     (missing && Object.keys(answers).length > 0) ||

@@ -41,17 +41,20 @@ export interface CrmRows {
   crm_follow_ups: {
     id: string;
     event_id: string;
-    recipient_contact_id: string;
+    recipient_contact_id: string | null;
     assignee_staff_id: string;
-    action: string;
+    action: string | null;
     due_at: string;
     note: string | null;
     created_by: string;
     created_at: string;
     completed_by: string | null;
     completed_at: string | null;
-    linked_recipient_id: string | null;
     closed_by_event: boolean;
+    task: string;
+    deleted_at: string | null;
+    deleted_by: string | null;
+    linked_recipient_id: string | null;
   };
   crm_function_choices: {
     function_id: string;

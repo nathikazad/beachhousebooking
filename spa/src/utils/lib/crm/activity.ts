@@ -13,7 +13,7 @@ type Context = {
   contacts: { id: string; person: { full_name: string } }[];
   follow_ups: Pick<
     EventRecord["follow_ups"][number],
-    "id" | "action" | "recipient_contact_id" | "assignee_staff_id" | "due_at"
+    "id" | "action" | "task" | "recipient_contact_id" | "assignee_staff_id" | "due_at"
   >[];
 };
 type Detail = Record<string, unknown>;
@@ -179,7 +179,7 @@ export function presentActivity(
     const due = when(row?.due_at);
     return join(
       row && !snapshot ? "Current details" : "",
-      actionLabel(text(row?.action)) || "Follow-up",
+      text(row?.task) || actionLabel(text(row?.action)) || "Follow-up",
       text(fields(snapshot).recipient_name),
       due ? "Due " + due : "",
       assignee ? "Assigned to " + assignee : "",
@@ -259,6 +259,8 @@ export function presentActivity(
       case "follow_up_rescheduled":
       case "follow_up_edited":
       case "follow_up_assigned":
+      case "follow_up_deleted":
+      case "follow_up_restored":
       case "follow_up_completed": {
         const next = reminder(d.next_id, d.next);
         const assigned = names.get(text(d.assignee_staff_id));
@@ -267,7 +269,7 @@ export function presentActivity(
         const priorRep = previous && current && previous !== current && names.get(previous);
         const task = reminder(d.follow_up_id, d.work ?? d.after);
         return change(
-          "Follow-up " + row.kind.slice(10),
+          (text(fields(d.after).task) ? "Reminder " : "Follow-up ") + row.kind.slice(10),
           join(
             actor,
             assigned && !d.work && !d.after ? "Assigned to " + assigned : "",

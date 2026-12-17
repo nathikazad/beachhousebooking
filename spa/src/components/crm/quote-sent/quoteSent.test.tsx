@@ -26,8 +26,8 @@ const event = {
   revision: 7,
   owner: { display_name: "Yasmin" },
   follow_ups: [
-    { action: "send_quote", due_at: "2026-12-15T11:30:00Z", completed_at: "2026-12-16T11:30:00Z" },
-    { action: "call", due_at: "2026-12-17T18:35:00Z", completed_at: null },
+    { task:"Send quote", due_at: "2026-12-15T11:30:00Z", completed_at: "2026-12-16T11:30:00Z" },
+    { task:"Call", due_at: "2026-12-17T18:35:00Z", completed_at: null },
   ],
 } as React.ComponentProps<typeof MarkQuoteSent>["event"];
 const preview = {

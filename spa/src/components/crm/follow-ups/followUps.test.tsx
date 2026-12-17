@@ -22,7 +22,8 @@ vi.mock("../../../utils/lib/crm/today", async (original) => ({
   listToday: vi.fn(),
 }));
 const push = vi.fn();
-vi.mock("next/router", () => ({ useRouter: () => ({ push }) }));
+const beforePopState = vi.fn();
+vi.mock("next/router", () => ({ useRouter: () => ({ push, beforePopState, asPath: "/crm" }) }));
 const eventId = crypto.randomUUID();
 const brideId = crypto.randomUUID();
 const plannerId = crypto.randomUUID();
@@ -50,6 +51,9 @@ const created = { created_by: staff.id, created_at: now.toISOString() };
 const work = {
   ...created,
   completed_by: null,
+  task: "Confirm details",
+  deleted_at: null,
+  deleted_by: null,
   closed_by_event: false,
   linked_recipient_id: brideId,
   id: crypto.randomUUID(),
@@ -118,13 +122,18 @@ const event: EventRecord = {
       id: crypto.randomUUID(),
       assignee: { display_name: "Other rep" },
       action: "send_quote",
+      task: "Send quote",
       recipient_contact_id: plannerId,
       linked_recipient_id: plannerId,
       assignee_staff_id: otherRepId,
     },
   ],
 };
-const row: Reminder = { ...work, recipient: event.contacts[0], event: { revision: 2, functions } };
+const row: Reminder = {
+  ...work,
+  recipient: event.contacts[0],
+  event: { revision: 2, functions, contacts: event.contacts },
+};
 function appointment(scheduled_at: string): TodayAppointment {
   return {
     id: "appointment",
@@ -168,212 +177,6 @@ async function selectToday() {
   fireEvent.click(trigger);
   return trigger;
 }
-async function openToday() {
-  const trigger = await selectToday();
-  await screen.findByRole("radio", { name: "Tomorrow" });
-  return trigger;
-}
-it("retains the overdue row and draft on timeout, replays the identical command and refreshes", async () => {
-  post.mockRejectedValueOnce(new TypeError("offline")).mockResolvedValueOnce(ok());
-  const trigger = await openToday();
-  fireEvent.click(screen.getByRole("radio", { name: "Tomorrow" }));
-  fireEvent.click(screen.getByText("Save changes"));
-  await screen.findByText("Retry save");
-  expect(trigger.isConnected).toBe(true);
-  expect((screen.getByLabelText("Reminder date") as HTMLInputElement).value).toEqual(
-    india(now).add(1, "day").format("YYYY-MM-DD"),
-  );
-  vi.mocked(listToday).mockResolvedValue([]);
-  fireEvent.click(screen.getByText("Retry save"));
-  await screen.findByText("You’re all caught up");
-  expect(post.mock.calls[0][1].body).toEqual(post.mock.calls[1][1].body);
-  expect(postedChange()).toMatchObject({
-    operation: "edit",
-    work_id: work.id,
-    revision: 2,
-    item: { recipient_contact_id: brideId },
-  });
-});
-it("discards unsaved changes and restores focus", async () => {
-  const trigger = await openToday();
-  fireEvent.click(screen.getByRole("radio", { name: "Tomorrow" }));
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  expect(post).not.toHaveBeenCalled();
-  expect(document.activeElement).toBe(trigger);
-  fireEvent.click(trigger);
-  expect(((await screen.findByLabelText("Reminder date")) as HTMLInputElement).value).toBe(
-    india(work.due_at).format("YYYY-MM-DD"),
-  );
-});
-it.each(["Today", "details"])("focuses the last-step requirement once in the same sheet from %s", async (source) => {
-  const user = userEvent.setup();
-  const single = { ...event, follow_ups: [work] };
-  vi.mocked(getEvent).mockResolvedValue(single);
-  render(source === "Today"
-    ? <TodayList session={session} />
-    : <EventSteps event={single} session={session} onChanged={vi.fn()} />);
-  const trigger = await screen.findByRole("button", { name: /Bride/ });
-  // A tap can open the editor without focusing its trigger.
-  fireEvent.click(trigger);
-  const sheet = screen.getByRole("dialog", { name: "Follow-up" });
-  const complete = await within(sheet).findByRole("button", { name: "Mark complete" });
-  sheet.scrollTop = 400;
-  if (source === "details") {
-    complete.focus();
-    await user.keyboard("{Enter}");
-  } else {
-    fireEvent.click(complete);
-  }
-
-  expect(screen.getByRole("dialog", { name: "Plan the next follow-up" })).toBe(sheet);
-  expect(document.activeElement).toBe(within(sheet).getByText(/This is the last open step/));
-  expect(document.activeElement?.hasAttribute("data-sheet-instruction")).toBe(true);
-  expect(sheet.scrollTop).toBe(0);
-  expect(within(sheet).getByText("Complete and schedule")).toHaveProperty("disabled", true);
-  expect(screen.getByLabelText("Reminder date")).toHaveProperty("value", "");
-  await user.tab();
-  expect(document.activeElement).toBe(source === "Today"
-    ? within(sheet).getByRole("link", { name: "Open event" })
-    : within(sheet).getByRole("combobox", { name: "Who should we contact?" }));
-  const note = within(sheet).getByLabelText("Note · Optional");
-  await user.type(note, "New plan");
-  expect(document.activeElement).toBe(note);
-  await user.click(within(sheet).getByRole("button", { name: "Close" }));
-  expect(document.activeElement).toBe(trigger);
-  expect(post).not.toHaveBeenCalled();
-  await user.click(trigger);
-  await screen.findByDisplayValue(work.note);
-});
-
-it("returns focus to the remaining Today reminder when a completed row disappears", async () => {
-  const sibling = { ...row, id: crypto.randomUUID(), note: "Second reminder" };
-  vi.mocked(listToday).mockResolvedValueOnce([row, sibling]).mockResolvedValue([sibling]);
-  vi.mocked(getEvent).mockResolvedValue({ ...event, follow_ups: [work, { ...work, id: sibling.id }] });
-  post.mockResolvedValue(ok());
-  render(<TodayList session={session} />);
-  await userEvent.click(await screen.findByRole("button", { name: /Confirm details/ }));
-  await userEvent.click(await screen.findByText("Mark complete"));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: /Second reminder/ }));
-  expect(postedChange()).toMatchObject({ operation: "complete", work_id: work.id, item: null });
-});
-
-it.each(["next", "previous"])("returns to the %s reminder when Today refreshes before a retry", async (which) => {
-  const sibling = (note: string) => ({ ...row, id: crypto.randomUUID(), note });
-  const before = [sibling("First reminder"), sibling("Previous reminder")];
-  const after = which === "next" ? [sibling("Next reminder")] : [];
-  vi.mocked(listToday)
-    .mockResolvedValueOnce([...before, row, ...after])
-    .mockResolvedValue([sibling("New earlier reminder"), ...before, ...after]);
-  post.mockRejectedValueOnce(new TypeError("Lost response")).mockResolvedValueOnce(ok());
-  render(<TodayList session={session} />);
-  const trigger = await screen.findByRole("button", { name: /Confirm details/ });
-  await userEvent.click(trigger);
-  await userEvent.click(await screen.findByText("Mark complete"));
-  const retry = await screen.findByText("Retry save");
-  fireEvent(window, new Event("online"));
-  await waitFor(() => expect(trigger.isConnected).toBe(false));
-  await userEvent.click(retry);
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  const name = which === "next" ? /Next reminder/ : /Previous reminder/;
-  expect(document.activeElement).toBe(screen.getByRole("button", { name }));
-  expect(postedChange(1)).toEqual(postedChange());
-});
-
-it.each([false, true])("waits for enabled detail rows after completion (user moved focus: %s)", async (moveFocus) => {
-  post.mockResolvedValue(ok());
-  function Page({ refreshed = false }: { refreshed?: boolean }) {
-    const [loading, setLoading] = React.useState(false);
-    return (
-      <>
-        <button>Other action</button>
-        <EventSteps
-          event={refreshed ? { ...event, revision: 3, follow_ups: [work] } : event}
-          session={session}
-          disabled={loading && !refreshed}
-          onChanged={() => setLoading(true)}
-        />
-      </>
-    );
-  }
-  const view = render(<Page />);
-  await userEvent.click(screen.getByRole("button", { name: /Send quote.*Planner/ }));
-  await userEvent.click(await screen.findByText("Mark complete"));
-  const remaining = screen.getByRole("button", { name: /Call.*Bride/ });
-  await waitFor(() => expect(remaining).toHaveProperty("disabled", true));
-  const other = screen.getByRole("button", { name: "Other action" });
-  if (moveFocus) other.focus();
-  view.rerender(<Page refreshed />);
-  expect(document.activeElement).toBe(moveFocus ? other : remaining);
-});
-
-it("submits one completion while a sibling remains assigned to another rep", async () => {
-  let release!: (r: Response) => void;
-  post.mockReturnValue(
-    new Promise((resolve) => {
-      release = resolve;
-    }),
-  );
-  await openToday();
-  const done = screen.getByText("Mark complete");
-  fireEvent.click(done);
-  fireEvent.click(done);
-  expect(openEvent()).toBe(false);
-  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-  expect(postedChange()).toMatchObject({
-    operation: "complete",
-    work_id: work.id,
-    item: null,
-  });
-  release(ok());
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-});
-it("requires the last replacement and updates only the chosen contact and assignee", async () => {
-  vi.mocked(getEvent).mockResolvedValue({ ...event, follow_ups: event.follow_ups.slice(0, 1) });
-  post.mockResolvedValue(ok());
-  await openToday();
-  fireEvent.click(screen.getByText("Mark complete"));
-  expect(post).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByRole("combobox", { name: /Who should/ }), { target: { value: plannerId } });
-  expect(screen.getByRole("link", { name: /Call Planner/ }).getAttribute("href")).toBe("tel:+919876543211");
-  fireEvent.change(screen.getByRole("combobox", { name: /Who will/ }), { target: { value: otherRepId } });
-  fireEvent.click(screen.getByRole("radio", { name: "Send quote" }));
-  fireEvent.click(screen.getByText("Complete and schedule"));
-  expect(post).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("radio", { name: "Tomorrow" }));
-  vi.mocked(listToday).mockResolvedValue([]);
-  fireEvent.click(screen.getByText("Complete and schedule"));
-  await screen.findByText("You’re all caught up");
-  expect(document.activeElement).toBe(screen.getByText(india(now).format("dddd, D MMMM")));
-  expect(post).toHaveBeenCalledOnce();
-  expect(postedChange()).toMatchObject({
-    operation: "complete",
-    work_id: work.id,
-    item: {
-      assignee_staff_id: otherRepId,
-      recipient_contact_id: plannerId,
-      action: "send_quote",
-      note: null,
-    },
-  });
-});
-it("adds a separate step from event details and reloads once", async () => {
-  const onChanged = vi.fn();
-  post.mockResolvedValue(ok());
-  render(
-    <CrmRoot>
-      <EventSteps event={event} session={session} onChanged={onChanged} />
-    </CrmRoot>,
-  );
-  fireEvent.click(screen.getByText("Add follow-up"));
-  const dialog = await screen.findByRole("dialog", { name: "Add follow-up" });
-  fireEvent.click(await within(dialog).findByRole("button", { name: "Add follow-up" }));
-  await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
-  expect(postedChange()).toMatchObject({
-    operation: "add",
-    item: { recipient_contact_id: brideId, assignee_staff_id: staff.id },
-  });
-});
 it("distinguishes a failed read from an empty day", async () => {
   vi.mocked(listToday).mockRejectedValueOnce(new Error()).mockResolvedValue([]);
   render(
@@ -385,7 +188,7 @@ it("distinguishes a failed read from an empty day", async () => {
   expect(screen.queryByText("You’re all caught up")).toBeNull();
   fireEvent.click(screen.getByText("Try again"));
   await screen.findByText("You’re all caught up");
-  screen.getByText("You have no follow-ups or site visits due today.");
+  screen.getByText("You have no reminders or site visits due today.");
   await userEvent.click(screen.getByRole("button", { name: "View events" }));
   expect(push).toHaveBeenCalledWith("/crm/events");
 });
@@ -412,11 +215,16 @@ it.each(["reminders", "appointments"])(
 );
 
 it("keeps reminders usable when appointments fail and shows visits after retry", async () => {
+  vi.mocked(listToday).mockResolvedValue([
+    row,
+    { ...row, id: "other", task: "Sent", completed_at: now.toISOString() },
+  ]);
   vi.mocked(listOwnerAppointments)
     .mockRejectedValueOnce(new TypeError("offline"))
     .mockResolvedValueOnce([appointment(new Date().toISOString())]);
   render(<TodayList session={session} />);
   await screen.findByRole("alert");
+  expect(screen.getByText("Sent").tagName).toBe("S");
   const reminder = screen.getByRole("button", { name: /Bride/ });
   expect((reminder as HTMLButtonElement).disabled).toBe(false);
   expect(screen.queryByText("You’re all caught up")).toBeNull();
@@ -434,14 +242,14 @@ it("keeps focus on a reminder when a visit changes the Today heading", async () 
   await act(async () => {
     render(<TodayList session={session} />);
   });
-  expect(screen.getByText("Follow up today")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: /^Today/ })).toBeTruthy();
   const reminder = screen.getByRole("button", { name: /Bride/ });
   reminder.focus();
   vi.mocked(listOwnerAppointments).mockResolvedValueOnce([appointment("2026-12-17T10:00:00+05:30")]);
   await act(async () => {
     fireEvent(window, new Event("online"));
   });
-  expect(screen.getByText("Visits and follow-ups")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: /^Today/ })).toBeTruthy();
   expect(document.activeElement).toBe(reminder);
 });
 
@@ -474,250 +282,17 @@ it("clears a private draft on staff change and ignores the previous staff's late
   expect(screen.queryByText("Bride")).toBeNull();
 });
 
-it("asks for a replacement if the server reports this is the last step", async () => {
-  post.mockResolvedValue(new Response(JSON.stringify({ kind: "needs_follow_up" }), { status: 409 }));
-  await openToday();
-  fireEvent.click(screen.getByText("Mark complete"));
-  const next = await screen.findByText("Complete and schedule");
-  expect(document.activeElement).toBe(screen.getByText(/This is the last open step/));
-  fireEvent.click(next);
-  expect(post).toHaveBeenCalledTimes(1);
-});
-
-it("reveals a replacement requested during a staff check only when its sheet returns", async () => {
-  let finish!: (response: Response) => void;
-  post.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-  const page = (visible: boolean) => (
-    <ModalVisibility.Provider value={visible}>
-      <EventSteps session={session} event={event} onChanged={vi.fn()} />
-    </ModalVisibility.Provider>
-  );
-  const view = render(page(true));
-  await userEvent.click(screen.getByRole("button", { name: /Call.*Bride/ }));
-  await userEvent.click(await screen.findByText("Mark complete"));
-  await waitFor(() => expect(post).toHaveBeenCalledOnce());
-  view.rerender(page(false));
-  finish(Response.json({ kind: "needs_follow_up" }, { status: 409 }));
-  const instruction = await screen.findByText(/This is the last open step/);
-  expect(document.activeElement).not.toBe(instruction);
-  view.rerender(page(true));
-  expect(document.activeElement).toBe(instruction);
-  const note = screen.getByLabelText("Note · Optional");
-  await userEvent.type(note, "Keep this draft");
-  view.rerender(page(false));
-  view.rerender(page(true));
-  expect(document.activeElement).toBe(note);
-  expect(note).toHaveProperty("value", "Keep this draft");
-});
-
-it("hands a confirmed write to the event page for a single refresh", async () => {
-  const onChanged = vi.fn();
-  post.mockResolvedValue(ok());
-  render(
-    <CrmRoot>
-      <EventSteps session={session} event={event} onChanged={onChanged} />
-    </CrmRoot>,
-  );
-  fireEvent.click(screen.getByText("Add follow-up"));
-  const dialog = await screen.findByRole("dialog", { name: "Add follow-up" });
-  fireEvent.click(await within(dialog).findByRole("button", { name: "Add follow-up" }));
-  await waitFor(() => expect(onChanged).toHaveBeenCalledWith(true));
-  expect(onChanged).toHaveBeenCalledOnce();
-  expect(post).toHaveBeenCalledTimes(1);
-});
-
-it("keeps the same dialog through loading, editing and reloading a stale draft", async () => {
-  let release!: (value: EventRecord) => void;
-  vi.mocked(getEvent).mockReturnValueOnce(
-    new Promise((resolve) => {
-      release = resolve;
-    }),
-  );
-  post.mockResolvedValue(Response.json({ kind: "stale" }, { status: 409 }));
-  const trigger = await selectToday();
-  const dialog = screen.getByRole("dialog");
-  expect(within(dialog).getByRole("status").textContent).toMatch(/Loading/);
-  release(event);
-  const note = await screen.findByLabelText("Note · Optional");
-  expect(screen.getByRole("dialog")).toBe(dialog);
-  fireEvent.change(note, { target: { value: "A new promise" } });
-  fireEvent.click(screen.getByText("Save changes"));
-  await screen.findByText("Discard edits and reload");
-  expect(screen.getByDisplayValue("A new promise")).toBeTruthy();
-  vi.mocked(getEvent).mockResolvedValue({ ...event, revision: 3 });
-  fireEvent.click(screen.getByText("Discard edits and reload"));
-  await screen.findByDisplayValue("Confirm details");
-  expect(screen.getByRole("dialog")).toBe(dialog);
-  expect(post).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  expect(document.activeElement).toBe(trigger);
-});
-
-it.each([
-  { reason: "closed", latest: { ...event, stage: "lost" } },
-  { reason: "completed", latest: { ...event, follow_ups: [{ ...work, completed_at: created.created_at }] } },
-  { reason: "missing step", latest: { ...event, follow_ups: [] } },
-  { reason: "missing event", latest: null },
-])("offers to refresh event details when the step is unavailable ($reason)", async ({ latest }) => {
-  const onChanged = vi.fn();
-  vi.mocked(getEvent).mockResolvedValue(latest);
-  render(
-    <CrmRoot>
-      <EventSteps session={session} event={event} onChanged={onChanged} />
-    </CrmRoot>,
-  );
-  fireEvent.click(screen.getByRole("button", { name: /Call.*Bride.*Confirm details/ }));
-  const refresh = await screen.findByRole("button", { name: "Refresh event" });
-  if (!latest) expect(session.recheck).toHaveBeenCalledTimes(1);
-  expect(screen.queryByText("Try again")).toBeNull();
-  fireEvent.click(refresh);
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(onChanged).toHaveBeenCalledTimes(1);
-  expect(onChanged).toHaveBeenCalledWith(false);
-  expect(getEvent).toHaveBeenCalledTimes(1);
-  expect(post).not.toHaveBeenCalled();
-});
-
-it("rejects a reassigned Today selection even when its revision still matches", async () => {
-  vi.mocked(getEvent).mockResolvedValue({
-    ...event,
-    follow_ups: [{ ...work, assignee_staff_id: otherRepId }],
-  });
-  await selectToday();
-  await screen.findByText("Refresh Today");
-  expect(screen.queryByText("Save changes")).toBeNull();
-  expect(post).not.toHaveBeenCalled();
-});
-
-it.each([
-  { reason: "reassigned", moved: { ...work, assignee_staff_id: otherRepId } },
-  { reason: "due at midnight tomorrow", moved: { ...work, due_at: new Date(dayEnd(now)).toISOString() } },
-])("refreshes Today if a step is $reason when a read is retried", async ({ moved }) => {
-  vi.mocked(getEvent)
-    .mockRejectedValueOnce(Error("offline"))
-    .mockResolvedValue({ ...event, follow_ups: [moved] });
-  await selectToday();
-  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
-  const refresh = await screen.findByRole("button", { name: "Refresh Today" });
-  expect(screen.queryByText("Save changes")).toBeNull();
-  vi.mocked(listToday).mockResolvedValue([]);
-  fireEvent.click(refresh);
-  await screen.findByText("You’re all caught up");
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(getEvent).toHaveBeenCalledTimes(2);
-  expect(post).not.toHaveBeenCalled();
-});
-
-it("keeps a stale edit until discard, then checks whether the step is still mine", async () => {
-  post.mockResolvedValue(Response.json({ kind: "stale" }, { status: 409 }));
-  await openToday();
-  fireEvent.change(screen.getByLabelText("Note · Optional"), { target: { value: "My draft" } });
-  fireEvent.click(screen.getByText("Save changes"));
-  const discard = await screen.findByText("Discard edits and reload");
-  expect(screen.getByDisplayValue("My draft")).toBeTruthy();
-  await screen.findByText(/Currently assigned to Demo Rep/);
-  expect(getEvent).toHaveBeenCalledTimes(2);
-  vi.mocked(getEvent).mockResolvedValue({
-    ...event,
-    revision: 3,
-    follow_ups: [{ ...work, assignee_staff_id: otherRepId }],
-  });
-  fireEvent.click(discard);
-  await screen.findByText("Refresh Today");
-  expect(screen.queryByText("Save changes")).toBeNull();
-  expect(post).toHaveBeenCalledTimes(1);
-});
-
-it("retries the same assignee-only edit after a 503 without losing the original due instant", async () => {
-  post
-    .mockResolvedValueOnce(Response.json({ kind: "unavailable" }, { status: 503 }))
-    .mockResolvedValueOnce(ok());
-  await openToday();
-  fireEvent.change(screen.getByRole("combobox", { name: /Who will/ }), { target: { value: otherRepId } });
-  fireEvent.click(screen.getByText("Save changes"));
-  const retry = await screen.findByText("Retry save");
-  const change = postedChange();
-  expect(change).toMatchObject({
-    event_id: event.id,
-    revision: event.revision,
-    operation: "edit",
-    work_id: work.id,
-    item: {
-      assignee_staff_id: otherRepId,
-      recipient_contact_id: brideId,
-      due_at: work.due_at,
-      action: work.action,
-      note: work.note,
-    },
-  });
-  vi.mocked(listToday).mockResolvedValue([]);
-  fireEvent.click(retry);
-  await screen.findByText("You’re all caught up");
-  expect(post).toHaveBeenCalledTimes(2);
-  expect(postedChange(1)).toEqual(change);
-  expect(post.mock.calls[1][1].body).toBe(post.mock.calls[0][1].body);
-});
-
-// Observe the link after React handles the click, then suppress jsdom's default navigation.
-function openEvent(options: MouseEventInit = {}) {
-  const link = screen.getByRole("link", { name: "Open event" });
-  let allowed = false;
-  document.addEventListener(
-    "click",
-    (e) => {
-      allowed = !e.defaultPrevented;
-      e.preventDefault();
-    },
-    { once: true },
-  );
-  fireEvent.click(link, options);
-  return allowed;
-}
-
-it("keeps edits on modified clicks and asks before leaving through Open event", async () => {
-  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
-  vi.stubGlobal("confirm", confirm);
-  await openToday();
-  fireEvent.change(screen.getByLabelText("Note · Optional"), { target: { value: "My draft" } });
-  expect(openEvent({ metaKey: true })).toBe(true);
-  expect(openEvent({ ctrlKey: true })).toBe(true);
-  expect(confirm).not.toHaveBeenCalled();
-  expect(screen.getByDisplayValue("My draft")).toBeTruthy();
-  expect(openEvent()).toBe(false);
-  expect(screen.getByDisplayValue("My draft")).toBeTruthy();
-  expect(openEvent()).toBe(true);
-  expect(confirm).toHaveBeenCalledTimes(2);
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(post).not.toHaveBeenCalled();
-});
-
-it("asks before leaving a replacement even if its fields match the original step", async () => {
-  const confirm = vi.fn().mockReturnValue(false);
-  vi.stubGlobal("confirm", confirm);
-  vi.mocked(getEvent).mockResolvedValue({ ...event, follow_ups: [work] });
-  await openToday();
-  fireEvent.click(screen.getByText("Mark complete"));
-  fireEvent.change(screen.getByLabelText("Reminder date"), {
-    target: { value: india(work.due_at).format("YYYY-MM-DD") },
-  });
-  fireEvent.change(screen.getByLabelText("Note · Optional"), { target: { value: work.note } });
-  expect(openEvent()).toBe(false);
-  expect(confirm).toHaveBeenCalledTimes(1);
-  expect(screen.getByText("Complete and schedule")).toBeTruthy();
-  expect(post).not.toHaveBeenCalled();
-});
-
 it("keeps visits and calls in time order and moves a passed visit without a new read", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-17T09:00:00+05:30"));
   vi.mocked(listToday).mockResolvedValue([
-    { ...row, due_at: "2026-12-17T09:00:02+05:30", action: "visit", note: null },
-    { ...row, id: crypto.randomUUID(), due_at: "2026-12-17T17:00:00+05:30", note: null },
+    { ...row, due_at: "2026-12-17T09:00:02+05:30", task: "Visit" },
+    { ...row, id: crypto.randomUUID(), due_at: "2026-12-17T17:00:00+05:30", task: "Call" },
   ]);
   await act(async () => {
     render(<TodayList session={session} />);
   });
-  const buttons = screen.getAllByRole("button");
+  const buttons = screen.getAllByRole("button", { name: /Bride/ });
   expect(buttons[0].textContent).toContain("Visit");
   expect(buttons[1].textContent).toContain("Call");
   expect(screen.queryByText("Overdue")).toBeNull();
@@ -741,7 +316,7 @@ it("refetches at India midnight while Today stays open", async () => {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1000);
   });
-  expect(screen.getByText("Follow up today")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: /^Today/ })).toBeTruthy();
   expect(listToday).toHaveBeenCalledTimes(2);
 });
 
@@ -767,45 +342,9 @@ it("drops yesterday's visit and waits for new appointments at India midnight", a
   });
   expect(screen.queryByRole("link", { name: /Scheduled visit/ })).toBeNull();
   expect(screen.queryByText("You’re all caught up")).toBeNull();
-  expect(screen.getByRole("status").textContent).toMatch(/Loading/);
+  expect(screen.getByText(/Loading reminders/).textContent).toMatch(/Loading/);
   await act(async () => release([]));
   expect(screen.getByText("You’re all caught up")).toBeTruthy();
-});
-
-it("retains unrelated work when a confirmed move is followed by a failed read", async () => {
-  const sibling = { ...row, id: crypto.randomUUID(), recipient: event.contacts[1] };
-  vi.mocked(listToday).mockResolvedValueOnce([row, sibling]).mockRejectedValueOnce(Error("offline"));
-  post.mockResolvedValueOnce(ok());
-  await openToday();
-  const other = screen.getByRole("button", { name: /Planner/ });
-  fireEvent.click(screen.getByRole("radio", { name: "Tomorrow" }));
-  fireEvent.click(screen.getByText("Save changes"));
-  await screen.findByText(/Couldn’t refresh Today/);
-  expect(screen.queryByRole("button", { name: /Bride/ })).toBeNull();
-  expect(other.isConnected).toBe(true);
-  expect(post).toHaveBeenCalledOnce();
-});
-
-it("shows the current task and reapplies only the edited fields after a conflict", async () => {
-  const onChanged = vi.fn();
-  render(<CrmRoot><EventSteps session={session} event={event} onChanged={onChanged} /></CrmRoot>);
-  fireEvent.click(screen.getByRole("button", { name: /Call.*Bride/ }));
-  fireEvent.change(await screen.findByLabelText("Who will follow up?"), {target:{value:otherRepId}});
-  fireEvent.change(screen.getByLabelText("Note · Optional"), {target:{value:"Bring a map"}});
-  post.mockResolvedValueOnce(Response.json({kind:"stale"},{status:409})).mockResolvedValueOnce(ok());
-  const latest = {...work,recipient_contact_id:plannerId,action:"visit",due_at:"2027-02-02T13:00:20.123Z", note:"Their note"};
-  vi.mocked(getEvent).mockRejectedValueOnce(new Error("offline")).mockResolvedValue({...event,revision:4,follow_ups:[latest]});
-  fireEvent.click(screen.getByText("Save changes"));
-  fireEvent.click(await screen.findByText("Check again"));
-  await screen.findByText(/Currently assigned to Demo Rep.*Visit.*Planner.*Their note/);
-  expect(screen.getByDisplayValue("Bring a map")).toBeTruthy();
-  fireEvent.click(screen.getByText("Review my edits"));
-  expect(post).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByText("Save changes"));
-  await waitFor(()=>expect(onChanged).toHaveBeenCalledWith(true));
-  expect(postedChange(1)).toMatchObject({ revision:4, work_id:work.id,
-    item:{assignee_staff_id:otherRepId,recipient_contact_id:plannerId,action:"visit",due_at:latest.due_at,note:"Bring a map"}});
-  expect(postedChange(1).request_id).not.toBe(postedChange().request_id);
 });
 
 it("links each Today visit to its own appointment and keeps Visit reminders separate", async () => {
@@ -816,7 +355,7 @@ it("links each Today visit to its own appointment and keeps Visit reminders sepa
     id: crypto.randomUUID(),
     note: "Meet the planner",
   };
-  vi.mocked(listToday).mockResolvedValueOnce([{ ...row, action: "visit" }]);
+  vi.mocked(listToday).mockResolvedValueOnce([{ ...row, task: "Visit reminder" }]);
   vi.mocked(listOwnerAppointments).mockResolvedValueOnce([evening, morning]);
   render(
     <CrmRoot>
@@ -830,10 +369,11 @@ it("links each Today visit to its own appointment and keeps Visit reminders sepa
   ]);
   expect(plans[0].textContent).toMatch(/11:17 am.*Meet at the gate/);
   expect(plans[1].textContent).toMatch(/5:23 pm.*Meet the planner/);
-  await userEvent.click(screen.getByRole("button", { name: /Visit reminder/ }));
+  await userEvent.click(screen.getByRole("button", { name: /^Visit reminder/ }));
   const editor = within(await screen.findByRole("dialog"));
-  expect((await editor.findByRole("link", { name: "Open event" })).getAttribute("href"))
-    .toBe("/crm/event?id=" + eventId + "&from=today");
+  expect((await editor.findByRole("link", { name: "Open event" })).getAttribute("href")).toBe(
+    "/crm/event?id=" + eventId + "&from=today",
+  );
   expect(post).not.toHaveBeenCalled();
   expect(screen.queryByText(/caught up/)).toBeNull();
 });
@@ -848,7 +388,11 @@ it("restores the exact visit once after a failed Today read, even when rows move
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValue([evening, morning]);
   const scroll = React.createRef<HTMLDivElement>();
-  const list = <div ref={scroll}><TodayList session={session} scroll={scroll} /></div>;
+  const list = (
+    <div ref={scroll}>
+      <TodayList session={session} scroll={scroll} />
+    </div>
+  );
   const view = render(list);
   const row = await screen.findByRole("link", { name: /Private plan/ });
   row.addEventListener("click", (event) => event.preventDefault());
@@ -866,22 +410,31 @@ it("restores the exact visit once after a failed Today read, even when rows move
   expect(takeTodayVisit(staff.id)).toBeUndefined();
   const other = screen.getByRole("link", { name: /Meet at the gate/ });
   other.focus();
-  await act(async () => { window.dispatchEvent(new Event("online")); });
+  await act(async () => {
+    window.dispatchEvent(new Event("online"));
+  });
   expect(document.activeElement).toBe(other);
 });
 
 it("keeps the exact row focused when a stored Today offset is invalid", async () => {
   const plan = appointment(india(new Date()).startOf("day").toISOString());
   vi.mocked(listOwnerAppointments).mockResolvedValueOnce([plan]);
-  sessionStorage.setItem("crm-today-position", JSON.stringify({
-    staffId: staff.id,
-    eventId: plan.event_id,
-    appointmentId: plan.id,
-    entry: history.state?.key,
-    offset: "invalid",
-  }));
+  sessionStorage.setItem(
+    "crm-today-position",
+    JSON.stringify({
+      staffId: staff.id,
+      eventId: plan.event_id,
+      appointmentId: plan.id,
+      entry: history.state?.key,
+      offset: "invalid",
+    }),
+  );
   const scroll = React.createRef<HTMLDivElement>();
-  render(<div ref={scroll}><TodayList session={session} scroll={scroll} /></div>);
+  render(
+    <div ref={scroll}>
+      <TodayList session={session} scroll={scroll} />
+    </div>,
+  );
   scroll.current!.scrollTop = 81;
   const link = await screen.findByRole("link");
   await waitFor(() => expect(document.activeElement).toBe(link));
@@ -893,7 +446,11 @@ it("uses the date instead of a sibling when a visit no longer belongs to this re
   vi.mocked(listOwnerAppointments).mockResolvedValueOnce([plan]);
   rememberTodayVisit({ staffId: staff.id, eventId: plan.event_id, appointmentId: "gone", offset: 100 });
   const scroll = React.createRef<HTMLDivElement>();
-  render(<div ref={scroll}><TodayList session={session} scroll={scroll} /></div>);
+  render(
+    <div ref={scroll}>
+      <TodayList session={session} scroll={scroll} />
+    </div>,
+  );
   await screen.findByRole("link", { name: /Meet at the gate/ });
   expect(document.activeElement).toBe(screen.getByText(india(new Date()).format("dddd, D MMMM")));
 });
@@ -906,7 +463,11 @@ it("captures the current Today position again on browser Forward", async () => {
     const plan = appointment(india(new Date()).startOf("day").toISOString());
     vi.mocked(listOwnerAppointments).mockResolvedValue([plan]);
     const scroll = React.createRef<HTMLDivElement>();
-    const list = <div ref={scroll}><TodayList session={session} scroll={scroll} /></div>;
+    const list = (
+      <div ref={scroll}>
+        <TodayList session={session} scroll={scroll} />
+      </div>
+    );
     const view = render(list);
     const link = await screen.findByRole("link");
     history.replaceState({ key: "detail" }, "", link.getAttribute("href")!);
@@ -921,171 +482,323 @@ it("captures the current Today position again on browser Forward", async () => {
   }
 });
 
-it("recovers a denied edit only after verification and hides the old number until review", async () => {
-  let verify!: (valid: boolean) => void;
-  vi.mocked(session.recheck).mockReturnValueOnce(new Promise<boolean>((resolve) => (verify = resolve)));
-  post.mockResolvedValueOnce(Response.json({ kind: "denied" }, { status: 403 })).mockResolvedValueOnce(ok());
-  vi.mocked(listActiveStaff).mockResolvedValue([staff, { ...staff, id: otherRepId }]);
-  await openToday();
-  const label = "Demo Rep · " + staff.id.slice(-8);
-  screen.getByRole("option", { name: label + " (you)" });
-  vi.mocked(getEvent).mockResolvedValue({
-    ...event,
-    revision: 3,
-    follow_ups: [{ ...work, recipient_contact_id: plannerId }],
-  });
-  fireEvent.change(screen.getByLabelText("Note · Optional"), { target: { value: "My draft" } });
-  fireEvent.click(screen.getByText("Save changes"));
-  await waitFor(() => expect(session.recheck).toHaveBeenCalledOnce());
-  expect(getEvent).toHaveBeenCalledOnce();
-  expect(document.querySelector('a[href^="tel:"]')).toBeNull();
-  await act(async () => verify(true));
-  const current = await screen.findByText(/Currently assigned to/);
-  expect(current.textContent).toContain(label);
-  expect(current.textContent).toContain("Planner");
-  expect(document.querySelector('a[href^="tel:"]')).toBeNull();
-  expect(post).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByText("Review my edits"));
-  screen.getByDisplayValue("My draft");
-  expect(screen.getByRole("link", { name: /Call Planner/ }).getAttribute("href")).toBe("tel:+919876543211");
-  fireEvent.click(screen.getByText("Save changes"));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(post.mock.calls[1][0]).toBe("/api/crm/follow-ups");
-  expect(postedChange(1)).toMatchObject({
-    revision: 3,
-    item: { recipient_contact_id: plannerId, note: "My draft" },
-  });
-});
+const taskField = () => screen.getByRole("textbox", { name: "Task" });
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+function setTask(value: string) {
+  fireEvent.change(taskField(), { target: { value } });
+}
+function details(automatic = false) {
+  const onChanged = vi.fn();
+  const props = {
+    event: { ...event, follow_ups: [] },
+    session,
+    onChanged,
+    arrival: automatic ? { prompt: true } : undefined,
+  };
+  const view = render(<EventSteps {...props} />);
+  if (!automatic) click("Add reminder");
+  return { view, props, onChanged };
+}
 
-it("does not steal focus from an invalid draft while current details load", async () => {
-  await openToday();
-  let release!: (value: EventRecord) => void;
-  vi.mocked(getEvent).mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
-  post.mockResolvedValueOnce(Response.json({ kind: "invalid" }, { status: 400 }));
-  const note = screen.getByLabelText("Note · Optional");
-  fireEvent.change(note, { target: { value: "First draft" } });
-  fireEvent.click(screen.getByText("Save changes"));
-  await screen.findByText(/Check the contact/);
-  note.focus();
-  fireEvent.change(note, { target: { value: "Still typing" } });
-  await act(async () => release(event));
-  await screen.findByText(/Currently assigned to/);
-  expect(document.activeElement).toBe(note);
-  screen.getByDisplayValue("Still typing");
-});
+function schedule() {
+  click(/^Choose date/);
+  click("Next month");
+  const date = india(new Date()).add(1, "month").date(8);
+  click(date.format("dddd, D MMMM YYYY"));
+  click(/^Choose time/);
+  const wheel = (name: string) => screen.getByRole("spinbutton", { name });
+  fireEvent.keyDown(wheel("Hour"), { key: "Home" });
+  fireEvent.keyDown(wheel("Minute"), { key: "ArrowDown" });
+  fireEvent.keyDown(wheel("AM or PM"), { key: "End" });
+  expect(screen.getByRole("button", { name: "Add" })).toHaveProperty("disabled", true);
+  click("Done");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Choose time, 13:01");
+  return date.format("YYYY-MM-DD") + "T13:01+05:30";
+}
 
-it.each([
-  { reason: "closed", latest: { ...event, stage: "lost" }, message: /This event is closed/ },
-  { reason: "removed", latest: { ...event, follow_ups: [] }, message: /no longer open/ },
-  {
-    reason: "reassigned",
-    latest: { ...event, follow_ups: [{ ...work, assignee_staff_id: otherRepId }] },
-    message: /Currently assigned to/,
+it.each(["cancel", "escape", "backdrop"])(
+  "dismisses the automatic sheet once without creating work by %s",
+  (mode) => {
+    const { props, view, onChanged } = details(true);
+    expect(screen.getByRole("dialog", { name: "New reminder" })).toBeTruthy();
+    screen.getByText("Event saved");
+    const dialog = screen.getByRole("dialog");
+    if (mode === "cancel") click("Cancel");
+    if (mode === "escape") fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    if (mode === "backdrop") fireEvent.click(dialog);
+    view.rerender(<EventSteps {...props} event={{ ...props.event, revision: 5 }} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("No reminders yet")).toBeTruthy();
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
   },
-  {
-    reason: "rescheduled",
-    latest: { ...event, follow_ups: [{ ...work, due_at: new Date(dayEnd(now)).toISOString() }] },
-    message: /Currently assigned to/,
-  },
-])("keeps a conflicted Today draft read-only when $reason", async ({ latest, message }) => {
-  await openToday();
-  vi.mocked(getEvent).mockResolvedValue(latest);
-  post.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }));
-  fireEvent.change(screen.getByLabelText("Note · Optional"), { target: { value: "Keep this" } });
-  fireEvent.click(screen.getByText("Save changes"));
-  const feedback = await screen.findByText(message);
-  expect(document.activeElement).toBe(feedback.parentElement);
-  expect(screen.queryByText("Review my edits")).toBeNull();
-  expect(document.querySelector('a[href^="tel:"]')).toBeNull();
-  screen.getByDisplayValue("Keep this");
-  expect(post).toHaveBeenCalledOnce();
+);
+
+it("adds a single task in India time through the calendar and accessible wheels, replaying an uncertain result", async () => {
+  post.mockRejectedValueOnce(new TypeError("offline")).mockResolvedValueOnce(ok());
+  const { onChanged } = details();
+  expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(screen.queryByRole("combobox")).toBeNull();
+  setTask("  ");
+  const due_at = schedule();
+  expect(screen.getByRole("button", { name: "Add" })).toHaveProperty("disabled", true);
+  setTask("Confirm the menu");
+  click("Add");
+  await screen.findByText("Retry");
+  expect(taskField()).toHaveProperty("value", "Confirm the menu");
+  const cmd = postedChange();
+  expect(cmd.operation).toBe("add");
+  expect(cmd.item).toEqual({ task: "Confirm the menu", due_at });
+  click("Retry");
+  await waitFor(() => expect(onChanged).toHaveBeenCalledExactlyOnceWith(true));
+  expect(postedChange(1)).toEqual(cmd);
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("blocks save after review when the chosen assignee is no longer active", async () => {
-  await openToday();
-  vi.mocked(listActiveStaff).mockResolvedValue([staff]);
-  post.mockResolvedValueOnce(Response.json({ kind: "invalid" }, { status: 400 }));
-  fireEvent.change(screen.getByLabelText("Who will follow up?"), { target: { value: otherRepId } });
-  fireEvent.click(screen.getByText("Save changes"));
-  fireEvent.click(await screen.findByText("Review my edits"));
-  screen.getByText(/Unavailable rep/);
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save changes" }).disabled).toBe(true);
-  expect(post).toHaveBeenCalledOnce();
+it("keeps the task editable after a failed add without overwriting new input on retry", async () => {
+  post.mockRejectedValueOnce(new TypeError("offline")).mockResolvedValueOnce(ok());
+  const { onChanged } = details();
+  setTask("Original");
+  schedule();
+  click("Add");
+  await screen.findByText("Retry");
+  setTask("Corrected");
+  click("Add");
+  await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+  expect(postedChange(1).item?.task).toBe("Corrected");
+  expect(postedChange(1).revision).toBe(postedChange().revision);
+  expect(postedChange(1).request_id).toBe(postedChange().request_id);
 });
 
-it("retains a returned reminder when an old receipt arrives and the next Today read fails", async () => {
-  post.mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(ok());
-  await openToday();
-  fireEvent.change(screen.getByLabelText("Who will follow up?"), { target: { value: otherRepId } });
-  fireEvent.click(screen.getByText("Save changes"));
-  const retry = await screen.findByText("Retry save");
+it("preserves overdue text on Today, validates future time and restores focus on cancel", async () => {
+  const opener = await selectToday();
+  expect(taskField()).toHaveProperty("value", work.task);
+  expect(screen.getByText(/Choose a future/)).toBeTruthy();
+  setTask("Changed");
+  expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+  const unload = new Event("beforeunload", { cancelable: true });
+  fireEvent(window, unload);
+  expect(unload.defaultPrevented).toBe(true);
+  click("Cancel");
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("completes directly from Today, locks repeated clicks and refreshes Completed", async () => {
+  const pending = Promise.withResolvers<Response>();
+  post.mockReturnValueOnce(pending.promise);
   vi.mocked(listToday)
-    .mockResolvedValueOnce([{ ...row, event: { ...row.event, revision: 4 }, note: "Returned task" }])
-    .mockRejectedValueOnce(Error("offline"));
-  fireEvent(window, new Event("online"));
-  const returned = await screen.findByRole("button", { name: /Returned task/ });
-  fireEvent.click(retry);
-  await screen.findByText(/Couldn’t refresh Today/);
-  expect(returned.isConnected).toBe(true);
+    .mockResolvedValueOnce([row])
+    .mockResolvedValue([{ ...row, completed_at: new Date().toISOString() }]);
+  render(<TodayList session={session} />);
+  const circle = await screen.findByLabelText("Complete " + work.task);
+  fireEvent.click(circle);
+  fireEvent.click(circle);
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  expect(postedChange()).toMatchObject({ operation: "complete", work_id: work.id, item: null });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await act(async () => pending.resolve(ok()));
+  await screen.findByText("Completed today · 1");
+  expect(screen.getByText(work.task).tagName).toBe("S");
+  expect(screen.queryByLabelText("Complete " + work.task)).toBeNull();
+});
+
+it("deletes through the accessible edit action and restores the same id against the returned revision", async () => {
+  post.mockResolvedValueOnce(ok()).mockResolvedValueOnce(Response.json({ revision: 4 }));
+  await selectToday();
+  click("Delete reminder");
+  const undo = await screen.findByText("Undo");
+  expect(document.activeElement).toBe(undo);
+  expect(postedChange()).toMatchObject({ operation: "delete", work_id: work.id, revision: 2, item: null });
+  click("Undo");
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  expect(postedChange(1)).toMatchObject({ operation: "restore", work_id: work.id, revision: 3, item: null });
+  expect(postedChange().request_id).not.toBe(postedChange(1).request_id);
+});
+
+it("retains a stale draft through staff checks, reviews fresh details and uses their revision", async () => {
+  const future = { ...work, due_at: "2099-05-10T10:00:00+05:30" };
+  post.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 })).mockResolvedValueOnce(ok());
+  vi.mocked(getEvent).mockResolvedValueOnce({
+    ...event,
+    revision: 7,
+    follow_ups: [{ ...future, due_at: "2099-05-10T15:00:55.987+05:30" }],
+  });
+  const changed = vi.fn();
+  const page = (visible: boolean) => (
+    <ModalVisibility.Provider value={visible}>
+      <EventSteps event={{ ...event, follow_ups: [future] }} session={session} onChanged={changed} />
+    </ModalVisibility.Provider>
+  );
+  const view = render(page(true));
+  click(/^Confirm details/);
+  setTask("Updated");
+  view.rerender(page(false));
+  view.rerender(page(true));
+  click("Save");
+  await screen.findByText("Review my edits");
+  expect(taskField()).toHaveProperty("value", "Updated");
+  click("Review my edits");
+  click("Save");
+  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  expect(postedChange(1)).toMatchObject({
+    revision: 7,
+    item: { task: "Updated", due_at: "2099-05-10T15:00:55.987+05:30" },
+  });
+});
+
+it("keeps a revised draft visible when the first add actually committed and blocks a duplicate", async () => {
+  post
+    .mockRejectedValueOnce(Error("response lost"))
+    .mockResolvedValueOnce(Response.json({ kind: "changed_retry" }, { status: 409 }));
+  const { onChanged } = details();
+  setTask("Initial task");
+  schedule();
+  click("Add");
+  await screen.findByText("Retry");
+  setTask("My correction");
+  click("Add");
+  await screen.findByText(/earlier version was saved/);
+  expect(taskField()).toHaveProperty("value", "My correction");
+  expect(postedChange(1).request_id).toBe(postedChange().request_id);
+  expect(screen.queryByText("Review my edits")).toBeNull();
+  expect(screen.getByRole("button", { name: "Add" })).toHaveProperty("disabled", true);
+  click("Discard edits and reload");
+  expect(onChanged).toHaveBeenCalledExactlyOnceWith(false);
+});
+
+it("merges simultaneous wheel movements instead of restoring an older hour or minute", () => {
+  details();
+  click("Choose time");
+  const wheels = screen.getAllByRole("spinbutton");
+  act(() => {
+    [7, 25, 1].forEach((offset, i) => {
+      wheels[i].scrollTop = offset * 39;
+      fireEvent.scroll(wheels[i]);
+    });
+  });
+  click("Done");
+  expect(screen.getByRole("button", { name: "Choose time, 20:25" })).toBeTruthy();
+});
+
+it("retries an unconfirmed completion without asking for another task", async () => {
+  post.mockRejectedValueOnce(Error("response lost")).mockResolvedValueOnce(ok());
+  render(<TodayList session={session} />);
+  fireEvent.click(await screen.findByLabelText("Complete " + work.task));
+  await screen.findByRole("dialog", { name: "Check reminder" });
+  click("Retry");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(postedChange(1)).toEqual(postedChange());
+  expect(postedChange().item).toBeNull();
+});
+
+it("does not date a recovered completion by its retry after India midnight", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-17T18:29:59Z"));
+  vi.mocked(listToday).mockResolvedValueOnce([row]).mockRejectedValue(Error("offline"));
+  post.mockRejectedValueOnce(Error("response lost")).mockResolvedValueOnce(ok());
+  await act(async () => { render(<TodayList session={session} />); });
+  await act(async () => { click("Complete " + work.task); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+  await act(async () => { click("Retry"); });
+  expect(postedChange(1)).toEqual(postedChange());
+  expect(screen.queryByText("Completed today · 1")).toBeNull();
+  expect(screen.queryByLabelText("Complete " + work.task)).toBeNull();
+});
+
+it("opens the current India month for a long-overdue task and ignores the restored Today entry", async () => {
+  vi.mocked(listToday).mockResolvedValue([{ ...row, due_at: "2012-01-02T10:30:00+05:30" }]);
+  await selectToday();
+  click(/^Choose date/);
+  screen.getByText(india(new Date()).format("MMMM YYYY"));
+  expect(screen.getByRole("button", { name: "Previous month" })).toHaveProperty("disabled", true);
+  expect(beforePopState.mock.lastCall?.[0]({ as: "/crm" })).toBe(true);
+  expect(taskField()).toHaveProperty("value", work.task);
+});
+
+it("checks the current clock when selecting a date after leaving a blank sheet open", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2030-06-04T09:00:00+05:30"));
+  details();
+  setTask("Check menu");
+  vi.setSystemTime(new Date("2030-06-04T11:00:00+05:30"));
+  click("Choose date");
+  click("Tuesday, 4 June 2030");
+  screen.getByText(/Choose a future/);
+  expect(screen.getByRole("button", { name: "Add" })).toHaveProperty("disabled", true);
+});
+
+it("retries a deletion even with an expanded time picker", async () => {
+  post.mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(ok());
+  await selectToday();
+  click(/^Choose time/);
+  click("Delete reminder");
+  await screen.findByText("Retry");
+  click("Retry");
+  await screen.findByText("Undo");
   expect(postedChange(1)).toEqual(postedChange());
 });
 
-it("warns on reload for Today drafts, pending saves and retries, even for a plain completion", async () => {
-  const blocked = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-  let reject!: (reason: Error) => void;
-  post.mockReturnValueOnce(new Promise((_, fail) => (reject = fail)));
-  await openToday();
-  expect(blocked()).toBe(false);
-  const note = screen.getByLabelText("Note · Optional");
-  fireEvent.change(note, { target: { value: "Draft" } });
-  expect(blocked()).toBe(true);
-  fireEvent.change(note, { target: { value: work.note } });
-  expect(blocked()).toBe(false);
-  fireEvent.click(screen.getByText("Mark complete"));
+it("preserves sub-minute precision when only the task changes", async () => {
+  const due_at = "2099-05-10T10:00:42.123456+05:30";
+  post.mockResolvedValueOnce(ok());
+  render(
+    <EventSteps
+      event={{ ...event, follow_ups: [{ ...work, due_at }] }}
+      session={session}
+      onChanged={vi.fn()}
+    />,
+  );
+  click(/^Confirm details/);
+  setTask("Reworded");
+  click("Save");
   await waitFor(() => expect(post).toHaveBeenCalledOnce());
-  expect(blocked()).toBe(true);
-  reject(Error("offline"));
-  await screen.findByText("Retry save");
-  expect(blocked()).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  expect(blocked()).toBe(false);
+  expect(postedChange().item?.due_at).toBe(due_at);
 });
 
-it("reports the real editing state while the dialog is suspended and a parent refresh arrives", async () => {
-  const onEditingChange = vi.fn();
-  const onChanged = vi.fn();
-  const view = (visible: boolean, record = event) => (
-    <CrmRoot>
-      <ModalVisibility.Provider value={visible}>
-        <EventSteps event={record} session={session} onChanged={onChanged} onEditingChange={onEditingChange} />
-      </ModalVisibility.Provider>
-    </CrmRoot>
-  );
-  const page = render(view(true));
-  expect(onEditingChange).toHaveBeenLastCalledWith("closed");
-  fireEvent.click(screen.getByRole("button", { name: /Call.*Bride/ }));
-  const note = await screen.findByLabelText("Note · Optional");
-  expect(onEditingChange).toHaveBeenLastCalledWith("open");
-  fireEvent.change(note, { target: { value: "Draft" } });
-  const newer = { ...event, revision: 8 };
-  page.rerender(view(false, newer));
-  expect(onEditingChange).toHaveBeenLastCalledWith("dirty");
-  page.rerender(view(true, newer));
-  screen.getByDisplayValue("Draft");
-  expect(document.querySelector('a[href^="tel:"]')).toBeNull();
-  fireEvent.change(note, { target: { value: work.note } });
-  let reject!: (reason: Error) => void;
-  post.mockReturnValueOnce(new Promise((_, fail) => (reject = fail)));
-  fireEvent.click(screen.getByText("Mark complete"));
-  await waitFor(() => expect(post).toHaveBeenCalledOnce());
-  expect(postedChange().revision).toBe(event.revision);
-  page.rerender(view(false, newer));
-  expect(onEditingChange).toHaveBeenLastCalledWith("pending");
-  reject(Error("offline"));
-  await waitFor(() => expect(onEditingChange).toHaveBeenLastCalledWith("dirty"));
-  page.rerender(view(true, newer));
-  await screen.findByText("Retry save");
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  expect(onEditingChange).toHaveBeenLastCalledWith("closed");
-  expect(onChanged).toHaveBeenCalledWith(false);
+it("moves a completion immediately and uses its revision for the next sibling during a delayed read", async () => {
+  const next = { ...row, id: crypto.randomUUID(), task: "Second" };
+  vi.mocked(listToday)
+    .mockResolvedValueOnce([row, next])
+    .mockImplementation(() => new Promise(() => {}));
+  post.mockResolvedValueOnce(ok()).mockResolvedValueOnce(Response.json({ revision: 4 }));
+  render(<TodayList session={session} />);
+  fireEvent.click(await screen.findByLabelText("Complete " + work.task));
+  await screen.findByText("Completed today · 1");
+  click("Complete Second");
+  await screen.findByText("Completed today · 2");
+  expect(postedChange(1).revision).toBe(3);
+});
+
+it("protects browser Back while an inline write or its retry is outstanding", async () => {
+  const saving = Promise.withResolvers<Response>();
+  post.mockReturnValueOnce(saving.promise);
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  try {
+    render(<TodayList session={session} />);
+    fireEvent.click(await screen.findByLabelText("Complete " + work.task));
+    const back = () => beforePopState.mock.lastCall![0]({ as: "/crm/events" });
+    expect(back()).toBe(false);
+    expect(confirm).not.toHaveBeenCalled();
+    await act(async () => saving.reject(new TypeError("offline")));
+    await screen.findByText("Retry");
+    expect(back()).toBe(false);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(forward).toHaveBeenCalledTimes(2);
+    screen.getByText("Retry");
+  } finally {
+    forward.mockRestore();
+    confirm.mockRestore();
+  }
+});
+
+it("never attributes a structured completion without a snapshot to the primary contact", async () => {
+  vi.mocked(listToday).mockResolvedValue([
+    { ...row, completed_at: new Date().toISOString(), recipient_contact_id: plannerId, recipient: null },
+  ]);
+  render(<TodayList session={session} />);
+  await screen.findByText(/Former contact/);
+  expect(screen.queryByText(/Bride/)).toBeNull();
 });

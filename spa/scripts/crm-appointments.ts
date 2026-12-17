@@ -9,7 +9,8 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
-import { asStaff, createEvent } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
+import { asStaff } from "../src/utils/lib/crm/events.server";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import { getCurrentStaff } from "../src/utils/lib/crm/reads";
 import { listOwnerAppointments, readAppointments } from "../src/utils/lib/crm/appointments";
@@ -39,8 +40,8 @@ export async function verifyAppointments(
         { key: "w", is_primary: false, full_name: "Second contact", phone: "9876543293" },
       ],
       follow_ups: [
-        { ...input.follow_ups[0], recipient_key: "v", action: "visit" },
-        { ...input.follow_ups[1], recipient_key: "w" },
+        { ...input.follow_ups![0], recipient_key: "v", action: "visit" },
+        { ...input.follow_ups![1], recipient_key: "w" },
       ],
     });
   const { event_id } = await create();

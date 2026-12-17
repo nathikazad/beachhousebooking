@@ -8,7 +8,8 @@ import { functionDraft, functionInput } from "../src/utils/lib/crm/functions";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import sharp from "sharp";
 import { beginPhotos, preparePage, putPage, listOriginals } from "../src/utils/lib/crm/photos.server";
-import { asStaff, createEvent } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
+import { asStaff } from "../src/utils/lib/crm/events.server";
 import { functionChoices, type FunctionChoices, VENUES } from "../src/utils/lib/crm/functionChoices";
 import { getEventWithHistory as getEvent } from "./crm-record";
 
@@ -43,7 +44,7 @@ export async function testFunctionChoices(
     notes: "Original inquiry",
     request_id: randomUUID(),
     contacts: [{ key: "a", full_name: "Choice fixture", phone: "9876543208", is_primary: true }],
-    follow_ups: [input.follow_ups[0]],
+    follow_ups: undefined,
     functions: [
       { name: "Haldi", notes: "Early arrival", choices: haldi },
       { name: "Sangeet", notes: "Evening", choices: sangeet },

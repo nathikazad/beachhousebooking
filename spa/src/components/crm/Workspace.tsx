@@ -21,7 +21,6 @@ import {
 import { indiaDate } from "../../utils/lib/crm/workspace";
 import { Account } from "./Account";
 import { useCrmSession } from "./session";
-import { SaveConfirmation } from "./intake/SaveConfirmation";
 
 const paths = { today: "/crm", events: "/crm/events" };
 export function Workspace({ tab }: { tab: Destination }) {
@@ -78,7 +77,6 @@ function Shell({
         />
       }
     >
-      {tab === "events" && <SaveConfirmation staffId={staff.id} />}
       {typeof children === "function" ? children(add) : children}
       {adding && <NewEvent tab={tab} close={() => setAdding(false)} />}
     </MobileLayout>

@@ -103,7 +103,7 @@ export function UpdateEffects({
   return (
     <div className={s.effects}>
       <p>
-        Updating adds functions, new contacts and follow-ups. The owner, primary contact, existing roles and
+        Updating adds functions and new contacts. The owner, primary contact, existing roles and
         original notes stay the same. Find new roles for existing contacts and incoming event notes under
         “Inquiry added” in Progress updates.
       </p>

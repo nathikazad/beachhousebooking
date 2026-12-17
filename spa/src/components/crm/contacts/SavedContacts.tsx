@@ -1,5 +1,4 @@
 import type { ContactHistory } from "./controls";
-import { actionLabel } from "../../../utils/lib/crm/labels";
 import React, { useEffect, useState } from "react";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { contactResult, type ContactChange, type ContactResult } from "../../../utils/lib/crm/contacts";
@@ -109,7 +108,7 @@ export function ContactSection({
           .filter((f) => !f.completed_at && f.recipient_contact_id === person.key)
           .map((f, i) => ({
             key: f.id,
-            label: `${i + 1}. ${actionLabel(f.action)} · ${when.format(new Date(f.due_at))} IST${f.note ? " · " + f.note : ""}`,
+            label: `${i + 1}. ${f.task} · ${when.format(new Date(f.due_at))} IST`,
           }))
       : [];
   function reload(saved: boolean) {

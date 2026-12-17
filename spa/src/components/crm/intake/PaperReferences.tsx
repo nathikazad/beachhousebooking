@@ -26,7 +26,7 @@ export function PaperReferences({ reading }: { reading: ScanDraftV2 }) {
   }
   return (
     <ReviewSection title="On the paper form">
-      <p>For comparison only. Confirm the event quote, reminders and private updates yourself.</p>
+      <p>For comparison only. Review written actions here. You can add a reminder after saving.</p>
       {rows("Written price", fields.prices, prices)}
       {Object.keys(quote).length > 0 && rows("Quote details", fields.quote, [quote])}
       {rows("Action", fields.next_steps, next_steps)}

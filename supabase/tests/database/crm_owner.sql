@@ -15,9 +15,7 @@ create temp table wedding as select
     'request_id',gen_random_uuid(),'owner_staff_id',public.crm_current_staff_id(),
     'received_on','2026-12-17','channel','call',
     'contacts','[{"key":"a","full_name":"Demo","phone":"+919876543210","is_primary":true}]'::jsonb,
-    'functions','[{"name":"Haldi"},{"name":"Wedding"}]'::jsonb,
-    'follow_ups',jsonb_build_array(jsonb_build_object('recipient_key','a','action','call',
-      'due_at','2026-12-18T00:05+05:30','assignee_staff_id',public.crm_current_staff_id()))
+    'functions','[{"name":"Haldi"},{"name":"Wedding"}]'::jsonb
   ))->>'event_id')::uuid as event_id;
 select is(crm_private.change_owner(event_id,1,public.crm_current_staff_id(),gen_random_uuid()),1,
   'Choosing the same owner preserves the revision') from wedding;

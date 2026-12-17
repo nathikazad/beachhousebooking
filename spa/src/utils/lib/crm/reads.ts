@@ -190,6 +190,8 @@ export async function getEvent(
     record.follow_ups.push(...next.data.follow_ups);
     versions.push(...next.data.versions);
   }
+  // Count and page the same snapshot before hiding tombstones.
+  record.follow_ups = record.follow_ups.filter(row => !row.deleted_at);
   let loss: Loss | undefined;
   if (record.stage === "lost" && losses?.[0]) {
     const { actor_staff_id, ...decision } = losses[0];

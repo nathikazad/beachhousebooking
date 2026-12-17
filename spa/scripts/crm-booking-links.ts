@@ -13,7 +13,8 @@ import { changeContact } from "../src/utils/lib/crm/contacts.server";
 import { staffFixtures } from "./crm-fixtures";
 import { login, type FixtureSession } from "./crm-integration";
 import { getEventWithHistory as getEvent } from "./crm-record";
-import { asStaff, createEvent } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
+import { asStaff } from "../src/utils/lib/crm/events.server";
 import { bookingLinks } from "../src/utils/lib/crm/bookingLinks.server";
 
 import { changeFunction } from "../src/utils/lib/crm/functions.server";

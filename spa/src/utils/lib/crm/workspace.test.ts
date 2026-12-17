@@ -99,10 +99,10 @@ it("fetches all event and reminder pages before sorting, including an early wedd
 });
 it("groups past visits as overdue at India midnight", () => {
   const reminders = [
-    { due_at: "2026-12-17T18:29:59Z", action: "visit" },
-    { due_at: "2026-12-17T18:30:00Z", action: "call" },
-    { due_at: "2026-12-17T18:31:00Z", action: "visit" },
-  ] as Reminder[];
+    { due_at: "2026-12-17T18:29:59Z", task: "visit" },
+    { due_at: "2026-12-17T18:30:00Z", task: "call" },
+    { due_at: "2026-12-17T18:31:00Z", task: "visit" },
+  ];
   const groups = groupToday(reminders, new Date("2026-12-18T00:00:00+05:30"));
   expect(groups.overdue).toEqual([reminders[0]]);
   expect(groups.today).toEqual([reminders[1], reminders[2]]);

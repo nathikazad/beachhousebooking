@@ -4,38 +4,23 @@ import Link from "next/link";
 import { listOwnerAppointments, type TodayAppointment } from "../../../utils/lib/crm/appointments";
 import React, { useEffect, useState } from "react";
 import { Avatar, Button } from "../ui";
-import {
-  belongsOnToday,
-  dayEnd,
-  groupToday,
-  india,
-  listToday,
-  type Reminder,
-} from "../../../utils/lib/crm/today";
-import { Editor, type SavedFollowUp } from "./Editor";
-import { useCompletionFocus } from "./useCompletionFocus";
+import { dayEnd, groupToday, india, listToday, type Reminder } from "../../../utils/lib/crm/today";
+import { type SavedFollowUp } from "./Editor";
+import { useReminders, CompletedRow } from "./Reminders";
 import { useVisitReturn } from "./useVisitReturn";
-import { actionName, context, type Session } from "./model";
+import { orderFunctions } from "../../../utils/lib/crm/functions";
+import type { Session } from "./model";
 import s from "./work.module.css";
+
+export const context = (functions: TodayAppointment["event"]["functions"]) =>
+  orderFunctions(functions)
+    .map((f) => f.name + " · " + (f.event_date ? india(f.event_date).format("D MMM YYYY") : "Date pending"))
+    .join(" / ");
 
 type Work = Reminder | TodayAppointment;
 function dueTime(row: Work) {
   return "scheduled_at" in row ? row.scheduled_at : row.due_at;
 }
-function promise(row: Work) {
-  const action =
-    "scheduled_at" in row
-      ? "Scheduled visit"
-      : row.action === "visit"
-        ? "Visit reminder"
-        : actionName(row.action);
-  if (!row.note) return action;
-  const note = row.note.toLowerCase();
-  return note === action.toLowerCase() || note.startsWith(action.toLowerCase() + " ")
-    ? row.note
-    : action + " · " + row.note;
-}
-
 function accessDenied(result: PromiseSettledResult<unknown>) {
   if (result.status !== "rejected") return false;
   return ["42501", "PGRST301", "PGRST303"].includes(String(result.reason?.code));
@@ -49,7 +34,7 @@ function useToday({ client, staff, recheck, listVersion }: Session) {
   const [now, setNow] = useState(() => new Date());
   const end = dayEnd(now);
   const work: Work[] = [
-    ...(items ?? []),
+    ...(items ?? []).filter((item) => !item.completed_at),
     ...(appointments ?? []).filter((row) => dayEnd(new Date(row.scheduled_at)) === end),
   ];
   const groups = groupToday(
@@ -108,19 +93,32 @@ function useToday({ client, staff, recheck, listVersion }: Session) {
     loaded: read?.end === end && !read.failed && !!items,
     reload: (receipt?: SavedFollowUp) => {
       const command = receipt?.command;
-      // A confirmed move or completion must disappear even if the next
-      // read fails. Preserve siblings and verify an empty day on the server.
-      if (
-        receipt &&
-        command &&
-        command.operation !== "add" &&
-        (command.operation === "complete" || !belongsOnToday(command.item, staff.id, new Date()))
-      ) {
+      if (receipt && command && command.operation !== "add") {
+        // Keep confirmed work visible if the read fails. Siblings on the same
+        // reviewed revision can be completed without waiting for a round trip.
+        const at = new Date();
         setItems((rows) => {
-          // A replay can confirm an older handoff after the reminder has already come back.
-          const remaining = rows?.filter(
-            (row) => row.id !== command.work_id || row.event.revision > receipt.revision,
-          );
+          const remaining = rows?.flatMap((row) => {
+            if (row.event_id !== command.event_id || row.event.revision > receipt.revision) return [row];
+            const event = { ...row.event, revision: receipt.revision };
+            if (row.id !== command.work_id) {
+              return row.event.revision === command.revision ? [{ ...row, event }] : [row];
+            }
+            if (command.operation === "delete") return [];
+            if (command.operation === "complete") {
+              // A receipt confirms the change, not the day of a lost response.
+              // Across India midnight only the stored timestamp can place it.
+              if (!row.completed_at && receipt.attemptedAt && dayEnd(receipt.attemptedAt) !== dayEnd(at))
+                return [];
+              return [{ ...row, event, completed_at: row.completed_at ?? at.toISOString() }];
+            }
+            if (command.operation === "edit") {
+              if (Date.parse(command.item.due_at) >= dayEnd(at)) return [];
+              return [{ ...row, event, ...command.item }];
+            }
+            return [row];
+          });
+          // Confirm an empty list with the server before showing all caught up.
           return remaining?.length ? remaining : undefined;
         });
       }
@@ -137,46 +135,56 @@ export function TodayList(props: Props) {
 function Day({ session, scroll }: Props) {
   const router = useRouter();
   const { groups, now, items, loaded, failed, reload } = useToday(session);
-  const [selected, setSelected] = useState<Reminder>();
-  const focus = useCompletionFocus(items ?? []);
-  const rememberVisit = useVisitReturn(session.staff.id, loaded, focus.fallback, scroll);
+  const active = items?.filter((item) => !item.completed_at) ?? [];
+  const completed =
+    items?.filter((item) => item.completed_at && dayEnd(new Date(item.completed_at)) === dayEnd(now)) ?? [];
+  const reminders = useReminders(session, active, reload, { fromToday: true });
+  const rememberVisit = useVisitReturn(session.staff.id, loaded, reminders.fallback, scroll);
   const sections = [
     { id: "overdue", title: "Overdue", rows: groups.overdue, urgent: true },
     {
       id: "today",
-      title: groups.today.some((row) => "scheduled_at" in row) ? "Visits and follow-ups" : "Follow up today",
+      title: "Today",
       rows: groups.today,
       urgent: false,
     },
   ];
-  function refreshSelection(receipt?: SavedFollowUp) {
-    if (receipt) focus.afterSave(receipt);
-    setSelected(undefined);
-    reload(receipt);
-  }
   return (
     <>
-      <p className={s.date} ref={focus.fallback} tabIndex={-1}>{india(now).format("dddd, D MMMM")}</p>
+      <p className={s.date} ref={reminders.fallback} tabIndex={-1}>
+        {india(now).format("dddd, D MMMM")}
+      </p>
       {failed ? (
         <>
           <p role="alert">Couldn’t refresh Today. Check your connection.</p>
           <Button onClick={() => reload()}>Try again</Button>
         </>
       ) : !loaded ? (
-        <p role="status">Loading follow-ups…</p>
-      ) : !groups.overdue.length && !groups.today.length ? (
+        <p role="status">Loading reminders…</p>
+      ) : !groups.overdue.length && !groups.today.length && !completed.length ? (
         <EmptyState tab="today" onAction={() => void router.push("/crm/events")} />
       ) : null}
       {sections.map(
         ({ id, title, rows, urgent }) =>
           rows.length > 0 && (
             <section key={id} className={s.group} data-urgent={urgent}>
-              <h2>{title}</h2>
+              <h2>
+                {title} {!urgent && <small>{rows.length}</small>}
+              </h2>
               {rows.map((row) => {
-                const appointment = "scheduled_at" in row;
-                const name = appointment
-                  ? row.event.contacts[0].person.full_name
-                  : row.recipient.person.full_name;
+                if (!("scheduled_at" in row)) {
+                  const due = india(row.due_at);
+                  const ago = india(now).startOf("day").diff(due.clone().startOf("day"), "days");
+                  const date = ago === 1 ? "Yesterday, " : ago > 1 ? due.format("D MMM YYYY, ") : "";
+                  return reminders.row(
+                    row,
+                    row.event_id,
+                    row.event.revision,
+                    nameOf(row) + " · " + date + due.format("h:mm a"),
+                    urgent,
+                  );
+                }
+                const name = row.event.contacts[0].person.full_name;
                 const instant = dueTime(row);
                 const due = india(instant);
                 const ago = india(now).startOf("day").diff(due.clone().startOf("day"), "days");
@@ -203,11 +211,11 @@ function Day({ session, scroll }: Props) {
                         {due.format("h:mm a")}
                       </time>
                       <small>{context(row.event.functions)}</small>
-                      <span>{promise(row)}</span>
+                      <span>Scheduled visit{row.note && " · " + row.note}</span>
                     </span>
                   </>
                 );
-                return appointment ? (
+                return (
                   <Link
                     key={"visit-" + row.id}
                     href={"/crm/event?id=" + row.event_id + "&from=today&appointment=" + row.id}
@@ -218,38 +226,31 @@ function Day({ session, scroll }: Props) {
                   >
                     {content}
                   </Link>
-                ) : (
-                  <button
-                    key={row.id}
-                    ref={focus.rowRef(row.id)}
-                    type="button"
-                    className={s.row}
-                    onClick={({ currentTarget }) => {
-                      focus.onOpen(currentTarget, row.id);
-                      setSelected(row);
-                    }}
-                    aria-haspopup="dialog"
-                  >
-                    {content}
-                  </button>
                 );
               })}
             </section>
           ),
       )}
-      {selected && (
-        <Editor
-          fromToday
-          session={session}
-          eventId={selected.event_id}
-          workId={selected.id}
-          revision={selected.event.revision}
-          latestRevision={items?.find((row) => row.id === selected.id)?.event.revision}
-          onDismiss={() => setSelected(undefined)}
-          onSaved={refreshSelection}
-          onStale={() => refreshSelection()}
-        />
+      {(loaded || completed.length > 0) && (
+        <section className={s.group}>
+          <h2 className={s.completed}>Completed today · {completed.length}</h2>
+          {completed.map((row) => (
+            <CompletedRow
+              key={row.id}
+              work={row}
+              meta={nameOf(row) + " · " + india(row.due_at).format("h:mm a")}
+            />
+          ))}
+        </section>
       )}
+      {reminders.controls}
     </>
+  );
+}
+
+function nameOf(row: Reminder) {
+  return (
+    row.recipient?.person.full_name ??
+    (row.recipient_contact_id ? "Former contact" : row.event.contacts[0].person.full_name)
   );
 }
