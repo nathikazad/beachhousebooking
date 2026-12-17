@@ -1,3 +1,4 @@
+import { ViewOriginals } from "../photos/DraftOriginals";
 import { FunctionChoices } from "./FunctionChoices";
 import { StayEditor } from "../stays/StayEditor";
 import { Modal, ModalVisibility } from "../ui/feedback";
@@ -234,6 +235,7 @@ export function FunctionEditor({
           </Button>
         }
       >
+        <ViewOriginals />
         {progress}
         {blocked && !pending && (
           <p role="status" className={s.context}>

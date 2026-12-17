@@ -13,19 +13,32 @@ import {
 } from "../../../utils/lib/crm/intake";
 import { listActiveStaff } from "../../../utils/lib/crm/reads";
 import { dismissQuoteDialog } from "../quotes/QuoteOptionForm";
-import { Button, BottomSheet, Header, MobileLayout, StepProgress, TextAreaField, FormHint, TextAction } from "../ui";
+import {
+  Button,
+  BottomSheet,
+  Header,
+  MobileLayout,
+  StepProgress,
+  TextAreaField,
+  FormHint,
+  TextAction,
+} from "../ui";
 import { ModalVisibility } from "../ui/feedback";
 import { restoreFocus } from "../ui/layout";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
-import type { PhotoSelection } from "../../../utils/lib/crm/photos";
 import { validContact } from "../../../utils/lib/crm/contactDraft";
 import { ScanCamera } from "../photos/ScanCamera";
 import { sameSelection, type ScanDraftV1 } from "../../../utils/lib/crm/scan";
 import { startScannedIntake, paperQuotes } from "../../../utils/lib/crm/scanIntake";
+import type { PhotoSelection, Side } from "../../../utils/lib/crm/photos";
+import { PaperChecks, visibleChecks } from "./PaperChecks";
+import { PaperReferences } from "./PaperReferences";
+import { scanChecks } from "./scanChecks";
 import { PhotoStatus } from "../photos/IntakeCamera";
+import { DraftOriginals, ViewOriginals } from "../photos/DraftOriginals";
 import { usePhotos } from "../photos/usePhotos";
-import { ContactEditor } from "./ContactEditor";
+import { ContactEditor, InquiryFields } from "./ContactEditor";
 import { DraftFunctions, dismissFunctionDialog } from "../functions";
 import { FollowUpForm, type Staff } from "./FollowUpForm";
 import { REPEAT_TAP_MS, useRepeatGuard } from "./useRepeatGuard";
@@ -37,9 +50,12 @@ import type { Matches, MatchDecision } from "../../../utils/lib/crm/matching";
 import { submitEvent, lookupMatches } from "./save";
 import s from "./intake.module.css";
 
-const steps = ["contact", "function", "budget", "review", "follow"] as const;
-type Step = (typeof steps)[number];
+type Step = "function" | "review" | "follow" | Section;
+const steps: readonly Step[] = ["contact", "function", "budget", "review", "follow"];
 const titles = {
+  inquiry: "Inquiry details",
+  reminders: "Next steps",
+  progress: "Progress update",
   contact: "Primary contact",
   function: "Functions",
   budget: "Budget and quote",
@@ -47,6 +63,9 @@ const titles = {
   follow: "Plan follow-up",
 };
 const nextLabels = {
+  inquiry: "Done",
+  reminders: "Done",
+  progress: "Done",
   contact: "Next",
   function: "Next",
   budget: "Review",
@@ -84,19 +103,21 @@ export function Intake({
 }: Props) {
   const visible = React.useContext(ModalVisibility);
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
-  const initial = useRef(draft);
-  const [quoteSeeds, setQuoteSeeds] = useState<{
-    photos: PhotoSelection;
-    options: ReturnType<typeof paperQuotes>;
-  }>();
-  const [reading, setReading] = useState<ScanDraftV1>();
   const noteField = useRef<HTMLTextAreaElement>(null);
   const noteGroup = useRef<HTMLDivElement>(null);
   const noteCountId = React.useId();
   const [wasTooLong, setWasTooLong] = useState(false);
   const tooLong = progressExcess(draft.progress_note) > 0;
   const photos = usePhotos({ staff, client, recheck });
-  // Undefined is manual intake. Null means staff reviewed removal of every photo.
+  const initial = useRef(draft);
+  const [reading, setReading] = useState<ScanDraftV1>();
+  const [source, setSource] = useState<{
+    reading: ScanDraftV1;
+    options: ReturnType<typeof paperQuotes>;
+    checks: ReturnType<typeof scanChecks>;
+  }>();
+  const [checked, setChecked] = useState(new Set<string>());
+  // Undefined for manual intake, null when staff have confirmed removal of all originals.
   const [checkedPhotos, setCheckedPhotos] = useState<PhotoSelection | null>();
   const changedPhotos =
     checkedPhotos !== undefined &&
@@ -105,6 +126,17 @@ export function Intake({
   useEffect(() => {
     if (reading && !currentReading) setReading(undefined);
   }, [reading, currentReading]);
+  // Later readings belong to the comparison screen only. Checks, references
+  // and suggestions always describe the same imported rows.
+  const imported = source && sameSelection(source.reading.photos, photos.selection) ? source : undefined;
+  const checks = source ? visibleChecks(source.checks, draft) : [];
+  const allChecked = !changedPhotos && checks.every((item) => checked.has(item.id));
+  const [original, setOriginal] = useState<Side>();
+  // The viewer is a sibling of the editor dialogs. Let the nested editor
+  // resume on top after the staff gate temporarily detaches the private form.
+  useEffect(() => {
+    if (!visible) setOriginal(undefined);
+  }, [visible]);
   const cameraBack = useRef<() => void>(null);
   const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
   const [step, setStep] = useState<Step>("contact");
@@ -148,6 +180,8 @@ export function Intake({
     contact: React.createRef<HTMLButtonElement>(),
     inquiry: React.createRef<HTMLButtonElement>(),
     budget: React.createRef<HTMLButtonElement>(),
+    reminders: React.createRef<HTMLButtonElement>(),
+    progress: React.createRef<HTMLButtonElement>(),
   }));
   const layout = useRef<HTMLDivElement>(null);
   const guardQuoteTap = useRepeatGuard(layout, step === "budget" && !camera);
@@ -185,7 +219,7 @@ export function Intake({
       action.current?.scrollIntoView?.({ block: "center" });
       return;
     }
-    if (step === "contact" && returnTo.current === "inquiry" && inquiry.current) {
+    if (step === "inquiry" && inquiry.current) {
       inquiry.current.focus({ preventScroll: true });
       inquiry.current.scrollIntoView?.({ block: "center" });
       return;
@@ -197,12 +231,17 @@ export function Intake({
 
   const index = steps.indexOf(step);
   const requiresExplicitSave = step === "follow";
-  const progress = step !== "follow" && <StepProgress current={index + 1} total={steps.indexOf("follow")} />;
+  const progress = !source && !beforeEdit && step !== "follow" && (
+    <StepProgress current={index + 1} total={steps.indexOf("follow")} />
+  );
   let action = beforeEdit ? "Done" : nextLabels[step];
   if (retry) action = "Retry save";
   if (saved) action = "Open Events";
   if (pending) action = step === "follow" ? "Saving…" : "Checking…";
-  const hasFunctions = draft.functions.length > 0;
+  const hasFunctions = draft.functions.length > 0 && draft.functions.every((f) => f.name.trim());
+  const contactsValid =
+    draft.contacts.every(validContact) && draft.contacts.filter((c) => c.is_primary).length === 1;
+  const inquiryValid = !!(draft.received_on && draft.channel);
   function updateFunctions(functions: IntakeDraft["functions"]) {
     setDraft((current) => ({ ...current, functions }));
   }
@@ -220,21 +259,31 @@ export function Intake({
     ...(updating ? [] : [draft.owner_staff_id]),
     ...draft.follow_ups.map((f) => f.assignee_staff_id),
   ].every((id) => team.some((rep) => rep.id === id));
+  const complete =
+    allChecked &&
+    !tooLong &&
+    hasFunctions &&
+    contactsValid &&
+    inquiryValid &&
+    !pricing.budget &&
+    !pricing.estimate;
+  const remindersReady =
+    draft.follow_ups.length > 0 &&
+    draft.follow_ups.every(
+      (f) => f.due_date && f.due_time && draft.contacts.some((c) => c.key === f.recipient_key),
+    );
   const valid = {
-    contact: !!(draft.contacts.every(validContact) && draft.received_on && draft.channel),
-    function: hasFunctions && draft.functions.every((f) => f.name.trim()),
+    contact: contactsValid && (!!beforeEdit || inquiryValid),
+    inquiry: inquiryValid,
+    progress: !tooLong,
+    reminders: remindersReady,
+    function: hasFunctions,
     budget: !pricing.budget && !pricing.estimate,
-    review: hasFunctions && !changedPhotos && !tooLong,
+    review: complete,
     follow:
       !!saved ||
       !!retry ||
-      (hasFunctions &&
-        !changedPhotos &&
-        saveReady &&
-        (!photos.present.length || !!photos.selection) &&
-        assigned &&
-        draft.follow_ups.length > 0 &&
-        draft.follow_ups.every((f) => f.due_date && f.due_time)),
+      (complete && saveReady && (!photos.present.length || !!photos.selection) && assigned && remindersReady),
   };
 
   function go(next: Step) {
@@ -248,7 +297,7 @@ export function Intake({
   function edit(section: Section) {
     returnTo.current = section;
     setBeforeEdit(draft);
-    go(section === "inquiry" ? "contact" : section);
+    go(section);
   }
   function back() {
     if (locked || busy.current) return;
@@ -259,8 +308,8 @@ export function Intake({
       setDraft(beforeEdit);
       setBeforeEdit(undefined);
       go("review");
-    } else if (index === 0) setDiscard(true);
-    else go(steps[index - 1]);
+    } else if (index === 0 || (source && step === "review")) setDiscard(true);
+    else go(index < 0 ? "review" : steps[index - 1]);
   }
 
   // A hardware Back can leave the route without using the header.
@@ -276,7 +325,8 @@ export function Intake({
       history.forward();
       // Staff checks temporarily close dialogs and detach the private form.
       if (!visible) return false;
-      if (!dismissContactScreen() && !dismissQuoteDialog() && !dismissFunctionDialog()) back();
+      if (original) setOriginal(undefined);
+      else if (!dismissContactScreen() && !dismissQuoteDialog() && !dismissFunctionDialog()) back();
       return false;
     });
     return () => {
@@ -306,7 +356,7 @@ export function Intake({
         }
       }
       if (step !== "follow") {
-        go(beforeEdit ? "review" : steps[index + 1]);
+        go(beforeEdit || index < 0 ? "review" : steps[index + 1]);
         setBeforeEdit(undefined);
         return;
       }
@@ -386,14 +436,17 @@ export function Intake({
         reading={currentReading}
         onRead={setReading}
         onImport={
-          draft === initial.current && step === "contact"
+          !source && draft === initial.current && step === "contact" && !beforeEdit
             ? (next, primary) => {
+                const seeded = startScannedIntake(draft, next, primary);
                 setCheckedPhotos(next.photos);
-                setQuoteSeeds({
-                  photos: next.photos,
+                setSource({
+                  reading: next,
                   options: paperQuotes(next),
+                  checks: scanChecks(next, seeded),
                 });
-                setDraft(startScannedIntake(draft, next, primary));
+                setDraft(seeded);
+                go("review");
                 setCamera(null);
               }
             : undefined
@@ -427,8 +480,33 @@ export function Intake({
       />
     );
 
-  const alertText = typeof error === "string" ? error : tooLong ? error.message : `${error.message} ${error.action}`;
-  return (
+  const alertText =
+    typeof error === "string" ? error : tooLong ? error.message : `${error.message} ${error.action}`;
+  const progressEditor = (
+    <div ref={noteGroup} className={s.note}>
+      <ProgressCount
+        id={noteCountId}
+        value={draft.progress_note}
+        action="continue"
+        corrected={wasTooLong && !tooLong}
+      />
+      <TextAreaField
+        ref={noteField}
+        label="Private progress update · Optional"
+        hint="Only staff can see this. Your name and the time are added when you save the event."
+        rows={step === "progress" ? 10 : 3}
+        aria-describedby={noteCountId}
+        aria-invalid={tooLong}
+        value={draft.progress_note}
+        onBlur={() => setWasTooLong(false)}
+        onChange={(e) => {
+          setWasTooLong(tooLong);
+          setDraft({ ...draft, progress_note: e.target.value });
+        }}
+      />
+    </div>
+  );
+  const form = (
     <MobileLayout
       ref={layout}
       header={
@@ -438,7 +516,9 @@ export function Intake({
               ? "Check phone number"
               : step === "contact" && draft.contacts.length > 1
                 ? "Event contacts"
-                : titles[step]
+                : step === "review" && source
+                  ? "Review the form"
+                  : titles[step]
           }
           titleRef={title}
           onBack={locked ? undefined : back}
@@ -467,7 +547,7 @@ export function Intake({
                   {saved ? "Event saved. Open Events to view it." : alertText}
                 </p>
               )}
-              {step === "review" && tooLong ? (
+              {(step === "review" || step === "progress") && tooLong ? (
                 <Button
                   aria-describedby={noteCountId}
                   onClick={() => {
@@ -507,25 +587,35 @@ export function Intake({
       >
         <fieldset disabled={locked} className={s.stack}>
           <PhotoStatus draft={photos} onReview={() => setCamera("review")} />
-          {step === "contact" && !photos.present.length && (
+          <ViewOriginals />
+          {step === "contact" && !beforeEdit && !photos.present.length && (
             <TextAction onClick={() => setCamera("review")}>Scan a paper form</TextAction>
           )}
-          {step === "contact" && (
-            <>
-              {draft.contacts.length > 1 && !draft.contacts.every(validContact) && (
-                <FormHint>Edit each incomplete contact to add a name and valid mobile.</FormHint>
-              )}
-              <ContactEditor
-                contact={editing}
-                phoneRef={phone}
-                inquiryRef={inquiry}
-                value={draft}
-                onChange={setDraft}
-              />
-            </>
+          {step === "review" && source && !photos.present.length && (
+            <TextAction onClick={() => setCamera("review")}>Add photos</TextAction>
           )}
-          {step === "function" && hasFunctions && !valid.function && (
-            <FormHint>Edit each unnamed function to enter its name.</FormHint>
+          {step === "contact" && draft.contacts.length > 1 && !contactsValid && (
+            <FormHint>Edit each incomplete contact to add a name and valid mobile.</FormHint>
+          )}
+          {step === "contact" && (
+            <ContactEditor
+              contact={editing}
+              phoneRef={phone}
+              value={draft}
+              onChange={setDraft}
+              editingContacts={!!beforeEdit}
+            />
+          )}
+          {step === "inquiry" && <InquiryFields inquiryRef={inquiry} value={draft} onChange={setDraft} />}
+          {step === "reminders" && (
+            <FollowUpForm
+              layout={layout}
+              remindersOnly
+              value={draft}
+              onChange={setDraft}
+              team={team}
+              staff={staff}
+            />
           )}
           {step === "function" && (
             <DraftFunctions
@@ -539,12 +629,8 @@ export function Intake({
           {step === "budget" && (
             <>
               <PricingFields
+                suggestions={imported?.options}
                 value={draft}
-                suggestions={
-                  quoteSeeds && sameSelection(quoteSeeds.photos, photos.selection)
-                    ? quoteSeeds.options
-                    : undefined
-                }
                 onChange={(next) => setDraft({ ...draft, ...next })}
                 draftActions={{
                   requestRemoval: (id, event) => {
@@ -576,37 +662,42 @@ export function Intake({
                   )}
                 </div>
               )}
+              {source && (
+                <PaperChecks
+                  items={checks}
+                  checked={checked}
+                  onView={setOriginal}
+                  changed={!imported}
+                  onCheck={(id, done) =>
+                    setChecked((current) => {
+                      const next = new Set(current);
+                      if (done) next.add(id);
+                      else next.delete(id);
+                      return next;
+                    })
+                  }
+                />
+              )}
               <EventReview
                 editorHost={layout}
                 value={draft}
                 onEdit={edit}
+                team={team}
                 actions={reviewActions}
+                progress={progressEditor}
                 onFunctionsChange={updateFunctions}
               />
-              <div ref={noteGroup} className={s.note}>
-                <ProgressCount
-                  id={noteCountId}
-                  value={draft.progress_note}
-                  action="continue"
-                  corrected={wasTooLong && !tooLong}
-                />
-                <TextAreaField
-                  ref={noteField}
-                  label="Private progress update · Optional"
-                  hint="Only staff can see this. Your name and the time are added when you save the event."
-                  rows={3}
-                  aria-describedby={noteCountId}
-                  aria-invalid={tooLong}
-                  value={draft.progress_note}
-                  onBlur={() => setWasTooLong(false)}
-                  onChange={(e) => {
-                    setWasTooLong(tooLong);
-                    setDraft({ ...draft, progress_note: e.target.value });
-                  }}
-                />
-              </div>
+              {imported && <PaperReferences reading={imported.reading} />}
+              {!contactsValid && (
+                <p className={s.error}>Check the name and mobile number for every contact.</p>
+              )}
+              {!!draft.functions.length && !hasFunctions && (
+                <FormHint>Edit each unnamed function to enter its name.</FormHint>
+              )}
+              {!inquiryValid && <p className={s.error}>Choose an inquiry date and channel.</p>}
             </>
           )}
+          {step === "progress" && progressEditor}
           {step === "follow" && (
             <>
               {teamError && (
@@ -637,7 +728,10 @@ export function Intake({
                       }))
                   ) {
                     go("review");
-                    setError({ message: "Contact added.", action: "Continue to check all numbers again." });
+                    setError({
+                      message: "Contact added.",
+                      action: "Continue to check all numbers again.",
+                    });
                   }
                 }}
                 staff={staff}
@@ -671,14 +765,7 @@ export function Intake({
           />
         </div>
       )}
-      {conflict && (
-        <>
-          <EventReview value={draft} />
-          {draft.progress_note && (
-            <TextAreaField label="Your private update" readOnly value={draft.progress_note} />
-          )}
-        </>
-      )}
+      {conflict && <EventReview value={draft} team={team} />}
       <BottomSheet
         open={discard}
         title="Discard this event?"
@@ -704,5 +791,10 @@ export function Intake({
         </Button>
       </BottomSheet>
     </MobileLayout>
+  );
+  return (
+    <DraftOriginals photos={photos} side={original} onView={setOriginal}>
+      {form}
+    </DraftOriginals>
   );
 }

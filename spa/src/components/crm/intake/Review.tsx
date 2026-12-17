@@ -3,49 +3,67 @@ import { ServicesSummary } from "../functions/FunctionChoices";
 import { functionDraft } from "../../../utils/lib/crm/functions";
 import { RecordSections } from "../events/RecordSections";
 import React from "react";
+import moment from "moment-timezone";
 import { pricingAnswers } from "../../../utils/lib/crm/pricing";
 import { inquiryDetails, mobile, type IntakeDraft } from "../../../utils/lib/crm/intake";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
-import { TextAction } from "../ui";
-import { channelLabels, repLabels } from "../../../utils/lib/crm/labels";
+import { ReviewRow, ReviewSection, TextAction } from "../ui";
+import { contactLabels, channelLabels, actionLabel, repLabels } from "../../../utils/lib/crm/labels";
 
-export type Section = "contact" | "inquiry" | "budget";
-type Actions = Partial<Record<Section, React.Ref<HTMLButtonElement>>>;
-function editActions(onEdit?: (section: Section) => void, actions?: Actions) {
-  const edit = (section: Section) =>
+export type Section = "contact" | "inquiry" | "budget" | "reminders" | "progress";
+
+export function EventReview({
+  value,
+  team = [],
+  onEdit,
+  actions,
+  progress,
+  onFunctionsChange,
+  editorHost,
+}: {
+  value: IntakeDraft;
+  team?: { id: string; display_name: string }[];
+  progress?: React.ReactNode;
+  actions?: Partial<Record<Section, React.Ref<HTMLButtonElement>>>;
+  editorHost?: React.RefObject<HTMLDivElement>;
+  onFunctionsChange?: (items: IntakeDraft["functions"]) => void;
+  onEdit?: (section: Section) => void;
+}) {
+  const edit = (section: Section, label: string = section) =>
     onEdit && (
       <TextAction
         ref={actions?.[section]}
-        aria-label={"Edit " + section}
+        aria-label={"Edit " + label}
         onClick={() => onEdit(section)}
       >
         Edit
       </TextAction>
     );
-  return {
-    contact: edit("contact"),
-    inquiry: edit("inquiry"),
-    budget: edit("budget"),
-  };
-}
-
-export function EventReview({
-  value,
-  onEdit,
-  actions,
-  onFunctionsChange,
-  editorHost,
-}: {
-  value: IntakeDraft;
-  actions?: Actions;
-  editorHost?: React.RefObject<HTMLDivElement>;
-  onFunctionsChange?: (items: IntakeDraft["functions"]) => void;
-  onEdit?: (section: Section) => void;
-}) {
   const details = inquiryDetails(value);
-  return (
+  const recipient = contactLabels(value.contacts);
+  const rep = repLabels(team);
+  const sections = (
     <RecordSections
-      actions={editActions(onEdit, actions)}
+      actions={{ contact: edit("contact"), inquiry: edit("inquiry"), budget: edit("budget") }}
+      draftSteps={
+        <ReviewSection title="Next steps" action={edit("reminders", "next steps")}>
+          {value.follow_ups.map((f) => (
+            <ReviewRow
+              key={f.key}
+              label={actionLabel(f.action)}
+              value={
+                <>
+                  {recipient(f.recipient_key) || "Name required"} · {rep(f.assignee_staff_id)}
+                  <br />
+                  {f.due_date ? moment.utc(f.due_date).format("D MMM YYYY") : "Date pending"} ·{" "}
+                  {f.due_time ? moment.utc(f.due_time, "HH:mm").format("h:mm a") + " IST" : "Time pending"}
+                  {f.note && <p>{f.note}</p>}
+                </>
+              }
+            />
+          ))}
+        </ReviewSection>
+      }
       services={<ServicesSummary items={value.functions} />}
       functions={
         onFunctionsChange ? (
@@ -63,21 +81,29 @@ export function EventReview({
         ...value,
         bride_name: details?.bride_name,
         form_number: details?.form_number,
-        channel: value.channel ? channelLabels[value.channel] : "Not provided",
+        channel: value.channel ? channelLabels[value.channel] : "Channel required",
         ...pricingAnswers(value),
         contacts: value.contacts.map((c) => ({
           ...c,
-          name: c.full_name,
-          phone: mobile(c.phone) ?? c.phone,
+          name: c.full_name.trim() || "Name required",
+          phone: mobile(c.phone) ?? (c.phone.trim() ? "Invalid mobile number" : "Mobile number required"),
         })),
       }}
     />
+  );
+  return (
+    <>
+      {sections}
+      <ReviewSection title="Progress updates" action={edit("progress", "progress update")}>
+        {progress ?? <ReviewRow label="Private note" value={value.progress_note.trim() || "None recorded"} />}
+      </ReviewSection>
+    </>
   );
 }
 
 type SavedProps = { event: EventRecord } & Omit<
   React.ComponentProps<typeof RecordSections>,
-  "value" | "functions"
+  "value" | "functions" | "draftSteps"
 > & { functions?: React.ReactNode };
 
 export function eventStaff(event: EventRecord, team: { id: string; display_name: string }[] = []) {

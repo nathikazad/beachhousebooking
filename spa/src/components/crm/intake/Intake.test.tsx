@@ -196,6 +196,8 @@ it("counts typed line breaks and emoji at the boundary and lets staff clear an o
 
 it("reviews inquiry text in saved sections, cancels and clears it independently", async () => {
   const { click, post, router } = start();
+  expect(screen.getAllByLabelText(bride)).toHaveLength(1);
+  expect(screen.getAllByLabelText(paper)).toHaveLength(1);
   change(bride, "  மீரா  ");
   change(paper, "  0007/A-26  ");
   await toReview(click);
@@ -206,6 +208,9 @@ it("reviews inquiry text in saved sections, cancels and clears it independently"
   checkSections();
   await click("Edit inquiry");
   expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Call", checked: true }));
+  expect(screen.queryByLabelText("Full name")).toBeNull();
+  expect(screen.getAllByLabelText(bride)).toHaveLength(1);
+  expect(screen.getAllByLabelText(paper)).toHaveLength(1);
   change(bride, "Discard me");
   change(paper, "");
   act(() => {
@@ -214,6 +219,8 @@ it("reviews inquiry text in saved sections, cancels and clears it independently"
   checkSections();
   expect(document.activeElement).toBe(button("Edit inquiry"));
   await click("Edit contact");
+  expect(screen.getAllByLabelText(bride)).toHaveLength(1);
+  expect(screen.getAllByLabelText(paper)).toHaveLength(1);
   change(bride, "New bride");
   change(paper, "0042");
   await click("Done");
@@ -492,7 +499,9 @@ it("keeps the next or previous reminder and its explicit assignment through remo
 it("discards one edit, applies the next, appends reminders and replays identical bytes after a lost response", async () => {
   const { click, post, onSaved, lookup } = start();
   await toReview(click);
+  await click("Edit progress update");
   change("Private progress update · Optional", "  Team handoff  ");
+  await click("Done");
   expect(screen.getByText(/Date pending · Time pending/)).toBeTruthy();
   expect(screen.getByText("Budget unknown")).toBeTruthy();
   await click("Edit Wedding, function 1");
@@ -788,11 +797,14 @@ it("never submits as a newly signed-in user", async () => {
 it("keeps the private update through review edits and publishes nothing on discard", async () => {
   const { click, post, onCancel } = start();
   await toReview(click);
+  await click("Edit progress update");
   change("Private progress update · Optional", "Ask about timing");
+  await click("Done");
   await click("Edit budget");
   change("Event notes · Optional", "Separate description");
   await click("Done");
-  expect(field("Private progress update · Optional").value).toBe("Ask about timing");
+  expect(screen.getByText("Ask about timing")).toBeTruthy();
+  expect(field(privateUpdate).value).toBe("Ask about timing");
   expect(screen.getByText("Separate description")).toBeTruthy();
   for (let i = 0; i < 4; i++) await click("Back");
   await click("Discard event");
@@ -826,7 +838,9 @@ it("keeps the whole wedding across intake, review, browser Back and submission",
   change("Quoted amount (₹)", "3,25,000.05");
   change("Next step", "Share options");
   await click("Review");
+  await click("Edit progress update");
   change("Private progress update · Optional", "Confirm timings");
+  await click("Done");
   await click("Edit Sangeet, function 2");
   change("Guests", "110");
   await click("Delete");
@@ -928,7 +942,9 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
   change("Next step", "Call back");
   change("Event notes · Optional", "New notes");
   await click("Done");
+  await click("Edit progress update");
   change("Private progress update · Optional", "Staff only");
+  await click("Done");
   lookup.mockResolvedValueOnce(Response.json(sameNameMatches));
   await click("Continue");
   const radio = (name: RegExp) => screen.getByRole("radio", { name }) as HTMLInputElement;
@@ -1175,6 +1191,11 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   change(paper, "001/A");
   await click("+ Add contact");
   change("Full name", "Paper planner", 1);
+  await click("View both photos");
+  await click("View back page");
+  expect(screen.getByAltText("Back of form")).toBeTruthy();
+  await click("Close");
+  expect(field("Full name", 1).value).toBe("Paper planner");
   change("Mobile number", "09876543210", 1);
   change("What are they handling?", "Flowers", 1);
   await click("Save");
@@ -1182,6 +1203,10 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   for (const name of ["Wedding", "Reception"]) {
     await click("Add function");
     change("Function", name);
+    await click("View both photos");
+    expect(screen.getByAltText("Front of form")).toBeTruthy();
+    await click("Close");
+    expect(field("Function").value).toBe(name);
     await click("Save function");
   }
   await click("Next");
@@ -1189,6 +1214,9 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   change("Quoted amount (₹)", "130000.05");
   change("Next step", "Share menu");
   await click("Review");
+  await click("Edit progress update");
+  change("Private progress update · Optional", "Check paper notes");
+  await click("Done");
   const longUpdate = "x".repeat(PROGRESS_LIMIT) + "Check paper notes";
   change(privateUpdate, longUpdate);
   await click("Review photos");
@@ -1396,38 +1424,42 @@ it("imports only clear answers once, then compares without overwriting clears, i
   expect(screen.getByAltText("Back of form")).toBeTruthy();
   await click("Close");
   await click("Continue");
+  await click("Edit inquiry");
   expect(screen.getAllByLabelText(/form number/i)).toHaveLength(1);
   expect(screen.getAllByLabelText(/Bride’s name/)).toHaveLength(1);
   expect(field(paper).value).toBe("024");
   expect(field(bride).value).toBe("Sample Bride");
   change(paper, "");
   change(bride, "Corrected Bride");
+  await click("Done");
+  await click("Edit contact");
   await click("Edit Sample One");
   change("Full name", "First corrected");
   await click("Save");
-  await click("Next");
+  await click("Done");
   await click("Edit Dinner, function 2");
   await click("Edit stay details");
   expect(screen.getAllByLabelText("Property")).toHaveLength(2);
   expect(field("Property").value).toBe("Glass House");
   expect(field("How many people?", 1).value).toBe("");
   change("Property", "Garden House");
-  await click("Done");
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Overnight stay" })).getByText("Done"));
   await act(async () => {
-    fireEvent.click(button("Save changes"));
+    fireEvent.click(button("Done"));
   });
-  await click("Back");
   await click("Review photos");
   await click("Read both pages");
   await screen.findByText(/For comparison only/);
   await click("Return to details");
+  await click("Edit inquiry");
   expect(field(paper).value).toBe("");
   expect(field(bride).value).toBe("Corrected Bride");
-  await click("Next");
-  await click("Next");
+  await click("Done");
+  await click("Edit budget");
   expect(field("Quoted amount (₹)").value).toBe("");
   expect(field("Customer budget (₹)").value).toBe("0");
-  await click("Review");
+  await click("Done");
+  confirmPaper();
   expect(lookup).not.toHaveBeenCalled();
   expect(post.mock.calls.some(([path]) => path === "/api/crm/events")).toBe(false);
   fireEvent.click(button("Continue"));
@@ -1515,12 +1547,109 @@ async function scannedForm() {
   return { ...ctx, cell, result, photos, choose, put };
 }
 
+it("corrects contacts before an unknown inquiry date and closes the original first on phone Back", async () => {
+  const { click, router, post, result, lookup } = await scannedForm();
+  post.mockResolvedValueOnce(Response.json(result));
+  await click("Read both pages");
+  await click("Continue");
+  await click("Edit contact");
+  change("Full name", "Unfinished");
+  await click("View both photos");
+  await click("View back page");
+  const back = () =>
+    act(() => {
+      expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+    });
+  back();
+  expect(screen.queryByAltText("Back of form")).toBeNull();
+  expect(field("Full name").value).toBe("Unfinished");
+  back();
+  expect(screen.queryByText("Unfinished")).toBeNull();
+  await click("Edit contact");
+  expect(field("Full name").value).toBe("Sample");
+  change("Mobile number", "9876502425");
+  await click("Done");
+  expect(screen.getByText(/9876502425/)).toBeTruthy();
+  confirmPaper();
+  expect(button("Continue").hasAttribute("disabled")).toBe(true);
+  await click("Edit inquiry");
+  expect(field("Date received").required).toBe(true);
+  expect(button("Done").hasAttribute("disabled")).toBe(true);
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it("can replace discarded originals without importing over corrected details", async () => {
+  const { click, post, result, choose, put, cell } = await scannedForm();
+  post.mockResolvedValueOnce(Response.json(result));
+  await click("Read both pages");
+  await click("Continue");
+  await click("Edit inquiry");
+  change("Date received", "2026-12-14");
+  fireEvent.click(screen.getByLabelText("Call"));
+  change(paper, "0002/A");
+  await click("Done");
+  await click("Review photos");
+  await click("Discard");
+  post.mockImplementationOnce(put);
+  await click("Discard photos");
+  await screen.findByText("Continue without photos");
+  await click("Add photos");
+  const photos = { draft_id: crypto.randomUUID(), front: 3, back: 4 };
+  post
+    .mockResolvedValueOnce(Response.json({ draft_id: photos.draft_id, scan_available: true }))
+    .mockImplementationOnce(put)
+    .mockImplementationOnce(put)
+    .mockResolvedValueOnce(Response.json({ ...result, photos, inquiry: { form_number: cell("New") } }));
+  choose();
+  await screen.findByText("Front uploaded");
+  await click("Add back page");
+  choose();
+  await screen.findByText("Read both pages");
+  await click("Read both pages");
+  await screen.findByText(/For comparison only/);
+  await click("Return to details");
+  expect(screen.getByText("0002/A")).toBeTruthy();
+  expect(screen.queryByText("New")).toBeNull();
+  confirmPaper();
+  expect(button("Continue").hasAttribute("disabled")).toBe(true);
+  await click("I checked the new photos");
+  expect(button("Continue").hasAttribute("disabled")).toBe(false);
+  expect(post.mock.calls.some(([url]) => url === "/api/crm/events")).toBe(false);
+});
+
+it("keeps unsaved stay edits accessible after a staff check with a photo open", async () => {
+  const { click, post, result, cell, setVisible } = await scannedForm();
+  post.mockResolvedValueOnce(Response.json({
+    ...result,
+    functions: [{ name: cell("Lunch"), stay_requested: cell("yes"), stays: [{ property: cell("Annex") }] }],
+  }));
+  await click("Read both pages");
+  await click("Continue");
+  await click("Edit Lunch, function 1");
+  await click("Edit stay details");
+  change("Property", "Garden");
+  await click("View both photos");
+  expect(screen.getByAltText("Front of form")).toBeTruthy();
+  setVisible(false);
+  setVisible(true);
+  expect(screen.queryByAltText("Front of form")).toBeNull();
+  expect(field("Property").value).toBe("Garden");
+  await click("View both photos");
+  await click("View back page");
+  await click("Close");
+  expect(field("Property").value).toBe("Garden");
+});
+
 it("withholds reading after a rejected retake and reads only the reconfirmed versions", async () => {
   const { post, click, result, photos, choose, put } = await scannedForm();
   post.mockResolvedValueOnce(Response.json(result));
   await click("Read both pages");
   await click("Continue");
+  await click("Edit inquiry");
+  change("Date received", "2026-12-14");
+  fireEvent.click(screen.getByLabelText("Call"));
   change(paper, "001/C");
+  await click("Done");
   await click("Review photos");
   await click("Retake");
   post.mockResolvedValueOnce(Response.json({ kind: "invalid", path: "image" }, { status: 400 }));
@@ -1536,7 +1665,7 @@ it("withholds reading after a rejected retake and reads only the reconfirmed ver
   await screen.findByText(/For comparison only/);
   expect(JSON.parse(post.mock.calls.at(-1)![1].body)).toEqual(accepted);
   await click("Return to details");
-  expect(field(paper).value).toBe("001/C");
+  expect(screen.getByText("001/C")).toBeTruthy();
 });
 
 it("requires a new comparison and match decision when staff replace imported originals", async () => {
@@ -1544,15 +1673,15 @@ it("requires a new comparison and match decision when staff replace imported ori
   post.mockResolvedValueOnce(Response.json(result));
   await click("Read both pages");
   await click("Continue");
+  await click("Edit inquiry");
   expect(field("Date received").value).toBe("");
-  expect((button("Next") as HTMLButtonElement).disabled).toBe(true);
+  expect((button("Done") as HTMLButtonElement).disabled).toBe(true);
   change("Date received", "2026-12-14");
-  expect((button("Next") as HTMLButtonElement).disabled).toBe(true);
+  expect((button("Done") as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByLabelText("WhatsApp"));
   change(paper, "Correction");
-  await click("Next");
-  await click("Next");
-  await click("Review");
+  await click("Done");
+  confirmPaper();
   lookup.mockImplementation(() =>
     Response.json({
       snapshot: "b".repeat(64),
@@ -1644,18 +1773,20 @@ it("identifies incomplete contacts and functions and distinguishes paper order f
   expect(screen.getByText("Paper function 1")).toBeTruthy();
   change("Primary contact", "0");
   await click("Continue");
+  expect(screen.getByText(/Check the name and mobile/)).toBeTruthy();
+  await click("Edit contact");
   expect(screen.getByText(/Edit each incomplete contact/)).toBeTruthy();
   await click("Edit Contact 2 · Name required");
   change("Full name", "Planner");
   await click("Save");
-  await click("Next");
-  expect(screen.getByText(/Edit each unnamed function/)).toBeTruthy();
+  await click("Done");
+  confirmPaper();
   expect(screen.getByRole("heading", { name: "Function name required" })).toBeTruthy();
-  expect((button("Next") as HTMLButtonElement).disabled).toBe(true);
+  expect((button("Continue") as HTMLButtonElement).disabled).toBe(true);
   await click("Edit function 3 · Name required");
   change("Function", "Breakfast");
-  await click("Save changes");
-  expect((button("Next") as HTMLButtonElement).disabled).toBe(false);
+  await click("Done");
+  expect((button("Continue") as HTMLButtonElement).disabled).toBe(false);
 });
 
 it("removes only a mistaken alternate in step 3 and replays the corrected inquiry with its photo", async () => {
@@ -1756,9 +1887,10 @@ it("requires a deliberate replacement in Edit budget and lets Back restore the o
   tap(label, 500, 365);
   tap(radio, 501, 365);
   expect(screen.getByRole<HTMLInputElement>("radio", { checked: true }).form).toBeNull();
-  const back = () => act(() => {
-    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
-  });
+  const back = () =>
+    act(() => {
+      expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+    });
   setVisible(false);
   back();
   setVisible(true);
@@ -1968,13 +2100,15 @@ it("keeps the budget on phone Back from quote details and submits the selected p
   change("Quoted amount (₹)", "100");
   await click("+ Add option");
   change("Option name", "Discard");
-  act(() => { expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false); });
-  expect(screen.queryByRole("dialog", {name:"Quote option"})).toBeNull();
+  act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+  });
+  expect(screen.queryByRole("dialog", { name: "Quote option" })).toBeNull();
   expect(field("Customer budget (₹)").value).toBe("120");
   await click("+ Add option");
-  const nested = within(screen.getByRole("dialog", {name:"Quote option"}));
+  const nested = within(screen.getByRole("dialog", { name: "Quote option" }));
   change("Option name", "Dinner");
-  fireEvent.change(nested.getByLabelText("Quoted amount (₹)"), { target: {value:"110.05"} });
+  fireEvent.change(nested.getByLabelText("Quoted amount (₹)"), { target: { value: "110.05" } });
   fireEvent.click(nested.getByText("Done"));
   await click("Make Dinner current");
   await click("Done");
@@ -1982,7 +2116,10 @@ it("keeps the budget on phone Back from quote details and submits the selected p
   post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
   await click("Save event");
   const command = JSON.parse(post.mock.calls[0][1].body);
-  expect(command.quotes.options.map((item: {name:string}) => item.name)).toEqual(["Original estimate", "Dinner"]);
+  expect(command.quotes.options.map((item: { name: string }) => item.name)).toEqual([
+    "Original estimate",
+    "Dinner",
+  ]);
   expect(command.quotes.current_option_id).toBe(command.quotes.options[1].option_id);
   expect(command.estimate_paise).toBe(11005);
   expect(command.budget_paise).toBe(12000);
@@ -2013,8 +2150,7 @@ it("only adds checked paper options and keeps corrections, revisions and the ori
   post.mockResolvedValueOnce(Response.json(reading));
   await click("Read both pages");
   await click("Continue");
-  await click("Next");
-  await click("Next");
+  await click("Edit budget");
   const price = () =>
     within(screen.getByRole("dialog", { name: "Quote option" })).getByLabelText(
       "Quoted amount (₹)",
@@ -2027,14 +2163,17 @@ it("only adds checked paper options and keeps corrections, revisions and the ori
   expect(price().value).toBe("120.50");
   expect(field("GST").value).toBe("included");
   fireEvent.change(price(), { target: { value: "115.75" } });
-  await click("Done");
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Quote option" })).getByText("Done"));
   await click("Review photos");
   post.mockResolvedValueOnce(Response.json({ ...reading, quotes: [{ amount: cell("80") }] }));
   await click("Read both pages");
   await click("Return to details");
   expect(screen.queryByText(/Review paper option 1/)).toBeNull();
   expect(screen.getByText(/Lunch · ₹115.75/)).toBeTruthy();
-  await click("Review");
+  await click("Done");
+  expect(screen.getByText("Price · 120.50")).toBeTruthy();
+  expect(screen.queryByText("Price · 80")).toBeNull();
+  confirmPaper();
   fireEvent.click(button("Continue"));
   await screen.findByText("Save event");
   change("Reminder date", "2027-01-01");
@@ -2057,4 +2196,134 @@ it("only adds checked paper options and keeps corrections, revisions and the ori
     },
   ]);
   expect(command.quotes.current_option_id).toBe(command.quotes.options[0].option_id);
+}, 15000);
+
+it("returns to each section, cancelling only the current correction before a manual save", async () => {
+  const { click, post, lookup } = start();
+  await toReview(click);
+  await click("Edit inquiry");
+  change(paper, "Paper 41");
+  change(bride, "Test Bride");
+  await click("Done");
+  expect(document.activeElement).toBe(button("Edit inquiry"));
+  await click("Edit next steps");
+  change("Who will follow up?", other.id);
+  change("Time (IST)", "13:42");
+  change("Note · Optional", "Review the menu");
+  await click("Done");
+  expect(document.activeElement).toBe(button("Edit next steps"));
+  expect(screen.getByText(/1:42 pm IST/)).toBeTruthy();
+  await click("Edit next steps");
+  await click("+ Add another follow-up");
+  await click("Back");
+  expect(document.activeElement).toBe(button("Edit next steps"));
+  await click("Edit progress update");
+  change("Private progress update · Optional", "Draft only");
+  await click("Back");
+  expect(document.activeElement).toBe(button("Edit progress update"));
+  expect(screen.queryByText("Draft only")).toBeNull();
+  expect(lookup).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+  await click("Continue");
+  post.mockResolvedValue(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  const command = JSON.parse(post.mock.calls[0][1].body);
+  expect(command).toMatchObject({ form_number: "Paper 41", bride_name: "Test Bride" });
+  expect(command.follow_ups).toEqual([
+    expect.objectContaining({
+      assignee_staff_id: other.id,
+      recipient_key: command.contacts[0].key,
+      note: "Review the menu",
+      due_at: expect.stringContaining("T13:42:00+05:30"),
+    }),
+  ]);
+});
+
+it("keeps the full update in the focused editor, cancels just that edit and validates Done", async () => {
+  const { click, lookup, post } = start();
+  await toReview(click);
+  change(privateUpdate, "Original update");
+  await click("Edit progress update");
+  expect(field(privateUpdate).value).toBe("Original update");
+  change(privateUpdate, fullUpdate + "!");
+  expect(field(privateUpdate).value).toBe(fullUpdate + "!");
+  expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  fireEvent.submit(field(privateUpdate).form!);
+  await click("Shorten private update");
+  expect(document.activeElement).toBe(field(privateUpdate));
+  await click("Back");
+  expect(field(privateUpdate).value).toBe("Original update");
+  await click("Edit progress update");
+  change(privateUpdate, fullUpdate);
+  await click("Done");
+  expect(document.activeElement).toBe(button("Edit progress update"));
+  expect(field(privateUpdate).value).toBe(fullUpdate);
+  expect(lookup).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});
+
+function confirmPaper() {
+  expect(button("Continue").hasAttribute("disabled")).toBe(true);
+  const status = screen.getByText(/items? to check/);
+  fireEvent.click(status);
+  for (const input of screen.getAllByRole("checkbox", { name: /^Checked / })) fireEvent.click(input);
+  expect(screen.getByText("All items checked")).toBeTruthy();
+}
+
+it("blocks missing and invalid additional numbers before rechecking and freezing a corrected retry", async () => {
+  const { post, click, result, photos, cell, lookup } = await scannedForm();
+  post.mockResolvedValueOnce(
+    Response.json({
+      ...result,
+      inquiry: { channel: cell("call"), received_on: cell("2026-12-11") },
+      contacts: [
+        ...result.contacts,
+        { full_name: cell("Second") },
+        { full_name: cell("Third"), phone: cell("123") },
+      ],
+      progress: [{ notes: cell("paper text only") }],
+      next_steps: [{ action: cell("Send a message") }],
+    }),
+  );
+  await click("Read both pages");
+  change("Primary contact", "0");
+  await click("Continue");
+  expect(screen.getAllByText("Mobile number required")).toHaveLength(2);
+  expect(screen.getByText(/paper text only/)).toBeTruthy();
+  expect(screen.getByText(/Send a message/)).toBeTruthy();
+  confirmPaper();
+  expect(button("Continue").hasAttribute("disabled")).toBe(true);
+  await click("Edit contact");
+  for (const name of ["Second", "Third"]) {
+    await click("Edit " + name);
+    change("Mobile number", "9876502424");
+    await click("Save");
+  }
+  await click("Back");
+  expect(screen.getAllByText("Mobile number required")).toHaveLength(2);
+  expect(screen.getByText("All items checked")).toBeTruthy();
+  expect(lookup).not.toHaveBeenCalled();
+  await click("Edit contact");
+  for (const name of ["Second", "Third"]) {
+    await click("Edit " + name);
+    change("Mobile number", "9876502424");
+    await click("Save");
+  }
+  await click("Done");
+  await click("Edit next steps");
+  change("Reminder date", "2027-01-01");
+  change("Time (IST)", "15:30");
+  await click("Done");
+  await click("Continue");
+  expect(JSON.parse(lookup.mock.calls[0][1].body)).toHaveLength(3);
+  post
+    .mockRejectedValueOnce(new Error("lost response"))
+    .mockResolvedValueOnce(Response.json({ event_id: id, replayed: true }));
+  await click("Save event");
+  await click("Retry save");
+  const writes = post.mock.calls.filter(([url]) => url === "/api/crm/events");
+  expect(writes).toHaveLength(2);
+  expect(writes[0][1].body).toEqual(writes[1][1].body);
+  expect(JSON.parse(writes[1][1].body).photos).toEqual(photos);
+  expect(writes[1][1].body).not.toMatch(/paper text only|Send a message|uncertain/);
 }, 15000);

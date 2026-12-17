@@ -49,6 +49,7 @@ function useIndiaDay() {
 }
 
 export function FollowUpForm({
+  remindersOnly = false,
   layout,
   confirmed,
   value,
@@ -56,6 +57,7 @@ export function FollowUpForm({
   staff,
   team,
 }: {
+  remindersOnly?: boolean;
   layout: React.RefObject<HTMLDivElement>;
   confirmed?: { matches: Matches; decision: MatchDecision };
   value: IntakeDraft;
@@ -137,7 +139,7 @@ export function FollowUpForm({
 
   return (
     <>
-      {confirmed && target?.kind === "update" ? (
+      {remindersOnly ? null : confirmed && target?.kind === "update" ? (
         <>
           <section className={s.notice} aria-label="Event to update">
             <EventDetails

@@ -1,3 +1,4 @@
+import { ViewOriginals } from "../photos/DraftOriginals";
 import { contactLabels } from "../../../utils/lib/crm/labels";
 import React, { ReactNode, useId, useRef } from "react";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
@@ -173,6 +174,7 @@ export function ContactScreen({
   return (
     <ContactDialog title={title} heading={heading} onBack={onBack}>
       <MobileLayout header={<Header titleRef={heading} title={title} onBack={onBack} />} bottom={bottom}>
+        <ViewOriginals />
         {children}
       </MobileLayout>
     </ContactDialog>

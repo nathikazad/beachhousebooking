@@ -1,3 +1,4 @@
+import { verifyCorrections } from "./crm-corrections";
 import { scanIntegration } from "./crm-scan-integration";
 import { testReopen } from "./crm-reopen";
 import { verifyReview, verifyOwnerDeactivation } from "./crm-review";
@@ -450,8 +451,8 @@ export async function integration(db: Client) {
   await contactChecks(a.client, a.token, b.token, outsider.token, a.staff.id, a.staff.auth_user_id, race);
   await checkEventSearch(a.token, a.staff.id, b.client, b.staff.id, outsider.client, browser());
   await photoIntegration(db, input, a.token, b.token, outsider.token);
-  // Only these two journeys append synthetic reservations. Preserve the
-  // full original rows and fence the other suites against any Booking write.
+  // Only the reservation, review and correction journeys place holds.
+  // Fence every other suite against any Booking write.
   assert.deepEqual(await bookings(), before);
   await verifyBookingLinks(db, input, a, b, outsider);
   const held = await bookings();
@@ -608,4 +609,9 @@ export async function integration(db: Client) {
   assert.deepEqual(await bookings(), reviewed);
   assert.deepEqual(reviewed.slice(0, before.length), before);
   console.log("Overlapping saves, last two completions and unchanged existing Booking rows passed");
+
+  await verifyCorrections(db, a, b);
+  const corrected = await bookings();
+  assert.equal(corrected.length, reviewed.length + 4, "Expected three conversion holds and one reopening hold");
+  assert.deepEqual(corrected.slice(0, reviewed.length), reviewed);
 }

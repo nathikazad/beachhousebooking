@@ -9,13 +9,13 @@ import { SegmentedControl, TextField } from "../ui";
 export function ContactEditor({
   contact,
   phoneRef,
-  inquiryRef,
+  editingContacts,
   value,
   onChange,
 }: {
   contact?: IntakeDraft["contacts"][number];
+  editingContacts: boolean;
   phoneRef: React.Ref<HTMLInputElement>;
-  inquiryRef: React.RefObject<HTMLInputElement>;
   value: IntakeDraft;
   onChange: (next: IntakeDraft) => void;
 }) {
@@ -32,6 +32,26 @@ export function ContactEditor({
   return (
     <>
       <EventContactsForm value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
+      {editingContacts ? (
+        <PaperDetails value={value} onChange={onChange} />
+      ) : (
+        <InquiryFields value={value} onChange={onChange} />
+      )}
+    </>
+  );
+}
+
+export function InquiryFields({
+  value,
+  onChange,
+  inquiryRef,
+}: {
+  value: IntakeDraft;
+  onChange: (next: IntakeDraft) => void;
+  inquiryRef?: React.RefObject<HTMLInputElement>;
+}) {
+  return (
+    <>
       <SegmentedControl
         label="How did they contact us?"
         selectedRef={inquiryRef}
@@ -62,6 +82,22 @@ export function ContactEditor({
         value={value.received_on}
         onChange={(e) => onChange({ ...value, received_on: e.target.value })}
       />
+      <PaperDetails value={value} onChange={onChange} />
+    </>
+  );
+}
+
+// Keep the optional paper fields available from both review shortcuts.
+// Contact corrections do not require a date or channel to be entered first.
+function PaperDetails({
+  value,
+  onChange,
+}: {
+  value: IntakeDraft;
+  onChange: (next: IntakeDraft) => void;
+}) {
+  return (
+    <>
       <TextField
         label="Bride’s name · If different"
         autoComplete="off"
