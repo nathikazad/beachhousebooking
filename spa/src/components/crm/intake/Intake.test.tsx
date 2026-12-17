@@ -1047,13 +1047,13 @@ it("keeps keyed roles, a shared phone and independent recipients through review 
   expect(screen.getByText(/Indian mobile/)).toBeTruthy();
   change("Mobile number", "09876543210", 1);
   change("Relationship or role", "Family", 1);
-  change("What are they handling?", "Flowers", 1);
+  expect(screen.queryByLabelText("What are they handling?")).toBeNull();
   await click("Save");
   await click("Edit Planner");
   await click("Make primary");
   await click("Save");
   await click("Done");
-  expect(screen.getByText("Flowers")).toBeTruthy();
+  expect(screen.getByText(/Family ·/)).toBeTruthy();
   await click("Continue");
   expect(screen.getAllByRole("button", { name: /^Who should we contact/ })[0].textContent).toBe(
     "Demo Caller",
@@ -1083,7 +1083,6 @@ it("keeps keyed roles, a shared phone and independent recipients through review 
     full_name: "Planner",
     phone: "+919876543210",
     relationship: "Family",
-    responsibilities: "Flowers",
   });
   expect(command.contacts[1]).toMatchObject({
     is_primary: false,
@@ -1197,7 +1196,7 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   await click("Close");
   expect(field("Full name", 1).value).toBe("Paper planner");
   change("Mobile number", "09876543210", 1);
-  change("What are they handling?", "Flowers", 1);
+  change("Relationship or role", "Florist", 1);
   await click("Save");
   await click("Next");
   for (const name of ["Wedding", "Reception"]) {
@@ -1259,7 +1258,7 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
       phone: "+919876543210",
     })),
   );
-  expect(JSON.parse(submits[0][1].body).contacts[1].responsibilities).toBe("Flowers");
+  expect(JSON.parse(submits[0][1].body).contacts[1].relationship).toBe("Florist");
   expect(JSON.parse(submits[0][1].body).photos).toEqual({
     draft_id: form,
     front: 1,
@@ -1341,7 +1340,7 @@ it("imports only clear answers once, then compares without overwriting clears, i
         estimate: cell("1?000"),
       },
       contacts: [
-        { full_name: cell("Sample One"), phone: cell("9876502424"), responsibilities: cell("Menu") },
+        { full_name: cell("Sample One"), phone: cell("9876502424"), relationship: cell("Sibling") },
         { full_name: cell("Sample Two"), phone: cell("9876502425"), relationship: cell("Planner") },
       ],
       functions: [
@@ -1480,9 +1479,10 @@ it("imports only clear answers once, then compares without overwriting clears, i
   expect(saved.photos).toEqual(photos);
   expect(saved).not.toHaveProperty("form_number");
   expect(saved.bride_name).toBe("Corrected Bride");
+  for (const contact of saved.contacts) expect(contact).not.toHaveProperty("responsibilities");
   expect(saved.contacts).toMatchObject([
     { full_name: "Sample Two", relationship: "Planner", is_primary: true },
-    { full_name: "First corrected", responsibilities: "Menu", is_primary: false },
+    { full_name: "First corrected", relationship: "Sibling", is_primary: false },
   ]);
   expect(saved.follow_ups[0].recipient_key).toBe(saved.contacts[1].key);
   expect(saved.functions.map((f: { name: string }) => f.name)).toEqual(["Lunch", "Dinner"]);

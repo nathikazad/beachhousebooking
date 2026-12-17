@@ -107,8 +107,8 @@ export function toCreateEvent(draft: IntakeDraft): CreateEvent {
     ...pricingAnswers(draft),
     ...(hasProgressText(draft.progress_note) && { progress_note: draft.progress_note }),
     contacts: draft.contacts.map(
-      ({ key, is_primary, relationship, responsibilities, full_name, phone, existing_person_id }) => {
-        const role = { key, is_primary, relationship, responsibilities };
+      ({ key, is_primary, relationship, full_name, phone, existing_person_id }) => {
+        const role = { key, is_primary, relationship };
         return existing_person_id ? { ...role, existing_person_id } : { ...role, full_name, phone };
       },
     ),

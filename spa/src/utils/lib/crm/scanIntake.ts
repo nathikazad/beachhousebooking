@@ -88,7 +88,6 @@ export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV1, p
           is_primary: i === primary,
           full_name: answer(c.full_name),
           relationship: answer(c.relationship),
-          responsibilities: answer(c.responsibilities),
           phone: answer(c.phone),
         }))
       : initial.contacts,

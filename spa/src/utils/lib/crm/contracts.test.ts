@@ -46,6 +46,11 @@ function expectInvalid(parse: () => unknown, path: string) {
 }
 
 describe("CRM first save boundary", () => {
+  it("rejects retired contact fields on intake", () => {
+    const contacts = [{ ...input.contacts[0], responsibilities: "Decor" }];
+    expectInvalid(() => parseEvent({ ...input, contacts }), "contacts[0]");
+  });
+
   it("preserves omitted stays and identifies an invalid stay inside its function", () => {
     expect(parseEvent(input).functions[0]).not.toHaveProperty("stays");
     const stays = [{ guest_count: 0 }, { arrival_date: "2027-02-15", departure_date: "2027-02-14" }];
@@ -133,7 +138,6 @@ describe("CRM first save boundary", () => {
         {
           ...input.contacts[0],
           full_name: "  Test ",
-          responsibilities: "",
           relationship: " Sister ",
         },
       ],
@@ -153,7 +157,7 @@ describe("CRM first save boundary", () => {
       form_number: "002",
       bride_name: "Mira",
       notes: "First line\nSecond line",
-      contacts: [{ full_name: "Test", responsibilities: null, relationship: "Sister" }],
+      contacts: [{ full_name: "Test", relationship: "Sister" }],
       functions: [
         {
           name: "Wedding",

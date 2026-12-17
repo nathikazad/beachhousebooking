@@ -38,7 +38,6 @@ export const fields = {
     full_name: "Name",
     phone: "Mobile",
     relationship: "Relationship",
-    responsibilities: "Responsibilities",
   },
   functions: {
     name: "Function",

@@ -27,7 +27,7 @@ export async function contactChecks(
   race: Race,
 ) {
   const phone = "9660012345";
-  const planner = { full_name: "Demo Planner", phone, relationship: "Planner", responsibilities: "Decor" };
+  const planner = { full_name: "Demo Planner", phone, relationship: "Planner" };
   const work = (recipient_key: string, day: number) => ({
     recipient_key,
     assignee_staff_id: actor,
@@ -55,7 +55,7 @@ export async function contactChecks(
   };
   const initial = await load();
   const [p, b] = initial.contacts;
-  assert.equal(p.responsibilities, planner.responsibilities);
+  assert.equal(p.relationship, planner.relationship);
   const add = {
     event_id,
     operation: "add",
@@ -66,6 +66,8 @@ export async function contactChecks(
   };
   await assert.rejects(changeContact(outsider, add), { code: "42501" });
   await assert.rejects(changeContact(token, { ...add, phone: "123" }), { code: "invalid_input" });
+  for (const extra of [{ responsibilities: 1 }, { responsibilities: null, unknown: true }])
+    await assert.rejects(changeContact(token, { ...add, ...extra }), { code: "invalid_input" });
   const lookup = await changeContact(token, add);
   assert("matches" in lookup);
   assert.deepEqual(lookup.matches, [{ id: p.person_id, name: planner.full_name }]);
@@ -78,7 +80,7 @@ export async function contactChecks(
   });
   assert.deepEqual(await load(), initial);
   const distinct = { ...add, choice: { reviewed, person_id: null } };
-  assert.deepEqual(await changeContact(token, distinct), { revision: 2 });
+  assert.deepEqual(await changeContact(token, { ...distinct, responsibilities: null }), { revision: 2 });
   await assert.rejects(changeContact(token, distinct), { code: "CR003" });
   const third = (await load()).contacts.find((c) => c.id !== p.id && c.id !== b.id)!;
   assert.notEqual(third.person_id, p.person_id);
@@ -94,14 +96,13 @@ export async function contactChecks(
       ],
     })
   ).event_id;
-  const link = { ...add, event_id: other, relationship: "Family", responsibilities: "Travel" };
+  const link = { ...add, event_id: other, relationship: "Family" };
   const refreshed = await changeContact(token, { ...link, choice: { reviewed, person_id: p.person_id } });
   assert("matches" in refreshed && refreshed.matches.length === 2);
   await changeContact(token, { ...link, choice: { reviewed: refreshed.matches, person_id: p.person_id } });
   const shared = await load(other);
   const relative = shared.contacts.find((c) => c.person_id === p.person_id)!;
   assert.equal(relative.relationship, "Family");
-  assert.equal(relative.responsibilities, "Travel");
 
   const edit = {
     event_id,
@@ -110,12 +111,14 @@ export async function contactChecks(
     revision: 2,
     contact_id: p.id,
     make_primary: false,
-    responsibilities: "Music",
+    relationship: "Coordinator",
   };
   await assert.rejects(changeContact(token, { ...edit, contact_id: relative.id }), { code: "CR003" });
-  await changeContact(token, edit);
+  await changeContact(token, { ...edit, responsibilities: "Music" });
+  assert.doesNotMatch(JSON.stringify((await load()).history), /responsibilities|Music/);
   assert.equal((await load()).contacts[0].person_id, p.person_id);
   const remove = { event_id, operation: "unlink", contact_id: p.id, revision: 3, moves: [] };
+  await assert.rejects(changeContact(token, { ...remove, responsibilities: null }), { code: "invalid_input" });
   await assert.rejects(changeContact(token, remove), { code: "22023" });
   const promote = {
     ...edit,
@@ -124,7 +127,6 @@ export async function contactChecks(
     full_name: b.person.full_name,
     phone: b.person.phone_e164,
     relationship: "Bride",
-    responsibilities: null,
     make_primary: true,
   };
   const sql = "select crm_private.change_contact($1) as result";
@@ -141,7 +143,7 @@ export async function contactChecks(
     [b.id],
   );
   assert.deepEqual(after.follow_ups, initial.follow_ups);
-  assert.equal(after.contacts.find((c) => c.id === p.id)?.responsibilities, "Music");
+  assert.equal(after.contacts.find((c) => c.id === p.id)?.relationship, "Coordinator");
   const [done, first, second, unrelated] = after.follow_ups;
   await changeFollowUp(token, {
     event_id,
@@ -296,7 +298,7 @@ export async function contactChecks(
   const activity = preserved.history.find((entry) => entry.kind === "contact_unlinked");
   const { person, ...membership } = p;
   assert.deepEqual(activity?.details, {
-    before: { ...membership, responsibilities: "Music", is_primary: false },
+    before: { ...membership, relationship: "Coordinator", is_primary: false },
     before_phone_e164: person.phone_e164,
     name: p.person.full_name,
     contact_id: p.id,

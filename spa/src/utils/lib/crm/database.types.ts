@@ -6,7 +6,6 @@ export interface CrmRows {
     person_id: string;
     is_primary: boolean;
     relationship: string | null;
-    responsibilities: string | null;
   };
   crm_event_history: {
     id: string;

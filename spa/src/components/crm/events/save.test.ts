@@ -46,7 +46,6 @@ it("recognizes committed retries and preserves a different draft on a real confl
     full_name: "Reena",
     phone: "+919876543210",
     relationship: null,
-    responsibilities: null,
   } as const;
   vi.mocked(getEvent).mockResolvedValue({
     ...inquiry,

@@ -8,7 +8,6 @@ const person = {
   section: "contact",
   full_name: "  Lee ",
   phone: "98765 43210",
-  responsibilities: null,
   relationship: "",
 };
 const fn = {
@@ -49,6 +48,15 @@ it("returns a rejected promise for invalid input before checking access", async 
     code: "invalid_input",
     path: "received_on",
   });
+});
+it.each([
+  { ...person, responsibilities: false },
+  { ...person, responsibilities: null, unknown: "private" },
+  { ...person, responsibilities: "", relationship: undefined },
+  { ...fn, responsibilities: null },
+  { ...inquiry, responsibilities: "Decor" },
+])("limits legacy compatibility to otherwise valid contact edits", async (input) => {
+  await expect(editSection("", input)).rejects.toMatchObject({ code: "invalid_input" });
 });
 it.each([
   { ...person, phone: "123" },

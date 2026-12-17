@@ -135,10 +135,10 @@ export function ScanReview({ reading, draft, backRef, onBack, onContinue, canImp
                 {contact.phone?.uncertain && " · Unclear"}
               </span>
             }
-            caption={[contact.relationship, contact.responsibilities]
-              .map((c) => c && c.raw + (c.uncertain ? " (unclear)" : ""))
-              .filter(Boolean)
-              .join(" · ")}
+            caption={
+              contact.relationship &&
+              contact.relationship.raw + (contact.relationship.uncertain ? " (unclear)" : "")
+            }
           />
         );
       })}

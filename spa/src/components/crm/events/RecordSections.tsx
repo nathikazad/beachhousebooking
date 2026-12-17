@@ -11,7 +11,6 @@ type ReviewData = Pricing & {
     name: string;
     phone: string;
     relationship?: string | null;
-    responsibilities?: string | null;
     is_primary: boolean;
   }[];
   channel: string;
@@ -57,7 +56,6 @@ export function RecordSections({ value, actions, contacts, functions, services, 
                   <span>{c.phone}</span>
                 </span>
               }
-              caption={c.responsibilities}
             />
           ))}
           {value.bride_name && <ReviewRow label="Bride" value={value.bride_name} />}

@@ -52,11 +52,9 @@ function InquiryDetails({ notes, roles }: InquiryReport) {
       {roles.length > 0 && (
         <dl>
           <dt>Roles reported in this inquiry</dt>
-          {roles.map(({ name, relationship, responsibilities }, index) => (
+          {roles.map(({ name, relationship }, index) => (
             <dd key={index}>
-              <bdi>{name}</bdi>
-              {relationship && " · " + relationship}
-              {responsibilities && <div>{responsibilities}</div>}
+              <bdi>{name}</bdi> · {relationship}
             </dd>
           ))}
         </dl>

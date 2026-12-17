@@ -28,7 +28,7 @@ export type Activity = {
 };
 export type InquiryReport = {
   notes: string;
-  roles: { name: string; relationship: string; responsibilities: string }[];
+  roles: { name: string; relationship: string }[];
 };
 export type ProgressEntry = Activity & { inquiry?: InquiryReport };
 
@@ -90,10 +90,9 @@ function inquiryReport(
       const reported = fields(value);
       const id = text(reported.contact_id);
       const relationship = text(reported.relationship);
-      const responsibilities = text(reported.responsibilities);
-      if (!id || (!relationship && !responsibilities)) continue;
+      if (!id || !relationship) continue;
       const name = contacts.get(id);
-      const role = { name: name || "Contact name unavailable", relationship, responsibilities };
+      const role = { name: name || "Contact name unavailable", relationship };
       if (name) namedRoles.push({ id, name, role, contactsAtCall });
       roles.push(role);
     }

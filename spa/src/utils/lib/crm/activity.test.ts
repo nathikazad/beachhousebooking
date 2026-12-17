@@ -380,10 +380,7 @@ it("projects only the note and linked reports into full Progress, even for a bro
   const [summary] = presentActivity(record, [added], names);
   expect(full.inquiry).toEqual({
     notes: "First line\nSecond line",
-    roles: [
-      { name: "Maya", relationship: "Planner", responsibilities: "Book rehearsal" },
-      { name: "Arun", relationship: "", responsibilities: "Approve menu" },
-    ],
+    roles: [{ name: "Maya", relationship: "Planner" }],
   });
   expect(full.content).toEqual(summary.content);
   expect(JSON.stringify(full)).not.toMatch(/private|987654|876543|unrelated|contact_id/);
@@ -391,14 +388,14 @@ it("projects only the note and linked reports into full Progress, even for a bro
 });
 
 it("uses the name at each call across corrections, removal and reuse of a number", () => {
-  const inquiry = (id: string, responsibilities: string) => ({
-    ...entry("inquiry_added", { reported_roles: [{ contact_id: "planner", responsibilities }] }),
+  const inquiry = (id: string, relationship: string) => ({
+    ...entry("inquiry_added", { reported_roles: [{ contact_id: "planner", relationship }] }),
     id,
   });
   const history = [
-    inquiry("first", "Flowers"),
+    inquiry("first", "Planner"),
     entry("contact_edited", { contact_id: "planner", name: "Maya", full_name: "Maya Shah" }),
-    inquiry("second", "Stage"),
+    inquiry("second", "Friend"),
     entry("contact_unlinked", { contact_id: "planner", name: "Maya Shah", before_phone_e164: "private" }),
     entry("contact_added", { contact_id: "replacement", full_name: "Another person" }),
   ];
@@ -408,8 +405,8 @@ it("uses the name at each call across corrections, removal and reuse of a number
   };
   const reports = presentProgress(current, history, names).flatMap((row) => row.inquiry?.roles ?? []);
   expect(reports).toEqual([
-    { name: "Maya", relationship: "", responsibilities: "Flowers" },
-    { name: "Maya Shah", relationship: "", responsibilities: "Stage" },
+    { name: "Maya", relationship: "Planner" },
+    { name: "Maya Shah", relationship: "Friend" },
   ]);
   // The full history can be fresher than the event already open in the other rep’s tab.
   expect(presentProgress(record, history.slice(0, 3), names)[2].inquiry?.roles[0].name).toBe("Maya Shah");
@@ -434,23 +431,23 @@ it("distinguishes same-name contacts by the record’s short references, even on
 it("distinguishes a replacement namesake across inquiries even when the contacts never overlapped", () => {
   const oldId = "123456a0-aba0-414b-9e06-fc2088a11501";
   const newId = "123456b0-aba0-414b-9e06-fc2088a11501";
-  const report = (id: string, contact_id: string, responsibilities: string) => ({
-    ...entry("inquiry_added", { reported_roles: [{ contact_id, responsibilities }] }),
+  const report = (id: string, contact_id: string, relationship: string) => ({
+    ...entry("inquiry_added", { reported_roles: [{ contact_id, relationship }] }),
     id,
   });
   const history = [
-    report("first", oldId, "Flowers"),
+    report("first", oldId, "Planner"),
     entry("contact_unlinked", { contact_id: oldId, name: "Maya" }),
     { ...entry("inquiry_added", { contact_ids: [newId] }), id: "linked" },
-    report("second", newId, "Lighting"),
-    report("third", newId, "Sound"),
+    report("second", newId, "Sister"),
+    report("third", newId, "Mother"),
   ];
   const current = { ...record, contacts: [father, { ...planner, id: newId }] };
   const reports = presentProgress(current, history, names).flatMap((row) => row.inquiry?.roles ?? []);
-  expect(reports.map((r) => [r.name, r.responsibilities])).toEqual([
-    ["Maya · 123456a", "Flowers"],
-    ["Maya · 123456b", "Lighting"],
-    ["Maya · 123456b", "Sound"],
+  expect(reports.map((r) => [r.name, r.relationship])).toEqual([
+    ["Maya · 123456a", "Planner"],
+    ["Maya · 123456b", "Sister"],
+    ["Maya · 123456b", "Mother"],
   ]);
   expect(JSON.stringify(reports)).not.toMatch(/aba0|private/);
 });
@@ -466,13 +463,13 @@ it("ignores removed or malformed namesakes that did not report a role", () => {
   expect(presentProgress(record, history, names)[3].inquiry?.roles[0].name).toBe("Maya");
 });
 
-it("keeps a reported responsibility without guessing the name before an old correction", () => {
+it("keeps a reported relationship without guessing the name before an old correction", () => {
   const history = [
-    entry("inquiry_added", { reported_roles: [{ contact_id: "planner", responsibilities: "Lighting" }] }),
+    entry("inquiry_added", { reported_roles: [{ contact_id: "planner", relationship: "Sister" }] }),
     entry("contact_edited", { contact_id: "planner", person_id: "private", revision: 2 }),
   ];
   expect(presentProgress(record, history, names)[0].inquiry?.roles).toEqual([
-    { name: "Contact name unavailable", relationship: "", responsibilities: "Lighting" },
+    { name: "Contact name unavailable", relationship: "Sister" },
   ]);
 });
 
@@ -497,7 +494,7 @@ it("keeps old notes, skips malformed fields and never guesses an unknown contact
   const rows = presentProgress(record, history, names);
   expect(rows.map((r) => r.inquiry)).toEqual([
     { notes: "Older note", roles: [] },
-    { notes: "", roles: [{ name: "Contact name unavailable", relationship: "Aunt", responsibilities: "" }] },
+    { notes: "", roles: [{ name: "Contact name unavailable", relationship: "Aunt" }] },
     undefined,
     undefined,
     undefined,

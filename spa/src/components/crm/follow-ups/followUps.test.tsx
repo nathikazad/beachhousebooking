@@ -108,7 +108,6 @@ const event: EventRecord = {
       event_id: eventId,
       person_id: personId,
       relationship: full_name,
-      responsibilities: null,
       person: { ...created, id: personId, full_name, phone_e164: i ? "+919876543211" : "+919876543210" },
     };
   }),

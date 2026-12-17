@@ -37,6 +37,11 @@ const form = {
   progress: [{ notes: back("Asked for a call") }],
 };
 
+it("rejects retired contact fields before creating a scanned draft", () => {
+  const contacts = [{ ...form.contacts[0], responsibilities: front("Menu") }];
+  expect(() => parseReading({ ...form, contacts }, photos)).toThrow("Invalid reading");
+});
+
 it("retains two pages, ordered rows, provenance, zero, No, blanks and ambiguous fragments", () => {
   const result = parseReading(form, photos);
   expect(result.functions.map((f) => f.name?.raw)).toEqual(["Lunch", "Dinner"]);

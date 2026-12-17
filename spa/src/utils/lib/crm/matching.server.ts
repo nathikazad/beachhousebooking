@@ -1,3 +1,4 @@
+import { splitLegacyContact } from "./legacyContact.server";
 import { applyInquiryPricing } from "./pricing.server";
 import type { QueryExecutor } from "../helper";
 import { CrmInputError, parseEvent, type CreateEvent, type SaveResult } from "./contracts";
@@ -40,8 +41,10 @@ function stale(): never {
 export function saveInquiry(token: string, input: unknown) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new CrmInputError("input");
   const { match, ...raw } = input as Record<string, unknown>;
-  const event = parseEvent(raw);
-  return asStaff(token, (db) => saveMatchedInquiry(db, event, match));
+  const contacts = Array.isArray(raw.contacts) ? raw.contacts.map(splitLegacyContact) : [];
+  const event = parseEvent({ ...raw, contacts: contacts.map((c) => c.contact) });
+  const retired = contacts.map((c) => c.retired);
+  return asStaff(token, (db) => saveMatchedInquiry(db, event, match, retired));
 }
 
 // Call inside asStaff with the parsed, still-unresolved BH-31 event.
@@ -50,8 +53,14 @@ export async function saveMatchedInquiry(
   db: QueryExecutor,
   event: CreateEvent,
   input?: unknown,
+  retired?: (string | null | undefined)[],
 ): Promise<SaveResult> {
   const match = parseMatch(input);
+  // Pre-upgrade receipts distinguish absent, null and nonblank answers.
+  // Never pass the retired answers to a fresh create or append.
+  const receiptEvent = retired?.some((value) => value !== undefined)
+    ? { ...event, contacts: event.contacts.map((c, i) => ({ ...c, responsibilities: retired[i] })) }
+    : event;
   const {
     rows: [actor],
   } = await db.query("select crm_private.require_active(public.crm_current_staff_id()) as id");
@@ -65,7 +74,7 @@ export async function saveMatchedInquiry(
       (select fingerprint from crm_private.inquiry_submissions where actor_id=$1 and request_id=$2) as previous,
       (select event_id from crm_private.inquiry_submissions where actor_id=$1 and request_id=$2) as saved,
       (select id from public.crm_events where created_by=$1 and request_id=$2) as created`,
-    [...request, JSON.stringify({ event, match })],
+    [...request, JSON.stringify({ event: receiptEvent, match })],
   );
   if (submission.saved) {
     if (!submission.hash.equals(submission.previous)) throw new ChangedInquiry(submission.saved);
@@ -74,8 +83,8 @@ export async function saveMatchedInquiry(
   // A submission created before matching shipped can only replay its original create.
   if (submission.created) {
     if (match) throw new ChangedInquiry(submission.created);
-    return (await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(event)])).rows[0]
-      .saved;
+    return (await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(receiptEvent)]))
+      .rows[0].saved;
   }
 
   // The ID-only shape is valid for a legacy replay, never for a fresh intake.
@@ -120,8 +129,8 @@ export async function saveMatchedInquiry(
     contacts: event.contacts.map((contact, i) => {
       const choice = people[i];
       if (choice.kind === "new") return contact;
-      const { key, is_primary, relationship, responsibilities } = contact;
-      return { key, is_primary, relationship, responsibilities, existing_person_id: choice.personId };
+      const { key, is_primary, relationship } = contact;
+      return { key, is_primary, relationship, existing_person_id: choice.personId };
     }),
   };
 

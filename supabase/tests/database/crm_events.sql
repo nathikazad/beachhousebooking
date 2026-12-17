@@ -1,6 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(28);
+select plan(29);
+select hasnt_column('public', 'crm_event_contacts', 'responsibilities', 'Only the relationship is recorded for a contact role');
 select set_config('request.jwt.claims',jsonb_build_object('sub',
   (select auth_user_id from public.crm_staff order by id limit 1))::text,true);
 
@@ -9,7 +10,7 @@ create function pg_temp.wedding() returns jsonb language sql stable as $$
     'request_id','11111111-1111-4111-8111-111111111111',
     'owner_staff_id',public.crm_current_staff_id(),'received_on','2026-12-17','channel','call',
     'contacts','[{"key":"a","full_name":"Demo","phone":"+919876543210","is_primary":true,"relationship":"Bride"},
-      {"key":"b","full_name":"Family","phone":"+919876543210","is_primary":false,"responsibilities":"Decor"}]'::jsonb,
+      {"key":"b","full_name":"Family","phone":"+919876543210","is_primary":false,"relationship":"Sibling"}]'::jsonb,
     'functions','[{"name":"Haldi","event_date":"2027-02-12"},{"name":"Wedding"}]'::jsonb,
     'follow_ups',jsonb_build_array(
       jsonb_build_object('recipient_key','a','action','call','due_at','2026-12-18T00:05+05:30',

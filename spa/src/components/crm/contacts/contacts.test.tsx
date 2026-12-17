@@ -57,7 +57,7 @@ it("clears a match after identity changes and keeps it after role changes", () =
   const person = { ...planner, existing_person_id: "person" };
   const change = (patch: Partial<ContactDraft>) =>
     editContacts([bride, person], reminders, { kind: "save", person: { ...person, ...patch } }).contacts[1];
-  expect(change({ relationship: "Sibling", responsibilities: "Food" }).existing_person_id).toBe("person");
+  expect(change({ relationship: "Sibling" }).existing_person_id).toBe("person");
   expect(change({ phone: "9888811615" }).existing_person_id).toBeUndefined();
   expect(change({ full_name: "Someone else" }).existing_person_id).toBeUndefined();
 });
@@ -85,8 +85,9 @@ it("validates every additional mobile without submitting intake and cancels unsa
   expect(editor.getByText(/Indian mobile/)).toBeTruthy();
   await userEvent.clear(editor.getByLabelText("Mobile number"));
   await userEvent.type(editor.getByLabelText("Mobile number"), planner.phone);
-  await userEvent.type(editor.getByLabelText("What are they handling?"), "Flowers{Enter}");
-  expect(screen.getByText("Flowers")).toBeTruthy();
+  expect(editor.queryByLabelText("What are they handling?")).toBeNull();
+  await userEvent.type(editor.getByLabelText("Relationship or role"), "Planner{Enter}");
+  expect(screen.getByText(/Planner ·/)).toBeTruthy();
   await click("Edit Nisha");
   await userEvent.type(screen.getByLabelText("Full name"), " wrong");
   await click("Back");
@@ -236,7 +237,6 @@ it("round-trips the reviewed candidate IDs and handles a vanished match", async 
     full_name: "Maya",
     phone: planner.phone,
     relationship: null,
-    responsibilities: null,
     choice: { reviewed: matches, person_id: matches[1].id },
   });
   expect(screen.getByRole("alert").textContent).toContain("matches changed");
@@ -278,8 +278,12 @@ it("does not report success after an uncertain write followed by a conflict", as
   render(<ContactSection event={record} save={save} onChanged={changed} />);
   await click("Edit contacts");
   await click("Edit Nisha");
+  expect(screen.queryByLabelText("What are they handling?")).toBeNull();
+  await userEvent.type(screen.getByLabelText("Relationship or role"), " assistant");
   await click("Save");
   await click("Save");
+  const edit = expect.objectContaining({ relationship: "Planner assistant" });
+  expect(save.mock.calls).toEqual([[edit], [edit]]);
   expect(screen.getByRole("alert").textContent).toContain("previous save");
   await click("Reload event");
   expect(changed).toHaveBeenCalledWith(false);

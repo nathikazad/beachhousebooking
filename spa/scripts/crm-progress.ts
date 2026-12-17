@@ -163,7 +163,6 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
         phone: "9876500128",
         is_primary: true,
         relationship: "Planner",
-        responsibilities: "Flowers",
       },
     ],
     follow_ups: [input.follow_ups[0]],
@@ -193,7 +192,7 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
   const review = await checkInquiry(editor.token, draft.contacts);
   const update = {
     ...draft,
-    contacts: [{ ...draft.contacts[0], responsibilities: "Book rehearsal" }],
+    contacts: [{ ...draft.contacts[0], relationship: "Coordinator" }],
     owner_staff_id: editor.staff.id,
     request_id: randomUUID(),
     budget_paise: 12500000,
@@ -286,7 +285,7 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
 
   const expectedReport = {
     notes: update.notes,
-    roles: [{ name: "Earlier name", relationship: "Planner", responsibilities: "Book rehearsal" }],
+    roles: [{ name: "Earlier name", relationship: "Coordinator" }],
   };
   for (const rep of [owner, editor]) {
     const { history, names } = await readProgress(rep.client, id, rep.staff!.id);
@@ -299,7 +298,7 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
     assert(preview.history.some((row) => row.id === full[2].id));
     assert.doesNotMatch(
       JSON.stringify(presentActivity(record, preview.history, preview.names)),
-      /Later inquiry details|Book rehearsal/,
+      /Later inquiry details|Coordinator/,
     );
   }
 
@@ -345,7 +344,6 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
     phone: draft.contacts[0].phone,
     full_name: "Corrected name",
     relationship: null,
-    responsibilities: null,
   });
   await asStaff(editor.token, (tx) =>
     tx.query("update crm_events set stage='lost',updated_by=$2,revision=revision+1 where id=$1", [

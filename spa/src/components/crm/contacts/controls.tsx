@@ -22,7 +22,7 @@ export function ContactFields({
   form?: string;
 }) {
   const list = useId();
-  function field(name: "full_name" | "phone" | "relationship" | "responsibilities") {
+  function field(name: "full_name" | "phone" | "relationship") {
     return {
       form,
       name,
@@ -64,7 +64,6 @@ export function ContactFields({
           <option key={role}>{role}</option>
         ))}
       </datalist>
-      <TextField label="What are they handling?" placeholder="Optional" {...field("responsibilities")} />
     </>
   );
 }
@@ -96,7 +95,7 @@ export function ContactList({
   return (
     <div className={s.list}>
       {contacts.map((person, index) => {
-        const { key, full_name, phone, is_primary, relationship, responsibilities } = person;
+        const { key, full_name, phone, is_primary, relationship } = person;
         const display = full_name.trim() ? label(key) : "Contact " + (index + 1) + " · Name required";
         const number = mobile(phone);
         const detail = [
@@ -128,16 +127,7 @@ export function ContactList({
                   {summary?.shared && <span className={s.shared}>Shared number</span>}
                 </span>
               }
-              caption={
-                summary ? (
-                  <>
-                    {responsibilities}
-                    {summary.caption}
-                  </>
-                ) : (
-                  responsibilities
-                )
-              }
+              caption={summary?.caption}
               action={
                 <span className={s.actions}>
                   {call && number && (

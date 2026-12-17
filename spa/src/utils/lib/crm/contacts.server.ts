@@ -1,3 +1,4 @@
+import { splitLegacyContact } from "./legacyContact.server";
 import type { QueryExecutor } from "../helper";
 import { asStaff } from "./events.server";
 import { contactResult, parseContactChange, type ContactChange, type ContactResult } from "./contacts";
@@ -10,6 +11,13 @@ export async function writeContact(db: QueryExecutor, command: ContactChange & {
 }
 
 export async function changeContact(token: string, input: unknown): Promise<ContactResult> {
+  if (
+    input &&
+    typeof input === "object" &&
+    "operation" in input &&
+    (input.operation === "add" || input.operation === "edit")
+  )
+    input = splitLegacyContact(input).contact;
   const command = parseContactChange(input);
   return asStaff(token, (db) => writeContact(db, command));
 }

@@ -10,7 +10,6 @@ const add = {
   full_name: "  Nisha  ",
   phone: "09876543210",
   relationship: " Planner ",
-  responsibilities: "  ",
 };
 
 it("normalizes new and edited mobiles and keeps roles optional", () => {
@@ -20,7 +19,6 @@ it("normalizes new and edited mobiles and keeps roles optional", () => {
       full_name: "Nisha",
       phone: "+919876543210",
       relationship: "Planner",
-      responsibilities: null,
     });
   }
 });
@@ -31,6 +29,7 @@ it.each([
   { full_name: "  " },
   { revision: "1" },
   { is_primary: true },
+  { responsibilities: "Decor" },
   { existing_person_id: contact_id },
   { actor_staff_id: contact_id },
   { choice: { person_id: contact_id } },

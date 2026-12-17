@@ -123,7 +123,6 @@ const role = {
   key,
   is_primary: boolean().required(),
   relationship: optional,
-  responsibilities: optional,
 };
 const newPerson = object({
   ...role,
@@ -371,7 +370,6 @@ export const contactFields = {
   full_name: label,
   phone: string().required(),
   relationship: optional.defined(),
-  responsibilities: optional.defined(),
 };
 const contactEdit = object({
   ...editTarget,

@@ -5,7 +5,6 @@ export type ContactDraft = {
   full_name: string;
   phone: string;
   relationship: string;
-  responsibilities?: string;
   is_primary: boolean;
   // Confirmed reuse during intake, or an already linked person when editing.
   // Never infer this from a phone number. The key identifies the membership.
@@ -34,7 +33,6 @@ export function newContact(): ContactDraft {
     full_name: "",
     phone: "",
     relationship: "",
-    responsibilities: "",
     is_primary: false,
   };
 }

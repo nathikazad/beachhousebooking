@@ -11,7 +11,7 @@ Tejas, Yasmin and Indhu capture inquiries and follow up. Rafica reviews open eve
 ## Shared CRM rules
 
 - All approved CRM staff can view and edit all events. Ownership assigns responsibility. Record who changed what and when.
-- Every saved contact needs a valid phone number. Different people can share a number. Confirm identity before reusing a person across events and keep roles and responsibilities specific to each event.
+- Every saved contact needs a valid phone number. Different people can share a number. Confirm identity before reusing a person across events and keep roles specific to each event.
 - Each open event has one owner and at least one outstanding follow-up. Allow multiple follow-ups, each with its own assignee, recipient, action and due time.
 - One inquiry can have multiple verified Booking records. Track the functions each covers. Preserve follow-ups for unresolved functions when only part of the event is booked.
 
@@ -31,7 +31,7 @@ Tejas, Yasmin and Indhu capture inquiries and follow up. Rafica reviews open eve
 
 | Section | What to capture |
 | --- | --- |
-| People | One primary contact and any number of additional contacts. Capture a name and valid mobile for each, their relationship and responsibilities, and the bride’s name if different. |
+| People | One primary contact and any number of additional contacts. Capture a name and valid mobile for each, their relationship, and the bride’s name if different. |
 | Inquiry | Date received, contact channel, referral source and paper form number if available. |
 | Functions | Name, date, start and end time, guests, venues, schedule notes and services for each function. Leave unanswered details unknown. |
 | Services and stays | Select venues, DJ, kitchen, valet, beach setup and overnight needs inside the function. For each stay, record property, guests, arrival, departure and notes. |

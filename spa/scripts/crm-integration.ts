@@ -119,7 +119,6 @@ async function contactRaces(
       full_name: primary.person.full_name,
       phone,
       relationship: primary.relationship,
-      responsibilities: primary.responsibilities,
     }),
   ];
   const original = primary.person.phone_e164;
@@ -218,7 +217,6 @@ export async function integration(db: Client) {
         is_primary: false,
         full_name: "Demo Relative",
         phone: "+919876543210",
-        responsibilities: "Vendors",
       },
     ],
     functions: [
@@ -510,7 +508,6 @@ export async function integration(db: Client) {
     full_name: "Corrected Name",
     phone: "9876543292",
     relationship: "Planner",
-    responsibilities: null,
   };
   await assert.rejects(editSection(b.token, { ...contact, child_id: record.contacts[0].id }), {
     code: "CR003",
@@ -524,7 +521,7 @@ export async function integration(db: Client) {
     }),
     { code: "CR003" },
   );
-  assert.equal(await editSection(b.token, contact), 2);
+  assert.equal(await editSection(b.token, { ...contact, responsibilities: "  " }), 2);
   await assert.rejects(editSection(b.token, contact), { code: "CR003" });
   const first = shared.functions[0];
   const change = {
