@@ -61,6 +61,20 @@ export function FollowUpForm({
   team: Staff[];
 }) {
   const [picking, setPicking] = useState<string>();
+  const focusAfterChange = useRef<string>();
+  const multiple = value.follow_ups.length > 1;
+
+  // React attaches the ref after inserting or renumbering the reminder.
+  // Consume the request once so edits and picker dismissal keep their focus.
+  function reminderStart(key: string) {
+    return (target: HTMLElement | null) => {
+      if (!target || focusAfterChange.current !== key) return;
+      focusAfterChange.current = undefined;
+      target.focus({ preventScroll: true });
+      target.closest("section")?.scrollIntoView?.({ block: "start" });
+    };
+  }
+
   function matchedName(contact: IntakeDraft["contacts"][number]) {
     const choice = confirmed?.decision.people.find((p) => p.key === contact.key);
     if (confirmed && choice?.kind === "existing") {
@@ -73,7 +87,8 @@ export function FollowUpForm({
   // The picker can add a new person before the parent draft is committed.
   const recipient = (c: IntakeDraft["contacts"][number]) => displayName(c.key) ?? matchedName(c);
   const target = confirmed?.decision.event;
-  const primary = recipient(value.contacts.find((c) => c.is_primary)!);
+  const primaryContact = value.contacts.find((c) => c.is_primary)!;
+  const primary = recipient(primaryContact);
   const today = useIndiaDay();
   const label = repLabels(team);
   const options = (
@@ -90,6 +105,17 @@ export function FollowUpForm({
     </>
   );
   const change = (follow_ups: FollowUpDraft[]) => onChange({ ...value, follow_ups });
+  function addReminder() {
+    const item = defaultFollowUp(new Date(), staff.id, primaryContact.key);
+    focusAfterChange.current = item.key;
+    change([...value.follow_ups, item]);
+  }
+  function removeReminder(index: number) {
+    const remaining = value.follow_ups.filter((_, i) => i !== index);
+    focusAfterChange.current = (remaining[index] ?? remaining[index - 1]).key;
+    change(remaining);
+  }
+
   return (
     <>
       {confirmed && target?.kind === "update" ? (
@@ -128,13 +154,22 @@ export function FollowUpForm({
       {confirmed && <SavedNames matches={confirmed.matches} choices={confirmed.decision.people} />}
       {value.follow_ups.map((item, index) => (
         <section className={s.group} key={item.key} aria-label={`Follow-up ${index + 1}`}>
-          {value.follow_ups.length > 1 && <strong>Follow-up {index + 1}</strong>}
+          {multiple && (
+            <h2 tabIndex={-1} ref={reminderStart(item.key)}>
+              Follow-up {index + 1}
+            </h2>
+          )}
           <div className={s.recipient}>
             <span id={"prompt-" + item.key}>Who should we contact?</span>
             <Button
+              ref={multiple ? undefined : reminderStart(item.key)}
               tone="secondary"
               aria-labelledby={`prompt-${item.key} recipient-${item.key}`}
-              onClick={() => setPicking(item.key)}
+              onClick={(event) => {
+                // Let the picker restore its opener even when taps don't focus buttons.
+                event.currentTarget.focus({ preventScroll: true });
+                setPicking(item.key);
+              }}
             >
               <span id={"recipient-" + item.key}>
                 {recipient(value.contacts.find((c) => c.key === item.recipient_key)!)}
@@ -174,22 +209,14 @@ export function FollowUpForm({
             options={options}
             active={team.some((rep) => rep.id === item.assignee_staff_id)}
           />
-          {value.follow_ups.length > 1 && (
-            <TextAction danger onClick={() => change(value.follow_ups.filter((f) => f !== item))}>
+          {multiple && (
+            <TextAction danger onClick={() => removeReminder(index)}>
               Remove follow-up {index + 1}
             </TextAction>
           )}
         </section>
       ))}
-      <Button
-        tone="secondary"
-        onClick={() =>
-          change([
-            ...value.follow_ups,
-            defaultFollowUp(new Date(), staff.id, value.contacts.find((c) => c.is_primary)!.key),
-          ])
-        }
-      >
+      <Button tone="secondary" onClick={addReminder}>
         + Add another follow-up
       </Button>
       <p className={s.notice}>All reminders use India time (IST).</p>
