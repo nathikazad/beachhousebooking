@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(16);
+select plan(19);
 select ok(not has_table_privilege('authenticated','crm_private.inquiry_submissions','SELECT,INSERT,UPDATE,DELETE'),
   'Submission receipts are private');
 select throws_ok($$select crm_private.inquiry_matches('[]')$$,'42501',null,'No anonymous lookup');
@@ -23,6 +23,17 @@ create temp table original_review as
   select crm_private.inquiry_matches('[{"phone":"+919876543210"}]') as review;
 select is(review #> '{events,0,functions,0,venues}', '[]'::jsonb,
   'An event without venue selections has an empty list') from original_review;
+
+select is(review #>> '{events,0,quote_state}', 'empty',
+  'A new unpriced match can receive a quote') from original_review;
+update public.crm_events set quote_needs_review=true where id=(select id from inquiry);
+create temp table flagged_review as
+  select crm_private.inquiry_matches('[{"phone":"+919876543210"}]') as review;
+select is(review #>> '{events,0,quote_state}', 'unresolved',
+  'History awaiting confirmation cannot be filled as an empty quote') from flagged_review;
+select isnt(f.review->>'snapshot', o.review->>'snapshot',
+  'An unresolved quote invalidates the previously empty review') from flagged_review f, original_review o;
+update public.crm_events set quote_needs_review=false where id=(select id from inquiry);
 
 -- Simulate the venue owner's replacement inside this rolled-back test only.
 -- It must receive the function ID, not the event ID or the first function's ID.

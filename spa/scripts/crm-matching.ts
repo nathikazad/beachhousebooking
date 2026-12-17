@@ -16,7 +16,7 @@ import type { MatchDecision } from "../src/utils/lib/crm/matching";
 type Session = { client: SupabaseClient; token: string };
 
 // Run the actual Pages handlers with the isolated Auth and database clients.
-async function post(handler: typeof events, token: string, body: unknown) {
+export async function post(handler: typeof events, token: string, body: unknown) {
   const req = { method: "POST", headers: { authorization: "Bearer " + token }, body } as NextApiRequest;
   const result: { status?: number; body?: unknown } = {};
   const res = {

@@ -16,6 +16,7 @@ const wedding = {
   owner: "Tejas",
   revision: 2,
   stage: "new_inquiry" as const,
+  quote_state: "empty" as const,
   people: [{ id: "m", relationship: "Bride" }],
   functions: [{ name: "Wedding", date: "2027-02-14", venues: ["Glass House", "Annex"] }],
 };
@@ -185,7 +186,7 @@ it("orders saved and incoming function summaries without reordering the match de
 it("requires a deliberate decision before leaving out an incoming quote on a matched event", async () => {
   const user = userEvent.setup();
   const review = props();
-  const priced = { ...matches, events: matches.events.map((e) => ({ ...e, has_quote: true })) };
+  const priced = { ...matches, events: matches.events.map((e) => ({ ...e, quote_state: "current" as const })) };
   render(<MatchReview {...review} matches={priced} pricing={{ ...review.pricing, quote: plainQuote(0) }} />);
   await user.click(screen.getByText("Use Meera Iyer"));
   await user.click(screen.getByText("Use Nisha"));

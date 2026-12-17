@@ -3,6 +3,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import {
   canUpdate,
   matchContacts,
+  protectedQuote,
   resolvePeople,
   type MatchContact,
   type MatchDecision,
@@ -112,7 +113,7 @@ function Review({
   const [choices, setChoices] = useState<PersonChoice[]>([]);
   const [target, setTarget] = useState<MatchedEvent>();
   const [keepQuote, setKeepQuote] = useState(false);
-  const existingQuote = !!(target?.has_quote && pricing.quote);
+  const protection = protectedQuote(target, pricing.quote);
   const group = useId();
   const hasOpenEvent = matches.events.some(canUpdate);
   const normalized = matchContacts(contacts);
@@ -162,22 +163,26 @@ function Review({
       <IncomingFunctions functions={functions} />
       {hasOpenEvent && (
         <>
-          <UpdateEffects pricing={pricing} hasInquiryDetails={hasInquiryDetails} />
-          {existingQuote && (
+          <UpdateEffects event={target} pricing={pricing} hasInquiryDetails={hasInquiryDetails} />
+          {protection && (
             <label className={s.choice}>
               <input type="checkbox" checked={keepQuote} onChange={(e) => setKeepQuote(e.target.checked)} />
-              <span>Keep the saved quote and leave out the new one. I can edit the price on the event.</span>
+              <span>
+                {protection === "unresolved"
+                  ? "Leave out the new quote. I’ll review the quote history on the event."
+                  : "Keep the saved quote and leave out the new one."}
+              </span>
             </label>
           )}
           <Button
-            disabled={!people || !target || (existingQuote && !keepQuote)}
+            disabled={!people || !target || (!!protection && !keepQuote)}
             onClick={() =>
               target &&
               proceed({
                 kind: "update",
                 eventId: target.id,
                 revision: target.revision,
-                ...(existingQuote && { keep_quote: true }),
+                ...(protection && { keep_quote: true }),
               })
             }
           >

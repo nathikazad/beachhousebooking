@@ -1,12 +1,15 @@
 import { array, boolean, lazy, mixed, number, object, string } from "yup";
 import { CrmInputError, normalizePhone, STAGES } from "./contracts";
+import type { Quote } from "./quotes";
+
+export const MATCH_QUOTE_STATES = ["current", "unresolved", "empty"] as const;
 
 export type MatchContact = { key: string; full_name: string; phone: string };
 export type MatchedPerson = { id: string; name: string; phone: string };
 export type MatchedEvent = {
   id: string;
   revision: number;
-  has_quote?: boolean;
+  quote_state: (typeof MATCH_QUOTE_STATES)[number];
   stage: (typeof STAGES)[number];
   primary: string;
   owner: string;
@@ -95,6 +98,12 @@ export function parseMatch(input: unknown): MatchDecision | undefined {
 
 export function canUpdate(event: MatchedEvent) {
   return event.stage === "new_inquiry" || event.stage === "quote_sent";
+}
+
+// A reviewed match may fill an empty price. Otherwise the rep must agree
+// to leave out the incoming terms, even when history has no confirmed price.
+export function protectedQuote(event: MatchedEvent | undefined, incoming: Quote | undefined) {
+  return incoming && event && event.quote_state !== "empty" ? event.quote_state : undefined;
 }
 
 // Each supplied contact has its own key, even relatives sharing one phone.

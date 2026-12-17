@@ -1,7 +1,12 @@
 import moment from "moment-timezone";
-import { array, boolean, mixed, number, object, string } from "yup";
+import { array, mixed, number, object, string } from "yup";
 import { STAGES } from "../../../utils/lib/crm/contracts";
-import type { MatchContact, Matches } from "../../../utils/lib/crm/matching";
+import {
+  MATCH_QUOTE_STATES,
+  type MatchContact,
+  type MatchedEvent,
+  type Matches,
+} from "../../../utils/lib/crm/matching";
 
 const id = string().uuid().lowercase().required();
 const label = string().matches(/\S/).required();
@@ -17,7 +22,7 @@ const link = object({ id, relationship: string().nullable().defined() }).require
 const event = object({
   id,
   revision: number().integer().positive().max(2147483647).required(),
-  has_quote: boolean().optional(),
+  quote_state: mixed<MatchedEvent["quote_state"]>().oneOf(MATCH_QUOTE_STATES).required(),
   stage: mixed<(typeof STAGES)[number]>().oneOf(STAGES).required(),
   primary: label,
   owner: label,

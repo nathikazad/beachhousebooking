@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 
 const { Client } = createRequire(new URL("../spa/package.json", import.meta.url))("pg");
 const migration = "20261217190000_crm_event_quote_and_overnight.sql";
+const matchReview = "20261217190100_crm_quote_match_review.sql";
 const read = file => readFileSync("supabase/" + file, "utf8");
 
 export async function rehearseUpgrade(stack, signal) {
@@ -18,7 +19,10 @@ export async function rehearseUpgrade(stack, signal) {
   const db = new Client({ connectionString: await start(migration) });
   await db.connect();
   const query = sql => db.query(sql);
+  // Only locally defined stages and table names are safe to print on failure.
+  let stage = "pre-migration inventory";
   const equalRows = async (original, copy) => {
+    stage = "compare " + original;
     const { rows } = await query(`select not exists (table ${original} except all table ${copy})
       and not exists (table ${copy} except all table ${original}) as identical`);
     assert(rows[0].identical, "Unexpected change to " + original);
@@ -34,6 +38,7 @@ export async function rehearseUpgrade(stack, signal) {
   };
   async function recover() {
     for (const name of ["stay", "undo", "option", "version", "event"]) {
+      stage = "recover " + name;
       await query(`create temp table recovered_${name} as
         select r.* from crm_private.bh101_recovery a,
           lateral jsonb_populate_record(null::old_${name},a.payload) r where a.source='${name}'`);
@@ -43,6 +48,7 @@ export async function rehearseUpgrade(stack, signal) {
     await equalRows("public.crm_event_history", "old_history");
     await equalRows("public.crm_function_choices", "old_choices");
     for (const table of bookingTables) await equalRows("public." + table, "old_" + table);
+    stage = "reconcile versions, matches, pricing guards and Undo";
     await query(read("tests/upgrades/bh101-verify.sql"));
   }
   const bookingTables = ["bookings", "booking_occupancies", "booking_payments",
@@ -54,7 +60,8 @@ export async function rehearseUpgrade(stack, signal) {
       dependencies.rowCount, "catalog dependencies,", policies.rowCount, "policies,", grants.rowCount, "grants");
     for (const table of bookingTables) await query(`create temp table old_${table} as table public.${table}`);
 
-    const sql = read("migrations/" + migration);
+    const sql = [migration, matchReview].map(name => read("migrations/" + name)).join("\n");
+    stage = "reject unknown dependencies";
     await query("begin");
     await query(`create function crm_private.unexpected_reader() returns bigint language plpgsql as
       $$ begin return (select count(*) from public.crm_stays); end $$`);
@@ -62,6 +69,7 @@ export async function rehearseUpgrade(stack, signal) {
     await query("rollback");
     await checkLegacy();
 
+    stage = "apply both migrations in the rollback trial";
     await query("begin");
     await query(sql);
     await recover();
@@ -70,22 +78,27 @@ export async function rehearseUpgrade(stack, signal) {
     await checkLegacy();
     console.log("Dependency guard, typed recovery and rollback after storage retirement passed");
 
+    stage = "populated upgrade";
     await start();
     await recover();
+    stage = "repeat startup";
     await start();
     await recover();
+    stage = "verify both ledger entries";
     const { rows } = await query(`select (select count(*) from public.crm_quote_versions) as versions,
       (select count(current_quote_version_id) from public.crm_events) as selected,
       (select count(*) from public.crm_events where quote_needs_review) as flagged,
       (select count(*) from crm_private.bh101_recovery) as recovered,
-      (select count(*) from worktree.applied where name='${migration}') as deployments`);
+      (select count(*) from worktree.applied where name='${migration}') as deployments,
+      (select count(*) from worktree.applied where name='${matchReview}') as match_deployments`);
     assert.equal(rows[0].deployments, "1");
+    assert.equal(rows[0].match_deployments, "1");
     console.log("CRM upgrade, recovery, repeat deployment and unchanged Booking rows passed", rows[0]);
   } catch (error) {
     // Do not print driver errors containing SQL values or connection details.
     const code = /^[A-Z0-9_]+$/.test(error.code) ? error.code : "unknown error";
     const position = /^\d+$/.test(error.position) ? " at character " + error.position : "";
-    throw Error("Local upgrade failed with " + code + position);
+    throw Error("Local upgrade failed during " + stage + " with " + code + position);
   } finally {
     await db.end();
   }

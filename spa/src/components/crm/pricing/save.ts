@@ -12,6 +12,13 @@ type Outcome =
   | { kind: "saved" | "denied" | "invalid" | "too_large" | "uncertain" }
   | { kind: "conflict"; current: Pricing & { revision: number } };
 
+// This explicit wire format keeps the independent notes editor out of a
+// pricing save, even if the intake draft also contains notes.
+export function pricingPayload(edit: PricingEdit) {
+  const { eventId, revision, budget_paise, next_promise, quote, confirm_quote } = edit;
+  return { eventId, revision, budget_paise, next_promise, quote, confirm_quote };
+}
+
 export async function savePricing(
   client: SupabaseClient,
   subject: string,
@@ -23,22 +30,14 @@ export async function savePricing(
     error,
   } = await client.auth.getSession();
   if (error || !session || session.user.id !== subject) return { kind: "denied" };
-  // Intake also collects notes. Only the notes editor can change them on a saved event.
-  const { eventId, revision, budget_paise, next_promise } = edit;
+  const { eventId, budget_paise, next_promise } = edit;
   const response = await fetch("/api/crm/events/pricing", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: "Bearer " + session.access_token,
     },
-    body: JSON.stringify({
-      eventId,
-      revision,
-      budget_paise,
-      next_promise,
-      quote: edit.quote,
-      confirm_quote: edit.confirm_quote,
-    }),
+    body: JSON.stringify(pricingPayload(edit)),
     signal,
   });
   if (response.status === 401 || response.status === 403) return { kind: "denied" };

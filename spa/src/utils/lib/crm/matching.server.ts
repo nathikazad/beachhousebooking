@@ -8,6 +8,7 @@ import {
   canUpdate,
   matchContacts,
   parseMatch,
+  protectedQuote,
   resolvePeople,
   type MatchContact,
   type Matches,
@@ -134,11 +135,11 @@ export async function saveMatchedInquiry(
   if (target?.kind === "update") {
     const candidate = current.events.find((e) => e.id === target.eventId);
     if (!candidate || !canUpdate(candidate) || candidate.revision !== target.revision) stale();
-    // Never replace or silently discard a quote while adding a matched inquiry.
+    const protection = protectedQuote(candidate, quote);
     // An older editor cannot present the required consent. Repeating
     // matching would trap the draft in a stale-review loop.
-    if (prepared?.legacyPrice && candidate.has_quote && !target.keep_quote) throw new CrmInputError("quote");
-    if (!!target.keep_quote !== !!(candidate.has_quote && quote)) stale();
+    if (prepared?.legacyPrice && protection && !target.keep_quote) throw new CrmInputError("quote");
+    if (!!target.keep_quote !== !!protection) stale();
     saved = (
       await db.query("select crm_private.add_inquiry($1,$2,$3) as result", [
         target.eventId,

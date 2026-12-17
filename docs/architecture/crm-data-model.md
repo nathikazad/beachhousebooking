@@ -335,6 +335,12 @@ An older editor cannot approve excluding a price on a matched, already priced
 event. Keep the draft and review it in the current editor before saving.
 Older pricing and function edits cannot write retired fields.
 
+Migration `20261217190100` puts the quote state in the match snapshot. An
+incoming quote can fill an empty event. A current quote or unresolved history
+requires the rep to agree to omit the incoming terms. The save checks the
+decision against the locked revision. A budget-only change leaves any
+outstanding review in place.
+
 For a sent quote, call `readCurrentOffer(db, eventId)` after locking the
 event and checking its revision. No current quote returns null. The customer
 snapshot includes the exact version ID and excludes budget, staff notes,

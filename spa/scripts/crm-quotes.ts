@@ -7,7 +7,15 @@ import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server"
 import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { asStaff, createEvent, editPricing } from "../src/utils/lib/crm/events.server";
 import { readCurrentOffer } from "../src/utils/lib/crm/quotes.server";
-import { plainQuote } from "../src/utils/lib/crm/quotes";
+import { plainQuote, type Quote } from "../src/utils/lib/crm/quotes";
+import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
+import { matchContacts } from "../src/utils/lib/crm/matching";
+import { parseMatches } from "../src/components/crm/intake/parseMatches";
+import { pricingPayload } from "../src/components/crm/pricing/save";
+import pricingApi from "../src/pages/api/crm/events/pricing";
+import matchesApi from "../src/pages/api/crm/matches";
+import eventsApi from "../src/pages/api/crm/events";
+import { post } from "./crm-matching";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import type { CrmRows } from "../src/utils/lib/crm/database.types";
 import { functionChoices, type FunctionChoices } from "../src/utils/lib/crm/functionChoices";
@@ -188,6 +196,7 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   assert.deepEqual(functionChoices(existing.functions[0].choices), dinner);
   assert(!existing.history.some((row) => row.kind === "quote_edited"));
   const match = await checkInquiry(b.token, incoming.contacts);
+  assert.equal(match.events[0].quote_state, "empty");
   const update = {
     ...incoming,
     photos: await photo(b.token),
@@ -239,7 +248,7 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   for (const form of forms) assert(!JSON.stringify(combined.history).includes(form.draft_id));
   // Neither a new inquiry nor a changed retry may replace a price silently.
   const fresh = await checkInquiry(b.token, incoming.contacts);
-  assert.equal(fresh.events[0].has_quote, true);
+  assert.equal(fresh.events[0].quote_state, "current");
   const third = {
     ...update,
     request_id: crypto.randomUUID(),
@@ -287,8 +296,142 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   assert.equal(new Set(long.previous_quotes.map((row) => row.id)).size, 1001);
   assert.equal(long.current_quote_version_id, combined.current_quote_version_id);
   assert.deepEqual(long.quote, update.quote);
+  await verifyUnresolved(db, a, input);
   assert.deepEqual(await finances(), before);
   console.log(
     "One current event quote, terms, replay, contention, matched photos, history and unchanged Booking finances passed",
   );
+}
+
+// This fixture exists only on crm-db test's disposable database. Keep two
+// real versions to prove a correction never adopts either historical offer.
+async function verifyUnresolved(db: Client, rep: Session, base: CreateEvent) {
+  assert(rep.staff);
+  const contacts = [{ key: "q", full_name: "Unresolved", phone: "9850001139", is_primary: true }];
+  const draft = { ...base, contacts, request_id: crypto.randomUUID() };
+  const { event_id: eventId } = await createEvent(rep.token, draft);
+  const read = () => getEvent(rep.client, eventId);
+  const pricing = (revision: number, quote?: Quote, confirm_quote?: boolean) =>
+    post(
+      pricingApi,
+      rep.token,
+      pricingPayload({
+        eventId,
+        revision,
+        quote,
+        confirm_quote,
+        budget_paise: 10000,
+        next_promise: null,
+      }),
+    );
+  const revised = { ...plainQuote(20000), gst: "included" as const };
+  assert.deepEqual(await pricing(1, revised), { status: 200, body: { revision: 2 } });
+  await db.query(
+    "update crm_events set estimate_paise=null,current_quote_version_id=null,quote_needs_review=true where id=$1",
+    [eventId],
+  );
+  const unresolved = await read();
+  assert(unresolved?.quote_needs_review && !unresolved.quote);
+  assert.equal(unresolved.previous_quotes.length, 2);
+  assert.equal(unresolved.estimate_paise, null);
+  const row = (await listTimeline(rep.client, rep.staff.id)).find((item) => item.id === eventId);
+  assert(row?.quoteNeedsReview && row.estimatePaise === null);
+  const preview = (revision: number) => recordSentQuote(rep.token, { mode: "preview", eventId, revision });
+  assert.deepEqual(await preview(2), { kind: "missing" });
+  const replacement = { ...plainQuote(0), other_terms: "Confirmed with customer" };
+  assert.deepEqual(await pricing(2, replacement), { status: 409, body: { kind: "stale" } });
+  assert.deepEqual(await read(), unresolved);
+
+  const normalized = matchContacts(contacts);
+  const lookup = await post(matchesApi, rep.token, normalized);
+  assert.equal(lookup.status, 200);
+  const review = parseMatches(lookup.body, normalized);
+  assert.equal(review.events[0].quote_state, "unresolved");
+  const target = { kind: "update", eventId, revision: 2 };
+  const incoming = {
+    ...draft,
+    request_id: crypto.randomUUID(),
+    functions: [{ name: "Evening" }],
+    match: {
+      snapshot: review.snapshot,
+      people: [{ key: "q", kind: "existing", personId: review.people[0].id }],
+      event: target,
+    },
+  };
+  assert.equal((await post(eventsApi, rep.token, incoming)).status, 409);
+  const accepted = { ...incoming, match: { ...incoming.match, event: { ...target, keep_quote: true } } };
+  assert.deepEqual(await post(eventsApi, rep.token, accepted), {
+    status: 200,
+    body: { event_id: eventId, replayed: false },
+  });
+  const appended = await read();
+  assert(appended?.quote_needs_review && !appended.quote);
+  assert.equal(appended.functions.length, 3);
+  assert.deepEqual(appended.previous_quotes, unresolved.previous_quotes);
+
+  const budget = { eventId, revision: 3, budget_paise: 500, next_promise: null };
+  assert.deepEqual(await post(pricingApi, rep.token, pricingPayload(budget)), {
+    status: 200,
+    body: { revision: 4 },
+  });
+  const changed = await read();
+  assert(changed?.quote_needs_review && !changed.quote);
+  assert.equal(changed.budget_paise, 500);
+  assert.deepEqual(await preview(4), { kind: "missing" });
+  assert.deepEqual(await pricing(4, replacement, true), { status: 200, body: { revision: 5 } });
+  assert.equal((await pricing(4, replacement, true)).status, 409);
+  assert.deepEqual(await post(eventsApi, rep.token, accepted), {
+    status: 200,
+    body: { event_id: eventId, replayed: true },
+  });
+  const resolved = await read();
+  assert(resolved?.current_quote_version_id && !resolved.quote_needs_review);
+  assert.deepEqual(resolved.quote, replacement);
+  assert.deepEqual(resolved.previous_quotes, unresolved.previous_quotes);
+  assert.equal(resolved.stage, "new_inquiry");
+  assert.equal((await preview(5)).kind, "preview");
+  assert.equal((await checkInquiry(rep.token, contacts)).events[0].quote_state, "current");
+
+  // Change exactly one term at a time. The entire shape must round-trip
+  // and advance the current version even if the displayed price is equal.
+  const changes: Quote = {
+    amount_paise: 1,
+    gst: "extra_18",
+    inclusions: "Stage",
+    extras: [
+      { name: "DJ", price_paise: null },
+      { name: "Valet", price_paise: 0 },
+    ],
+    deposit_paise: 0,
+    deposit_terms: "Return after check",
+    other_terms: "One day",
+    revision_note: "Checked again",
+  };
+  let prior = resolved;
+  for (const [key, value] of [
+    ...Object.entries(changes),
+    ["extras", [...changes.extras].reverse()] as const,
+  ]) {
+    assert(prior.quote);
+    const next: Quote = { ...prior.quote, [key]: value };
+    assert.deepEqual(
+      await pricing(prior.revision, next),
+      { status: 200, body: { revision: prior.revision + 1 } },
+      key,
+    );
+    const saved = await read();
+    assert(saved?.quote && saved.current_quote_version_id);
+    assert.notEqual(saved.current_quote_version_id, prior.current_quote_version_id, key);
+    assert.equal(saved.previous_quotes.length, prior.previous_quotes.length + 1, key);
+    assert.equal(saved.previous_quotes[0].id, prior.current_quote_version_id, key);
+    assert.deepEqual(saved.quote, next, key);
+    prior = saved;
+    assert.deepEqual(
+      await pricing(saved.revision, next),
+      { status: 200, body: { revision: saved.revision } },
+      key,
+    );
+    assert.deepEqual(await read(), saved);
+  }
+  console.log("Unresolved match, reviewed zero quote, each term and ordered extras round trips passed");
 }

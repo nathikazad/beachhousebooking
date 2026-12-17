@@ -5,6 +5,7 @@ import { orderFunctions } from "../../../utils/lib/crm/functions";
 import React from "react";
 import {
   canUpdate,
+  protectedQuote,
   type MatchedEvent,
   type Matches,
   type PersonChoice,
@@ -51,6 +52,7 @@ export function EventDetails({ event, matches }: { event: MatchedEvent; matches:
       </strong>
       <span>Primary contact · {event.primary}</span>
       <span>Owner · {event.owner}</span>
+      {event.quote_state === "unresolved" && <span>Quote history needs review</span>}
       {functions.map((fn, i) => (
         <span key={i}>
           {fn.name} · {date(fn.date)} · {fn.venues.join(", ") || "Venue unknown"}
@@ -88,13 +90,16 @@ export function IncomingFunctions({
 }
 
 export function UpdateEffects({
+  event,
   pricing,
   hasInquiryDetails,
 }: {
+  event?: MatchedEvent;
   pricing: PricingDraft;
   hasInquiryDetails: boolean;
 }) {
   const { budget_paise, quote, next_promise } = pricingAnswers(pricing);
+  const protection = protectedQuote(event, quote);
   return (
     <div className={s.effects}>
       <p>
@@ -107,11 +112,18 @@ export function UpdateEffects({
           The bride’s name you entered will appear in Progress updates. The original inquiry stays unchanged.
         </p>
       )}
-      {(budget_paise !== null || quote || next_promise) && (
+      {protection && quote && (
         <strong>
-          Budget{budget_paise !== null && " (" + formatRupees(budget_paise) + ")"}, quote
-          {quote && " (" + formatRupees(quote.amount_paise) + ")"} and next step only fill empty
-          fields. Saved amounts, including ₹0, stay the same.
+          {protection === "unresolved" ? "No price is confirmed." : "The saved quote stays the same."}
+          {" "}The incoming quote of {formatRupees(quote.amount_paise)} and its terms won’t be saved.
+          {protection === "unresolved" && " Check the quote history on the event before confirming a price."}
+        </strong>
+      )}
+      {(budget_paise !== null || (quote && !protection) || next_promise) && (
+        <strong>
+          Budget{budget_paise !== null && " (" + formatRupees(budget_paise) + ")"}
+          {quote && !protection && ", quote (" + formatRupees(quote.amount_paise) + ")"}
+          {" "}and next step only fill empty fields. Saved amounts, including ₹0, stay the same.
         </strong>
       )}
     </div>

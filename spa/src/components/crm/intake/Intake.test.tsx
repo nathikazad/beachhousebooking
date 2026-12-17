@@ -654,6 +654,7 @@ it("requires new decisions on a late match and retains the follow-up through an 
           primary: "Meera",
           revision: 3,
           stage: "new_inquiry",
+          quote_state: "empty",
           people: [{ id: personId, relationship: "Planner" }],
           functions: [{ name: "Reception", date: null, venues: [] }],
         },
@@ -907,6 +908,7 @@ const sameNameMatches = {
   events: sharedNumber.map((person, index) => ({
     id: person.id.replace("aaaaaa", "bbbbbb"),
     stage: "quote_sent",
+    quote_state: "empty",
     revision: 2,
     primary: "Ravi",
     owner: "Tejas",
@@ -914,6 +916,39 @@ const sameNameMatches = {
     functions: [{ name: "Reception", date: index ? "2027-05-03" : "2027-05-02", venues: ["Annex"] }],
   })),
 };
+
+it.each(["current", "unresolved"] as const)("keeps the %s quote decision from lookup through submission", async (state) => {
+  const { click, lookup, post } = start();
+  await toBudget(click);
+  change("Quoted amount (₹)", "0");
+  await click("Save");
+  await click("Review");
+  lookup.mockResolvedValueOnce(Response.json({
+    ...sameNameMatches,
+    events: sameNameMatches.events.map((item) => ({ ...item, quote_state: state })),
+  }));
+  await click("Continue");
+  fireEvent.click(screen.getByRole("radio", { name: /Use Maya · aaaaaa2/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /Matched Maya · aaaaaa2/ }));
+  const effect = state === "unresolved" ? /No price is confirmed.*₹0/ : /The saved quote stays.*₹0/;
+  expect(screen.getByText(effect)).toBeTruthy();
+  expect(button("Update existing event").hasAttribute("disabled")).toBe(true);
+  const decision = state === "unresolved" ? /review the quote history/ : /Keep the saved quote/;
+  fireEvent.click(screen.getByRole("checkbox", { name: decision }));
+  await click("Update existing event");
+  expect(screen.getByText(effect)).toBeTruthy();
+  expect(!!screen.queryByText("Quote history needs review")).toBe(state === "unresolved");
+  expect(screen.queryByText(/quote .*only fill empty fields/i)).toBeNull();
+  post.mockResolvedValueOnce(Response.json({ event_id: sameNameMatches.events[1].id, replayed: false }));
+  await click("Save event");
+  expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
+    quote: { amount_paise: 0 },
+    match: {
+      snapshot: sameNameMatches.snapshot,
+      event: { kind: "update", eventId: sameNameMatches.events[1].id, revision: 2, keep_quote: true },
+    },
+  });
+});
 
 it("keeps a malformed lookup editable, then retries without skipping review", async () => {
   const { click, lookup, post } = start();
