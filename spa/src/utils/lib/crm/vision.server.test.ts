@@ -1,11 +1,14 @@
 import { once } from "node:events";
 import { Writable } from "node:stream";
-import { createServer } from "node:http";
+import { createServer, IncomingMessage } from "node:http";
 import { request as https } from "node:https";
-import type { AddressInfo } from "node:net";
+import { Socket, type AddressInfo } from "node:net";
 import sharp from "sharp";
 import { afterEach, expect, it, vi } from "vitest";
 import { readImages, scanAvailable } from "./vision.server";
+import { parseReading } from "./scan";
+import { newIntake } from "./intake";
+import { paperQuotes, startScannedIntake } from "./scanIntake";
 
 vi.mock("node:https", () => ({
   request: vi.fn(() => {
@@ -58,11 +61,11 @@ it("requires opt-in and only uses the configured HTTPS origin for a serverless r
   );
 });
 
-it("opts out of OpenAI completion storage without reading credentials from disk", async () => {
+it("requests structured, detailed OpenAI readings without storing completions", async () => {
   vi.stubEnv("CRM_VISION_MODE", "approved-https");
   vi.stubEnv("CRM_VISION_LOCAL_PORT", undefined);
   vi.stubEnv("CRM_VISION_HTTPS_ORIGIN", "https://api.openai.com");
-  vi.stubEnv("CRM_VISION_MODEL", "gpt-4.1");
+  vi.stubEnv("CRM_VISION_MODEL", "gpt-5.4");
   vi.stubEnv("CRM_VISION_API_KEY", "test-only");
   let sent = "";
   vi.mocked(https).mockReturnValueOnce(
@@ -75,8 +78,81 @@ it("opts out of OpenAI completion storage without reading credentials from disk"
   );
   const bytes = await picture("white");
   await expect(readImages(bytes, bytes, new AbortController().signal)).rejects.toThrow("test transport");
-  expect(JSON.parse(sent)).toMatchObject({ store: false, model: "gpt-4.1" });
+  expect(JSON.parse(sent)).toMatchObject({
+    store: false,
+    model: "gpt-5.4",
+    reasoning_effort: "low",
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        strict: true,
+        schema: {
+          additionalProperties: false,
+          properties: {
+            functions: { items: { required: expect.arrayContaining(["stays", "guest_count"]) } },
+          },
+        },
+      },
+    },
+  });
+  const [instructions, front, back] = JSON.parse(sent).messages[0].content;
+  expect(instructions.text).toContain("Use null");
+  expect([front.image_url.detail, back.image_url.detail]).toEqual(["original", "original"]);
+  expect(JSON.parse(sent)).not.toHaveProperty("temperature");
   expect(sent).not.toContain("test-only");
+});
+
+it("holds OpenAI prices and overnight answers for comparison even when reported as clear", async () => {
+  vi.stubEnv("CRM_VISION_MODE", "approved-https");
+  vi.stubEnv("CRM_VISION_LOCAL_PORT", undefined);
+  vi.stubEnv("CRM_VISION_HTTPS_ORIGIN", "https://api.openai.com");
+  vi.stubEnv("CRM_VISION_MODEL", "gpt-4.1");
+  vi.stubEnv("CRM_VISION_API_KEY", "test-only");
+  const price = { raw: "32000", side: "front", uncertain: false };
+  const content = JSON.stringify({
+    pages: { front: "read", back: "unreadable" },
+    inquiry: { budget: price, estimate: price, received_on: null },
+    contacts: [],
+    functions: [
+      { kitchen: { ...price, raw: "no" }, stay_requested: { ...price, raw: "yes" }, dj: null, stays: [] },
+    ],
+    quotes: [{ amount: price, deposit: price }, { revision: price }],
+    next_steps: [],
+    progress: [],
+  });
+  vi.mocked(https).mockImplementationOnce((_, options, respond) => {
+    return new Writable({
+      write(_, __, done) {
+        const body = JSON.stringify({ choices: [{ finish_reason: "stop", message: { content } }] });
+        const response = new IncomingMessage(new Socket());
+        response.statusCode = 200;
+        respond?.(response);
+        response.push(Buffer.from(body));
+        response.push(null);
+        done();
+      },
+    }) as ReturnType<typeof https>;
+  });
+  const bytes = await picture("white");
+  const reading = parseReading(await readImages(bytes, bytes, new AbortController().signal), {
+    draft_id: crypto.randomUUID(),
+    front: 1,
+    back: 2,
+  });
+  expect(reading.functions[0]).toEqual({
+    kitchen: { ...price, raw: "no" },
+    stay_requested: { ...price, raw: "yes", uncertain: true },
+    stays: [],
+  });
+  expect(reading.inquiry).not.toHaveProperty("received_on");
+  const flagged = { ...price, uncertain: true };
+  expect(reading.quotes).toEqual([{ amount: flagged, deposit: flagged }, { revision: flagged }]);
+  expect(startScannedIntake(newIntake(new Date(), "staff"), reading, 0)).toMatchObject({
+    budget: "",
+    estimate: "",
+    functions: [{ choices: { kitchen: "no", stay_requested: null } }],
+  });
+  expect(paperQuotes(reading)[0]).toMatchObject({ amount_paise: null, deposit_paise: null });
 });
 
 it("sends two stripped copies over loopback, bounds the response and rejects redirects and incomplete JSON", async () => {
@@ -119,6 +195,7 @@ it("sends two stripped copies over loopback, bounds the response and rejects red
     expect(prompt.text).toContain("service_notes with uncertain true");
     expect(prompt.text).toContain("four Progress Updates rows");
     expect(JSON.parse(requests[0].body)).not.toHaveProperty("store");
+    expect(JSON.parse(requests[0].body).response_format).toEqual({ type: "json_object" });
     for (const [field, channel] of [
       [a, 0],
       [b, 2],

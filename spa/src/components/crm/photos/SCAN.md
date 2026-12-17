@@ -2,9 +2,11 @@
 
 **Verification status** — The owner identified the current form set. Local
 label and layout checks covered ten front and ten reverse images. No identifying
-answers are reproduced here. This establishes the printed layout only. Staff
-confirmation of the ambiguous fields below, approved redacted examples,
-independent expected answers and measured recognition results remain pending.
+answers are reproduced here. Three approved masked pairs were tested with
+OpenAI. Two challenges use the same front with a deliberately obscured price,
+one with a simulated unreadable reverse. The visible counts, venues and ticks
+are a limited transcription check. Staff confirmation of ambiguous labels,
+an independent answer key and acceptance of accuracy remain pending.
 Paper [A2 and A3](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa2)
 show the review journey.
 
@@ -64,6 +66,14 @@ A definitive rejection during reading re-uploads the local pages to a fresh
 draft without deleting a potentially newer pair. Reload loses unsaved work.
 Only explicit event save attaches the selected originals.
 
+**OpenAI review safeguards** — During testing the reader marked an obscured
+amount and a disputed overnight tick as clear. The OpenAI adapter therefore
+marks every budget, estimate, option price, deposit, revised amount and
+overnight Yes/No answer uncertain. Staff compare with the original, supply
+the amount and select the overnight answer. Independently legible stay details
+stay with their function. This overrides the prefill behavior above for OpenAI.
+A flagged transcription can still be wrong.
+
 After staff reopen an inquiry, reading or comparing a new form does not
 change its owner, recipient, reminders or attachments. Confirm the person
 and the current event again before updating. A stale match must return to
@@ -105,9 +115,8 @@ or compatibility with particular weights has been established.
 
 ## Local evaluation before release
 
-The following evaluation is pending. Keep development synthetic until the
-data owner approves the form revision, three redacted examples, local processor
-and handling procedure. Never use an unredacted original. Never commit images,
+The initial masked comparison does not cover the complete evaluation below.
+Keep worktree development synthetic. Never use an unredacted original. Never commit images,
 answer keys, transcriptions, screenshots or database exports.
 
 1. Have a staff reviewer read both sides of an approved blank. Record its
@@ -141,10 +150,17 @@ answer keys, transcriptions, screenshots or database exports.
 
 Keep the normal app and tests disconnected from OpenAI. A separate server-side
 evaluation process can load the owner-only configuration outside the checkout.
-Use the approved HTTPS mode below with origin `https://api.openai.com` and
-`gpt-4.1`. OpenAI requests set `store: false`. This does not establish a
+Use the approved HTTPS mode below with origin `https://api.openai.com`.
+OpenAI requests set `store: false`. This does not establish a
 retention agreement. Never load this file into Next.js Dev or a shared shell.
 Start with synthetic images. Stop on configuration, quota or transport failure.
+
+OpenAI receives a strict JSON schema derived from the same field vocabulary
+used for review. Its required null placeholders become absent cells before
+the standard parser checks each row and page. Loopback readers still use
+JSON object mode with omitted blanks. The initial GPT-4.1 test in object mode
+failed validation twice in three pairs. The high-detail test uses `gpt-5.4`
+with original image detail on the two stripped copies and low reasoning effort.
 
 Before any external sample test, require explicit approval of the exact
 irreversibly redacted images, processor, retention and handling. Check both

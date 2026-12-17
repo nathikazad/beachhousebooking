@@ -145,13 +145,13 @@ export function readVenues(raw: string) {
   const matches = VENUES.filter((venue) => names.includes(venue.toLowerCase()));
   return names.length === matches.length ? matches : null;
 }
-const prices = ["budget", "estimate", "amount", "revision", "deposit"];
+export const priceFields = ["budget", "estimate", "amount", "revision", "deposit"];
 const dateField = (key: string) => key === "received_on" || key === "date" || key.endsWith("_date");
 
 export function validReading(key: string, text: string) {
   try {
     if (key === "phone") normalizePhone(text);
-    if (prices.includes(key)) parseRupees(text, "estimate_paise");
+    if (priceFields.includes(key)) parseRupees(text, "estimate_paise");
     if (dateField(key)) return !text.startsWith("0000") && moment.utc(text, "YYYY-MM-DD", true).isValid();
     if (key.endsWith("_time")) return /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
     if (key === "guest_count") return /^\d+$/.test(text) && Number(text) <= 2147483647;
@@ -169,7 +169,7 @@ export function needsCheck(key: string, value: Reading) {
     value.uncertain ||
     key === "phone" ||
     dateField(key) ||
-    prices.includes(key) ||
+    priceFields.includes(key) ||
     ticks.includes(key) ||
     key === "gst" ||
     key === "extras" ||
