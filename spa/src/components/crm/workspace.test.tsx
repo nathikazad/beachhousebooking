@@ -15,6 +15,7 @@ import { readVisits, visitIndicator } from "../../utils/lib/crm/visits";
 import { listTimeline } from "../../utils/lib/crm/timeline";
 import { rememberPosition, takeTimelinePosition } from "./events/returnPosition";
 import { requestPhotos } from "./photos/requests";
+import { readLinks } from "./bookings/request";
 import { ModalVisibility } from "./ui/feedback";
 import { stubDialog } from "./ui/stubDialog";
 const { router, session } = vi.hoisted(() => ({
@@ -41,7 +42,7 @@ vi.mock("../../utils/lib/crm/appointments", () => ({ readAppointments:vi.fn(asyn
 vi.mock("../../utils/lib/crm/progress", () => ({ readProgress: vi.fn() }));
 vi.mock("../../utils/lib/crm/searchContacts", () => ({ listSearchContacts: vi.fn() }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
-vi.mock("./bookings/request", () => ({ readLinks: async () => ({ links: [], covered: [], review: "fixture" }) }));
+vi.mock("./bookings/request", () => ({ readLinks: vi.fn(async () => ({ links: [], covered: [], review: "fixture" })) }));
 vi.mock("./photos/requests", () => ({ requestPhotos: vi.fn(async () => Response.json([])) }));
 vi.mock("./session", () => ({ useCrmSession: () => session }));
 vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), listActiveStaff: vi.fn(), assertCurrentStaff: async () => {} }));
@@ -914,6 +915,54 @@ it("prepares a hold without a quote or write, retries reads and handles Back on 
   expect(document.activeElement).toBe(trigger);
   expect(fetch).not.toHaveBeenCalled();
   expect(getEvent).toHaveBeenCalledTimes(3);
+});
+
+it("keeps a Preconfirmed hold under review out of a new handoff, including after a failed status read", async () => {
+  stubDialog();
+  const reception = record.functions[0];
+  vi.mocked(getEvent).mockResolvedValue({
+    ...record,
+    functions: [
+      { ...reception, id: "dinner", name: "Welcome dinner" },
+      { ...reception, id: "lunch", name: "Family lunch" },
+      reception,
+    ],
+  });
+  const current = ["lunch", reception.id];
+  vi.mocked(readLinks).mockResolvedValue({
+    covered: [],
+    review: "private-proof",
+    links: [{
+      id: "4",
+      booking: { id: "4", status: "preconfirmed", name: "Previous name", phone: "9000000103", periods: [] },
+      verified_status: "preconfirmed",
+      names: {},
+      functions: current,
+      current,
+      covered: [],
+      retired: false,
+    }],
+  });
+  render(<EventPage />);
+  await screen.findByText("Bookings · 0 of 3 functions covered");
+  expect(screen.getByText("Needs review").parentElement?.textContent).toMatch(/Family lunch.*Reception/);
+  expect(screen.queryByText("Review conversion")).toBeNull();
+  vi.mocked(readLinks).mockRejectedValueOnce(Error("offline"));
+  await userEvent.click(screen.getByText("Prepare a hold in Booking"));
+  const sheet = within(screen.getByRole("dialog"));
+  const retry = await sheet.findByRole("button", { name: "Try again" });
+  expect(sheet.queryByRole("checkbox")).toBeNull();
+  expect(sheet.queryByRole("link")).toBeNull();
+  expect(sheet.queryByText("Copy summary")).toBeNull();
+  await userEvent.click(retry);
+  await sheet.findByRole("checkbox", { name: /Welcome dinner/ });
+  const review = sheet.getAllByRole<HTMLInputElement>("checkbox", { name: /Needs review.*Preconfirmed/ });
+  expect(review).toHaveLength(2);
+  expect(review.every((box) => box.disabled && !box.checked)).toBe(true);
+  const summary = sheet.getByText(/^Customer:/).textContent;
+  expect(summary).toContain("Welcome dinner");
+  expect(summary).not.toMatch(/Family lunch|Reception|Preconfirmed|#4|private-proof|Previous name|9000000103/);
+  expect(sheet.getByRole("link").getAttribute("href")).toBe("/protected/booking/create");
 });
 
 it.each(["lost", "converted"])("withdraws the handoff when an event becomes %s on return", async (stage) => {

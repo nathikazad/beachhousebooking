@@ -2,24 +2,15 @@ import React from "react";
 import {
   bookingStatus,
   propertyName,
-  type BookingList,
   type Link,
   type Reservation,
 } from "../../../utils/lib/crm/bookingLinks";
 import { functionDraft, scheduleLabel } from "../../../utils/lib/crm/functions";
-import { handoffFunctions } from "../../../utils/lib/crm/handoff";
-import type { EventRecord } from "../../../utils/lib/crm/reads";
+import type { handoffFunctions } from "../../../utils/lib/crm/handoff";
 import { india } from "../../../utils/lib/crm/today";
 import s from "./bookings.module.css";
 
-export function bookingRows(event: EventRecord, data?: BookingList | null) {
-  const current = new Set(data?.links.flatMap((link) => link.current));
-  return handoffFunctions(event.functions, data?.covered ?? []).map((row) => ({
-    ...row,
-    available: !row.covered && !current.has(row.id),
-  }));
-}
-type Rows = ReturnType<typeof bookingRows>;
+type Rows = ReturnType<typeof handoffFunctions>;
 
 export function functionLabel(row: Rows[number]) {
   return [

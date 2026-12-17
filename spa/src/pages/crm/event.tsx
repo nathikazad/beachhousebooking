@@ -538,10 +538,9 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       {handoff && (
         <BookingHandoff
           event={record}
-          coveredFunctionIds={bookings?.covered ?? []}
-          refresh={
-            handoff === "suspended" || refresh === "loading" ? "loading" :
-              refresh === "failed" || bookings === null ? "failed" : bookings ? "ready" : "loading"
+          bookings={
+            handoff === "suspended" || refresh === "loading" ? undefined :
+              refresh === "failed" ? null : bookings
           }
           onRetry={reloadSection}
           onDismiss={() => setHandoff(undefined)}

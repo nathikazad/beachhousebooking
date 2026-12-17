@@ -59,7 +59,7 @@ const items = [
 ];
 
 it("copies only the primary customer and eligible selection in record order, preserving zero", () => {
-  const rows = handoffFunctions(items, ["morning"]);
+  const rows = handoffFunctions(items, { covered: ["morning"], links: [] });
   const selection = handoffSelection(contacts, rows, ["later", "morning", "evening", "foreign"]);
   expect(handoffSummary(selection, 0)).toBe(
     `Customer: Meera Iyer
@@ -81,8 +81,27 @@ Agreed quote for selected functions: ₹0`,
   );
 });
 
+it("uses current mappings by ID even when names repeat and a link is partially retired", () => {
+  const links = [{
+    current: ["morning", "evening"],
+    functions: ["morning", "evening", "later"],
+    booking: { id: "4", status: "confirmed", name: "Private", phone: "Private", periods: [] },
+  }];
+  const rows = handoffFunctions(items, { covered: ["morning"], links });
+  expect(rows.map(({ id, state }) => [id, state])).toEqual([
+    ["morning", "covered"],
+    ["evening", "review"],
+    ["later", "unlinked"],
+  ]);
+  const blocked = handoffSelection(contacts, rows, ["morning", "evening"]);
+  expect(handoffSummary(blocked, null)).toBeNull();
+  const selection = handoffSelection(contacts, rows, ["evening", "morning", "later"]);
+  expect(selection.selected.map((row) => row.id)).toEqual(["later"]);
+  expect(handoffSummary(selection, null)).not.toMatch(/Private|confirmed|review|18:30|00:00/);
+});
+
 it("ignores stale or covered IDs and never substitutes a secondary contact or a price", () => {
-  const rows = handoffFunctions(items, ["later"]);
+  const rows = handoffFunctions(items, { covered: ["later"], links: [] });
   expect(handoffSummary(handoffSelection(contacts, rows, ["later", "deleted"]), null)).toBeNull();
   const text = handoffSummary(handoffSelection(contacts.slice(0, 1), rows, ["morning"]), null);
   expect(text).toContain("Customer: Unknown\nPhone: Unknown");
@@ -105,7 +124,8 @@ it("handles a saved row without choices and asks for the end date instead of gue
     guest_count: null,
     notes: "Private",
   };
-  const selection = handoffSelection(contacts, handoffFunctions([row], []), [row.id]);
+  const rows = handoffFunctions([row], { covered: [], links: [] });
+  const selection = handoffSelection(contacts, rows, [row.id]);
   const text = handoffSummary(selection, null);
   expect(text).toContain("Start: 21:30 IST · End: 01:00 IST\nEnd date: Confirm with the customer");
   expect(text).toContain("Venues: Unknown");

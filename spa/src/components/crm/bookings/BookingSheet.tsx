@@ -7,10 +7,11 @@ import {
   type Preview,
 } from "../../../utils/lib/crm/bookingLinks";
 import { listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
+import { handoffFunctions } from "../../../utils/lib/crm/handoff";
 import { initialDraft, reminder, type Session } from "../follow-ups/model";
 import { BottomSheet, Button, CheckboxTile, FormHint, TextAction, TextField } from "../ui";
 import { useRead } from "../useRead";
-import { BookingCard, bookingRows, Details, functionLabel, invalidFunctions } from "./BookingCard";
+import { BookingCard, Details, functionLabel, invalidFunctions } from "./BookingCard";
 import { ReopenFields } from "../follow-ups/FollowUpFields";
 import { request, RequestProblem, type Problem } from "./request";
 import s from "./bookings.module.css";
@@ -48,8 +49,8 @@ function message(problem: Problem, mode: Review["mode"]) {
 
 export function BookingSheet({ review, session, stale, latest, refresh, close }: Props) {
   const { event, data, mode } = review;
-  const rows = bookingRows(event, data);
-  const available = rows.filter((row) => row.available);
+  const rows = handoffFunctions(event.functions, data);
+  const available = rows.filter((row) => row.state === "unlinked");
   const [selected, setSelected] = useState(available.length === 1 ? [available[0].id] : []);
   const [number, setNumber] = useState("");
   const [preview, setPreview] = useState<Preview>();

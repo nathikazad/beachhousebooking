@@ -1,11 +1,12 @@
 import React, { useCallback, useState } from "react";
 import type { BookingList } from "../../../utils/lib/crm/bookingLinks";
 import { isOpenStage } from "../../../utils/lib/crm/contracts";
+import { handoffFunctions } from "../../../utils/lib/crm/handoff";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import type { Session } from "../follow-ups/model";
 import { useRead } from "../useRead";
 import { Button, TextAction } from "../ui";
-import { BookingCard, bookingRows, invalidFunctions } from "./BookingCard";
+import { BookingCard, invalidFunctions } from "./BookingCard";
 import { BookingSheet, type Review } from "./BookingSheet";
 import { readLinks } from "./request";
 import s from "./bookings.module.css";
@@ -47,8 +48,8 @@ export function dismissBookingDialog() {
 export function Bookings({ event, session, data, disabled, onChanged }: Props) {
   const [sheet, setSheet] = useState<Review>();
   const open = isOpenStage(event.stage);
-  const rows = bookingRows(event, data);
-  const uncovered = rows.some((row) => !row.covered);
+  const rows = data ? handoffFunctions(event.functions, data) : [];
+  const uncovered = rows.some((row) => row.state !== "covered");
   const canReopen = uncovered && event.stage === "converted";
   return (
     <>
@@ -89,7 +90,7 @@ export function Bookings({ event, session, data, disabled, onChanged }: Props) {
             </>
           )}
           {canReopen && <p>Review the uncovered functions and plan a new follow-up.</p>}
-          {((open && rows.some((row) => row.available)) || canReopen) && (
+          {((open && rows.some((row) => row.state === "unlinked")) || canReopen) && (
             <Button
               tone="secondary"
               disabled={disabled}
