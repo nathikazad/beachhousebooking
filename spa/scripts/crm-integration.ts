@@ -17,6 +17,7 @@ import { testFunctions } from "./crm-functions";
 import { testFollowUps, verifyIntakeFollowUps } from "./crm-follow-ups";
 import { saveInquiry } from "../src/utils/lib/crm/matching.server";
 import { verifyMatches } from "./crm-matching";
+import { verifyManualInquiry } from "./crm-manual-inquiry";
 import { createSampleCall } from "./crm-call";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -454,6 +455,7 @@ export async function integration(db: Client) {
   await verifyVisits(db, a, b, outsider, browser(), input, race);
   await verifyReview(a, b, outsider, input, race, db);
   await verifyAppointments(db, a, b, outsider, browser(), input, race);
+  await verifyManualInquiry(a, b, outsider, a.staff.id);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
     await db.query(
