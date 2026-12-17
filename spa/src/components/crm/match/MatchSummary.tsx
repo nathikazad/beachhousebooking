@@ -87,7 +87,13 @@ export function IncomingFunctions({
   );
 }
 
-export function UpdateEffects({ pricing }: { pricing: PricingDraft }) {
+export function UpdateEffects({
+  pricing,
+  hasInquiryDetails,
+}: {
+  pricing: PricingDraft;
+  hasInquiryDetails: boolean;
+}) {
   const { budget_paise, estimate_paise, next_promise } = pricingAnswers(pricing);
   return (
     <div className={s.effects}>
@@ -95,6 +101,12 @@ export function UpdateEffects({ pricing }: { pricing: PricingDraft }) {
         Updating adds functions, new contacts and follow-ups. The owner, primary contact, existing roles and
         original notes stay the same. Incoming roles and notes go into history.
       </p>
+      {hasInquiryDetails && (
+        <p>
+          Any bride’s name or paper form number you entered will appear in Progress updates. The original
+          inquiry stays unchanged, even where those fields are blank.
+        </p>
+      )}
       {pricing.quotes && <p>New options are added as alternatives if an offer is already saved.</p>}
       {(budget_paise !== null || estimate_paise !== null || next_promise) && (
         <strong>

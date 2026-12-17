@@ -8,12 +8,10 @@ import { SegmentedControl, TextField } from "../ui";
 
 export function ContactEditor({
   contact,
-  contactsOnly,
   phoneRef,
   value,
   onChange,
 }: {
-  contactsOnly?: boolean;
   contact?: IntakeDraft["contacts"][number];
   phoneRef: React.Ref<HTMLInputElement>;
   value: IntakeDraft;
@@ -32,7 +30,7 @@ export function ContactEditor({
   return (
     <>
       <EventContactsForm value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
-      {!contactsOnly && <InquiryFields value={value} onChange={onChange} />}
+      <InquiryFields value={value} onChange={onChange} />
     </>
   );
 }
@@ -40,24 +38,17 @@ export function ContactEditor({
 export function InquiryFields({
   value,
   onChange,
+  inquiryRef,
 }: {
   value: IntakeDraft;
   onChange: (next: IntakeDraft) => void;
+  inquiryRef?: React.RefObject<HTMLInputElement>;
 }) {
   return (
     <>
-      <TextField
-        label="Form number"
-        value={value.form_number ?? ""}
-        onChange={(e) => onChange({ ...value, form_number: e.target.value })}
-      />
-      <TextField
-        label="Bride’s name"
-        value={value.bride_name ?? ""}
-        onChange={(e) => onChange({ ...value, bride_name: e.target.value })}
-      />
       <SegmentedControl
         label="How did they contact us?"
+        selectedRef={inquiryRef}
         value={value.channel}
         options={CHANNELS.map((value) => ({
           value,
@@ -84,6 +75,21 @@ export function InquiryFields({
         label="Date received"
         value={value.received_on}
         onChange={(e) => onChange({ ...value, received_on: e.target.value })}
+      />
+      <TextField
+        label="Bride’s name · If different"
+        autoComplete="off"
+        value={value.bride_name}
+        onChange={(e) => onChange({ ...value, bride_name: e.target.value })}
+      />
+      <TextField
+        label="Paper form number · Optional"
+        autoComplete="off"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        value={value.form_number}
+        onChange={(e) => onChange({ ...value, form_number: e.target.value })}
       />
     </>
   );

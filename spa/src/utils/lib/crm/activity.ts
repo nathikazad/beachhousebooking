@@ -121,8 +121,15 @@ export function presentActivity(
         return change("Inquiry edited", actor + " updated the inquiry details.");
       case "photos_attached":
         return change("Original photos", actor + " attached a paper form.");
-      case "inquiry_added":
-        return change("Inquiry added", actor + " added another inquiry.");
+      case "inquiry_added": {
+        const inquiry = fields(d.inquiry);
+        const bride = text(inquiry.bride_name);
+        const form = text(inquiry.form_number);
+        return change(
+          "Inquiry added",
+          join(actor + " added another inquiry.", bride && "Bride · " + bride, form && "Form number · " + form),
+        );
+      }
       case "function_added":
       case "function_edited":
       case "function_deleted":

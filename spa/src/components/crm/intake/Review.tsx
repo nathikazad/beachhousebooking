@@ -5,11 +5,10 @@ import { RecordSections } from "../events/RecordSections";
 import React from "react";
 import moment from "moment-timezone";
 import { pricingAnswers } from "../../../utils/lib/crm/pricing";
-import { mobile, type IntakeDraft } from "../../../utils/lib/crm/intake";
+import { inquiryDetails, mobile, type IntakeDraft } from "../../../utils/lib/crm/intake";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { ReviewRow, ReviewSection, TextAction } from "../ui";
 import { contactLabels, channelLabels, actionLabel, repLabels } from "../../../utils/lib/crm/labels";
-
 
 export type Section = "contact" | "inquiry" | "budget" | "reminders" | "progress";
 
@@ -17,13 +16,13 @@ export function EventReview({
   value,
   team = [],
   onEdit,
-  returnAction,
+  actions,
   onFunctionsChange,
   editorHost,
 }: {
   value: IntakeDraft;
   team?: { id: string; display_name: string }[];
-  returnAction?: (section: Section, button: HTMLButtonElement | null) => void;
+  actions?: Partial<Record<Section, React.Ref<HTMLButtonElement>>>;
   editorHost?: React.RefObject<HTMLDivElement>;
   onFunctionsChange?: (items: IntakeDraft["functions"]) => void;
   onEdit?: (section: Section) => void;
@@ -31,13 +30,14 @@ export function EventReview({
   const edit = (section: Section, label: string = section) =>
     onEdit && (
       <TextAction
-        ref={(button) => returnAction?.(section, button)}
+        ref={actions?.[section]}
         aria-label={"Edit " + label}
         onClick={() => onEdit(section)}
       >
         Edit
       </TextAction>
     );
+  const details = inquiryDetails(value);
   const recipient = contactLabels(value.contacts);
   const rep = repLabels(team);
   return (
@@ -82,6 +82,8 @@ export function EventReview({
       }
       value={{
         ...value,
+        bride_name: details?.bride_name,
+        form_number: details?.form_number,
         channel: value.channel ? channelLabels[value.channel] : "Channel required",
         ...pricingAnswers(value),
         contacts: value.contacts.map((c) => ({

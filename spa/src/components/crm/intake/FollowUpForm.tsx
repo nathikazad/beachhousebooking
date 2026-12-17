@@ -2,6 +2,7 @@ import { functionSummary } from "../../../utils/lib/crm/functions";
 import React, { useEffect, useState, useRef } from "react";
 import {
   defaultFollowUp,
+  inquiryDetails,
   indiaDay,
   type IntakeDraft,
   type FollowUpDraft,
@@ -102,7 +103,7 @@ export function FollowUpForm({
             />
           </section>
           <IncomingFunctions functions={value.functions} />
-          <UpdateEffects pricing={value} />
+          <UpdateEffects pricing={value} hasInquiryDetails={!!inquiryDetails(value)} />
         </>
       ) : (
         <>

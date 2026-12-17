@@ -21,9 +21,9 @@ export type FollowUpDraft = {
 export type IntakeDraft = PricingDraft &
   Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on"> & {
     channel: CreateEvent["channel"] | null;
-    form_number?: string;
-    bride_name?: string;
     referral_source: string;
+    bride_name: string;
+    form_number: string;
     contacts: ContactDraft[];
     progress_note: string;
     functions: FunctionDraft[];
@@ -53,6 +53,8 @@ export function newIntake(now: Date, staffId: string): IntakeDraft {
     received_on: indiaDay(now),
     channel: "call",
     referral_source: "",
+    bride_name: "",
+    form_number: "",
     contacts: [{ key: primaryKey, full_name: "", phone: "", is_primary: true, relationship: "" }],
     functions: [],
     progress_note: "",
@@ -64,6 +66,17 @@ export function newIntake(now: Date, staffId: string): IntakeDraft {
   };
 }
 
+// Omit unanswered fields from review, the update notice and the existing blank submission.
+export function inquiryDetails(draft: IntakeDraft) {
+  const bride = draft.bride_name.trim();
+  const form = draft.form_number.trim();
+  if (!bride && !form) return undefined;
+  return {
+    ...(bride && { bride_name: bride }),
+    ...(form && { form_number: form }),
+  };
+}
+
 export function toCreateEvent(draft: IntakeDraft): CreateEvent {
   return parseEvent({
     request_id: draft.request_id,
@@ -71,8 +84,7 @@ export function toCreateEvent(draft: IntakeDraft): CreateEvent {
     received_on: draft.received_on,
     referral_source: draft.referral_source,
     channel: draft.channel,
-    form_number: draft.form_number,
-    bride_name: draft.bride_name,
+    ...inquiryDetails(draft),
     ...pricingAnswers(draft),
     ...(hasProgressText(draft.progress_note) && { progress_note: draft.progress_note }),
     contacts: draft.contacts.map(

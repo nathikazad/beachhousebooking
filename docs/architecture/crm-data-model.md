@@ -375,7 +375,8 @@ presenter and its tests alongside new writers. Unknown fields stay private.
 
 | Kind | Details used in Progress updates |
 |---|---|
-| created, notes_edited, inquiry_edited, contact_edited, inquiry_added | Actor and time are on the history row. |
+| created, notes_edited, inquiry_edited, contact_edited | Actor and time are on the history row. |
+| inquiry_added | Show only the additional inquiry’s bride_name and form_number when supplied. The original event fields stay unchanged. |
 | quote_edited | Changed version IDs, current and prior selections, amounts, changed pricing keys and event revision. Matched additions identify the incoming version IDs without private terms. |
 | contact_added, contact_unlinked, primary change | Name at the time of the change and count of moved follow-ups when applicable. Never display raw phone snapshots or transfer IDs. |
 | pricing_edited | Changed field names only. Keep amounts, promises and notes in their own sections. |

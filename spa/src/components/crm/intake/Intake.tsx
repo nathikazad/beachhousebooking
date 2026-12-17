@@ -4,6 +4,7 @@ import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CrmInputError, PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import {
+  inquiryDetails,
   newIntake,
   toInquiryCommand,
   type InquiryCommand,
@@ -124,7 +125,14 @@ export function Intake({
   const active = useRef(true);
   const title = useRef<HTMLHeadingElement>(null);
   const returnTo = useRef<Section>();
-  const reviewAction = useRef<HTMLButtonElement | null>(null);
+  const inquiry = useRef<HTMLInputElement>(null);
+  const [reviewActions] = useState(() => ({
+    contact: React.createRef<HTMLButtonElement>(),
+    inquiry: React.createRef<HTMLButtonElement>(),
+    budget: React.createRef<HTMLButtonElement>(),
+    reminders: React.createRef<HTMLButtonElement>(),
+    progress: React.createRef<HTMLButtonElement>(),
+  }));
   const layout = useRef<HTMLDivElement>(null);
   useEffect(() => {
     active.current = true;
@@ -153,16 +161,22 @@ export function Intake({
     };
   }, [client, staff.id, refresh, recheck, listVersion]);
   useEffect(() => {
-    if (step === "review" && returnTo.current && reviewAction.current) {
+    if (step === "review" && returnTo.current) {
+      const action = reviewActions[returnTo.current];
       returnTo.current = undefined;
-      reviewAction.current.focus({ preventScroll: true });
-      reviewAction.current.scrollIntoView?.({ block: "center" });
+      action.current?.focus({ preventScroll: true });
+      action.current?.scrollIntoView?.({ block: "center" });
+      return;
+    }
+    if (step === "inquiry" && inquiry.current) {
+      inquiry.current.focus({ preventScroll: true });
+      inquiry.current.scrollIntoView?.({ block: "center" });
       return;
     }
     if (correction) phone.current?.focus({ preventScroll: true });
     else title.current?.focus({ preventScroll: true });
     if (layout.current) layout.current.scrollTop = 0;
-  }, [step, review, correction, camera]);
+  }, [step, review, correction, camera, reviewActions]);
 
   const index = steps.indexOf(step);
   const progress = !beforeEdit && step !== "follow" && (
@@ -357,9 +371,11 @@ export function Intake({
         contacts={draft.contacts}
         functions={draft.functions}
         pricing={draft}
+        hasInquiryDetails={!!inquiryDetails(draft)}
         onBack={back}
         onCorrect={(key) => {
-          edit("contact");
+          setBeforeEdit(draft);
+          go("contact");
           setCorrection(key);
         }}
         onContinue={(decision) => {
@@ -432,14 +448,15 @@ export function Intake({
           )}
           {step === "contact" && (
             <ContactEditor
-              contactsOnly={!!beforeEdit}
               contact={editing}
               phoneRef={phone}
               value={draft}
               onChange={setDraft}
             />
           )}
-          {step === "inquiry" && <InquiryFields value={draft} onChange={setDraft} />}
+          {step === "inquiry" && (
+            <InquiryFields inquiryRef={inquiry} value={draft} onChange={setDraft} />
+          )}
           {step === "reminders" && (
             <FollowUpForm remindersOnly value={draft} onChange={setDraft} team={team} staff={staff} />
           )}
@@ -465,9 +482,7 @@ export function Intake({
                 value={draft}
                 onEdit={edit}
                 team={team}
-                returnAction={(section, button) => {
-                  if (section === returnTo.current) reviewAction.current = button;
-                }}
+                actions={reviewActions}
                 onFunctionsChange={updateFunctions}
               />
               {!contactsValid && (
