@@ -746,7 +746,7 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
 });
 
 it("uses the saved name but keeps the incoming budget when creating a separate event", async () => {
-  const { click, lookup, post } = start();
+  const { click, lookup, post, onSaved } = start();
   change(bride, "Nila");
   await toReview(click);
   await click("Edit budget");
@@ -759,6 +759,7 @@ it("uses the saved name but keeps the incoming budget when creating a separate e
   expect(screen.getByText(/We’ll use Maya · aaaaaa1/)).toBeTruthy();
   post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
   await click("Create a separate event");
+  expect(onSaved).toHaveBeenCalledWith(id, true);
   expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
     bride_name: "Nila",
     budget_paise: 123450,
@@ -2130,3 +2131,27 @@ function tap(target: HTMLElement, time: number, y: number) {
   Object.defineProperties(event, { pointerType: { value: "touch" }, timeStamp: { value: time } });
   fireEvent(target, event);
 }
+
+it("does not offer a reminder on a first-time append", async () => {
+  const { click, post, lookup, onSaved } = start();
+  await toReview(click);
+  lookup.mockResolvedValueOnce(Response.json(sameNameMatches));
+  await click("Save event");
+  fireEvent.click(screen.getByRole("radio", { name: /Use Maya · aaaaaa2/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /Matched Maya · aaaaaa2 \(Planner\)/ }));
+  const event_id = sameNameMatches.events[1].id;
+  post.mockResolvedValueOnce(Response.json({ event_id, replayed: false }));
+  await click("Update existing event");
+  expect(onSaved).toHaveBeenCalledWith(event_id, false);
+});
+
+it.each([false, true])("distinguishes fresh creation and replay after a network failure (replayed %s)", async (replayed) => {
+  const { click, post, onSaved } = start();
+  await toReview(click);
+  post.mockRejectedValueOnce(new TypeError("offline")).mockResolvedValueOnce(Response.json({ event_id: id, replayed }));
+  await click("Save event");
+  expect(onSaved).not.toHaveBeenCalled();
+  await click("Retry save");
+  expect(post.mock.calls[1][1].body).toBe(post.mock.calls[0][1].body);
+  expect(onSaved).toHaveBeenCalledExactlyOnceWith(id, !replayed);
+});

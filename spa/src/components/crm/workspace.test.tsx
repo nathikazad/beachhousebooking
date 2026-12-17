@@ -3,6 +3,8 @@ import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import NewEventPage from "../../pages/crm/new";
+import * as intake from "./intake/Intake";
 import EventPage from "../../pages/crm/event";
 import { QuoteOutcomeSheet } from "./outcomes";
 import { SaveHandoff } from "./intake/handoff";
@@ -2702,4 +2704,42 @@ it("preserves unsaved inquiry and contact fields when Back closes a dropdown", a
   expect(screen.queryByRole("listbox")).toBeNull();
   duringRecheck();
   expect(screen.getByDisplayValue("Sample draft")).toBeTruthy();
+});
+
+it("locks other section editors until an inline completion and its refresh settle", async () => {
+  stubDialog();
+  const saving = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", vi.fn(() => saving.promise));
+  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValue({ ...record, follow_ups: [], revision: 2 });
+  render(<EventPage />);
+  await userEvent.click(await screen.findByLabelText("Complete Call Sample"));
+  const pricing = screen.getByLabelText("Edit budget and quote");
+  expect(pricing).toHaveProperty("disabled", true);
+  expect(screen.getByLabelText("Edit inquiry")).toHaveProperty("disabled", true);
+  await act(async () => saving.resolve(Response.json({ revision: 2 })));
+  await screen.findByText("No reminders yet");
+  expect(pricing).toHaveProperty("disabled", false);
+});
+
+it.each([false, true])("offers the saved event only after successful navigation (opened %s)", async (opened) => {
+  stubDialog();
+  const post = vi.fn();
+  vi.stubGlobal("fetch", post);
+  vi.mocked(getEvent).mockResolvedValue(record);
+  router.replace.mockResolvedValueOnce(opened);
+  const mock = vi.spyOn(intake, "Intake").mockImplementation(() => <></>);
+  const handoff: React.MutableRefObject<{ id: string; prompt: boolean } | undefined> = { current: undefined };
+  const page = (child: React.ReactNode) => <SaveHandoff.Provider value={handoff}>{child}</SaveHandoff.Provider>;
+  const view = render(page(<NewEventPage />));
+  const result = mock.mock.lastCall![0].onSaved(record.id, true);
+  if (opened) await result;
+  else await expect(result).rejects.toThrow("Navigation cancelled");
+  expect(router.replace).toHaveBeenCalledWith({ pathname: "/crm/event", query: { id: record.id } });
+  if (!opened) expect(handoff.current).toBeUndefined();
+  view.rerender(page(<EventPage />));
+  await screen.findByText("Add reminder");
+  expect(!!screen.queryByText("New reminder")).toBe(opened);
+  if (opened) fireEvent.click(screen.getByText("Cancel"));
+  expect(handoff.current).toBeUndefined();
+  expect(post).not.toHaveBeenCalled();
 });

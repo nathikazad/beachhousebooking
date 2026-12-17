@@ -25,7 +25,7 @@ export function EventSteps({
   onChanged,
 }: StepsProps & { session: Session }) {
   const active = isOpenStage(event.stage);
-  const rows = event.follow_ups.filter((w) => !w.completed_at && !w.deleted_at);
+  const rows = event.follow_ups.filter((w) => !w.completed_at);
   const section = useRef<HTMLElement>(null);
   const automatic = useRef(!!arrival?.prompt);
   const [notice, setNotice] = useState(!!arrival && !arrival.prompt);

@@ -215,11 +215,16 @@ it.each(["reminders", "appointments"])(
 );
 
 it("keeps reminders usable when appointments fail and shows visits after retry", async () => {
+  vi.mocked(listToday).mockResolvedValue([
+    row,
+    { ...row, id: "other", task: "Sent", completed_at: now.toISOString() },
+  ]);
   vi.mocked(listOwnerAppointments)
     .mockRejectedValueOnce(new TypeError("offline"))
     .mockResolvedValueOnce([appointment(new Date().toISOString())]);
   render(<TodayList session={session} />);
   await screen.findByRole("alert");
+  expect(screen.getByText("Sent").tagName).toBe("S");
   const reminder = screen.getByRole("button", { name: /Bride/ });
   expect((reminder as HTMLButtonElement).disabled).toBe(false);
   expect(screen.queryByText("You’re all caught up")).toBeNull();
@@ -603,7 +608,8 @@ it("deletes through the accessible edit action and restores the same id against 
   post.mockResolvedValueOnce(ok()).mockResolvedValueOnce(Response.json({ revision: 4 }));
   await selectToday();
   click("Delete reminder");
-  await screen.findByText("Undo");
+  const undo = await screen.findByText("Undo");
+  expect(document.activeElement).toBe(undo);
   expect(postedChange()).toMatchObject({ operation: "delete", work_id: work.id, revision: 2, item: null });
   click("Undo");
   await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
@@ -617,7 +623,7 @@ it("retains a stale draft through staff checks, reviews fresh details and uses t
   vi.mocked(getEvent).mockResolvedValueOnce({
     ...event,
     revision: 7,
-    follow_ups: [{ ...future, due_at: "2099-05-10T15:00:00+05:30" }],
+    follow_ups: [{ ...future, due_at: "2099-05-10T15:00:55.987+05:30" }],
   });
   const changed = vi.fn();
   const page = (visible: boolean) => (
@@ -638,7 +644,7 @@ it("retains a stale draft through staff checks, reviews fresh details and uses t
   await waitFor(() => expect(changed).toHaveBeenCalledOnce());
   expect(postedChange(1)).toMatchObject({
     revision: 7,
-    item: { task: "Updated", due_at: "2099-05-10T15:00+05:30" },
+    item: { task: "Updated", due_at: "2099-05-10T15:00:55.987+05:30" },
   });
 });
 
@@ -667,10 +673,10 @@ it("merges simultaneous wheel movements instead of restoring an older hour or mi
   click("Choose time");
   const wheels = screen.getAllByRole("spinbutton");
   act(() => {
-    for (const [i, offset] of [7, 25, 1].entries()) {
+    [7, 25, 1].forEach((offset, i) => {
       wheels[i].scrollTop = offset * 39;
       fireEvent.scroll(wheels[i]);
-    }
+    });
   });
   click("Done");
   expect(screen.getByRole("button", { name: "Choose time, 20:25" })).toBeTruthy();
@@ -707,4 +713,78 @@ it("checks the current clock when selecting a date after leaving a blank sheet o
   click("Tuesday, 4 June 2030");
   screen.getByText(/Choose a future/);
   expect(screen.getByRole("button", { name: "Add" })).toHaveProperty("disabled", true);
+});
+
+it("retries a deletion even with an expanded time picker", async () => {
+  post.mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(ok());
+  await selectToday();
+  click(/^Choose time/);
+  click("Delete reminder");
+  await screen.findByText("Retry");
+  click("Retry");
+  await screen.findByText("Undo");
+  expect(postedChange(1)).toEqual(postedChange());
+});
+
+it("preserves sub-minute precision when only the task changes", async () => {
+  const due_at = "2099-05-10T10:00:42.123456+05:30";
+  post.mockResolvedValueOnce(ok());
+  render(
+    <EventSteps
+      event={{ ...event, follow_ups: [{ ...work, due_at }] }}
+      session={session}
+      onChanged={vi.fn()}
+    />,
+  );
+  click(/^Confirm details/);
+  setTask("Reworded");
+  click("Save");
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  expect(postedChange().item?.due_at).toBe(due_at);
+});
+
+it("moves a completion immediately and uses its revision for the next sibling during a delayed read", async () => {
+  const next = { ...row, id: crypto.randomUUID(), task: "Second" };
+  vi.mocked(listToday)
+    .mockResolvedValueOnce([row, next])
+    .mockImplementation(() => new Promise(() => {}));
+  post.mockResolvedValueOnce(ok()).mockResolvedValueOnce(Response.json({ revision: 4 }));
+  render(<TodayList session={session} />);
+  fireEvent.click(await screen.findByLabelText("Complete " + work.task));
+  await screen.findByText("Completed today · 1");
+  click("Complete Second");
+  await screen.findByText("Completed today · 2");
+  expect(postedChange(1).revision).toBe(3);
+});
+
+it("protects browser Back while an inline write or its retry is outstanding", async () => {
+  const saving = Promise.withResolvers<Response>();
+  post.mockReturnValueOnce(saving.promise);
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  try {
+    render(<TodayList session={session} />);
+    fireEvent.click(await screen.findByLabelText("Complete " + work.task));
+    const back = () => beforePopState.mock.lastCall![0]({ as: "/crm/events" });
+    expect(back()).toBe(false);
+    expect(confirm).not.toHaveBeenCalled();
+    await act(async () => saving.reject(new TypeError("offline")));
+    await screen.findByText("Retry");
+    expect(back()).toBe(false);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(forward).toHaveBeenCalledTimes(2);
+    screen.getByText("Retry");
+  } finally {
+    forward.mockRestore();
+    confirm.mockRestore();
+  }
+});
+
+it("never attributes a structured completion without a snapshot to the primary contact", async () => {
+  vi.mocked(listToday).mockResolvedValue([
+    { ...row, completed_at: new Date().toISOString(), recipient_contact_id: plannerId, recipient: null },
+  ]);
+  render(<TodayList session={session} />);
+  await screen.findByText(/Former contact/);
+  expect(screen.queryByText(/Bride/)).toBeNull();
 });

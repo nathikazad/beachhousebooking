@@ -93,21 +93,27 @@ function useToday({ client, staff, recheck, listVersion }: Session) {
     loaded: read?.end === end && !read.failed && !!items,
     reload: (receipt?: SavedFollowUp) => {
       const command = receipt?.command;
-      // A confirmed move or completion must disappear even if the next
-      // read fails. Preserve siblings and verify an empty day on the server.
-      if (
-        receipt &&
-        command &&
-        command.operation !== "add" &&
-        (command.operation === "complete" ||
-          command.operation === "delete" ||
-          (command.operation === "edit" && Date.parse(command.item.due_at) >= dayEnd(new Date())))
-      ) {
+      if (receipt && command && command.operation !== "add") {
+        // Keep confirmed work visible if the read fails. Siblings on the same
+        // reviewed revision can be completed without waiting for a round trip.
+        const at = new Date();
         setItems((rows) => {
-          // A replay can confirm an older handoff after the reminder has already come back.
-          const remaining = rows?.filter(
-            (row) => row.id !== command.work_id || row.event.revision > receipt.revision,
-          );
+          const remaining = rows?.flatMap((row) => {
+            if (row.event_id !== command.event_id || row.event.revision > receipt.revision) return [row];
+            const event = { ...row.event, revision: receipt.revision };
+            if (row.id !== command.work_id) {
+              return row.event.revision === command.revision ? [{ ...row, event }] : [row];
+            }
+            if (command.operation === "delete") return [];
+            if (command.operation === "complete")
+              return [{ ...row, event, completed_at: row.completed_at ?? at.toISOString() }];
+            if (command.operation === "edit") {
+              if (Date.parse(command.item.due_at) >= dayEnd(at)) return [];
+              return [{ ...row, event, ...command.item }];
+            }
+            return [row];
+          });
+          // Confirm an empty list with the server before showing all caught up.
           return remaining?.length ? remaining : undefined;
         });
       }
@@ -220,7 +226,7 @@ function Day({ session, scroll }: Props) {
             </section>
           ),
       )}
-      {loaded && (
+      {(loaded || completed.length > 0) && (
         <section className={s.group}>
           <h2 className={s.completed}>Completed today · {completed.length}</h2>
           {completed.map((row) => (
@@ -238,5 +244,8 @@ function Day({ session, scroll }: Props) {
 }
 
 function nameOf(row: Reminder) {
-  return row.recipient?.person.full_name ?? row.event.contacts[0].person.full_name;
+  return (
+    row.recipient?.person.full_name ??
+    (row.recipient_contact_id ? "Former contact" : row.event.contacts[0].person.full_name)
+  );
 }

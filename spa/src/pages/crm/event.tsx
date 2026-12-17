@@ -236,11 +236,17 @@ function Details({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
-  const [assignment, setAssignment] = useState<EditingState>("closed");
+  const [ownerState, setOwnerState] = useState<EditingState>("closed");
+  const [reminderState, setReminderState] = useState<EditingState>("closed");
+  const assignment = section === "owner" ? ownerState : reminderState;
+  // An inline completion, swipe or Undo can still be writing before the
+  // record refresh starts. Keep another editor from opening on that revision.
+  const writingReminder = reminderState === "pending";
+  const editLocked = draft !== null || refresh !== "ready" || writingReminder;
   const canCheck = !offline && visible && refresh === "ready" && lastVersion === listVersion;
   const paused = refresh === "ready" && lastVersion !== listVersion && !!(contactsOpen || section || draft);
   const reservation = useReservationPanel({
-    session, event: record, data: bookings, disabled: !canCheck || draft !== null,
+    session, event: record, data: bookings, disabled: !canCheck || draft !== null || writingReminder,
     checking: visible && !offline && (refresh === "loading" ||
       (refresh === "ready" && lastVersion !== listVersion && !paused && bookings !== null)),
     onChanged(committed, revision) {
@@ -281,12 +287,12 @@ function Details({
   }, [contactsOpen, section, draft, refresh, listVersion, lastVersion, reloadSection, visible, bookings, reservationOpen]);
   const dirty = draft !== null && draft.text !== (record.notes ?? "");
   const mayLeave = useCallback(() => {
-    if (pending || progress === "posting") return false;
+    if (pending || writingReminder || progress === "posting") return false;
     if (progress === "clean") return !dirty || window.confirm("Discard unsaved notes?");
     const discard = dirty ? "Discard unsaved notes and the progress draft?" : "Discard the progress draft?";
     const warning = progress === "uncertain" ? "Your progress update may already be saved. " : "";
     return window.confirm(warning + discard);
-  }, [dirty, pending, progress]);
+  }, [dirty, pending, progress, writingReminder]);
   useEffect(() => {
     function warn(event: BeforeUnloadEvent) {
       if (!(dirty || pending || contactDraft || section || progress !== "clean" || unresolvedVisit ||
@@ -403,7 +409,7 @@ function Details({
   const edit = (key: EditableSection) => (
     <TextAction
       aria-label={key === "pricing" ? "Edit budget and quote" : "Edit " + key}
-      disabled={draft !== null || refresh !== "ready"}
+      disabled={editLocked}
       onClick={(e) => {
         trigger.current = e.currentTarget;
         setSaved(false);
@@ -422,7 +428,7 @@ function Details({
       onChanged={refreshAfterEdit}
       onUnresolved={setUnresolvedVisit}
       onEditingChange={setVisitEditorOpen}
-      disabled={draft !== null || refresh !== "ready"}
+      disabled={editLocked}
     />
   );
   const availability = {
@@ -441,7 +447,7 @@ function Details({
   return (
     <EventDetailsScreen
       titleRef={heading}
-      outcomeDisabled={draft !== null || refresh !== "ready"}
+      outcomeDisabled={editLocked}
       onOutcome={isOpenStage(record.stage) ? (e) => {
         trigger.current = e.currentTarget;
         setOutcome(null);
@@ -462,7 +468,7 @@ function Details({
         setSaved(false);
         setSection("owner");
       } : undefined}
-      ownerDisabled={draft !== null || refresh !== "ready"}
+      ownerDisabled={editLocked}
       review={(active) => (
         <>
           {/* Keep this placement for the entire targeted visit. Moving the
@@ -502,7 +508,7 @@ function Details({
           loss={record.loss}
           action={
             <TextAction
-              disabled={draft !== null || refresh !== "ready"}
+              disabled={editLocked}
               onClick={(e) => {
                 trigger.current = e.currentTarget;
                 setOutcome(null);
@@ -542,7 +548,7 @@ function Details({
         contacts={
           <SavedContacts
             event={record}
-            disabled={draft !== null}
+            disabled={draft !== null || writingReminder}
             stale={refresh !== "ready"}
             checkingHistory={
               refresh !== "failed" && (!visible || lastVersion !== listVersion || refresh === "loading")
@@ -571,7 +577,7 @@ function Details({
             />
             <MarkQuoteSent
               event={record}
-              disabled={draft !== null || refresh !== "ready"}
+              disabled={editLocked}
               onChanged={(committed, button) => {
                 trigger.current = button;
                 refreshAfterEdit(committed);
@@ -588,7 +594,7 @@ function Details({
               authUserId={staff.auth_user_id}
               recheck={recheck}
               onChanged={onChanged}
-              disabled={refresh !== "ready" || !bookings}
+              disabled={refresh !== "ready" || writingReminder || !bookings}
               linked={bookings?.links.flatMap(link => isOpenStage(record.stage) && ended(link) ? [] : link.current)}
               availability={availability}
               removal={reservation.removal}
@@ -619,7 +625,7 @@ function Details({
       {section === "owner" && (
         <OwnerEditor
           event={record}
-          onEditingChange={setAssignment}
+          onEditingChange={setOwnerState}
           onDismiss={() => setSection(undefined)}
           onChanged={refreshAfterEdit}
         />
@@ -649,7 +655,7 @@ function Details({
         action={
           draft === null ? (
             <TextAction
-              disabled={refresh !== "ready"}
+              disabled={refresh !== "ready" || writingReminder}
               onClick={() => {
                 setDraft({ text: record.notes ?? "", baseline: record.notes });
                 setSaved(false);
@@ -695,7 +701,7 @@ function Details({
             event={record}
             disabled={draft !== null || refresh !== "ready" || lastVersion !== listVersion}
             onChanged={refreshAfterEdit}
-            onEditingChange={setAssignment}
+            onEditingChange={setReminderState}
           />
     </EventDetailsScreen>
   );

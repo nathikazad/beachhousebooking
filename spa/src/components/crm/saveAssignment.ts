@@ -47,7 +47,7 @@ async function post(
       case "invalid":
         return result.kind;
       case "changed_retry":
-        return endpoint === "/api/crm/follow-ups" ? "previous" : "stale";
+        return "operation" in command ? "previous" : "stale";
       case "stale":
         return "stale";
       default:

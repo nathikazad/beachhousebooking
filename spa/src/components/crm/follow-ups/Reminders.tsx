@@ -1,6 +1,8 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRouter } from "next/router";
 import { FiCheck, FiChevronRight, FiTrash2 } from "react-icons/fi";
 import { Toast, TextAction, BottomSheet } from "../ui";
+import { ModalVisibility } from "../ui/feedback";
 import { saveFollowUp } from "../saveAssignment";
 import type { FollowUpChange } from "../../../utils/lib/crm/contracts";
 import { Editor, type EditingState, type SavedFollowUp, type Selection, type Task } from "./Editor";
@@ -27,12 +29,16 @@ export function useReminders(
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const busy = useRef(false);
-  const focus = useCompletionFocus(rows, disabled);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const router = useRouter();
+  const visible = useContext(ModalVisibility);
+  const focus = useCompletionFocus(rows, disabled || !!undo || pending);
   useLayoutEffect(() => {
     if (!editing) onEditingChange?.(pending ? "pending" : retry ? "dirty" : "closed");
   }, [editing, pending, retry, onEditingChange]);
   useEffect(() => {
     if (undo) {
+      undoButton.current?.focus({ preventScroll: true });
       const timer = setTimeout(() => setUndo(undefined), 6000);
       return () => clearTimeout(timer);
     }
@@ -81,8 +87,18 @@ export function useReminders(
       e.returnValue = "";
     }
     window.addEventListener("beforeunload", protect);
-    return () => window.removeEventListener("beforeunload", protect);
-  }, [fromToday, retry, pending]);
+    router.beforePopState?.(({ as }) => {
+      if (as === router.asPath) return true;
+      history.forward();
+      if (visible && !pending && window.confirm("Discard the unconfirmed change and refresh Today?"))
+        refresh();
+      return false;
+    });
+    return () => {
+      router.beforePopState?.(() => true);
+      window.removeEventListener("beforeunload", protect);
+    };
+  });
   function refresh() {
     setRetry(undefined);
     onChange();
@@ -120,7 +136,7 @@ export function useReminders(
         <Toast
           icon={<FiTrash2 aria-hidden className={s.bin} />}
           message="Reminder deleted"
-          action={{ label: "Undo", onClick: () => void send(undo) }}
+          action={{ ref: undoButton, label: "Undo", onClick: () => void send(undo) }}
         />
       )}
     </>

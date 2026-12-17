@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { Modal, ModalVisibility, Toast, TextAction } from "../ui/feedback";
 import { watchSheetFocus } from "../ui/sheetFocus";
-import { hasProgressText, type FollowUpChange } from "../../../utils/lib/crm/contracts";
+import { TASK_LIMIT, hasProgressText, type FollowUpChange } from "../../../utils/lib/crm/contracts";
 import { india } from "../../../utils/lib/crm/today";
 import { CurrentAssignment, type Assignment } from "./Assignment";
 import { saveFollowUp } from "../saveAssignment";
@@ -18,6 +18,7 @@ export type Selection = { eventId: string; revision: number; work?: Task; automa
 function fields(work?: Task) {
   return {
     task: work?.task ?? "",
+    instant: work?.due_at,
     date: work ? india(work.due_at).format("YYYY-MM-DD") : "",
     time: work ? india(work.due_at).format("HH:mm") : "",
   };
@@ -59,14 +60,19 @@ export function Editor({
   const frozen = pending || retry?.operation === "delete" || (!!problem && problem !== "invalid");
   const { date, time } = draft;
   const task = draft.task.trim();
-  const due_at = date + "T" + time + "+05:30";
+  // Text-only edits preserve seconds and microseconds from older records.
+  const due_at =
+    initial.instant && date === initial.date && time === initial.time
+      ? initial.instant
+      : date + "T" + time + "+05:30";
   const [, refreshTime] = useState(0);
   const now = Date.now();
   const due = Date.parse(due_at);
   // An unchanged retry can retrieve a receipt even after its due time. A
   // revised draft keeps the key, so a previous commit blocks a second add.
   const replay = retry && (!retry.item || (retry.item.task === task && retry.item.due_at === due_at));
-  const valid = hasProgressText(task) && date && time && due > now && !picking && changed;
+  const valid =
+    hasProgressText(task) && task.length <= TASK_LIMIT && date && time && due > now && !picking && changed;
   useEffect(() => {
     if (!date || !time || due <= now) return;
     const timer = setTimeout(() => refreshTime((n) => n + 1), Math.min(due - now, 60000));
@@ -140,8 +146,10 @@ export function Editor({
     if (result !== "retry") setProblem(result);
   }
   const base = () => ({ event_id: eventId, revision, request_id: retry?.request_id ?? crypto.randomUUID() });
+  const blocked =
+    pending || (picking && retry?.operation !== "delete") || (!!problem && problem !== "invalid");
   function commit() {
-    if (pending || picking || (problem && problem !== "invalid")) return;
+    if (blocked) return;
     if (retry && replay) return void save(retry);
     if (!valid || due <= Date.now()) {
       refreshTime((n) => n + 1);
@@ -185,11 +193,7 @@ export function Editor({
           <h2 id="reminder-title" ref={title} tabIndex={-1}>
             {work ? "Edit reminder" : "New reminder"}
           </h2>
-          <button
-            type="button"
-            onClick={commit}
-            disabled={pending || picking || (!!problem && problem !== "invalid") || (!replay && !valid)}
-          >
+          <button type="button" onClick={commit} disabled={blocked || (!replay && !valid)}>
             {pending ? "Saving…" : replay ? "Retry" : work ? "Save" : "Add"}
           </button>
         </header>
@@ -199,6 +203,7 @@ export function Editor({
             <textarea
               aria-label="Task"
               rows={1}
+              maxLength={TASK_LIMIT}
               placeholder="What do you need to do?"
               value={draft.task}
               onChange={(e) => setDraft({ ...draft, task: e.target.value })}
@@ -217,6 +222,9 @@ export function Editor({
             onPicking={setPicking}
           />
         </fieldset>
+        {task.length > TASK_LIMIT && (
+          <p role="alert">Shorten the task to {TASK_LIMIT} characters before saving.</p>
+        )}
         {date && time && due <= now && !replay && <p role="alert">Choose a future date and time (IST).</p>}
         {problem === "invalid" && <p role="alert">Check your task and future date and time.</p>}
         {retry && (
