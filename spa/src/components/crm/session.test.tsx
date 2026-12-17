@@ -134,6 +134,26 @@ it("associates local validation with the field to correct and never truncates in
   expect(auth.signInWithPassword).not.toHaveBeenCalled();
 });
 
+it("keeps field-specific guidance when the other field changes", async () => {
+  const { user, phone, password, submit } = await login();
+  await user.click(submit);
+  await user.type(password, "sample");
+  expect(screen.getByRole("textbox", { description: /valid 10-digit/ })).toBe(phone);
+  expect(phone.getAttribute("aria-invalid")).toBe("true");
+  await user.type(phone, "9000000002");
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  await user.clear(password);
+  await user.click(submit);
+  await user.clear(phone);
+  expect(screen.getByRole("alert").textContent).toBe("Enter your password.");
+  expect(password.getAttribute("aria-invalid")).toBe("true");
+  expect(password.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
+  await user.type(password, "sample");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(auth.signInWithPassword).not.toHaveBeenCalled();
+});
+
 it("submits a prefixed paste once, keeps the number on error and retries through the staff gate", async () => {
   const { user, phone, password, submit } = await login();
   let rejectDetails!: () => void;
@@ -143,14 +163,20 @@ it("submits a prefixed paste once, keeps the number on error and retries through
   await user.click(phone);
   await user.paste("+91 90000 00002");
   expect(phone.value.replace(/\s/g, "")).toBe("9000000002");
-  await user.type(password, "first{Enter}");
+  await user.type(password, "first");
+  await user.click(screen.getByRole("button", { name: "Show password" }));
+  await user.tab();
+  expect(document.activeElement).toBe(submit);
+  await user.keyboard("{Enter}");
   expect(submit.disabled).toBe(true);
+  expect(password.type).toBe("password");
   fireEvent.submit(submit.form!);
   await user.click(submit);
   expect(auth.signInWithPassword).toHaveBeenCalledTimes(1);
   expect(auth.signInWithPassword).toHaveBeenCalledWith({ phone: "+919000000002", password: "first" });
   await act(async () => rejectDetails());
   expect(screen.getByRole("alert").textContent).toBe("Check your mobile number and password.");
+  expect(document.activeElement).toBe(submit);
   expect(screen.getByRole("textbox", { description: /Check your mobile/ })).toBe(phone);
   expect(password.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
   expect(phone.value).toBe("90000 00002");
@@ -175,17 +201,25 @@ it("submits a prefixed paste once, keeps the number on error and retries through
   await screen.findByText(staff.id);
 });
 
-it("reads native autofill without change events and distinguishes a connection failure", async () => {
+it.each(["returned", "thrown"])("keeps native autofill on a %s connection error", async (failure) => {
   const { user, phone, password, submit } = await login();
-  auth.signInWithPassword.mockRejectedValueOnce(Error("offline"));
+  if (failure === "returned") {
+    auth.signInWithPassword.mockResolvedValueOnce({ data: { session: null }, error: { status: 0 } });
+  } else {
+    auth.signInWithPassword.mockRejectedValueOnce(Error("offline"));
+  }
   phone.value = "+919100000002";
   password.value = "autofilled";
-  await user.click(submit);
+  // Password managers can submit without leaving focus on any control.
+  fireEvent.submit(submit.form!);
   expect(auth.signInWithPassword).toHaveBeenCalledWith({ phone: "+919100000002", password: "autofilled" });
-  expect(screen.getByRole("alert").textContent).toBe("Couldn’t sign in. Check your connection and try again.");
+  expect((await screen.findByRole("alert")).textContent).toBe("Couldn’t sign in. Check your connection and try again.");
   expect(phone.value).toBe("91000 00002");
   expect(phone.getAttribute("aria-invalid")).not.toBe("true");
   expect(submit.disabled).toBe(false);
+  expect(document.activeElement).toBe(submit);
+  await user.type(phone, "0");
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it.each([null, { ...staff, active: false }, { ...staff, auth_user_id: "someone-else" }])(

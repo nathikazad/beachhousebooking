@@ -304,16 +304,27 @@ function formatMobile(input: HTMLInputElement) {
 function Login({ client }: { client: SupabaseClient }) {
   const mobile = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
+  const signInButton = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<keyof typeof loginErrors>();
   const mobileError = error === "mobile" || error === "credentials";
   const passwordError = error === "password" || error === "credentials";
+  const requestFailed = error === "credentials" || error === "connection";
   const feedback = error && (
     <p id="crm-login-error" role="alert" className={s.loginError}>
       {loginErrors[error]}
     </p>
   );
+
+  // Disabling the submit button can drop focus. Keep any field the user already chose.
+  useEffect(() => {
+    if (requestFailed && document.activeElement === document.body) signInButton.current?.focus();
+  }, [requestFailed]);
+
+  function clearFeedback(field: "mobile" | "password") {
+    if (error === field || requestFailed) setError(undefined);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -346,7 +357,7 @@ function Login({ client }: { client: SupabaseClient }) {
   return (
     <main className={s.login}>
       <LoginHeader />
-      <form method="post" noValidate onSubmit={submit} onChange={() => setError(undefined)}>
+      <form method="post" noValidate onSubmit={submit}>
         <h1>Welcome back</h1>
         <p className={s.intro}>Sign in with your staff account.</p>
         <label htmlFor="crm-mobile">Mobile number</label>
@@ -368,6 +379,7 @@ function Login({ client }: { client: SupabaseClient }) {
             aria-describedby={mobileError ? "crm-prefix crm-login-error" : "crm-prefix"}
             onChange={({ currentTarget }) => {
               if (currentTarget.value.includes("+")) formatMobile(currentTarget);
+              clearFeedback("mobile");
             }}
             onBlur={({ currentTarget }) => formatMobile(currentTarget)}
           />
@@ -389,6 +401,7 @@ function Login({ client }: { client: SupabaseClient }) {
             readOnly={pending}
             aria-invalid={passwordError}
             aria-describedby={passwordError ? "crm-login-error" : undefined}
+            onChange={() => clearFeedback("password")}
           />
           <button
             className={s.reveal}
@@ -405,7 +418,13 @@ function Login({ client }: { client: SupabaseClient }) {
           </button>
         </div>
         {error !== "mobile" && feedback}
-        <Button type="submit" pending={pending} className={s.signIn}>
+        <Button
+          ref={signInButton}
+          type="submit"
+          pending={pending}
+          aria-describedby={requestFailed ? "crm-login-error" : undefined}
+          className={s.signIn}
+        >
           Sign in
         </Button>
       </form>
