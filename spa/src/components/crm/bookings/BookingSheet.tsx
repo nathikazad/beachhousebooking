@@ -38,7 +38,7 @@ const titles = {
 };
 const conversion = "All functions will be covered. Confirming will convert this event and close open work.";
 const numberHint =
-  "Paste the booking’s address or type the digits after /booking/ (e.g. 4). No address bar? Open Booking in a browser and tap the record in Logs. The copy icon gives a client link.";
+  "Enter the digits after /booking/ or paste the page address. No address bar? Open Booking in a browser and tap the hold in Logs. The copy icon gives a client link.";
 const invalidAddress =
   "Open the booking on this site and copy its address from your browser. The copy icon gives a client link.";
 const invalidNumber = "Enter the digits after /booking/ without spaces or leading zeros.";
