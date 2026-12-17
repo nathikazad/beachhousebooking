@@ -196,11 +196,15 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       setHandoff("suspended");
       return;
     }
+    // Either read can trigger staff verification. Resume a failed handoff
+    // at Try again, even if verification also advanced the list version.
+    if (handoff && (refresh === "failed" || bookings === null)) {
+      if (handoff === "suspended") setHandoff("open");
+      return;
+    }
     if (handoff === "suspended") {
       setHandoff("open");
-      // A denied event read can itself trigger verification. Keep the explicit
-      // retry in that case instead of repeating a failing read in a loop.
-      if (refresh !== "failed") reloadSection();
+      reloadSection();
       return;
     }
     // A retry can resume the same list version. Keep sample transcripts
@@ -220,7 +224,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       return;
     setConfirmed(false);
     reloadSection();
-  }, [contactsOpen, section, draft, refresh, listVersion, lastVersion, reloadSection, handoff, visible]);
+  }, [contactsOpen, section, draft, refresh, listVersion, lastVersion, reloadSection, handoff, visible, bookings]);
   const dirty = draft !== null && draft.text !== (record.notes ?? "");
   const mayLeave = useCallback(() => {
     if (pending || progress === "posting") return false;
@@ -538,10 +542,9 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       {handoff && (
         <BookingHandoff
           event={record}
-          coveredFunctionIds={bookings?.covered ?? []}
-          refresh={
-            handoff === "suspended" || refresh === "loading" ? "loading" :
-              refresh === "failed" || bookings === null ? "failed" : bookings ? "ready" : "loading"
+          bookings={
+            handoff === "suspended" || refresh === "loading" ? undefined :
+              refresh === "failed" ? null : bookings
           }
           onRetry={reloadSection}
           onDismiss={() => setHandoff(undefined)}
