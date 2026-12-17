@@ -108,5 +108,6 @@ export function useReservationPanel({ event, session, data, disabled, onChanged 
       }
     />
   );
-  return { onAction: active ? open : undefined, actions: data?.actions, notices, sheet };
+  const removal = { session, eventId: event.id, enabled: !!active, plan: data?.removal, onChanged };
+  return { onAction: active ? open : undefined, actions: data?.actions, notices, sheet, removal };
 }

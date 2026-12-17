@@ -1,0 +1,251 @@
+// @vitest-environment jsdom
+import React from "react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Session } from "../follow-ups/model";
+import { functionDraft } from "../../../utils/lib/crm/functions";
+import type { EventRecord } from "../../../utils/lib/crm/reads";
+import { stubDialog } from "../ui/stubDialog";
+import { SavedFunctions } from "./Functions";
+import type { RemovalContext } from "./useFinalRemoval";
+
+const original = {
+  ...functionDraft(),
+  id: crypto.randomUUID(),
+  name: "Farewell",
+  guest_count: 40,
+  event_date: "2027-02-12",
+  start_time: "10:00",
+  end_time: "14:00",
+  choices: { ...functionDraft().choices, venues: ["Blue House"] },
+};
+const held = { ...original, name: "Wedding", id: crypto.randomUUID() };
+const event = {
+  id: crypto.randomUUID(),
+  stage: "new_inquiry",
+  revision: 6,
+  functions: [held, original],
+} as unknown as EventRecord;
+const fetch = vi.fn();
+const auth = vi.fn();
+const onChanged = vi.fn();
+const recheck = vi.fn();
+const proof = "a".repeat(64);
+let session: Session;
+function view(update: Partial<RemovalContext> = {}) {
+  const removal = {
+    eventId: event.id,
+    plan: { function_id: original.id, proof },
+    enabled: true,
+    session,
+    onChanged,
+    ...update,
+  };
+  return (
+    <SavedFunctions
+      authUserId={removal.session.staff.auth_user_id}
+      event={event}
+      linked={[held.id]}
+      client={removal.session.client}
+      recheck={recheck}
+      onChanged={vi.fn()}
+      removal={removal}
+    />
+  );
+}
+const authResult = (id = "demo") => ({ data: { session: { access_token: "demo-token", user: { id } } } });
+const ok = (value: unknown) => ({ ok: true, json: async () => value });
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const advance = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+const sent = () => fetch.mock.calls.map(([, opts]) => JSON.parse(opts.body));
+function review() {
+  click(/Edit Farewell/);
+  click("Delete");
+  return within(screen.getByRole("dialog", { name: "Delete Farewell?" }));
+}
+function start() {
+  const sheet = review();
+  expect(sheet.getByText(/will convert the inquiry and close open follow-ups and visits/)).toBeTruthy();
+  expect(sheet.getByText(/12 Feb 2027/)).toBeTruthy();
+  expect(sheet.getByText("Blue House")).toBeTruthy();
+  fireEvent.click(sheet.getByRole("button", { name: "Delete" }));
+  expect(document.activeElement).toBe(sheet.getByRole("button", { name: "Undo" }));
+}
+beforeEach(() => {
+  stubDialog();
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", fetch);
+  auth.mockResolvedValue(authResult());
+  session = {
+    staff: { id: crypto.randomUUID(), auth_user_id: "demo" },
+    client: { auth: { getSession: auth } },
+    listVersion: 1,
+    recheck,
+  } as unknown as Session;
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.resetAllMocks();
+  sessionStorage.clear();
+});
+
+it("discloses conversion, preserves a full five seconds of Undo and makes no request on Undo", async () => {
+  render(view());
+  start();
+  await advance(4999);
+  expect(auth).not.toHaveBeenCalled();
+  click("Undo");
+  await advance(5000);
+  expect(screen.getByText(/Deletion cancelled/)).toBeTruthy();
+  expect(screen.getByRole("dialog", { name: "Edit function" })).toBeTruthy();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(onChanged).not.toHaveBeenCalled();
+  expect(sessionStorage.length).toBe(0);
+});
+
+it.each([
+  "pagehide",
+  "beforeunload",
+  "blur",
+  "offline",
+  "hidden",
+  "unmount",
+  "staff",
+  "coverage",
+  "checking",
+  "suspended",
+])("cancels on %s without a late write", async (reason) => {
+  const mounted = render(view());
+  start();
+  await advance(3000);
+  if (reason === "hidden") {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    fireEvent(document, new Event("visibilitychange"));
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event("visibilitychange"));
+  } else if (reason === "unmount") {
+    mounted.unmount();
+    render(view());
+  } else if (reason === "staff") {
+    mounted.rerender(
+      view({
+        session: {
+          ...session,
+          staff: { ...session.staff, id: crypto.randomUUID(), auth_user_id: "another" },
+        },
+      }),
+    );
+    expect(screen.queryByText(/Deletion cancelled/)).toBeNull();
+    mounted.rerender(view());
+  } else if (reason === "coverage")
+    mounted.rerender(view({ plan: { function_id: original.id, proof: "b".repeat(64) } }));
+  else if (reason === "checking") {
+    mounted.rerender(view({ enabled: false }));
+    mounted.rerender(view());
+  } else if (reason === "suspended") vi.setSystemTime(Date.now() + 50000);
+  else fireEvent(window, new Event(reason));
+  await advance(10000);
+  if (reason === "pagehide" || reason === "beforeunload") {
+    mounted.unmount();
+    render(view());
+  }
+  if (reason === "blur") fireEvent(window, new Event("focus"));
+  expect(fetch).not.toHaveBeenCalled();
+  expect(screen.getByText(/Deletion cancelled/)).toBeTruthy();
+  expect(sessionStorage.length).toBe(0);
+});
+
+it.each(["staff", "hidden", "slow"])(
+  "checks again after authentication during %s interruption",
+  async (reason) => {
+    let resume!: (value: unknown) => void;
+    auth.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resume = resolve;
+      }),
+    );
+    render(view());
+    start();
+    await advance(5000);
+    expect(auth).toHaveBeenCalledOnce();
+    if (reason === "hidden") fireEvent(window, new Event("pagehide"));
+    if (reason === "slow") await advance(2000);
+    await act(async () => resume(authResult(reason === "staff" ? "someone else" : "demo")));
+    expect(screen.getByText(/Deletion cancelled/)).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled();
+  },
+);
+
+it("reads a lost response by receipt, with no automatic second mutation", async () => {
+  fetch.mockRejectedValueOnce(Error("lost")).mockResolvedValueOnce(ok({ revision: 7, replayed: true }));
+  render(view());
+  start();
+  await advance(5000);
+  const [cmd, check] = sent();
+  expect(cmd).toEqual({
+    action: "remove_and_convert",
+    event_id: event.id,
+    function_id: original.id,
+    revision: 6,
+    proof,
+    request_id: expect.any(String),
+  });
+  expect(check).toEqual({ action: "removal_result", event_id: event.id, reference_id: cmd.request_id });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(onChanged).toHaveBeenCalledWith(true, 7);
+  expect(screen.getByText(/Function deleted/)).toBeTruthy();
+  expect(sessionStorage.length).toBe(0);
+});
+
+it("on return only the original staff member can check a sent request", async () => {
+  fetch.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce(ok({ revision: 7, replayed: true }));
+  const mounted = render(view());
+  start();
+  await advance(5000);
+  const [cmd] = sent();
+  expect(Object.values(sessionStorage)).toEqual([cmd.request_id]);
+  mounted.unmount();
+  const other = render(
+    view({ session: { ...session, staff: { ...session.staff, id: crypto.randomUUID() } } }),
+  );
+  await advance(500);
+  expect(fetch).toHaveBeenCalledOnce();
+  other.unmount();
+  render(view());
+  await advance(500);
+  expect(sent().map((c) => c.action)).toEqual(["remove_and_convert", "removal_result"]);
+  expect(screen.getByText(/Function deleted/)).toBeTruthy();
+  expect(sessionStorage.length).toBe(0);
+});
+
+it("shows an uncertain result until the rep can check the receipt again", async () => {
+  fetch
+    .mockRejectedValueOnce(Error("lost"))
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce(ok({ committed: false }));
+  render(view());
+  start();
+  await advance(5000);
+  expect(screen.getByText(/Couldn’t verify the deletion/)).toBeTruthy();
+  click("Check result");
+  await advance(10);
+  expect(screen.getByText(/No deletion was recorded/)).toBeTruthy();
+  expect(onChanged).toHaveBeenCalledWith(false, undefined);
+  expect(sent().map((c) => c.action)).toEqual(["remove_and_convert", "removal_result", "removal_result"]);
+});
+
+it("never downgrades lost coverage to an ordinary delete from an open sheet", async () => {
+  const mounted = render(view());
+  const sheet = review();
+  expect(sheet.getByRole("button", { name: "Delete" })).toBeTruthy();
+  mounted.rerender(view({ plan: undefined }));
+  expect(screen.queryByRole("dialog", { name: "Delete Farewell?" })).toBeNull();
+  await advance(5000);
+  expect(fetch).not.toHaveBeenCalled();
+});

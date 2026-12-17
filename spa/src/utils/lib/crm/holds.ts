@@ -14,6 +14,8 @@ const commands = {
   list: object({ ...base, action: action("list") }),
   review_hold: object({ ...target, action: action("review_hold"), fill: missingDetails }),
   review_release: object({ ...target, action: action("review_release") }),
+  remove_and_convert: object({ ...target, action: action("remove_and_convert"), ...consent }),
+  removal_result: object({ event_id: id, action: action("removal_result"), reference_id: id }),
   hold: object({ ...target, action: action("hold"), fill: missingDetails, ...consent }),
   release_hold: object({
     ...target,
@@ -31,6 +33,8 @@ function parseCommand(input: unknown) {
     action !== "list" &&
     action !== "review_hold" &&
     action !== "review_release" &&
+    action !== "remove_and_convert" &&
+    action !== "removal_result" &&
     action !== "hold" &&
     action !== "release_hold" &&
     action !== "reopen"

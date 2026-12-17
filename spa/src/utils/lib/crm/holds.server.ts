@@ -68,6 +68,21 @@ export async function handleReservation(
       [id],
     );
     if (!event) throw new BookingError("stale");
+    if (command.action === "removal_result") {
+      // On returning to the page we have only an opaque request ID. No
+      // saved proof, draft or replayable decision is needed for this read.
+      const {
+        rows: [receipt],
+      } = await db.query(
+        `select r.revision from crm_private.booking_receipts r
+         join public.crm_event_history h on h.event_id=r.event_id and h.actor_staff_id=r.actor_id
+           and h.kind='stage_changed' and h.details->>'revision'=r.revision::text
+           and h.details ? 'removed_function_id'
+         where r.event_id=$1 and r.actor_id=$2 and r.request_id=$3`,
+        [id, event.actor, command.reference_id],
+      );
+      return { result: receipt ? { revision: receipt.revision, replayed: true } : { committed: false } };
+    }
     if (writing) {
       const saved = await replay(db, command, event.actor);
       if (saved) return { result: saved };
@@ -76,6 +91,16 @@ export async function handleReservation(
 
     const coverage = await readCoverage(db, id, event, writing);
     if (command.action === "list") return { result: await listReservations(db, id, event, coverage) };
+    if (command.action === "remove_and_convert") {
+      const { removal } = await listReservations(db, id, event, coverage);
+      if (removal?.function_id !== command.function_id) throw new BookingError("changed");
+      if (!removal.proof) throw new BookingError("uncertain");
+      checkReview(command.proof, removal.proof);
+      if (checking) return { result: { committed: false } };
+      return {
+        result: await saveReservationChange(db, command, event, coverage, { action: "remove_and_convert" }),
+      };
+    }
     if (command.action === "reopen") {
       checkReview(command.review, coverage.review);
       if (event.stage !== "converted" || !coverage.functions.some((f) => !coverage.covered.includes(f.id)))

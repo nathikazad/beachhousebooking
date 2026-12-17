@@ -129,6 +129,7 @@ export type BookingList = {
   availability?: Availability | null;
   actions?: Record<string, HoldAction>;
   linkedPeriods?: Record<string, LinkedPeriod>;
+  removal?: { function_id: string; proof: string | null };
 };
 export type Preview = { booking: Reservation; proof: string; converts: boolean };
 export const bookingProblems = {

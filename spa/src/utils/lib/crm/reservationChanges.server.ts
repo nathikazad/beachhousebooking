@@ -46,6 +46,7 @@ async function fillFunction(
 
 type Change =
   | { action: "hold"; booking: Reservation; converts: boolean }
+  | { action: "remove_and_convert" }
   | { action: "release_hold"; link: Link }
   | { action: "reopen" };
 
@@ -117,6 +118,17 @@ export async function saveReservationChange(
     await activity("hold_placed", entry);
     bookings.push(entry);
     if (change.converts) stage = "converted";
+  } else if (change.action === "remove_and_convert" && command.action === "remove_and_convert") {
+    const selected = command.function_id;
+    for (const link of coverage.links) {
+      if (link.current.includes(selected) && ended(link)) await retire(link, [selected]);
+    }
+    const { rows } = await db.query(
+      "select crm_private.change_function_with_choices($1,$2,'delete',$3,null) as revision",
+      [id, event.revision, selected],
+    );
+    if (rows[0]?.revision !== revision) throw new BookingError("stale");
+    stage = "converted";
   } else if (change.action === "release_hold" && command.action === "release_hold") {
     await retire(change.link, change.link.current, true);
   } else if (change.action === "reopen" && command.action === "reopen") {
@@ -161,6 +173,7 @@ export async function saveReservationChange(
       owner_staff_id: reopen?.owner ?? null,
       reason: reopen ? "Reopened for Booking review" : "All functions covered",
       previous_stage: event.stage,
+      ...(command.action === "remove_and_convert" ? { removed_function_id: command.function_id } : {}),
       bookings,
       retired_booking_ids: retired,
     });

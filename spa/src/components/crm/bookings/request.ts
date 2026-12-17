@@ -19,7 +19,12 @@ export class RequestProblem extends Error {
 
 // getSession cannot be cancelled. Bound the whole operation and check the signal
 // after authentication so a late session can never start a timed-out write.
-export async function request(session: Identity, command: BookingCommand | Command, signal?: AbortSignal) {
+export async function request(
+  session: Identity,
+  command: BookingCommand | Command,
+  signal?: AbortSignal,
+  beforeSend?: () => void,
+) {
   signal?.throwIfAborted();
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -35,6 +40,8 @@ export async function request(session: Identity, command: BookingCommand | Comma
     if (error) throw new RequestProblem("session");
     if (!data.session || data.session.user.id !== session.staff.auth_user_id)
       throw new RequestProblem("denied");
+    beforeSend?.();
+    controller.signal.throwIfAborted();
     sent = true;
     const res = await fetch("/api/crm/booking-links", {
       method: "POST",
@@ -67,6 +74,10 @@ export async function request(session: Identity, command: BookingCommand | Comma
         result.periods.some((p: ReviewPeriod) => p.functions.some((f) => f.id === command.function_id))
       )
         return result as HoldReview;
+    } else if (command.action === "removal_result") {
+      if (result?.committed === false && result.revision === undefined) return result as Uncommitted;
+      if (Number.isSafeInteger(result?.revision) && result.revision > 1 && result.replayed === true)
+        return result as { revision: number };
     } else if (command.action === "reconcile") {
       if (result?.committed === false && result.revision === undefined) return result as Uncommitted;
       if (result?.revision === command.decision.revision + 1 && result.replayed === true)

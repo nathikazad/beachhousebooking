@@ -1,6 +1,6 @@
 import type { QueryExecutor } from "../helper";
 import { readAvailability } from "./availability.server";
-import { ended, type BookingList, type Link } from "./bookingLinks";
+import { ended, type Availability, type BookingList, type Link } from "./bookingLinks";
 import { BookingError, checkReview, sign, type Coverage, type EventState } from "./bookingCoverage.server";
 import { isOpenStage } from "./contracts";
 import {
@@ -13,7 +13,41 @@ import {
 } from "./holdReview.server";
 import type { HoldReview, ReservationCommand } from "./holds";
 
-type Request = Extract<ReservationCommand, { function_id: string }>;
+type Request = Extract<
+  ReservationCommand,
+  { action: "review_hold" | "review_release" | "hold" | "release_hold" }
+>;
+
+// Only removal of the last uncovered function can finish coverage. A live
+// link to that function must be resolved separately, never by deleting it.
+export function lastUncovered(event: EventState, { functions, links, covered }: Coverage) {
+  if (!isOpenStage(event.stage) || functions.length < 2) return;
+  const remaining = functions.filter((f) => !covered.includes(f.id));
+  if (remaining.length !== 1) return;
+  const id = remaining[0].id;
+  if (links.some((link) => !ended(link) && link.current.includes(id))) return;
+  return id;
+}
+
+function siblingsCovered(
+  selected: string,
+  items: ScheduledFunction[],
+  active: Link[],
+  availability: Availability | null,
+) {
+  return items.every((f) => {
+    if (f.id === selected) return true;
+    if (
+      !f.venues.length ||
+      !active.some((r) => r.booking?.inventory === "verified" && r.covered.includes(f.id))
+    )
+      return false;
+    return f.venues.every((v) => {
+      const status = availability?.[f.id]?.[v]?.kind;
+      return status === "held_here" || status === "booked";
+    });
+  });
+}
 
 export async function listReservations(
   db: QueryExecutor,
@@ -25,7 +59,17 @@ export async function listReservations(
   const active = links.filter((link) => !ended(link));
   const items = functions.map((f) => linkedSchedule(f, active));
   const availability = await readAvailability(db, id, items, active);
+  const target = lastUncovered(event, coverage);
+  const removal = target
+    ? {
+        function_id: target,
+        proof: siblingsCovered(target, items, active, availability)
+          ? sign(["remove_and_convert", review, target])
+          : null,
+      }
+    : undefined;
   return {
+    removal,
     links,
     covered,
     review,
@@ -67,7 +111,7 @@ export async function reviewReservation(
     const item = completeFunction(selected, command.fill);
     const period = item && holdPeriod(item);
     if (!item || !period) throw new BookingError("invalid");
-    const reviewed = functions.map((f) => f.id === function_id ? item : linkedSchedule(f, active));
+    const reviewed = functions.map((f) => (f.id === function_id ? item : linkedSchedule(f, active)));
     const availability = await readAvailability(db, event_id, reviewed, active);
     for (const venue of item.venues) {
       const status = availability?.[item.id]?.[venue]?.kind;
@@ -75,15 +119,7 @@ export async function reviewReservation(
       if (!status || status === "review" || status === "unsupported") throw new BookingError("uncertain");
       throw new BookingError("conflict");
     }
-    const converts = reviewed.every((f) => {
-      if (f.id === function_id) return true;
-      if (!f.venues.length || !active.some((r) => r.booking?.inventory === "verified" && r.covered.includes(f.id)))
-        return false;
-      return f.venues.every((v) => {
-        const status = availability?.[f.id]?.[v]?.kind;
-        return status === "held_here" || status === "booked";
-      });
-    });
+    const converts = siblingsCovered(function_id, reviewed, active, availability);
     const client = { name: primary.name, phone: primary.phone };
     return {
       item,

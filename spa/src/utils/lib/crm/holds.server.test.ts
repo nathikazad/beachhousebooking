@@ -61,6 +61,7 @@ const booking = { createPreconfirmedInTransaction: vi.fn(), releasePreconfirmedI
 const run = (input: unknown) => handleReservation("session", input, booking);
 const statements: string[] = [];
 
+let items: (typeof item)[];
 let linked: boolean;
 let saved: typeof row;
 let receipt: { fingerprint: string; revision: number } | undefined;
@@ -70,6 +71,7 @@ let inventory: (typeof occupancy)[];
 
 beforeEach(() => {
   vi.stubEnv("JWT_SECRET", crypto.randomUUID());
+  items = [item];
   linked = false;
   receipt = undefined;
   saved = row;
@@ -83,7 +85,10 @@ beforeEach(() => {
     if (sql.includes("select stage,revision")) return { rows: [staff] };
     if (sql.includes("select fingerprint")) return { rows: receipt ? [receipt] : [] };
     if (sql.includes("from crm_private.booking_references")) return { rows: linked ? [reference] : [] };
-    if (sql.includes("from public.crm_functions f")) return { rows: [item] };
+    if (sql.includes("from public.crm_functions f")) return { rows: items };
+    if (sql.includes("select r.revision from crm_private.booking_receipts"))
+      return { rows: receipt ? [receipt] : [] };
+    if (sql.includes("select crm_private.change_function_with_choices")) return { rows: [{ revision: 2 }] };
     if (sql.includes("from public.crm_event_contacts")) return { rows: [customer] };
     if (sql.includes("from public.crm_staff")) return { rows: [{ auth_user_id: "auth-staff" }] };
     if (sql.includes("from public.bookings")) return { rows: [saved] };
@@ -224,5 +229,81 @@ it("requires an explicit next step when a release reopens a converted inquiry", 
   read.mockResolvedValue(held);
   const cmd = await reviewed(true);
   await expect(run(cmd)).rejects.toMatchObject({ kind: "invalid" });
+  expect(booking.releasePreconfirmedInTransaction).not.toHaveBeenCalled();
+});
+
+const last = { ...item, id: crypto.randomUUID(), name: "Farewell", day: "2027-02-13" };
+const list = () =>
+  run({ action: "list", event_id: target.event_id, revision: 1 }).then(({ result }) => {
+    if (!("links" in result)) throw Error("Expected a Booking list");
+    return result.removal;
+  });
+
+it("only offers conversion for the single uncovered function with verified surviving dates", async () => {
+  linked = true;
+  read.mockResolvedValue(held);
+  expect(await list()).toBeUndefined();
+  items = [item, last, { ...last, id: crypto.randomUUID() }];
+  expect(await list()).toBeUndefined();
+  items = [item, last];
+  expect(await list()).toEqual({ function_id: last.id, proof: expect.any(String) });
+  inventory = [];
+  expect(await list()).toEqual({ function_id: last.id, proof: null });
+  inventory = [occupancy];
+  read.mockResolvedValueOnce(null);
+  expect(await list()).toEqual({ function_id: last.id, proof: null });
+  staff = { ...event, stage: "converted" };
+  expect(await list()).toBeUndefined();
+});
+
+it("rechecks staff, coverage and sibling revisions before removing and converting once", async () => {
+  linked = true;
+  items = [item, last];
+  read.mockResolvedValue(held);
+  const cmd = {
+    action: "remove_and_convert",
+    ...target,
+    function_id: last.id,
+    proof: (await list())?.proof,
+    request_id: crypto.randomUUID(),
+  };
+  staff = { ...event, actor: crypto.randomUUID() };
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "changed" });
+  staff = event;
+  saved = { ...row, revision: 2 };
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "changed" });
+  saved = row;
+  read.mockResolvedValueOnce(null);
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "uncertain" });
+  await expect(run({ ...cmd, function_id: item.id })).rejects.toMatchObject({ kind: "changed" });
+  const result = { action: "removal_result", event_id: target.event_id, reference_id: cmd.request_id };
+  expect((await run(result)).result).toEqual({ committed: false });
+  expect((await run({ action: "reconcile", decision: cmd })).result).toEqual({ committed: false });
+  expect(statements.some((s) => s.includes("change_function_with_choices"))).toBe(false);
+  expect((await run(cmd)).result).toEqual({ revision: 2, replayed: false });
+  receipt = { fingerprint: hash(cmd), revision: 2 };
+  staff = { ...event, stage: "converted", revision: 3 };
+  for (const payload of [result, cmd])
+    expect((await run(payload)).result).toEqual({ revision: 2, replayed: true });
+  expect(statements.filter((s) => s.includes("change_function_with_choices"))).toHaveLength(1);
+  expect(db.query).toHaveBeenCalledWith(expect.stringContaining("update public.crm_events"), [
+    target.event_id,
+    "converted",
+    2,
+    event.actor,
+    null,
+  ]);
+  expect(db.query).toHaveBeenCalledWith(expect.stringContaining("insert into public.crm_event_history"), [
+    target.event_id,
+    event.actor,
+    "stage_changed",
+    expect.objectContaining({
+      stage: "converted",
+      previous_stage: event.stage,
+      removed_function_id: last.id,
+      bookings: [{ booking_id: row.id, status: row.status, function_ids: [item.id] }],
+    }),
+  ]);
+  expect(booking.createPreconfirmedInTransaction).not.toHaveBeenCalled();
   expect(booking.releasePreconfirmedInTransaction).not.toHaveBeenCalled();
 });

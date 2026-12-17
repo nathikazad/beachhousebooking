@@ -601,6 +601,7 @@ function Details({
               disabled={refresh !== "ready" || !bookings}
               linked={bookings?.links.flatMap(link => isOpenStage(record.stage) && ended(link) ? [] : link.current)}
               availability={availability}
+              removal={reservation.removal}
             />
             {!bookings?.actions && isOpenStage(record.stage) && (
               <Button
