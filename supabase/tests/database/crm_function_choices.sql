@@ -1,9 +1,16 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(18);
+select plan(22);
 
 select set_config('request.jwt.claims', jsonb_build_object('sub',
   (select auth_user_id from public.crm_staff order by id limit 1))::text,true);
+
+select ok(to_regclass('public.crm_stays') is null,'No CRM accommodation storage');
+select ok(not exists (select from pg_proc where pronamespace='crm_private'::regnamespace
+  and proname in ('write_function_stays','insert_function_details','stay_fields')),
+  'No accommodation writers or readers');
+select ok(not exists (select from information_schema.columns where table_schema='crm_private'
+  and table_name='function_undo' and column_name='stays'),'No accommodation Undo field');
 
 create function pg_temp.save_choices(venues jsonb) returns uuid language plpgsql as $$
 declare
@@ -43,6 +50,9 @@ select throws_ok($$select crm_private.change_function_with_choices(event_id,1,'e
   jsonb_build_object('name','bad','choices',(to_jsonb(c)-'function_id')||'{"dj":"maybe"}'))
   from public.crm_function_choices c join public.crm_functions f on f.id=c.function_id$$,
   '23514',null,'Bad choice rolls back an edit');
+select throws_ok($$select crm_private.change_function_with_choices(id,1,'add',null,
+  '{"name":"Ceremony","stays":[{"property":"Old form"}]}') from inquiry$$,
+  '22023',null,'An old function command cannot silently lose retired fields');
 select is((select revision from public.crm_events),1,'Revision rolled back with the choice');
 -- A storage-only column must not become part of the wire value or the Undo snapshot.
 alter table public.crm_function_choices add column audit_stamp timestamptz;

@@ -1,0 +1,89 @@
+// Exercise an actual populated upgrade using the *same* disposable database
+// and migration ledger as crm-db test. No CLI URL or ambient database access.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+
+const { Client } = createRequire(new URL("../spa/package.json", import.meta.url))("pg");
+const migration = "20261217190000_crm_event_quote_and_overnight.sql";
+const read = file => readFileSync("supabase/" + file, "utf8");
+
+export async function rehearseUpgrade(stack, signal) {
+  const start = async beforeMigration => {
+    signal.throwIfAborted();
+    const { DATABASE_URL } = await stack.start(() => {}, { beforeMigration });
+    assert(/^postgresql:\/\/postgres:[a-f0-9]{64}@127\.0\.0\.1:\d+\/postgres$/.test(DATABASE_URL));
+    return DATABASE_URL;
+  };
+  const db = new Client({ connectionString: await start(migration) });
+  await db.connect();
+  const query = sql => db.query(sql);
+  const equalRows = async (original, copy) => {
+    const { rows } = await query(`select not exists (table ${original} except all table ${copy})
+      and not exists (table ${copy} except all table ${original}) as identical`);
+    assert(rows[0].identical, "Unexpected change to " + original);
+  };
+  const checkLegacy = async () => {
+    for (const [table, old] of [["crm_quote_options", "old_option"], ["crm_quote_versions", "old_version"],
+      ["crm_stays", "old_stay"], ["crm_events", "old_events"], ["crm_event_history", "old_history"]])
+      await equalRows("public." + table, old);
+    const { rows } = await query("select to_regclass('crm_private.bh101_recovery') is null as rolled_back");
+    assert(rows[0].rolled_back);
+  };
+  async function recover() {
+    for (const name of ["stay", "undo", "option", "version", "event"]) {
+      await query(`create temp table recovered_${name} as
+        select r.* from crm_private.bh101_recovery a,
+          lateral jsonb_populate_record(null::old_${name},a.payload) r where a.source='${name}'`);
+      await equalRows("old_" + name, "recovered_" + name);
+      await query("drop table recovered_" + name);
+    }
+    await equalRows("public.crm_event_history", "old_history");
+    await equalRows("public.crm_function_choices", "old_choices");
+    for (const table of bookingTables) await equalRows("public." + table, "old_" + table);
+    await query(read("tests/upgrades/bh101-verify.sql"));
+  }
+  const bookingTables = ["bookings", "booking_occupancies", "booking_payments",
+    "booking_cost_items", "booking_security_deposits"];
+  try {
+    await query(read("tests/upgrades/bh101.sql"));
+    const [counts, routines, dependencies] = await query(read("audits/pre_migration_crm_event_quote.sql"));
+    console.log("Populated CRM inventory", counts.rows[0], routines.rowCount, "routines,",
+      dependencies.rowCount, "catalog dependencies");
+    for (const table of bookingTables) await query(`create temp table old_${table} as table public.${table}`);
+
+    const sql = read("migrations/" + migration);
+    await query("begin");
+    await query(`create function crm_private.unexpected_reader() returns bigint language plpgsql as
+      $$ begin return (select count(*) from public.crm_stays); end $$`);
+    await assert.rejects(query(sql), { code: "CR101" });
+    await query("rollback");
+    await checkLegacy();
+
+    await query("begin");
+    await query(sql);
+    await recover();
+    await assert.rejects(query("select 1/0"), { code: "22012" });
+    await query("rollback");
+    await checkLegacy();
+    console.log("Dependency guard, typed recovery and rollback after storage retirement passed");
+
+    await start();
+    await recover();
+    await start();
+    await recover();
+    const { rows } = await query(`select (select count(*) from public.crm_quote_versions) as versions,
+      (select count(current_quote_version_id) from public.crm_events) as selected,
+      (select count(*) from public.crm_events where quote_needs_review) as flagged,
+      (select count(*) from crm_private.bh101_recovery) as recovered,
+      (select count(*) from worktree.applied where name='${migration}') as deployments`);
+    assert.equal(rows[0].deployments, "1");
+    console.log("CRM upgrade, recovery, repeat deployment and unchanged Booking rows passed", rows[0]);
+  } catch (error) {
+    // Do not print driver errors containing SQL values or connection details.
+    if (error.code === "ERR_ASSERTION") throw error;
+    throw Error("Local upgrade failed " + [error.code, error.message, error.position].filter(Boolean).join(" "));
+  } finally {
+    await db.end();
+  }
+}

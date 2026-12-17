@@ -37,6 +37,7 @@ export interface CrmRows {
     estimate_paise: number | null;
     next_promise: string | null;
     current_quote_version_id: string | null;
+    quote_needs_review: boolean;
   };
   crm_follow_ups: {
     id: string;
@@ -81,17 +82,9 @@ export interface CrmRows {
     created_by: string;
     created_at: string;
   };
-  crm_quote_options: {
-    id: string;
-    event_id: string;
-    position: number;
-  };
   crm_quote_versions: {
     id: string;
     event_id: string;
-    option_id: string;
-    version: number;
-    name: string;
     amount_paise: number;
     gst: string | null;
     inclusions: string | null;
@@ -99,25 +92,16 @@ export interface CrmRows {
     deposit_paise: number | null;
     deposit_terms: string | null;
     revision_note: string | null;
-    actor_staff_id: string;
+    actor_staff_id: string | null;
     created_at: string;
+    other_terms: string | null;
+    imported_estimate: boolean;
   };
   crm_staff: {
     id: string;
     auth_user_id: string;
     display_name: string;
     active: boolean;
-  };
-  crm_stays: {
-    function_id: string;
-    position: number;
-    property: string | null;
-    guest_count: number | null;
-    arrival_date: string | null;
-    arrival_time: string | null;
-    departure_date: string | null;
-    departure_time: string | null;
-    notes: string | null;
   };
   crm_visit_appointments: {
     id: string;
