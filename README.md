@@ -28,17 +28,19 @@ Run from the repository root. Outside T3, start with **Setup** followed by **Dev
 
 | T3 action | Command | Purpose |
 | --- | --- | --- |
-| Setup | `node scripts/worktree.mjs setup` | Install dependencies, migrate and seed the database. |
-| Dev | `node scripts/worktree.mjs dev` | Apply pending migrations and start Next.js. |
+| Setup | `node scripts/worktree.mjs setup` | Install, migrate and seed, then leave the database ready and idle. |
+| Dev | `node scripts/worktree.mjs dev` | Start this database, apply pending migrations and run Next.js. |
 | WhatsApp demo | `node scripts/worktree.mjs dev --whatsapp` | Add two synthetic local weddings and preview [read-only history](spa/src/components/crm/README.md#read-only-whatsapp-demo). |
 | Local PWA | `node scripts/worktree.mjs dev --pwa` | Build and serve on loopback with this checkout’s synthetic database. See [CRM verification](spa/src/components/crm/README.md). |
 | Check | `node scripts/worktree.mjs check` | Run lifecycle tests, Vitest, TypeScript and lint. |
 | Build | `node scripts/worktree.mjs build` | Build locally. Google Fonts needs internet access. |
-| Stop | `node scripts/worktree.mjs stop` | Stop the app and keep its database. |
+| Stop | `node scripts/worktree.mjs stop` | Stop the app and release its containers and network. Keep the database. |
 | Archive DB | `node scripts/worktree.mjs archive` | Back up and remove this local database immediately. |
 
-Stop Dev before reinstalling. Setup and Dev preserve edits and won't recreate
-deleted samples. Run **Check** and **Build** before merging.
+Stop Dev before reinstalling. A successful Setup prints **ready and idle**.
+Expect no running containers until Dev. It reuses the same volume, credentials
+and edits, and discovers fresh loopback ports. Deleted samples stay deleted.
+Run **Check** and **Build** before merging.
 
 ## Project skills
 
@@ -83,10 +85,11 @@ access boundaries or depend on several systems agreeing.
 
 ## Finish a thread
 
-**Settle** stops the app and keeps your data. **Archive** or delete the last
+**Settle**, **Stop** and exiting Dev release this checkout's Docker network
+and containers. Your data stays on its private volume. **Archive** or delete the last
 thread using a worktree to clean up. A watcher checks T3 every 30 seconds.
-After two checks find no active thread, it stops the app, verifies a Postgres
-backup and checks again before removing the containers, network and volume.
+After two checks find no active thread, it stops the app, runs Postgres without
+a network, verifies a backup and checks again before removing the volume.
 Failed backups leave the volume intact for a retry.
 
 Use **Archive DB** before deleting a worktree outside T3. After cleanup,
@@ -100,6 +103,10 @@ ls "$(git rev-parse --path-format=absolute --git-common-dir)/booking-local/archi
 ## Troubleshooting
 
 - **Port busy** — Pick a free port with `WORKTREE_PORT=18234 node scripts/worktree.mjs dev`.
+- **Docker has no free network range** — Startup retries once. If it still fails,
+  run **Stop** with the updated runner in an idle checkout you own, even if
+  its containers have exited. Retry the failed action here. If all checkouts
+  are active, wait for one to finish. Avoid Docker prune and pool changes.
 - **Setup or cleanup in progress** — Retry after the running action finishes.
 - **After reboot** — The next project action in any worktree resumes cleanup
   for all registered worktrees. Run **Check** to resume it immediately.
