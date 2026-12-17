@@ -37,8 +37,26 @@ for (const deep of [false, true]) {
   });
 }
 
+test("light limits UI review to one read-only task per provider", () => {
+  const input = "Keep the original photo switch visible on a short phone.";
+  const preview = JSON.parse(run(["--light"]).stdout);
+  const tasks = JSON.parse(run(["--light", "--tasks"], input).stdout);
+  assert.deepEqual(preview, tasks.map(({ title, target }) => ({ title, target })));
+  assert.deepEqual(tasks.map(t => t.title), ["UI behavior", "Accessibility and regression coverage"]);
+  assert.deepEqual(tasks.map(t => t.target), [
+    { driverKind: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "high" } },
+    { driverKind: "claudeAgent", model: "claude-opus-5-5", options: { effort: "high" } },
+  ]);
+  for (const t of tasks) {
+    assert.equal(t.role, "review");
+    assert.equal(t.isolation, "shared");
+    assert.match(t.task, /^Read-only review/);
+    assert.ok(t.task.endsWith(input));
+  }
+});
+
 test("refuse incomplete task requests and unsupported modes", () => {
-  for (const args of [["--tasks"], ["--fix"], ["--agents", "20"]]) {
+  for (const args of [["--tasks"], ["--light", "--tasks"], ["--deep", "--light"], ["--fix"], ["--agents", "20"]]) {
     const result = run(args);
     assert.notEqual(result.status, 0);
     assert.equal(result.stdout, "");
