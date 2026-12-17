@@ -7,7 +7,7 @@ import { asStaff, createEvent, editNotes, postProgress } from "../src/utils/lib/
 import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
 import { editSection } from "../src/utils/lib/crm/section.server";
-import { presentActivity } from "../src/utils/lib/crm/activity";
+import { presentActivity, presentProgress } from "../src/utils/lib/crm/activity";
 import { getEvent as getDetails, type getCurrentStaff } from "../src/utils/lib/crm/reads";
 import { readProgress } from "../src/utils/lib/crm/progress";
 import { type CreateEvent, PROGRESS_LIMIT } from "../src/utils/lib/crm/contracts";
@@ -162,6 +162,8 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
         full_name: "Earlier name",
         phone: "9876500128",
         is_primary: true,
+        relationship: "Planner",
+        responsibilities: "Flowers",
       },
     ],
     follow_ups: [input.follow_ups[0]],
@@ -191,6 +193,7 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
   const review = await checkInquiry(editor.token, draft.contacts);
   const update = {
     ...draft,
+    contacts: [{ ...draft.contacts[0], responsibilities: "Book rehearsal" }],
     owner_staff_id: editor.staff.id,
     request_id: randomUUID(),
     budget_paise: 12500000,
@@ -250,6 +253,7 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
   assert(saves.every((s) => s.event_id === id));
   assert.equal(saves.filter((s) => s.replayed).length, 1);
   await assert.rejects(saveInquiry(editor.token, { ...update, progress_note: "Edited" }), { code: "CR002" });
+  await assert.rejects(saveInquiry(editor.token, { ...update, contacts: draft.contacts }), { code: "CR002" });
   await assert.rejects(saveInquiry(editor.token, { ...update, budget_paise: 1 }), { code: "CR002" });
   const record = await getEvent(owner.client, id);
   assert(record);
@@ -259,6 +263,7 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
   assert.equal(record.estimate_paise, draft.estimate_paise);
   assert.equal(record.next_promise, draft.next_promise);
   assert.equal(record.notes, draft.notes);
+  assert.deepEqual(record.contacts, original.contacts);
   assert.deepEqual(
     record.history.map((h) => [h.kind, h.actor_staff_id]),
     [
@@ -278,6 +283,25 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
     /progress_note|budget_paise|estimate_paise|next_promise|Send menu|Arrange tasting/,
   );
   assert(!JSON.stringify(await getDetails(owner.client, id)).includes("handoff"));
+
+  const expectedReport = {
+    notes: update.notes,
+    roles: [{ name: "Earlier name", relationship: "Planner", responsibilities: "Book rehearsal" }],
+  };
+  for (const rep of [owner, editor]) {
+    const { history, names } = await readProgress(rep.client, id, rep.staff!.id);
+    const full = presentProgress(record, history, names);
+    assert.deepEqual(full.map((row) => row.inquiry).filter(Boolean), [expectedReport]);
+    assert.equal(full[2].actor, editor.staff.display_name);
+    assert.deepEqual(full[3].content, { type: "note", body: update.progress_note });
+    const preview = await readProgress(rep.client, id, rep.staff!.id, undefined, "recent");
+    // The staff read includes this inquiry. Only the full timeline renders its report.
+    assert(preview.history.some((row) => row.id === full[2].id));
+    assert.doesNotMatch(
+      JSON.stringify(presentActivity(record, preview.history, preview.names)),
+      /Later inquiry details|Book rehearsal/,
+    );
+  }
 
   // Completing one of two identical reminders installs a new, independently
   // editable task. Its original recipient and due date must survive both edits.
@@ -333,7 +357,9 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
   assert(final);
   const { history, names } = await readProgress(owner.client, id, owner.staff.id);
   for (const context of [record, final]) {
-    const activities = presentActivity(context, history, names).slice(4);
+    const timeline = presentProgress(context, history, names);
+    assert.deepEqual(timeline[2].inquiry, expectedReport);
+    const activities = timeline.slice(4);
     assert.deepEqual(
       activities.map(({ content }) => content.type === "change" && content.title),
       [
