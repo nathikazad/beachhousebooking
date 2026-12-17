@@ -10,16 +10,20 @@ an independent answer key and acceptance of accuracy remain pending.
 Paper [A2 and A3](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa2)
 show the review journey.
 
-## Printed layout and open questions
+## Field map for the current two-sided form
+
+The two unlabelled areas below have no assigned business meaning. Keep the
+transcription with its source page in review. Staff must compare it with the
+original and explicitly enter any confirmed value. Leaving either blank is valid.
 
 | Location | What to read | Interpretation |
 | --- | --- | --- |
 | Front header | Name, Phone Number, Today's Date, How did you learn about us? | First two are contact values. The date is received_on. The source is referral_source. Do not use referral as channel. Additional people, roles, channel and bride require explicit writing. |
-| Upper corner | Handwritten reference | Confirm with the form owner whether this is a form number. Flag an unlabelled or conflicting reference as uncertain. Preserve leading zeroes. |
+| Front upper corner | Handwritten reference | Unassigned. Show the possible form_number as uncertain, retaining leading zeroes. Staff decide whether to enter a paper reference. |
 | Events Information | Which events are you planning? | Planning summary only. Ignore printed examples. Do not duplicate the detailed functions. |
 | What are the event details? | Two panels, upper then lower | Each left column has Event Name, Number of People, Date and Time and Which venues? Keep checked Blue House, Glass House, Annex, Meadow Lane, Le Chalet and Villa Armati with that panel. |
 | Each panel, right side | DJ and overnight accommodation, then kitchen and beach setup, then valet | Read each Yes/No pair independently. An empty pair is unknown. A strike, double mark or unclear tick needs review. Stay details need explicit writing beyond the accommodation answer. |
-| Each panel, bottom right | How many people and a separate Yes/No pair without a clear label | Pending staff clarification. Retain marked text in uncertain service_notes for comparison only. Do not change event guests, stay counts or valet. |
+| Each panel, bottom right | How many people and a separate Yes/No pair without a clear label | Unassigned. Retain marked text in that panel's uncertain service_notes for comparison only. Do not change event guests, stay counts or valet. |
 | Lower front | Quote and handwritten terms | Separate individual charges, tax, deposits and revised amounts from any event estimate. Omit a total unless written. |
 | Reverse upper area | What's your general budget? and What are next steps? | Separate the customer's budget from prices. Ignore instructional text. Keep written actions separate from the actual reminder. |
 | Reverse lower area | Four Progress Updates blocks with Date, Sales Associate Name and Notes | Preserve populated rows in order. No reassignment or automatic history writes. |
@@ -69,8 +73,10 @@ Only explicit event save attaches the selected originals.
 **OpenAI review safeguards** — During testing the reader marked an obscured
 amount and a disputed overnight tick as clear. The OpenAI adapter therefore
 marks every budget, estimate, option price, deposit, revised amount and
-overnight Yes/No answer uncertain. Staff compare with the original, supply
-the amount and select the overnight answer. Independently legible stay details
+overnight Yes/No answer uncertain. It also holds all form references and service
+notes because the reader cannot reliably distinguish the two unlabelled areas
+from confirmed entries. Staff compare with the original and enter confirmed
+details in the editor. Independently legible stay details
 stay with their function. This overrides the prefill behavior above for OpenAI.
 A flagged transcription can still be wrong.
 

@@ -102,7 +102,7 @@ it("requests structured, detailed OpenAI readings without storing completions", 
   expect(sent).not.toContain("test-only");
 });
 
-it("holds OpenAI prices and overnight answers for comparison even when reported as clear", async () => {
+it("holds prices, overnight answers and unlabelled paper marks even when OpenAI reports them as clear", async () => {
   vi.stubEnv("CRM_VISION_MODE", "approved-https");
   vi.stubEnv("CRM_VISION_LOCAL_PORT", undefined);
   vi.stubEnv("CRM_VISION_HTTPS_ORIGIN", "https://api.openai.com");
@@ -111,10 +111,16 @@ it("holds OpenAI prices and overnight answers for comparison even when reported 
   const price = { raw: "32000", side: "front", uncertain: false };
   const content = JSON.stringify({
     pages: { front: "read", back: "unreadable" },
-    inquiry: { budget: price, estimate: price, received_on: null },
+    inquiry: { budget: price, estimate: price, received_on: null, form_number: { ...price, raw: "001/B" } },
     contacts: [],
     functions: [
-      { kitchen: { ...price, raw: "no" }, stay_requested: { ...price, raw: "yes" }, dj: null, stays: [] },
+      {
+        kitchen: { ...price, raw: "no" },
+        stay_requested: { ...price, raw: "yes" },
+        service_notes: { ...price, raw: "7 · Yes" },
+        dj: null,
+        stays: [],
+      },
     ],
     quotes: [{ amount: price, deposit: price }, { revision: price }],
     next_steps: [],
@@ -142,15 +148,20 @@ it("holds OpenAI prices and overnight answers for comparison even when reported 
   expect(reading.functions[0]).toEqual({
     kitchen: { ...price, raw: "no" },
     stay_requested: { ...price, raw: "yes", uncertain: true },
+    service_notes: { ...price, raw: "7 · Yes", uncertain: true },
     stays: [],
   });
   expect(reading.inquiry).not.toHaveProperty("received_on");
   const flagged = { ...price, uncertain: true };
+  expect(reading.inquiry.form_number).toEqual({ ...flagged, raw: "001/B" });
   expect(reading.quotes).toEqual([{ amount: flagged, deposit: flagged }, { revision: flagged }]);
   expect(startScannedIntake(newIntake(new Date(), "staff"), reading, 0)).toMatchObject({
     budget: "",
     estimate: "",
-    functions: [{ choices: { kitchen: "no", stay_requested: null } }],
+    form_number: "",
+    functions: [
+      { guest_count: "", choices: { kitchen: "no", stay_requested: null, valet: null, service_notes: null } },
+    ],
   });
   expect(paperQuotes(reading)[0]).toMatchObject({ amount_paise: null, deposit_paise: null });
 });

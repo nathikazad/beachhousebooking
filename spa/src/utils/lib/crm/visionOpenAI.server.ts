@@ -43,13 +43,16 @@ export const openAIFormat = {
 
 const answerKeys = new Set(Object.values(fields).flatMap((group) => Object.keys(group)));
 
-// JSON reviver for this provider only. parseReading still checks the full
-// result. The model confidently read a covered digit and a conflicting
-// accommodation mark. Keep both kinds of answer for comparison only.
+// The current paper has unlabelled corner references and service marks.
+// The model also confidently read a covered price and a disputed stay tick.
+// Hold these fields for staff even if the model reports a clear reading.
+const comparisonOnly = new Set([...priceFields, "stay_requested", "form_number", "service_notes"]);
+
+// JSON reviver for this provider only. parseReading still checks the full result.
 export function openAIAnswer(key: string, value: unknown) {
   if (value === null && answerKeys.has(key)) return undefined;
   if (
-    (priceFields.includes(key) || key === "stay_requested") &&
+    comparisonOnly.has(key) &&
     value &&
     typeof value === "object" &&
     "uncertain" in value &&
