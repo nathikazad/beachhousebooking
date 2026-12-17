@@ -161,6 +161,7 @@ export function Intake({
   }, [step, review, correction, camera, reviewActions]);
 
   const index = steps.indexOf(step);
+  const requiresExplicitSave = step === "follow";
   const progress = step !== "follow" && <StepProgress current={index + 1} total={steps.indexOf("follow")} />;
   let action = beforeEdit ? "Done" : nextLabels[step];
   if (retry) action = "Retry save";
@@ -399,14 +400,14 @@ export function Intake({
                 </p>
               )}
               <Button
-                type={step === "follow" ? "button" : "submit"}
+                type={requiresExplicitSave ? "button" : "submit"}
                 form="intake"
                 disabled={!valid[step]}
                 pending={pending}
                 onClick={(e) => {
                   // Enter in a picker can activate a form's default submit button.
                   // Require explicit Save activation and keep native date/time validation.
-                  if (step === "follow" && e.currentTarget.form?.reportValidity()) void advance();
+                  if (requiresExplicitSave && e.currentTarget.form?.reportValidity()) void advance();
                 }}
               >
                 {action}
@@ -421,7 +422,7 @@ export function Intake({
         id="intake"
         onSubmit={(e) => {
           e.preventDefault();
-          if (step !== "follow") void advance();
+          if (!requiresExplicitSave) void advance();
         }}
       >
         <fieldset disabled={locked} className={s.stack}>

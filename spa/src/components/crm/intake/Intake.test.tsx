@@ -937,6 +937,7 @@ it.each(["Step 3", "Edit budget"])("keeps Enter on GST inside the quote editor f
   dialog
     .querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea")
     .forEach((control) => expect(control.form).toBeNull());
+  dialog.querySelectorAll("button").forEach((control) => expect(control.type).toBe("button"));
   await user.type(editor.getByLabelText("Extra 1"), "Rooms");
   editor.getByText("Done").focus();
   await user.keyboard("{Enter}");
@@ -961,11 +962,17 @@ it("requires an explicit, valid Save after choosing follow-up details", async ()
   await user.keyboard("{Enter}");
   // A default submit button would be clicked by Enter on either native select.
   expect(save.type).toBe("button");
-  fireEvent.submit(owner.form!);
+  expect(post).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.submit(owner.form!);
+  });
+  expect(post).not.toHaveBeenCalled();
   const date = field("Reminder date");
   date.setCustomValidity("Check date");
   await user.click(save);
   expect(post).not.toHaveBeenCalled();
+  expect(button("Save event")).toBe(save);
+  expect(save.disabled).toBe(false);
   date.setCustomValidity("");
   post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
   save.focus();

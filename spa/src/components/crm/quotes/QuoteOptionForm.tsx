@@ -45,8 +45,8 @@ type Props = {
 // Keep the budget and any surrounding edit sheet mounted and inert. Only
 // Done can replace this one option in the working draft.
 export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
-  // As in ContactEditor, an unmatched form ID keeps native controls (including
-  // Enter on GST) independent of the intake form surrounding this dialog.
+  // An unmatched form ID keeps native controls independent of the surrounding
+  // intake form so Enter on GST can keep its native selection behavior.
   const detached = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [name, setName] = useState(option?.name ?? "");
