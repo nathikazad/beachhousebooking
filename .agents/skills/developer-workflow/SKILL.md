@@ -16,7 +16,7 @@ Identify the current checkout with `git rev-parse --show-toplevel` and inspect
 - Reuse the current checkout's Dev server or run `node scripts/worktree.mjs dev`. Use its printed URL. If the port is occupied, choose a free `WORKTREE_PORT` for this process. Leave the existing listener alone.
 - Use synthetic data. The runner supplies local credentials. Keep hosted secrets and dotenv files out of the worktree. Never point development at production, share a Docker volume or symlink dependencies or build output across checkouts.
 - For code changes run `node scripts/worktree.mjs check` and the relevant focused tests. Run `node scripts/worktree.mjs build` before merging. Check covers lifecycle tests, Vitest, types and lint. Database assertions in [supabase/tests/database](../../../supabase/tests/database/) require a separate run against the isolated local database.
-- For eligible local UI fixes under a CRM QA conductor, follow the [batched regression workflow](../../../README.md#crm-ui-regression-checks) instead. Each owner still tests the issue in the browser and runs focused tests before merging.
+- For Light and Standard changes under a CRM QA conductor, follow the [batched regression workflow](../../../README.md#crm-ui-regression-checks) instead. Each owner still tests the issue in the browser and runs focused tests before merging.
 
 ## Changes to setup or cleanup
 
