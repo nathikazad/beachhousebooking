@@ -1,6 +1,6 @@
 import React, { useId, useRef, useState } from "react";
 import { parseRupees, formatRupees } from "../../../utils/lib/crm/pricing";
-import { GST_LABELS, type Gst, type QuoteOption } from "../../../utils/lib/crm/quotes";
+import { GST_LABELS, type Gst, type QuoteOption, type QuoteSeed } from "../../../utils/lib/crm/quotes";
 import { Modal } from "../ui/feedback";
 import {
   Button,
@@ -36,7 +36,7 @@ export function dismissQuoteDialog() {
 }
 
 type Props = {
-  option?: QuoteOption;
+  option?: QuoteSeed;
   number: number;
   onDone: (item: QuoteOption) => void;
   onCancel: () => void;

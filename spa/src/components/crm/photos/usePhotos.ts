@@ -39,6 +39,7 @@ export function usePhotos(session: PhotoSession) {
   const draft = useRef<Promise<string>>();
   const sequence = useRef(0);
   const phase = useRef<Phase>("active");
+  const [scanAvailable, setScanAvailable] = useState(false);
   const [draftId, setDraftId] = useState<string>();
 
   // Camera encoding and requests can finish with callbacks from an older render.
@@ -61,9 +62,12 @@ export function usePhotos(session: PhotoSession) {
     if (!draft.current) {
       draft.current = requestPhotos(session, {}, "POST")
         .then(async (response) => {
-          const { draft_id } = await response.json();
+          const { draft_id, scan_available } = await response.json();
           if (typeof draft_id !== "string") throw Error();
-          if (!retiring()) setDraftId(draft_id);
+          if (!retiring()) {
+            setScanAvailable(scan_available === true);
+            setDraftId(draft_id);
+          }
           return draft_id;
         })
         .catch((error) => {
@@ -207,6 +211,14 @@ export function usePhotos(session: PhotoSession) {
     return true;
   }
 
+  // A rejected reading may refer to an expired draft or a newer retake.
+  // Allocate a fresh pair from the local images. Never delete a newer pair.
+  function renewForScan() {
+    if (retiring()) return;
+    draft.current = undefined;
+    restart();
+  }
+
   function discard(keep?: Side) {
     return retire(keep);
   }
@@ -228,6 +240,8 @@ export function usePhotos(session: PhotoSession) {
   return {
     pages,
     choose,
+    scanAvailable,
+    renewForScan,
     retry,
     restart,
     discard,

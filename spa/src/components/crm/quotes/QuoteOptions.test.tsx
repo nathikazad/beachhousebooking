@@ -3,20 +3,21 @@ import React, { useState } from "react";
 import { afterEach, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { currentOption, type QuoteBook } from "../../../utils/lib/crm/quotes";
+import { currentOption, plainOption, type QuoteBook, type QuoteSeed } from "../../../utils/lib/crm/quotes";
 import { stubDialog } from "../ui/stubDialog";
 import { QuoteOptions } from "./QuoteOptions";
 import { QuoteSummary } from "./QuoteSummary";
 
 afterEach(cleanup);
 
-function Budget({ estimate = null }: { estimate?: number | null }) {
+function Budget({ estimate = null, suggestions }: { estimate?: number | null; suggestions?: QuoteSeed[] }) {
   const [book, setBook] = useState<QuoteBook>();
   return (
     <>
       <input aria-label="Other draft" />
       <QuoteOptions
         book={book}
+        suggestions={suggestions}
         estimate={book ? currentOption(book).amount_paise : estimate}
         onChange={setBook}
       />
@@ -107,6 +108,21 @@ it("returns to the tapped quote action even when the tap leaves focus on another
   tap(option);
   fireEvent.click(screen.getByText("Done"));
   expect(document.activeElement).toBe(option);
+});
+
+it("returns to the paper suggestion on cancel and focuses the new alternative on acceptance", () => {
+  stubDialog();
+  render(<Budget estimate={105} suggestions={[plainOption(251, "Lawn")]} />);
+  const review = screen.getByText(/Review paper option 1/);
+  screen.getByLabelText("Other draft").focus();
+  fireEvent.click(review);
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(document.activeElement).toBe(review);
+  fireEvent.click(review);
+  fireEvent.click(screen.getByText("Done"));
+  expect(screen.queryByText(/Review paper option 1/)).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /Lawn · ₹2.51/ }));
+  expect(screen.getByText("₹1.05 · GST unknown")).toBeTruthy();
 });
 
 it("keeps malformed prices and unnamed extras in the dialog until corrected", async () => {

@@ -18,8 +18,12 @@ import { ModalVisibility } from "../ui/feedback";
 import { restoreFocus } from "../ui/layout";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
+import type { PhotoSelection } from "../../../utils/lib/crm/photos";
 import { validContact } from "../../../utils/lib/crm/contactDraft";
-import { IntakeCamera, PhotoStatus } from "../photos/IntakeCamera";
+import { ScanCamera } from "../photos/ScanCamera";
+import { sameSelection, type ScanDraftV1 } from "../../../utils/lib/crm/scan";
+import { startScannedIntake, paperQuotes } from "../../../utils/lib/crm/scanIntake";
+import { PhotoStatus } from "../photos/IntakeCamera";
 import { usePhotos } from "../photos/usePhotos";
 import { ContactEditor } from "./ContactEditor";
 import { DraftFunctions, dismissFunctionDialog } from "../functions";
@@ -80,12 +84,27 @@ export function Intake({
 }: Props) {
   const visible = React.useContext(ModalVisibility);
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
+  const initial = useRef(draft);
+  const [quoteSeeds, setQuoteSeeds] = useState<{
+    photos: PhotoSelection;
+    options: ReturnType<typeof paperQuotes>;
+  }>();
+  const [reading, setReading] = useState<ScanDraftV1>();
   const noteField = useRef<HTMLTextAreaElement>(null);
   const noteGroup = useRef<HTMLDivElement>(null);
   const noteCountId = React.useId();
   const [wasTooLong, setWasTooLong] = useState(false);
   const tooLong = progressExcess(draft.progress_note) > 0;
   const photos = usePhotos({ staff, client, recheck });
+  // Undefined is manual intake. Null means staff reviewed removal of every photo.
+  const [checkedPhotos, setCheckedPhotos] = useState<PhotoSelection | null>();
+  const changedPhotos =
+    checkedPhotos !== undefined &&
+    (checkedPhotos === null ? photos.present.length > 0 : !sameSelection(checkedPhotos, photos.selection));
+  const currentReading = reading && sameSelection(reading.photos, photos.selection) ? reading : undefined;
+  useEffect(() => {
+    if (reading && !currentReading) setReading(undefined);
+  }, [reading, currentReading]);
   const cameraBack = useRef<() => void>(null);
   const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
   const [step, setStep] = useState<Step>("contact");
@@ -99,7 +118,10 @@ export function Intake({
   const [error, setError] = useState<string | { message: string; action: string }>("");
   const [discard, setDiscard] = useState(false);
   const [review, setReview] = useState<Matches>();
-  const [confirmed, setConfirmed] = useState<{ matches: Matches; decision: MatchDecision }>();
+  const [confirmed, setConfirmed] = useState<{
+    matches: Matches;
+    decision: MatchDecision;
+  }>();
   const [correction, setCorrection] = useState<string>();
   const phone = useRef<HTMLInputElement>(null);
   const updating = confirmed?.decision.event.kind === "update";
@@ -186,20 +208,28 @@ export function Intake({
   }
   const editing = draft.contacts.find((c) => c.key === correction);
   const locked = pending || photos.discarding || submission.kind !== "editing";
+  useEffect(() => {
+    if (!locked && !camera && changedPhotos && step === "follow") {
+      setConfirmed(undefined);
+      setStep("review");
+      setError("");
+    }
+  }, [locked, camera, changedPhotos, step]);
   const pricing = pricingErrors(draft);
   const assigned = [
     ...(updating ? [] : [draft.owner_staff_id]),
     ...draft.follow_ups.map((f) => f.assignee_staff_id),
   ].every((id) => team.some((rep) => rep.id === id));
   const valid = {
-    contact: !!(draft.contacts.every(validContact) && draft.received_on),
-    function: hasFunctions,
+    contact: !!(draft.contacts.every(validContact) && draft.received_on && draft.channel),
+    function: hasFunctions && draft.functions.every((f) => f.name.trim()),
     budget: !pricing.budget && !pricing.estimate,
-    review: hasFunctions && !tooLong,
+    review: hasFunctions && !changedPhotos && !tooLong,
     follow:
       !!saved ||
       !!retry ||
       (hasFunctions &&
+        !changedPhotos &&
         saveReady &&
         (!photos.present.length || !!photos.selection) &&
         assigned &&
@@ -280,7 +310,10 @@ export function Intake({
         setBeforeEdit(undefined);
         return;
       }
-      const command = retry ?? { ...toInquiryCommand(draft, confirmed?.decision), photos: photos.selection };
+      const command = retry ?? {
+        ...toInquiryCommand(draft, confirmed?.decision),
+        photos: photos.selection,
+      };
       // The response can be lost after commit. Never re-check our own newly
       // created phone or change the command while the outcome is uncertain.
       setSubmission({ kind: "uncertain", command });
@@ -348,7 +381,23 @@ export function Intake({
 
   if (camera) {
     return (
-      <IntakeCamera
+      <ScanCamera
+        session={{ staff, client, recheck }}
+        reading={currentReading}
+        onRead={setReading}
+        onImport={
+          draft === initial.current && step === "contact"
+            ? (next, primary) => {
+                setCheckedPhotos(next.photos);
+                setQuoteSeeds({
+                  photos: next.photos,
+                  options: paperQuotes(next),
+                });
+                setDraft(startScannedIntake(draft, next, primary));
+                setCamera(null);
+              }
+            : undefined
+        }
         backRef={cameraBack}
         draft={photos}
         onManual={() => setCamera(null)}
@@ -462,13 +511,21 @@ export function Intake({
             <TextAction onClick={() => setCamera("review")}>Scan a paper form</TextAction>
           )}
           {step === "contact" && (
-            <ContactEditor
-              contact={editing}
-              phoneRef={phone}
-              inquiryRef={inquiry}
-              value={draft}
-              onChange={setDraft}
-            />
+            <>
+              {draft.contacts.length > 1 && !draft.contacts.every(validContact) && (
+                <FormHint>Edit each incomplete contact to add a name and valid mobile.</FormHint>
+              )}
+              <ContactEditor
+                contact={editing}
+                phoneRef={phone}
+                inquiryRef={inquiry}
+                value={draft}
+                onChange={setDraft}
+              />
+            </>
+          )}
+          {step === "function" && hasFunctions && !valid.function && (
+            <FormHint>Edit each unnamed function to enter its name.</FormHint>
           )}
           {step === "function" && (
             <DraftFunctions
@@ -483,6 +540,11 @@ export function Intake({
             <>
               <PricingFields
                 value={draft}
+                suggestions={
+                  quoteSeeds && sameSelection(quoteSeeds.photos, photos.selection)
+                    ? quoteSeeds.options
+                    : undefined
+                }
                 onChange={(next) => setDraft({ ...draft, ...next })}
                 draftActions={{
                   requestRemoval: (id, event) => {
@@ -501,6 +563,19 @@ export function Intake({
           )}
           {step === "review" && (
             <>
+              {changedPhotos && (
+                <div className={s.notice}>
+                  <p role="alert">
+                    The original photos changed after reading. Check that these details still belong to this
+                    inquiry. Your edits are unchanged.
+                  </p>
+                  {(!photos.present.length || photos.selection) && (
+                    <TextAction onClick={() => setCheckedPhotos(photos.selection ?? null)}>
+                      {photos.present.length ? "I checked the new photos" : "Continue without photos"}
+                    </TextAction>
+                  )}
+                </div>
+              )}
               <EventReview
                 editorHost={layout}
                 value={draft}
@@ -599,7 +674,9 @@ export function Intake({
       {conflict && (
         <>
           <EventReview value={draft} />
-          {draft.progress_note && <TextAreaField label="Your private update" readOnly value={draft.progress_note} />}
+          {draft.progress_note && (
+            <TextAreaField label="Your private update" readOnly value={draft.progress_note} />
+          )}
         </>
       )}
       <BottomSheet

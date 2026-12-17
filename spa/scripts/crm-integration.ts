@@ -1,3 +1,4 @@
+import { scanIntegration } from "./crm-scan-integration";
 import { testReopen } from "./crm-reopen";
 import { verifyReview, verifyOwnerDeactivation } from "./crm-review";
 import { verifyBookingLinks } from "./crm-booking-links";
@@ -443,6 +444,7 @@ export async function integration(db: Client) {
 
   await testFollowUps(db, race, a, b, outsider, input);
   await verifyMatches(a, b, outsider, a.staff.auth_user_id, input);
+  await scanIntegration(db, a, b, outsider.token);
   await verifyStays(input, a, b, outsider.client, race);
   await testFunctionChoices(input, a, b, outsider, race);
   await contactChecks(a.client, a.token, b.token, outsider.token, a.staff.id, a.staff.auth_user_id, race);

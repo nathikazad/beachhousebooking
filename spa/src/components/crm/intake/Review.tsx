@@ -63,7 +63,7 @@ export function EventReview({
         ...value,
         bride_name: details?.bride_name,
         form_number: details?.form_number,
-        channel: channelLabels[value.channel],
+        channel: value.channel ? channelLabels[value.channel] : "Not provided",
         ...pricingAnswers(value),
         contacts: value.contacts.map((c) => ({
           ...c,

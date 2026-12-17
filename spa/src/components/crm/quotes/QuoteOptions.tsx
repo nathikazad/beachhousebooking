@@ -8,6 +8,7 @@ import {
   putOption,
   type QuoteBook,
   type QuoteOption,
+  type QuoteSeed,
 } from "../../../utils/lib/crm/quotes";
 import { TextAction } from "../ui";
 import { QuoteOptionForm } from "./QuoteOptionForm";
@@ -20,6 +21,7 @@ export type DraftOptionActions = {
 };
 
 type Props = {
+  suggestions?: QuoteSeed[];
   book?: QuoteBook;
   saved?: QuoteBook;
   estimate: number | null;
@@ -28,16 +30,25 @@ type Props = {
   disabled?: boolean;
 };
 
-export function QuoteOptions({ book, saved, estimate, onChange, draftActions, disabled }: Props) {
+export function QuoteOptions({
+  book,
+  saved,
+  estimate,
+  onChange,
+  draftActions,
+  disabled,
+  suggestions,
+}: Props) {
   const [editing, setEditing] = useState<{
     base?: QuoteBook;
     item?: QuoteOption;
+    seed?: QuoteSeed;
     number: number;
   }>();
   const focusAfterConversion = useRef<string | undefined>(undefined);
   const previous = saved?.options.find((row) => row.option_id === editing?.item?.option_id);
   const unchanged = previous && editing?.item && sameTerms(previous, editing.item);
-  function open(trigger: HTMLButtonElement, item?: QuoteOption) {
+  function open(trigger: HTMLButtonElement, item?: QuoteOption, seed?: QuoteSeed) {
     // A tap may leave focus on another field. Modal restores the focused element.
     trigger.focus({ preventScroll: true });
     const base =
@@ -50,7 +61,7 @@ export function QuoteOptions({ book, saved, estimate, onChange, draftActions, di
       const names = new Set(base.options.filter((option) => option !== item).map((option) => option.name));
       while (names.has("Option " + number)) number++;
     }
-    setEditing({ base, item, number });
+    setEditing({ base, item, seed, number });
   }
   function close() {
     setEditing(undefined);
@@ -63,6 +74,16 @@ export function QuoteOptions({ book, saved, estimate, onChange, draftActions, di
           + Add option
         </TextAction>
       </div>
+      {suggestions?.map((seed, i) =>
+        book?.options.some((item) => item.option_id === seed.option_id) ? null : (
+          <div key={seed.option_id}>
+            <TextAction disabled={disabled} onClick={(event) => open(event.currentTarget, undefined, seed)}>
+              Review paper option {i + 1}
+              {seed.name && " · " + seed.name}
+            </TextAction>
+          </div>
+        ),
+      )}
       {!book && estimate !== null && (
         <TextAction
           disabled={disabled}
@@ -133,7 +154,7 @@ export function QuoteOptions({ book, saved, estimate, onChange, draftActions, di
       ))}
       {editing && (
         <QuoteOptionForm
-          option={unchanged ? { ...previous, revision_note: null } : editing.item}
+          option={unchanged ? { ...previous, revision_note: null } : editing.item ?? editing.seed}
           number={editing.number}
           onCancel={close}
           onDone={(item) => {
@@ -148,7 +169,7 @@ export function QuoteOptions({ book, saved, estimate, onChange, draftActions, di
                 ? previous
                 : item;
             const conversion = !book && estimate !== null;
-            if (conversion && editing.item) focusAfterConversion.current = item.option_id;
+            if (editing.seed || (conversion && editing.item)) focusAfterConversion.current = item.option_id;
             onChange(
               putOption(editing.base, next),
               conversion ? editing.base?.current_option_id ?? item.option_id : undefined,

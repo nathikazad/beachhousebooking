@@ -1194,6 +1194,7 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   await click("Review photos");
   await click("Retry upload");
   await screen.findByText("Continue to details");
+  expect(screen.queryByText("Read both pages")).toBeNull();
   await click("Continue to details");
   await click("Edit inquiry");
   change(paper, "Discard");
@@ -1291,6 +1292,370 @@ it("guards Save after photo review and replaces an unavailable draft without los
     photos: { draft_id: fresh, front: 2 },
   });
   expect(onSaved).toHaveBeenCalledWith(id);
+});
+
+it("imports only clear answers once, then compares without overwriting clears, identities or the selected originals", async () => {
+  vi.stubGlobal("URL", { createObjectURL: () => "blob:scan", revokeObjectURL: vi.fn() });
+  const { click, post, lookup } = start();
+  const photos = { draft_id: crypto.randomUUID(), front: 1, back: 2 };
+  const cell = (raw: string) => ({ raw, side: "front", uncertain: false });
+  const response = () =>
+    Response.json({
+      version: 1,
+      photos,
+      pages: { front: "read", back: "unreadable" },
+      inquiry: {
+        form_number: cell("024"),
+        bride_name: cell("Sample Bride"),
+        received_on: cell("2026-12-15"),
+        channel: cell("call"),
+        budget: cell("0"),
+        estimate: cell("1?000"),
+      },
+      contacts: [
+        { full_name: cell("Sample One"), phone: cell("9876502424"), responsibilities: cell("Menu") },
+        { full_name: cell("Sample Two"), phone: cell("9876502425"), relationship: cell("Planner") },
+      ],
+      functions: [
+        {
+          name: cell("Lunch"),
+          event_date: cell("2027-04-12"),
+          start_time: cell("12:00"),
+          guest_count: cell("0"),
+          venues: cell("Blue House, Annex"),
+          dj: cell("no"),
+          kitchen: cell("yes"),
+          valet: cell("unsure"),
+          beach_setup: { ...cell("yes"), uncertain: true },
+          stays: [{ guest_count: cell("0") }],
+        },
+        {
+          name: cell("Dinner"),
+          stay_requested: cell("yes"),
+          stays: [
+            {
+              property: cell("Glass House"),
+              guest_count: cell("8"),
+              arrival_date: cell("2027-04-12"),
+              arrival_time: cell("18:00"),
+              departure_date: cell("2027-04-13"),
+              departure_time: cell("09:30"),
+              notes: cell("Family"),
+            },
+            { property: { ...cell("Blue House"), uncertain: true } },
+            { property: cell("Annex"), guest_count: { ...cell("4"), uncertain: true } },
+          ],
+        },
+      ],
+      quotes: [],
+      next_steps: [],
+      progress: [],
+    });
+  let late!: (reply: Response) => void;
+  post
+    .mockResolvedValueOnce(Response.json({ draft_id: photos.draft_id, scan_available: true }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(null, { status: 504 }))
+    .mockResolvedValueOnce(Response.json({ version: 2 }))
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          late = resolve;
+        }),
+    )
+    .mockImplementationOnce(response)
+    .mockImplementationOnce(response)
+    .mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  const choose = () =>
+    fireEvent.change(screen.getByLabelText("Choose photo"), {
+      target: { files: [new File(["demo"], "sample.png", { type: "image/png" })] },
+    });
+  await click("Scan a paper form");
+  choose();
+  await screen.findByText("Front uploaded");
+  expect(screen.queryByText("Read both pages")).toBeNull();
+  await click("Add back page");
+  choose();
+  await screen.findByText("Read both pages");
+  await click("Read both pages");
+  await screen.findByText(/took too long/);
+  await click("Retry reading");
+  await screen.findByText(/Couldn’t read both pages/);
+  await click("Retry reading");
+  await click("Cancel reading");
+  await act(async () => late(response()));
+  expect(screen.queryByText("Review the form")).toBeNull();
+  await click("Read both pages");
+  await screen.findByText(/Back page unreadable/);
+  expect(screen.getByText(/1\?000/)).toBeTruthy();
+  expect((button("Continue") as HTMLButtonElement).disabled).toBe(true);
+  change("Primary contact", "1");
+  await click("View both photos");
+  await click("View back page");
+  expect(screen.getByAltText("Back of form")).toBeTruthy();
+  await click("Close");
+  await click("Continue");
+  expect(screen.getAllByLabelText(/form number/i)).toHaveLength(1);
+  expect(screen.getAllByLabelText(/Bride’s name/)).toHaveLength(1);
+  expect(field(paper).value).toBe("024");
+  expect(field(bride).value).toBe("Sample Bride");
+  change(paper, "");
+  change(bride, "Corrected Bride");
+  await click("Edit Sample One");
+  change("Full name", "First corrected");
+  await click("Save");
+  await click("Next");
+  await click("Edit Dinner, function 2");
+  await click("Edit stay details");
+  expect(screen.getAllByLabelText("Property")).toHaveLength(2);
+  expect(field("Property").value).toBe("Glass House");
+  expect(field("How many people?", 1).value).toBe("");
+  change("Property", "Garden House");
+  await click("Done");
+  await act(async () => {
+    fireEvent.click(button("Save changes"));
+  });
+  await click("Back");
+  await click("Review photos");
+  await click("Read both pages");
+  await screen.findByText(/For comparison only/);
+  await click("Return to details");
+  expect(field(paper).value).toBe("");
+  expect(field(bride).value).toBe("Corrected Bride");
+  await click("Next");
+  await click("Next");
+  expect(field("Quoted amount (₹)").value).toBe("");
+  expect(field("Customer budget (₹)").value).toBe("0");
+  await click("Review");
+  expect(lookup).not.toHaveBeenCalled();
+  expect(post.mock.calls.some(([path]) => path === "/api/crm/events")).toBe(false);
+  fireEvent.click(button("Continue"));
+  await screen.findByText("Save event");
+  expect(field("Reminder date").value).toBe("");
+  expect(field("Time (IST)").value).toBe("");
+  await click("Who should we contact? Sample Two · Primary");
+  await click("Choose First corrected");
+  await click("Done");
+  change("Reminder date", "2027-05-02");
+  change("Time (IST)", "10:45");
+  await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
+  await click("Save event");
+  expect(lookup).toHaveBeenCalledTimes(1);
+  const commands = post.mock.calls.filter(([path]) => path === "/api/crm/events");
+  expect(commands).toHaveLength(1);
+  const saved = JSON.parse(commands[0][1].body);
+  expect(saved.photos).toEqual(photos);
+  expect(saved).not.toHaveProperty("form_number");
+  expect(saved.bride_name).toBe("Corrected Bride");
+  expect(saved.contacts).toMatchObject([
+    { full_name: "Sample Two", relationship: "Planner", is_primary: true },
+    { full_name: "First corrected", responsibilities: "Menu", is_primary: false },
+  ]);
+  expect(saved.follow_ups[0].recipient_key).toBe(saved.contacts[1].key);
+  expect(saved.functions.map((f: { name: string }) => f.name)).toEqual(["Lunch", "Dinner"]);
+  expect(saved.functions[0]).toMatchObject({ guest_count: 0, event_date: "2027-04-12", start_time: "12:00" });
+  expect(saved.functions[0].choices).toMatchObject({
+    venues: ["Blue House", "Annex"],
+    dj: "no",
+    kitchen: "yes",
+    valet: "unsure",
+    beach_setup: null,
+    stay_requested: null,
+  });
+  expect(saved.functions[0].stays).toMatchObject([{ guest_count: 0, property: null }]);
+  expect(saved.functions[1].choices).toMatchObject({ venues: [], dj: null, stay_requested: "yes" });
+  expect(saved.functions[1].stays).toMatchObject([
+    {
+      property: "Garden House",
+      guest_count: 8,
+      arrival_date: "2027-04-12",
+      arrival_time: "18:00",
+      departure_date: "2027-04-13",
+      departure_time: "09:30",
+      notes: "Family",
+    },
+    { property: "Annex", guest_count: null },
+  ]);
+  expect(saved.estimate_paise).toBeNull();
+}, 15000);
+
+async function scannedForm() {
+  vi.stubGlobal("URL", { createObjectURL: () => "blob:scan", revokeObjectURL: vi.fn() });
+  const ctx = start();
+  const { post, click } = ctx;
+  const photos = { draft_id: crypto.randomUUID(), front: 1, back: 2 };
+  const cell = (raw: string) => ({ raw, side: "front", uncertain: false });
+  const result = {
+    version: 1,
+    photos,
+    pages: { front: "read", back: "read" },
+    inquiry: {},
+    contacts: [{ full_name: cell("Sample"), phone: cell("9876502424") }],
+    functions: [{ name: cell("Lunch"), stays: [] }],
+    quotes: [],
+    progress: [],
+    next_steps: [],
+  };
+  const put = () => new Response(null, { status: 204 });
+  const choose = () =>
+    fireEvent.change(screen.getByLabelText("Choose photo"), {
+      target: { files: [new File(["test"], "sample.png", { type: "image/png" })] },
+    });
+  post
+    .mockResolvedValueOnce(Response.json({ draft_id: photos.draft_id, scan_available: true }))
+    .mockImplementationOnce(put)
+    .mockImplementationOnce(put);
+  await click("Scan a paper form");
+  choose();
+  await screen.findByText("Front uploaded");
+  await click("Add back page");
+  choose();
+  await screen.findByText("Read both pages");
+  return { ...ctx, cell, result, photos, choose, put };
+}
+
+it("withholds reading after a rejected retake and reads only the reconfirmed versions", async () => {
+  const { post, click, result, photos, choose, put } = await scannedForm();
+  post.mockResolvedValueOnce(Response.json(result));
+  await click("Read both pages");
+  await click("Continue");
+  change(paper, "001/C");
+  await click("Review photos");
+  await click("Retake");
+  post.mockResolvedValueOnce(Response.json({ kind: "invalid", path: "image" }, { status: 400 }));
+  choose();
+  await screen.findByText("Use previous photo");
+  expect(screen.queryByText("Read both pages")).toBeNull();
+  expect(screen.queryByText("View reading")).toBeNull();
+  const accepted = { ...photos, front: 4 };
+  post.mockImplementationOnce(put).mockResolvedValueOnce(Response.json({ ...result, photos: accepted }));
+  await click("Use previous photo");
+  await screen.findByText("Read both pages");
+  await click("Read both pages");
+  await screen.findByText(/For comparison only/);
+  expect(JSON.parse(post.mock.calls.at(-1)![1].body)).toEqual(accepted);
+  await click("Return to details");
+  expect(field(paper).value).toBe("001/C");
+});
+
+it("requires a new comparison and match decision when staff replace imported originals", async () => {
+  const { post, click, lookup, result, photos, choose, put } = await scannedForm();
+  post.mockResolvedValueOnce(Response.json(result));
+  await click("Read both pages");
+  await click("Continue");
+  expect(field("Date received").value).toBe("");
+  expect((button("Next") as HTMLButtonElement).disabled).toBe(true);
+  change("Date received", "2026-12-14");
+  expect((button("Next") as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText("WhatsApp"));
+  change(paper, "Correction");
+  await click("Next");
+  await click("Next");
+  await click("Review");
+  lookup.mockImplementation(() =>
+    Response.json({
+      snapshot: "b".repeat(64),
+      people: [{ id, phone: "+919876502424", name: "Other" }],
+      events: [],
+    }),
+  );
+  async function match() {
+    await click("Continue");
+    fireEvent.click(await screen.findByText("Add Sample as a different person"));
+    fireEvent.click(button("Create a separate event"));
+    await screen.findByText("Save event");
+  }
+  await match();
+  change("Reminder date", "2027-01-01");
+  change("Time (IST)", "09:15");
+  await click("Review photos");
+  post.mockImplementationOnce(put);
+  await click("Retake");
+  choose();
+  await screen.findByText("Read both pages");
+  expect(screen.queryByText("View reading")).toBeNull();
+  await click("Enter details instead");
+  await screen.findByText(/original photos changed/);
+  expect(screen.queryByText("Save event")).toBeNull();
+  expect(screen.getByText("Correction")).toBeTruthy();
+  expect((button("Continue") as HTMLButtonElement).disabled).toBe(true);
+  await click("I checked the new photos");
+  await match();
+  expect(lookup).toHaveBeenCalledTimes(2);
+  expect(field("Time (IST)").value).toBe("09:15");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
+  await click("Save event");
+  expect(JSON.parse(post.mock.calls.at(-1)![1].body)).toMatchObject({
+    photos: { ...photos, front: 3 },
+    channel: "whatsapp",
+    received_on: "2026-12-14",
+    form_number: "Correction",
+    match: { event: { kind: "create" } },
+  });
+}, 15000);
+
+it("renews rejected uploads then offers manual paper fields after provider failures", async () => {
+  const { post, click, put } = await scannedForm();
+  const fresh = crypto.randomUUID();
+  post
+    .mockResolvedValueOnce(Response.json({ kind: "invalid" }, { status: 400 }))
+    .mockResolvedValueOnce(Response.json({ draft_id: fresh, scan_available: true }))
+    .mockImplementationOnce(put)
+    .mockImplementationOnce(put);
+  await click("Read both pages");
+  await screen.findByText("Front uploaded · Back uploaded");
+  for (const [status, message] of [
+    [415, /doesn’t support/],
+    [422, /Couldn’t read the form/],
+    [503, /reader is unavailable/],
+  ] as const) {
+    post.mockResolvedValueOnce(new Response(null, { status }));
+    await click(status === 415 ? "Read both pages" : "Retry reading");
+    await screen.findByText(message);
+    expect(JSON.parse(post.mock.calls.at(-1)![1].body)).toEqual({ draft_id: fresh, front: 3, back: 4 });
+  }
+  expect(post.mock.calls.some(([, req]) => req.method === "DELETE")).toBe(false);
+  await click("Enter details instead");
+  change(paper, "Manual");
+  change(bride, "Sample");
+  await click("Review photos");
+  await click("Enter details instead");
+  expect(field(paper).value).toBe("Manual");
+  expect(field(bride).value).toBe("Sample");
+});
+
+it("identifies incomplete contacts and functions and distinguishes paper order from schedule order", async () => {
+  const { post, click, cell, result } = await scannedForm();
+  post.mockResolvedValueOnce(
+    Response.json({
+      ...result,
+      inquiry: { channel: cell("call"), received_on: cell("2026-12-01") },
+      contacts: [...result.contacts, { phone: cell("9876502426") }],
+      functions: [
+        { name: cell("Dinner"), event_date: cell("2027-01-02"), stays: [] },
+        { name: cell("Dinner"), event_date: cell("2027-01-01"), stays: [] },
+        { guest_count: cell("0"), stays: [] },
+      ],
+    }),
+  );
+  await click("Read both pages");
+  expect(screen.getByText("Paper function 1")).toBeTruthy();
+  change("Primary contact", "0");
+  await click("Continue");
+  expect(screen.getByText(/Edit each incomplete contact/)).toBeTruthy();
+  await click("Edit Contact 2 · Name required");
+  change("Full name", "Planner");
+  await click("Save");
+  await click("Next");
+  expect(screen.getByText(/Edit each unnamed function/)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Function name required" })).toBeTruthy();
+  expect((button("Next") as HTMLButtonElement).disabled).toBe(true);
+  await click("Edit function 3 · Name required");
+  change("Function", "Breakfast");
+  await click("Save changes");
+  expect((button("Next") as HTMLButtonElement).disabled).toBe(false);
 });
 
 it("removes only a mistaken alternate in step 3 and replays the corrected inquiry with its photo", async () => {
@@ -1623,3 +1988,73 @@ it("keeps the budget on phone Back from quote details and submits the selected p
   expect(command.budget_paise).toBe(12000);
   expect(command).not.toHaveProperty("estimateOptionId");
 });
+
+it("only adds checked paper options and keeps corrections, revisions and the original estimate separate", async () => {
+  const { post, click, result, photos, cell } = await scannedForm();
+  const reading = {
+    ...result,
+    inquiry: {
+      received_on: cell("2026-12-14"),
+      channel: cell("call"),
+      estimate: cell("90"),
+    },
+    quotes: [
+      {
+        name: cell("Lunch"),
+        amount: cell("120.50"),
+        gst: cell("GST included"),
+        inclusions: cell("Coffee"),
+        deposit: cell("1?"),
+        extras: cell("Tea 20"),
+      },
+      { name: cell("Dinner"), amount: cell("95"), revision: cell("1?0") },
+    ],
+  };
+  post.mockResolvedValueOnce(Response.json(reading));
+  await click("Read both pages");
+  await click("Continue");
+  await click("Next");
+  await click("Next");
+  const price = () =>
+    within(screen.getByRole("dialog", { name: "Quote option" })).getByLabelText(
+      "Quoted amount (₹)",
+    ) as HTMLInputElement;
+  await click("Review paper option 2 · Dinner");
+  expect(price().value).toBe("");
+  await click("Cancel");
+  expect(field("Quoted amount (₹)").value).toBe("90");
+  await click("Review paper option 1 · Lunch");
+  expect(price().value).toBe("120.50");
+  expect(field("GST").value).toBe("included");
+  fireEvent.change(price(), { target: { value: "115.75" } });
+  await click("Done");
+  await click("Review photos");
+  post.mockResolvedValueOnce(Response.json({ ...reading, quotes: [{ amount: cell("80") }] }));
+  await click("Read both pages");
+  await click("Return to details");
+  expect(screen.queryByText(/Review paper option 1/)).toBeNull();
+  expect(screen.getByText(/Lunch · ₹115.75/)).toBeTruthy();
+  await click("Review");
+  fireEvent.click(button("Continue"));
+  await screen.findByText("Save event");
+  change("Reminder date", "2027-01-01");
+  change("Time (IST)", "10:00");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
+  await click("Save event");
+  const command = JSON.parse(post.mock.calls.at(-1)![1].body);
+  expect(command.photos).toEqual(photos);
+  expect(command.estimate_paise).toBe(9000);
+  expect(command.quotes.options).toMatchObject([
+    { name: "Original estimate", amount_paise: 9000 },
+    {
+      name: "Lunch",
+      amount_paise: 11575,
+      gst: "included",
+      inclusions: "Coffee",
+      deposit_paise: null,
+      extras: [],
+    },
+  ]);
+  expect(command.quotes.current_option_id).toBe(command.quotes.options[0].option_id);
+}, 15000);

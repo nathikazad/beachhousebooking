@@ -48,6 +48,12 @@ function run(command, ...args) {
 async function launchDev(db, options) {
   if (existsSync(socket)) throw Error("A server already owns this checkout. Run Stop first.");
   const env = appEnvironment();
+  // Optional synthetic scan testing. Only forward a numeric loopback port,
+  // never a hosted provider, model, URL or credential.
+  const portSetting = process.env.CRM_VISION_LOCAL_PORT;
+  if (portSetting && /^[1-9]\d{3,4}$/.test(portSetting) && Number(portSetting) <= 65535) {
+    env.CRM_VISION_LOCAL_PORT = portSetting;
+  }
   checkDevInstall("spa");
   const reservation = createServer(client => client.destroy());
   try {

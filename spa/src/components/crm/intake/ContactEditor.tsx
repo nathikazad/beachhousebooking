@@ -1,4 +1,5 @@
 import React from "react";
+import { CHANNELS } from "../../../utils/lib/crm/contracts";
 import { channelLabels } from "../../../utils/lib/crm/labels";
 import { EventContactsForm } from "../contacts";
 import { ContactFields } from "../contacts/controls";
@@ -35,9 +36,9 @@ export function ContactEditor({
         label="How did they contact us?"
         selectedRef={inquiryRef}
         value={value.channel}
-        options={Object.entries(channelLabels).map(([value, label]) => ({
-          value: value as IntakeDraft["channel"],
-          label,
+        options={CHANNELS.map((value) => ({
+          value,
+          label: channelLabels[value],
         }))}
         onChange={(channel) => onChange({ ...value, channel })}
       />

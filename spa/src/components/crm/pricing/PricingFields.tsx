@@ -1,6 +1,6 @@
 import { QuoteOptions, type DraftOptionActions } from "../quotes/QuoteOptions";
 import { QuoteSummary } from "../quotes/QuoteSummary";
-import type { QuoteBook } from "../../../utils/lib/crm/quotes";
+import type { QuoteBook, QuoteSeed } from "../../../utils/lib/crm/quotes";
 import React, { type ReactNode } from "react";
 import {
   effectiveEstimate,
@@ -15,13 +15,22 @@ import { FormHint, ReviewRow, ReviewSection, TextAreaField, TextField } from "..
 type Props = {
   value: PricingDraft;
   savedQuotes?: QuoteBook;
+  suggestions?: QuoteSeed[];
   draftActions?: DraftOptionActions;
   onChange: (value: PricingDraft) => void;
   disabled?: boolean;
   showNotes?: boolean;
 };
 
-export function PricingFields({ value, savedQuotes, draftActions, onChange, disabled, showNotes = true }: Props) {
+export function PricingFields({
+  value,
+  savedQuotes,
+  suggestions,
+  draftActions,
+  onChange,
+  disabled,
+  showNotes = true,
+}: Props) {
   const errors = pricingErrors(value);
   function field(key: Exclude<keyof PricingDraft, "quotes" | "estimateOptionId">) {
     return {
@@ -53,6 +62,7 @@ export function PricingFields({ value, savedQuotes, draftActions, onChange, disa
         />
       )}
       <QuoteOptions
+        suggestions={suggestions}
         book={value.quotes}
         draftActions={draftActions}
         saved={savedQuotes}

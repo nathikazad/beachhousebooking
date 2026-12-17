@@ -19,7 +19,8 @@ export type FollowUpDraft = {
 };
 
 export type IntakeDraft = PricingDraft &
-  Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on" | "channel"> & {
+  Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on"> & {
+    channel: CreateEvent["channel"] | null;
     referral_source: string;
     bride_name: string;
     form_number: string;

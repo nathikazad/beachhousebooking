@@ -48,12 +48,16 @@ function FunctionRow({
         {!availability && <span>{number}</span>}
         <h3 tabIndex={availability ? -1 : undefined}>
           {availability && <span aria-hidden>{number}. </span>}
-          {item.name}
+          {item.name.trim() || "Function name required"}
         </h3>
         {onEdit && (
           <TextAction
             disabled={pending}
-            aria-label={`Edit ${item.name}, function ${number}`}
+            aria-label={
+              item.name.trim()
+                ? `Edit ${item.name}, function ${number}`
+                : `Edit function ${number} · Name required`
+            }
             onClick={() => onEdit(item)}
           >
             {!availability && <FiEdit2 aria-hidden />}
