@@ -17,10 +17,15 @@ export function watchSheetFocus(sheet: HTMLDialogElement) {
       : null;
   }
 
+  // A field can opt in to keeping feedback outside its label in view too.
+  function focusBox(target: HTMLElement | null) {
+    return target?.closest<HTMLElement>("[data-sheet-field]") ?? target?.closest("label") ?? target;
+  }
+
   function reveal(target: HTMLElement | null) {
     const viewport = sheet.getBoundingClientRect();
     if (!viewport.height) return;
-    const field = target?.closest("label") ?? target;
+    const field = focusBox(target);
     let bottom = viewport.bottom;
     if (actions) {
       const height = actions.offsetHeight;
@@ -48,7 +53,7 @@ export function watchSheetFocus(sheet: HTMLDialogElement) {
   function onFocus() {
     const target = focusedControl();
     if (observedField) resize?.unobserve(observedField);
-    observedField = target?.closest("label") ?? target;
+    observedField = focusBox(target);
     if (observedField) resize?.observe(observedField);
     if (target) reveal(target);
   }
