@@ -137,6 +137,10 @@
 .screen:focus-within {
   scroll-padding-block: 12px calc(95px + var(--crm-safe-bottom));
 }
+/* Keep labels visible when Shift+Tab scrolls back to a native date or time field. */
+[data-function-editor] > .screen:focus-within {
+  scroll-padding-block-start: 3em;
+}
 .screen:has(
     :is(
       textarea,

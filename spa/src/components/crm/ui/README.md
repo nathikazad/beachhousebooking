@@ -105,3 +105,7 @@ took effect. This only simulates enlarged text. Test system text settings,
 browser zoom and physical keyboards separately. After Tab, visually confirm
 the hour, minutes, day period and year remain visible. The script cannot
 inspect individual segments inside native editors.
+
+In the function editor, press Shift+Tab from Schedule notes back through End,
+Start and Date. Check that each label stays inside the viewport and the focused
+editor stays above the action buttons. Repeat at 320×360 with doubled text.
