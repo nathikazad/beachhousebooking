@@ -124,12 +124,16 @@
   max-width: 45%;
   text-wrap: balance;
 }
-/* The saved viewer needs no space for the camera controls, even on short screens. */
+/* Sheets with a header action cap their flex column. Let only the saved
+   preview scroll when large text leaves too little room for a whole page. */
 .frame.original {
   flex-shrink: 1;
-  min-height: 144px;
+  min-height: calc(var(--crm-target) + 2 * var(--crm-sm));
   max-height: 56dvh;
   overflow-y: auto;
+}
+.original img {
+  min-height: 144px;
 }
 
 @media (max-height: 680px) {

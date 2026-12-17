@@ -248,7 +248,7 @@ it("keeps the page switch in the saved photo header through loading, switching a
   retry.focus();
   fireEvent.click(retry);
   fireEvent.load(await screen.findByAltText("Back of form"));
-  expect(dialog.contains(document.activeElement)).toBe(true);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Back of form" }));
   expect(screen.getByRole("button", { name: "View front page" })).toBe(toggle);
   click("Close");
   expect(document.activeElement).toBe(opener);

@@ -24,14 +24,26 @@
   const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
   if (!button.contains(hit) || !button.checkVisibility({ opacityProperty: true })) throw Error("Page switch covered");
   if (sheet.scrollWidth > sheet.clientWidth + 1) throw Error("Horizontal overflow");
-  const photo = sheet.querySelector("img");
-  if (photo) {
-    await photo.decode();
-    const frame = photo.getBoundingClientRect();
-    if (photo.alt !== title || !frame.width || !frame.height || getComputedStyle(photo).objectFit !== "contain") {
+  const content = sheet.querySelector('img, [role="status"], [role="alert"]');
+  if (!content) throw Error("Missing original");
+  if (content.matches("img")) {
+    await content.decode();
+    if (content.alt !== title || !content.offsetWidth || !content.offsetHeight || getComputedStyle(content).objectFit !== "contain") {
       throw Error("Wrong, hidden or cropped original");
     }
-    if (frame.top < box.bottom && frame.bottom > box.top) throw Error("Switch overlaps the original");
-  } else if (!sheet.querySelector('[role="status"], [role="alert"]')) throw Error("Missing original");
+  }
+  const frame = content.parentElement;
+  const area = frame.getBoundingClientRect();
+  const inset = parseFloat(getComputedStyle(sheet).getPropertyValue("--crm-safe-bottom")) || 0;
+  if (area.top < box.bottom || area.bottom > bottom - inset + 1 || !area.height) {
+    throw Error("Photo area must fit between the switch and the safe bottom edge");
+  }
+  // With very large text, the photo or Retry can scroll inside the remaining space.
+  const item = content.getBoundingClientRect();
+  const start = area.top - frame.scrollTop;
+  const clipped = frame.scrollHeight > frame.clientHeight + 1 && !["auto", "scroll"].includes(getComputedStyle(frame).overflowY);
+  if (item.top < start - 1 || item.bottom > start + frame.scrollHeight + 1 || clipped) {
+    throw Error("Part of the original or recovery message is unreachable");
+  }
   return { width: innerWidth, height: innerHeight, label, top: box.top, bottom: box.bottom };
 })()
