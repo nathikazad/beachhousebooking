@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { stubDialog } from "../ui/stubDialog";
 import EventPage from "../../../pages/crm/event";
+import { PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import { getEvent, type EventRecord } from "../../../utils/lib/crm/reads";
 import { readProgress, sendProgress } from "../../../utils/lib/crm/progress";
 
@@ -98,15 +99,35 @@ it("guards both drafts with one prompt even when progress is hidden", () => {
   expect(router.replace).toHaveBeenCalledWith("/crm");
 });
 
+it("protects an over-limit draft when leaving the event or switching tabs", () => {
+  const draft = "x".repeat(PROGRESS_LIMIT) + "💬";
+  fireEvent.change(field(), { target: { value: draft } });
+  fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  expect(reloadBlocked()).toBe(true);
+  headerBack();
+  expect(confirm).toHaveBeenCalledWith("Discard the progress draft?");
+  expect(router.replace).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  expect(screen.getByDisplayValue(draft)).toBe(field());
+  expect(screen.getByRole("button", { name: "Post update" }).hasAttribute("disabled")).toBe(true);
+});
+
 it("keeps the same request after cancelling Back and releases both guards on confirmation", async () => {
   const pending = Promise.withResolvers<"saved">();
   send.mockResolvedValueOnce("uncertain").mockReturnValueOnce(pending.promise);
   fireEvent.click(screen.getByRole("button", { name: "Post update" }));
   await screen.findByText(/Couldn’t confirm the update/);
+  expect(screen.getByDisplayValue("Call tomorrow")).toBe(field());
+  const tooLong = "x".repeat(PROGRESS_LIMIT + 1);
+  fireEvent.change(field(), { target: { value: tooLong } });
+  expect(screen.getByRole("button", { name: "Retry update" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.submit(field().closest("form")!);
+  expect(send).toHaveBeenCalledOnce();
+  expect(screen.getByText(/Couldn’t confirm the update/)).toBeTruthy();
   expect(back()).toBe(false);
   expect(history.forward).toHaveBeenCalledOnce();
   expect(confirm).toHaveBeenCalledWith(expect.stringContaining("may already be saved"));
-  expect(screen.getByDisplayValue("Call tomorrow")).toBe(field());
+  expect(screen.getByDisplayValue(tooLong)).toBe(field());
   fireEvent.change(field(), { target: { value: "" } });
   expect(reloadBlocked()).toBe(true);
   expect(back()).toBe(false);
