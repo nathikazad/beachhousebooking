@@ -8,14 +8,14 @@ import { SegmentedControl, TextField } from "../ui";
 
 export function ContactEditor({
   contact,
-  withPhotos = false,
   phoneRef,
+  inquiryRef,
   value,
   onChange,
 }: {
-  withPhotos?: boolean;
   contact?: IntakeDraft["contacts"][number];
   phoneRef: React.Ref<HTMLInputElement>;
+  inquiryRef: React.RefObject<HTMLInputElement>;
   value: IntakeDraft;
   onChange: (next: IntakeDraft) => void;
 }) {
@@ -32,22 +32,9 @@ export function ContactEditor({
   return (
     <>
       <EventContactsForm value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
-      {(withPhotos || value.form_number !== undefined) && (
-        <TextField
-          label="Form number"
-          value={value.form_number ?? ""}
-          onChange={(e) => onChange({ ...value, form_number: e.target.value })}
-        />
-      )}
-      {(withPhotos || value.bride_name !== undefined) && (
-        <TextField
-          label="Bride’s name"
-          value={value.bride_name ?? ""}
-          onChange={(e) => onChange({ ...value, bride_name: e.target.value })}
-        />
-      )}
       <SegmentedControl
         label="How did they contact us?"
+        selectedRef={inquiryRef}
         value={value.channel}
         options={CHANNELS.map((value) => ({
           value,
@@ -74,6 +61,21 @@ export function ContactEditor({
         label="Date received"
         value={value.received_on}
         onChange={(e) => onChange({ ...value, received_on: e.target.value })}
+      />
+      <TextField
+        label="Bride’s name · If different"
+        autoComplete="off"
+        value={value.bride_name}
+        onChange={(e) => onChange({ ...value, bride_name: e.target.value })}
+      />
+      <TextField
+        label="Paper form number · Optional"
+        autoComplete="off"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        value={value.form_number}
+        onChange={(e) => onChange({ ...value, form_number: e.target.value })}
       />
     </>
   );

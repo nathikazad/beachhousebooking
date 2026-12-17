@@ -4,18 +4,19 @@ import { functionDraft } from "../../../utils/lib/crm/functions";
 import { RecordSections } from "../events/RecordSections";
 import React from "react";
 import { pricingAnswers } from "../../../utils/lib/crm/pricing";
-import { mobile, type IntakeDraft } from "../../../utils/lib/crm/intake";
+import { inquiryDetails, mobile, type IntakeDraft } from "../../../utils/lib/crm/intake";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { TextAction } from "../ui";
 import { channelLabels, repLabels } from "../../../utils/lib/crm/labels";
 
-export type Section = "contact" | "budget";
-function editActions(onEdit?: (section: Section) => void, budgetAction?: React.Ref<HTMLButtonElement>) {
-  const edit = (section: Section, label: string = section) =>
+export type Section = "contact" | "inquiry" | "budget";
+type Actions = Partial<Record<Section, React.Ref<HTMLButtonElement>>>;
+function editActions(onEdit?: (section: Section) => void, actions?: Actions) {
+  const edit = (section: Section) =>
     onEdit && (
       <TextAction
-        ref={section === "budget" ? budgetAction : undefined}
-        aria-label={"Edit " + label}
+        ref={actions?.[section]}
+        aria-label={"Edit " + section}
         onClick={() => onEdit(section)}
       >
         Edit
@@ -23,7 +24,7 @@ function editActions(onEdit?: (section: Section) => void, budgetAction?: React.R
     );
   return {
     contact: edit("contact"),
-    inquiry: edit("contact", "inquiry"),
+    inquiry: edit("inquiry"),
     budget: edit("budget"),
   };
 }
@@ -31,19 +32,20 @@ function editActions(onEdit?: (section: Section) => void, budgetAction?: React.R
 export function EventReview({
   value,
   onEdit,
-  budgetAction,
+  actions,
   onFunctionsChange,
   editorHost,
 }: {
   value: IntakeDraft;
-  budgetAction?: React.Ref<HTMLButtonElement>;
+  actions?: Actions;
   editorHost?: React.RefObject<HTMLDivElement>;
   onFunctionsChange?: (items: IntakeDraft["functions"]) => void;
   onEdit?: (section: Section) => void;
 }) {
+  const details = inquiryDetails(value);
   return (
     <RecordSections
-      actions={editActions(onEdit, budgetAction)}
+      actions={editActions(onEdit, actions)}
       services={<ServicesSummary items={value.functions} />}
       functions={
         onFunctionsChange ? (
@@ -59,6 +61,8 @@ export function EventReview({
       }
       value={{
         ...value,
+        bride_name: details?.bride_name,
+        form_number: details?.form_number,
         channel: value.channel ? channelLabels[value.channel] : "Not provided",
         ...pricingAnswers(value),
         contacts: value.contacts.map((c) => ({

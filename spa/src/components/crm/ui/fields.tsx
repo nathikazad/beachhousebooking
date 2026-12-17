@@ -129,6 +129,7 @@ export function SegmentedControl<T extends string>({
   disabled,
   inline,
   name,
+  selectedRef,
 }: {
   label: string;
   options: readonly { value: T; label: string; disabled?: boolean }[];
@@ -138,9 +139,11 @@ export function SegmentedControl<T extends string>({
   disabled?: boolean;
   inline?: boolean;
   name?: string;
+  selectedRef?: React.RefObject<HTMLInputElement>;
 }) {
   const id = useId();
-  const selected = useRef<HTMLInputElement>(null);
+  const fallback = useRef<HTMLInputElement>(null);
+  const selected = selectedRef ?? fallback;
   const control = (
     <fieldset
       disabled={disabled}

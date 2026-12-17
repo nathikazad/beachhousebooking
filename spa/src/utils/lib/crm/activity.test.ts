@@ -313,3 +313,19 @@ it("describes silence separately from a pre-quote decline and shows the sent tax
     { title: "Quote declined", description: "Yasmin · ₹0 · GST included · Other · Travel" },
   ]);
 });
+
+it("shows only the supplied bride and paper reference from an additional inquiry", () => {
+  const history = [
+    { bride_name: "Meera", form_number: "001-A/5", notes: "Private", other: "Private" },
+    { bride_name: "  ", form_number: "002" },
+    { bride_name: "Nila" },
+    { bride_name: { name: "Private" }, form_number: 42 },
+    undefined,
+  ].map((inquiry) => entry("inquiry_added", { inquiry, reported_roles: ["Private"] }));
+  const message = "Yasmin added another inquiry.";
+  expect(presentActivity(event, history, names).map((row) => row.content)).toEqual(
+    [" · Bride · Meera · Form number · 001-A/5", " · Form number · 002", " · Bride · Nila", "", ""].map(
+      (suffix) => ({ type: "change", title: "Inquiry added", description: message + suffix, visit: false }),
+    ),
+  );
+});

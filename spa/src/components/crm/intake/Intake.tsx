@@ -4,6 +4,7 @@ import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CrmInputError, PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import {
+  inquiryDetails,
   newIntake,
   toInquiryCommand,
   type InquiryCommand,
@@ -136,8 +137,13 @@ export function Intake({
   const busy = useRef(false);
   const active = useRef(true);
   const title = useRef<HTMLHeadingElement>(null);
-  const returnToBudget = useRef(false);
-  const budgetAction = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef<Section>();
+  const inquiry = useRef<HTMLInputElement>(null);
+  const [reviewActions] = useState(() => ({
+    contact: React.createRef<HTMLButtonElement>(),
+    inquiry: React.createRef<HTMLButtonElement>(),
+    budget: React.createRef<HTMLButtonElement>(),
+  }));
   const layout = useRef<HTMLDivElement>(null);
   useEffect(() => {
     active.current = true;
@@ -166,16 +172,22 @@ export function Intake({
     };
   }, [client, staff.id, refresh, recheck, listVersion]);
   useEffect(() => {
-    if (step === "review" && returnToBudget.current && budgetAction.current) {
-      returnToBudget.current = false;
-      budgetAction.current.focus({ preventScroll: true });
-      budgetAction.current.scrollIntoView?.({ block: "center" });
+    if (step === "review" && returnTo.current) {
+      const action = reviewActions[returnTo.current];
+      returnTo.current = undefined;
+      action.current?.focus({ preventScroll: true });
+      action.current?.scrollIntoView?.({ block: "center" });
+      return;
+    }
+    if (step === "contact" && returnTo.current === "inquiry" && inquiry.current) {
+      inquiry.current.focus({ preventScroll: true });
+      inquiry.current.scrollIntoView?.({ block: "center" });
       return;
     }
     if (correction) phone.current?.focus({ preventScroll: true });
     else title.current?.focus({ preventScroll: true });
     if (layout.current) layout.current.scrollTop = 0;
-  }, [step, review, correction, camera]);
+  }, [step, review, correction, camera, reviewActions]);
 
   const index = steps.indexOf(step);
   const progress = step !== "follow" && <StepProgress current={index + 1} total={steps.indexOf("follow")} />;
@@ -227,9 +239,9 @@ export function Intake({
     setError("");
   }
   function edit(section: Section) {
-    returnToBudget.current = section === "budget";
+    returnTo.current = section;
     setBeforeEdit(draft);
-    go(section);
+    go(section === "inquiry" ? "contact" : section);
   }
   function back() {
     if (locked || busy.current) return;
@@ -387,9 +399,11 @@ export function Intake({
         contacts={draft.contacts}
         functions={draft.functions}
         pricing={draft}
+        hasInquiryDetails={!!inquiryDetails(draft)}
         onBack={back}
         onCorrect={(key) => {
-          edit("contact");
+          setBeforeEdit(draft);
+          go("contact");
           setCorrection(key);
         }}
         onContinue={(decision) => {
@@ -465,9 +479,9 @@ export function Intake({
                 <FormHint>Edit each incomplete contact to add a name and valid mobile.</FormHint>
               )}
               <ContactEditor
-                withPhotos={!!photos.present.length}
                 contact={editing}
                 phoneRef={phone}
+                inquiryRef={inquiry}
                 value={draft}
                 onChange={setDraft}
               />
@@ -518,7 +532,7 @@ export function Intake({
                 editorHost={layout}
                 value={draft}
                 onEdit={edit}
-                budgetAction={budgetAction}
+                actions={reviewActions}
                 onFunctionsChange={updateFunctions}
               />
               <TextAreaField

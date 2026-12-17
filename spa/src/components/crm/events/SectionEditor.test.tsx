@@ -79,3 +79,20 @@ it("sends only inquiry fields and reloads once the update has committed", async 
     bride_name: null,
   });
 });
+
+it("can correct the saved reference and clear the bride without editing a person", async () => {
+  stubDialog();
+  const save = vi.fn().mockResolvedValue("saved");
+  const onReload = vi.fn();
+  const saved = { ...event, bride_name: "Meera", form_number: "0008" };
+  render(
+    <SectionEditor section="inquiry" event={saved} save={save} onReload={onReload} onDismiss={vi.fn()} />,
+  );
+  fireEvent.change(screen.getByDisplayValue("Meera"), { target: { value: " " } });
+  fireEvent.change(screen.getByDisplayValue("0008"), { target: { value: " 0008/A " } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await vi.waitFor(() => expect(onReload).toHaveBeenCalledOnce());
+  expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({ section: "inquiry", eventId: saved.id, bride_name: null, form_number: "0008/A" }),
+  );
+});
