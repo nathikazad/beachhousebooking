@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -62,6 +62,7 @@ function start() {
     post,
     lookup,
     view,
+    user,
     click: async (name: string) => {
       await user.click(button(name));
       if (
@@ -187,6 +188,115 @@ it("opens inquiry fields directly from review and keeps notes with budget", asyn
   change("Event notes · Optional", "Call after four");
   await click("Done");
   expect(screen.getByText("Call after four").closest("section")?.textContent).toContain("Budget and quotes");
+});
+
+it("reveals the new follow-up and puts its fields before Save in keyboard order", async () => {
+  const { click, user, post } = start();
+  await toReview(click);
+  await click("Continue");
+  const scroll = vi.fn();
+  HTMLElement.prototype.scrollIntoView = scroll;
+  onTestFinished(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  });
+
+  const add = button("+ Add another follow-up");
+  add.focus();
+  await user.keyboard("{Enter}");
+  const second = screen.getByRole("region", { name: "Follow-up 2" });
+  const recipient = within(second).getByRole("button", { name: /^Who should we contact/ });
+  expect(document.activeElement).toBe(within(second).getByRole("heading", { name: "Follow-up 2" }));
+  expect(scroll.mock.contexts).toEqual([second]);
+  expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: "start" }));
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.tab();
+  expect(document.activeElement).toBe(recipient);
+  await user.tab();
+  expect(document.activeElement).toBe(field("Who will follow up?", 1));
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(recipient);
+
+  // A tap doesn't necessarily focus the button before the picker opens.
+  add.focus();
+  fireEvent.click(recipient);
+  await click("Back");
+  expect(document.activeElement).toBe(recipient);
+  await click("Remove follow-up 2");
+  expect(document.activeElement).toBe(button("Who should we contact? Demo Caller · Primary"));
+  await click("+ Add another follow-up");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
+  const kept = screen.getAllByRole("button", { name: /^Who should we contact/ })[1];
+  await click("Remove follow-up 1");
+  expect(document.activeElement).toBe(kept);
+  expect(screen.queryByText(/Remove follow-up/)).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("keeps the next or previous reminder and its explicit assignment through removal and review", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-17T08:00:00Z"));
+  const { click, post } = start();
+  await toReview(click);
+  await click("Edit contact");
+  await click("+ Add contact");
+  change("Full name", "Planner", 1);
+  change("Mobile number", "9888811111", 1);
+  await click("Save");
+  await click("Done");
+  await click("Continue");
+  await click("Who should we contact? Demo Caller · Primary");
+  await click("Choose Planner");
+  await click("Done");
+  change("Who will follow up?", other.id);
+  fireEvent.click(field("Send quote"));
+  fireEvent.click(field("Today"));
+  change("Time (IST)", "14:20");
+  change("Note · Optional", "Menu");
+  await click("+ Add another follow-up");
+  change("Note · Optional", "Remove me", 1);
+  await click("+ Add another follow-up");
+  const third = screen.getByRole("region", { name: "Follow-up 3" });
+  expect(field("Who will follow up?", 2).value).toBe(staff.id);
+  expect(field("Reminder date", 2).value).toBe("2026-12-18");
+  expect(field("Time (IST)", 2).value).toBe("10:00");
+  change("Note · Optional", "Confirm time", 2);
+  await click("Remove follow-up 2");
+  expect(document.activeElement).toBe(within(third).getByRole("heading", { name: "Follow-up 2" }));
+  await click("+ Add another follow-up");
+  await click("Remove follow-up 3");
+  expect(document.activeElement).toBe(within(third).getByRole("heading", { name: "Follow-up 2" }));
+  await click("Back");
+  await click("Edit contact");
+  await click("Edit Planner");
+  await click("Make primary");
+  await click("Save");
+  await click("Done");
+  await click("Continue");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Plan follow-up" }));
+  expect(post).not.toHaveBeenCalled();
+  post.mockResolvedValue(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  expect(post).toHaveBeenCalledOnce();
+  const { contacts, follow_ups } = JSON.parse(post.mock.calls[0][1].body);
+  expect(contacts[0]).toMatchObject({ full_name: "Planner", is_primary: true });
+  expect(contacts[1].full_name).toBe("Demo Caller");
+  expect(follow_ups).toEqual([
+    {
+      recipient_key: contacts[0].key,
+      assignee_staff_id: other.id,
+      action: "send_quote",
+      due_at: "2026-12-17T14:20:00+05:30",
+      note: "Menu",
+    },
+    {
+      recipient_key: contacts[1].key,
+      assignee_staff_id: staff.id,
+      action: "call",
+      due_at: "2026-12-18T10:00:00+05:30",
+      note: "Confirm time",
+    },
+  ]);
 });
 
 it("discards one edit, applies the next, appends reminders and replays identical bytes after a lost response", async () => {
