@@ -1,6 +1,7 @@
 import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import { FiCheck, FiChevronDown } from "react-icons/fi";
 import { ModalVisibility } from "./feedback";
+import { restoreFocus } from "./layout";
 import ui from "./ui.module.css";
 import s from "./dropdown.module.css";
 
@@ -127,10 +128,11 @@ export function Dropdown<T extends string>({
     if (menu.current && active !== null) revealActive(menu.current);
   }, [active]);
 
-  // A staff check detaches the private tree, resetting scroll without changing
-  // the active option or viewport. Wait for the parent to reattach the form.
+  // Detaching the private tree can drop focus without firing blur. Once the
+  // form returns, an open picker must own Back and Escape again.
   React.useEffect(() => {
     if (!visible || !trigger.current || !menu.current) return;
+    restoreFocus(trigger.current);
     place(trigger.current, menu.current);
     revealActive(menu.current);
   }, [visible, trigger]);
