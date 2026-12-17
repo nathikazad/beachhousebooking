@@ -3,7 +3,7 @@ import { FiChevronDown } from "react-icons/fi";
 import moment from "moment-timezone";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { describeFunctions, type EventIndicators } from "../../../utils/lib/crm/timeline";
-import { Header, MobileLayout, ReviewRow, Tabs } from "../ui";
+import { Header, MobileLayout, ReviewRow, Tabs, TextAction } from "../ui";
 import { Stage, Visit, Portrait } from "./EventIndicators";
 import { formatRupees } from "../../../utils/lib/crm/pricing";
 import s from "./events.module.css";
@@ -22,6 +22,7 @@ type Props = {
   onOutcome?: React.MouseEventHandler<HTMLButtonElement>;
   outcomeDisabled?: boolean;
   owner: string;
+  onEditQuote?: (button: HTMLButtonElement) => void;
   onOwner?: React.MouseEventHandler<HTMLButtonElement>;
   ownerDisabled?: boolean;
   review?: (active: boolean) => ReactNode;
@@ -39,6 +40,7 @@ export function EventDetailsScreen({
   outcomeDisabled,
   owner,
   onOwner,
+  onEditQuote,
   ownerDisabled,
   review,
   indicators,
@@ -50,6 +52,7 @@ export function EventDetailsScreen({
 }: Props) {
   const [tab, setTab] = useState<"details" | "progress">("details");
   const summary = describeFunctions(event.functions);
+  const amount = indicators.estimatePaise === null ? null : formatRupees(indicators.estimatePaise);
   const identity = (
     <>
       <Portrait name={owner} url={indicators.ownerPhotoUrl} />
@@ -87,8 +90,10 @@ export function EventDetailsScreen({
           )}
         </div>
         <ReviewRow
-          label="Estimate"
-          value={indicators.estimatePaise === null ? "No quote yet" : formatRupees(indicators.estimatePaise)}
+          label="Event quote"
+          value={indicators.quoteNeedsReview ? "Check quote history" : !amount ? "No quote yet" : onEditQuote ? (
+            <TextAction aria-haspopup="dialog" onClick={(e) => onEditQuote(e.currentTarget)}>{amount}</TextAction>
+          ) : amount}
         />
       </div>
       {review?.(tab === "details")}

@@ -454,7 +454,9 @@ function Details({
         ...unknownIndicators,
         visit: visits.indicator,
         estimatePaise: effectiveEstimate(record),
+        quoteNeedsReview: record.quote_needs_review,
       }}
+      onEditQuote={draft === null && refresh === "ready" ? editQuote : undefined}
       onOwner={isOpenStage(record.stage) ? (e) => {
         trigger.current = e.currentTarget;
         setConfirmed(false);

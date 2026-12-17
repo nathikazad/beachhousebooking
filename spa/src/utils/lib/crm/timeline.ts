@@ -8,6 +8,7 @@ import { orderFunctions } from "./functions";
 
 export type EventIndicators = {
   estimatePaise: number | null;
+  quoteNeedsReview?: boolean;
   visit: { completed: number; scheduled: boolean } | null;
   ownerPhotoUrl: string | null;
 };
@@ -26,7 +27,7 @@ type Summary = Pick<CrmRows["crm_events"], "id" | "stage" | "owner_staff_id"> & 
   contacts: { person: { full_name: string } }[];
   functions: FunctionSummary[];
 };
-type TimelineRecord = Summary & Pick<CrmRows["crm_events"], "estimate_paise"> & VisitCounts & {
+type TimelineRecord = Summary & Pick<CrmRows["crm_events"], "estimate_paise" | "quote_needs_review"> & VisitCounts & {
   losses?: LossSummary[];
 };
 export type TimelineEvent = Summary & EventIndicators & { lossReason?: string };
@@ -38,7 +39,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
   for (;;) {
     signal?.throwIfAborted();
     let query = selectVisitCounts(client, `
-      id, stage, estimate_paise, owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
+      id, stage, estimate_paise, quote_needs_review, owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
       contacts:crm_event_contacts(person:crm_people(full_name)),
       functions:crm_functions(position,name,event_date,start_time),
       losses:crm_event_history(kind,reason:details->>reason)
@@ -57,7 +58,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
     const { data, error } = await query.returns<TimelineRecord[]>();
     if (error) throw error;
     if (!data.length) break;
-    for (const { estimate_paise, crm_visits, plans, losses, ...event } of data) {
+    for (const { estimate_paise, quote_needs_review, crm_visits, plans, losses, ...event } of data) {
       if (!event.owner || !event.contacts[0]?.person || !event.functions.length)
         throw new Error("Incomplete event");
       const loss = event.stage === "lost" ? losses?.[0] : undefined;
@@ -66,6 +67,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
         ...event,
         ...unknownIndicators,
         estimatePaise: effectiveEstimate({ estimate_paise }),
+        quoteNeedsReview: quote_needs_review,
         visit: projectVisits({ crm_visits, plans }),
       });
     }

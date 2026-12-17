@@ -65,7 +65,7 @@ function EventTimelineRow({
           <Stage value={row.stage} />
           <Visit visit={row.visit} />
           <span className={row.estimatePaise === null ? s.unknown : s.amount}>
-            {estimateLabel(row.estimatePaise)}
+            {row.quoteNeedsReview ? "Check quote history" : estimateLabel(row.estimatePaise)}
           </span>
         </span>
       </span>

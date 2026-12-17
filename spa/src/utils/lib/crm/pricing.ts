@@ -48,7 +48,7 @@ export function effectiveEstimate(event: Pick<CrmRows["crm_events"], "estimate_p
 }
 
 export function estimateLabel(paise: number | null) {
-  return paise === null ? "No quote yet" : "Est. " + formatRupees(paise);
+  return paise === null ? "No quote yet" : "Quote " + formatRupees(paise);
 }
 
 export function pricingDraft(value: Pricing): PricingDraft {

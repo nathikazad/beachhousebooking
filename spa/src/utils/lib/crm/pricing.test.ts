@@ -54,7 +54,7 @@ it("round trips all four answers, including the upper end of the safe range", ()
 it("keeps budget out of the row even without a quote", () => {
   const event = { budget_paise: 30000000, estimate_paise: null };
   expect(estimateLabel(effectiveEstimate(event))).toBe("No quote yet");
-  expect(estimateLabel(0)).toBe("Est. ₹0");
-  expect(estimateLabel(123456789)).toBe("Est. ₹12,34,567.89");
-  expect(estimateLabel(32500000)).toBe("Est. ₹3,25,000");
+  expect(estimateLabel(0)).toBe("Quote ₹0");
+  expect(estimateLabel(123456789)).toBe("Quote ₹12,34,567.89");
+  expect(estimateLabel(32500000)).toBe("Quote ₹3,25,000");
 });

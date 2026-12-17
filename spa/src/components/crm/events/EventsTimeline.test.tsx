@@ -50,12 +50,12 @@ it("keeps each wedding on one link with its range and real indicators", () => {
   const link = screen.getByRole("link");
   expect(link.getAttribute("href")).toBe("/crm/event?id=event&from=events");
   expect(link.textContent).toContain("31– 1 Feb");
-  for (const text of ["Ani", "Wedding · 2 functions", "2 visits", "Scheduled", "Est. ₹0", "Quote sent"])
+  for (const text of ["Ani", "Wedding · 2 functions", "2 visits", "Scheduled", "Quote ₹0", "Quote sent"])
     expect(screen.getByText(text)).toBeTruthy();
   fireEvent.error(link.querySelector("img")!);
   expect(screen.getByRole("img", { name: "Assigned to Sam Dev" }).textContent).toBe("SD");
   expect(estimateLabel(null)).toBe("No quote yet");
-  expect(estimateLabel(123456789)).toBe("Est. ₹12,34,567.89");
+  expect(estimateLabel(123456789)).toBe("Quote ₹12,34,567.89");
 });
 
 it("restores the same row after a fresh read only for the staff and list entry that opened it", () => {
@@ -163,4 +163,10 @@ it("keeps the next event in place when the reviewed event leaves the owner filte
 it.each(["Price too high", "No response"])("shows %s on the Lost link", (lossReason) => {
   render(<EventsTimeline {...props} events={[{ ...row, stage: "lost", lossReason }]} />);
   expect(screen.getByRole("link").textContent).toContain("Wedding · 2 functions · " + lossReason);
+});
+
+it("distinguishes historical terms awaiting confirmation from an unanswered price", () => {
+  render(<EventsTimeline {...props} events={[{ ...row, estimatePaise: null, quoteNeedsReview: true }]} />);
+  expect(screen.getByText("Check quote history")).toBeTruthy();
+  expect(screen.queryByText("No quote yet")).toBeNull();
 });
