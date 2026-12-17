@@ -1,4 +1,3 @@
-import { stayDraft, stayInput, type StayDraft } from "./stays";
 import { CrmInputError, parseFunction, type FunctionInput } from "./contracts";
 import type { EventRecord } from "./reads";
 import { functionChoices, type FunctionChoices } from "./functionChoices";
@@ -12,15 +11,11 @@ export type FunctionDraft = {
   end_time: string;
   notes: string;
   choices: FunctionChoices;
-  stays?: StayDraft[];
 };
 
 export function functionDraft(row?: EventRecord["functions"][number]): FunctionDraft {
   return {
     choices: functionChoices(row?.choices),
-    stays: row?.stays?.length
-      ? row.stays.map((stay) => stayDraft(stay, `${row.id}:${stay.position}`))
-      : undefined,
     key: row?.id ?? crypto.randomUUID(),
     name: row?.name ?? "",
     guest_count: row?.guest_count?.toString() ?? "",
@@ -42,7 +37,6 @@ export function functionInput(draft: FunctionDraft): FunctionInput {
     end_time,
     notes,
     choices: draft.choices,
-    ...(draft.stays && { stays: draft.stays.map(stayInput).filter((row) => row !== null) }),
     guest_count: guests ? Number(guests) : null,
   });
 }

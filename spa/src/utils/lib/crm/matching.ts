@@ -1,4 +1,4 @@
-import { array, lazy, mixed, number, object, string } from "yup";
+import { array, boolean, lazy, mixed, number, object, string } from "yup";
 import { CrmInputError, normalizePhone, STAGES } from "./contracts";
 
 export type MatchContact = { key: string; full_name: string; phone: string };
@@ -6,6 +6,7 @@ export type MatchedPerson = { id: string; name: string; phone: string };
 export type MatchedEvent = {
   id: string;
   revision: number;
+  has_quote?: boolean;
   stage: (typeof STAGES)[number];
   primary: string;
   owner: string;
@@ -22,7 +23,7 @@ export type PersonChoice = { key: string } & ({ kind: "new" } | { kind: "existin
 export type MatchDecision = {
   snapshot: string;
   people: PersonChoice[];
-  event: { kind: "create" } | { kind: "update"; eventId: string; revision: number };
+  event: { kind: "create" } | { kind: "update"; eventId: string; revision: number; keep_quote?: boolean };
 };
 
 const contactList = array()
@@ -73,6 +74,7 @@ const decision = object({
       ? object({
           kind: mixed<"update">().oneOf(["update"]).required(),
           eventId: id,
+          keep_quote: boolean().optional(),
           revision: number().integer().positive().max(2147483647).required(),
         })
           .noUnknown()

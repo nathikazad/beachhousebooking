@@ -102,6 +102,8 @@ function Review({ contacts, matches, functions, pricing, hasInquiryDetails, onBa
   }, []);
   const [choices, setChoices] = useState<PersonChoice[]>([]);
   const [target, setTarget] = useState<MatchedEvent>();
+  const [keepQuote, setKeepQuote] = useState(false);
+  const existingQuote = !!(target?.has_quote && pricing.quote);
   const group = useId();
   const hasOpenEvent = matches.events.some(canUpdate);
   const normalized = matchContacts(contacts);
@@ -138,7 +140,7 @@ function Review({ contacts, matches, functions, pricing, hasInquiryDetails, onBa
                 name={group}
                 disabled={!canUpdate(event)}
                 checked={target?.id === event.id}
-                onChange={() => setTarget(event)}
+                onChange={() => { setTarget(event); setKeepQuote(false); }}
               />
               <EventDetails event={event} matches={matches} />
             </label>
@@ -149,10 +151,17 @@ function Review({ contacts, matches, functions, pricing, hasInquiryDetails, onBa
       {hasOpenEvent && (
         <>
           <UpdateEffects pricing={pricing} hasInquiryDetails={hasInquiryDetails} />
+          {existingQuote && (
+            <label className={s.choice}>
+              <input type="checkbox" checked={keepQuote} onChange={(e) => setKeepQuote(e.target.checked)} />
+              <span>Keep the saved quote and leave out the new one. I can edit the price on the event.</span>
+            </label>
+          )}
           <Button
-            disabled={!people || !target}
+            disabled={!people || !target || (existingQuote && !keepQuote)}
             onClick={() =>
-              target && proceed({ kind: "update", eventId: target.id, revision: target.revision })
+              target && proceed({ kind: "update", eventId: target.id, revision: target.revision,
+                ...(existingQuote && { keep_quote: true }) })
             }
           >
             Update existing event

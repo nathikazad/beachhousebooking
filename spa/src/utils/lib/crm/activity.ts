@@ -42,11 +42,22 @@ function tax(value: unknown) {
   return Object.prototype.hasOwnProperty.call(GST_LABELS, code) ? gstLabel(code as Gst) : "";
 }
 const join = (...parts: string[]) => parts.filter(Boolean).join(" · ");
+// A legacy send stored the package label as the first display line.
+// Hide only that exact prefix, without altering any terms or history IDs.
+function sentTerms(details: Record<string, unknown>) {
+  const terms = text(details.terms);
+  const name = text(fields(details.snapshot).name);
+  const label = "Option · " + name;
+  if (!name) return terms;
+  if (terms === label) return "";
+  return terms.startsWith(label + "\n") ? terms.slice(label.length + 1) : terms;
+}
+
 function pricingChanges(value: unknown) {
   const changed = Array.isArray(value) ? value : [];
   return join(
     changed.includes("budget_paise") ? "Customer budget" : "",
-    changed.includes("estimate_paise") ? "Estimate" : "",
+    changed.includes("estimate_paise") ? "Quoted amount" : "",
     changed.includes("next_promise") ? "Next step" : "",
   );
 }
@@ -188,10 +199,7 @@ export function presentActivity(
         return change("Event notes", actor + " edited the event notes.");
       case "quote_edited": {
         const count = Array.isArray(d.version_ids) ? d.version_ids.length : 0;
-        if (d.source === "inquiry" && count) {
-          const options = count === 1 ? "1 option" : count + " options";
-          return change("Quote updated", join(actor, options + " added from inquiry"));
-        }
+        if (d.source === "inquiry") return change("Quote updated", join(actor, "Terms added from inquiry"));
         const current = text(d.current_version_id);
         const changes = join(
           count ? (count === 1 ? "1 new version" : count + " new versions") : "",
@@ -322,7 +330,7 @@ export function presentActivity(
             : "";
         return change(
           row.kind === "quote_sent" ? "Quote sent" : LOSS_TITLES[row.kind],
-          join(actor, amount, tax(d.gst), text(d.terms), decision),
+          join(actor, amount, tax(d.gst), sentTerms(d), decision),
         );
       }
       case "inquiry_reopened": {

@@ -94,7 +94,7 @@ export function UpdateEffects({
   pricing: PricingDraft;
   hasInquiryDetails: boolean;
 }) {
-  const { budget_paise, estimate_paise, next_promise } = pricingAnswers(pricing);
+  const { budget_paise, quote, next_promise } = pricingAnswers(pricing);
   return (
     <div className={s.effects}>
       <p>
@@ -108,11 +108,10 @@ export function UpdateEffects({
           inquiry stays unchanged, even where those fields are blank.
         </p>
       )}
-      {pricing.quotes && <p>New options are added as alternatives if an offer is already saved.</p>}
-      {(budget_paise !== null || estimate_paise !== null || next_promise) && (
+      {(budget_paise !== null || quote || next_promise) && (
         <strong>
-          Budget{budget_paise !== null && " (" + formatRupees(budget_paise) + ")"}, estimate
-          {estimate_paise !== null && " (" + formatRupees(estimate_paise) + ")"} and next step only fill empty
+          Budget{budget_paise !== null && " (" + formatRupees(budget_paise) + ")"}, quote
+          {quote && " (" + formatRupees(quote.amount_paise) + ")"} and next step only fill empty
           fields. Saved amounts, including ₹0, stay the same.
         </strong>
       )}

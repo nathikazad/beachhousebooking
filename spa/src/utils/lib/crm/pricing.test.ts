@@ -1,3 +1,4 @@
+import { plainQuote } from "./quotes";
 import { expect, it } from "vitest";
 import {
   effectiveEstimate,
@@ -6,7 +7,7 @@ import {
   parseRupees,
   pricingAnswers,
   pricingDraft,
-  pricingErrors,
+  budgetError,
 } from "./pricing";
 
 it.each([
@@ -28,10 +29,10 @@ it.each([
 it.each(["-1", "-0", "1e5", "+10", "₹", "1,00", "1,,000", "1.234", "0x12", "1 2", "90071992547409.92"])(
   "rejects %s and identifies each invalid amount",
   (input) => {
-    const draft = { budget: input, estimate: input, notes: "", next_promise: "" };
-    expect(pricingErrors(draft)).toEqual({ budget: expect.any(String), estimate: expect.any(String) });
+    const draft = { budget: input, notes: "", next_promise: "" };
+    expect(budgetError(draft)).toEqual(expect.any(String));
     expect(() => pricingAnswers(draft)).toThrowError(expect.objectContaining({ path: "budget_paise" }));
-    expect(() => pricingAnswers({ ...draft, budget: "" })).toThrowError(
+    expect(() => parseRupees(input, "estimate_paise")).toThrowError(
       expect.objectContaining({ path: "estimate_paise" }),
     );
   },
@@ -41,7 +42,7 @@ it("round trips all four answers, including the upper end of the safe range", ()
   for (const paise of [null, 0, 5, 50, 100, Number.MAX_SAFE_INTEGER - 1, Number.MAX_SAFE_INTEGER]) {
     const value = {
       budget_paise: paise,
-      estimate_paise: paise,
+      ...(paise !== null && { quote: plainQuote(paise) }),
       next_promise: "Send terms",
       notes: "First\nSecond",
     };

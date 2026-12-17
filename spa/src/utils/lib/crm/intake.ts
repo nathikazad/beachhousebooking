@@ -59,29 +59,9 @@ export function newIntake(now: Date, staffId: string): IntakeDraft {
     functions: [],
     progress_note: "",
     budget: "",
-    estimate: "",
     next_promise: "",
     notes: "",
     follow_ups: [defaultFollowUp(now, staffId, primaryKey)],
-  };
-}
-
-// Only the unsaved inquiry can drop an option. Saved offers keep every version.
-export function removeIntakeOption(draft: IntakeDraft, optionId: string, replacementId?: string): IntakeDraft {
-  const book = draft.quotes;
-  if (!book) return draft;
-  const options = book.options.filter((option) => option.option_id !== optionId);
-  if (options.length === book.options.length) return draft;
-
-  // Conversion hides the original text. Never bring a discarded price back as a plain estimate.
-  if (!options.length) return { ...draft, quotes: undefined, estimate: "", estimateOptionId: undefined };
-
-  const current = book.current_option_id === optionId ? replacementId : book.current_option_id;
-  if (!current || !options.some((option) => option.option_id === current)) return draft;
-  return {
-    ...draft,
-    quotes: { current_option_id: current, options },
-    ...(draft.estimateOptionId === optionId && { estimate: "", estimateOptionId: undefined }),
   };
 }
 

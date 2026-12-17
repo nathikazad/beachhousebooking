@@ -1,18 +1,16 @@
-import { currentOption, type QuoteBook } from "./quotes";
-import type { SavedPackage } from "./quoteHistory";
+import type { Quote } from "./quotes";
+import type { QuoteVersion } from "./quoteHistory";
 import { CrmInputError } from "./contracts";
 import type { CrmRows } from "./database.types";
 
-export type Pricing = Pick<
-  CrmRows["crm_events"],
-  "budget_paise" | "estimate_paise" | "next_promise" | "notes"
-> & { quotes?: QuoteBook; packages?: SavedPackage[] };
+export type Pricing = Pick<CrmRows["crm_events"], "budget_paise" | "next_promise" | "notes"> & {
+  quote?: Quote;
+  previous_quotes?: QuoteVersion[];
+  quote_needs_review?: boolean;
+};
 export type PricingDraft = {
-  // Local provenance only. A new alternative must never inherit an unrelated price.
-  estimateOptionId?: string;
-  quotes?: QuoteBook;
+  quote?: Quote;
   budget: string;
-  estimate: string;
   next_promise: string;
   notes: string;
 };
@@ -45,7 +43,7 @@ export function formatRupees(paise: number) {
 }
 
 // The working amount is independent of budget and of any historic sent terms.
-export function effectiveEstimate(event: Pick<Pricing, "estimate_paise">) {
+export function effectiveEstimate(event: Pick<CrmRows["crm_events"], "estimate_paise">) {
   return event.estimate_paise;
 }
 
@@ -54,11 +52,9 @@ export function estimateLabel(paise: number | null) {
 }
 
 export function pricingDraft(value: Pricing): PricingDraft {
-  const estimate = value.estimate_paise;
   return {
-    ...(value.quotes && { quotes: value.quotes }),
+    quote: value.quote,
     budget: value.budget_paise === null ? "" : rupees(value.budget_paise, false),
-    estimate: estimate === null ? "" : rupees(estimate, false),
     next_promise: value.next_promise ?? "",
     notes: value.notes ?? "",
   };
@@ -66,23 +62,17 @@ export function pricingDraft(value: Pricing): PricingDraft {
 
 export function pricingAnswers(draft: PricingDraft): Pricing {
   return {
-    ...(draft.quotes && { quotes: draft.quotes }),
+    ...(draft.quote && { quote: draft.quote }),
     budget_paise: parseRupees(draft.budget, "budget_paise"),
-    estimate_paise: draft.quotes
-      ? currentOption(draft.quotes).amount_paise
-      : parseRupees(draft.estimate, "estimate_paise"),
     next_promise: draft.next_promise.trim() || null,
     notes: draft.notes.trim() || null,
   };
 }
 
-export function pricingErrors(draft: PricingDraft) {
-  function check(input: string, path: "budget_paise" | "estimate_paise") {
-    try {
-      parseRupees(input, path);
-    } catch {
-      return "Enter ₹0 or more with up to two decimal places, e.g. 1,00,000.50.";
-    }
+export function budgetError(draft: PricingDraft) {
+  try {
+    parseRupees(draft.budget, "budget_paise");
+  } catch {
+    return "Enter ₹0 or more with up to two decimal places, e.g. 1,00,000.50.";
   }
-  return { budget: check(draft.budget, "budget_paise"), estimate: check(draft.estimate, "estimate_paise") };
 }

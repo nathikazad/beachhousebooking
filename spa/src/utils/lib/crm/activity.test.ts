@@ -200,7 +200,7 @@ it("names only the pricing fields changed, never their values or a quote decisio
   expect(item.content).toEqual({
     type: "change",
     title: "Pricing updated",
-    description: "Yasmin · Estimate · Next step",
+    description: "Yasmin · Quoted amount · Next step",
     visit: false,
   });
 });
@@ -237,8 +237,8 @@ it("distinguishes quote revisions, selections and matched additions without show
   );
   expect(entries.map((e) => e.content.type === "change" && e.content.description)).toEqual([
     "Yasmin · 1 new version · Customer budget · Next step",
-    "Yasmin · Current quote changed · Estimate",
-    "Yasmin · 2 options added from inquiry",
+    "Yasmin · Current quote changed · Quoted amount",
+    "Yasmin · Terms added from inquiry",
     "Yasmin updated the event pricing.",
   ]);
 });
