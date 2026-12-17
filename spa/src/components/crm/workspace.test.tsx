@@ -1457,6 +1457,94 @@ it("prevents owner edits during a notes draft and removes the control after clos
   expect(screen.queryByRole("button", { name: /Change event owner/ })).toBeNull();
 });
 
+it.each([
+  ["New", "Other"],
+  ["New", "Date unavailable"],
+  ["New", "No response"],
+  ["Quote sent", "Other"],
+  ["Quote sent", "Price too high"],
+  ["Quote sent", "No response"],
+])("keeps the entire %s outcome paste for %s until corrected", async (stage, choice) => {
+  stubDialog();
+  const user = userEvent.setup();
+  const reason = choice === "No response" ? null : choice;
+  const sentPrice = stage === "Quote sent" ? { id: crypto.randomUUID(), amount_paise: 500000, gst: null } : undefined;
+  const event = sentPrice ? { ...record, stage: "quote_sent", sentPrice } : record;
+  const post = vi.fn().mockResolvedValue(Response.json({ id: "saved" }));
+  vi.stubGlobal("fetch", post);
+  const changed = vi.fn();
+  render(<QuoteOutcomeSheet event={event} onDismiss={vi.fn()} onPending={vi.fn()} onChanged={changed} />);
+  const decline = sentPrice ? "Quote declined" : "Inquiry declined";
+  await user.click(screen.getByText(reason ? decline : "No response"));
+  if (reason) await user.click(screen.getByRole("radio", { name: reason }));
+  const label = reason === "Other" ? "Reason · Required" : "Note · Optional";
+  const note = screen.getByRole("textbox", { name: label }) as HTMLTextAreaElement;
+  const save = screen.getByRole("button", { name: "Mark as lost" }) as HTMLButtonElement;
+  expect(save.disabled).toBe(reason === "Other");
+
+  const start = "QA family decision. 💬\n";
+  const end = "\nFINAL: Family wants a call only after March.";
+  const corrected = start + "a".repeat(2000 - start.length - end.length) + end;
+  const draft = start + "b".repeat(197) + corrected.slice(start.length);
+  await user.click(note);
+  await user.paste(draft);
+  expect(note.value).toBe(draft);
+  expect(note.getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByRole("textbox", { description: /2,197 of 2,000 characters.*Remove 197/ })).toBe(note);
+  expect(screen.getByRole("status").textContent).toMatch(/over the 2,000-character limit/i);
+  expect(save.disabled).toBe(true);
+  await user.click(save);
+  expect(post).not.toHaveBeenCalled();
+  expect(changed).not.toHaveBeenCalled();
+
+  await user.click(note);
+  note.setSelectionRange(start.length, start.length + 197);
+  await user.keyboard("{Backspace}");
+  expect(note.value).toBe(corrected);
+  expect(note.getAttribute("aria-invalid")).not.toBe("true");
+  expect(screen.getByRole("textbox", { description: "2,000 of 2,000 characters" })).toBe(note);
+  expect(screen.getByRole("status").textContent).toMatch(/within the character limit/i);
+  expect(save.disabled).toBe(false);
+  expect(post).not.toHaveBeenCalled();
+  await user.tab();
+  await user.tab();
+  expect(document.activeElement).toBe(save);
+  await user.keyboard("{Enter}");
+  expect(post).toHaveBeenCalledOnce();
+  expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
+    decision: reason ? "declined" : "no_response", reason, note: corrected, quote_id: sentPrice?.id ?? null,
+  });
+});
+
+it("keeps a long note across reason changes and counts trailing line breaks before trimming", async () => {
+  stubDialog();
+  const user = userEvent.setup();
+  render(<QuoteOutcomeSheet event={record} onDismiss={vi.fn()} onPending={vi.fn()} onChanged={vi.fn()} />);
+  await user.click(screen.getByText("Inquiry declined"));
+  const note = screen.getByRole("textbox") as HTMLTextAreaElement;
+  const save = screen.getByRole("button", { name: "Mark as lost" }) as HTMLButtonElement;
+  await user.click(note);
+  const text = "a".repeat(1997) + "💬";
+  await user.paste(text);
+  expect(save.disabled).toBe(true);
+  await user.click(screen.getByRole("radio", { name: "Other" }));
+  await user.click(note);
+  await user.keyboard("{End}{Enter}");
+  expect(save.disabled).toBe(false);
+  await user.keyboard("{Enter}");
+  expect(note.value).toBe(text + "\n\n");
+  expect(screen.getByRole("textbox", { description: /Remove 1$/ })).toBe(note);
+  // The sheet must reveal the correction with the focused field when the keyboard opens.
+  expect(note.closest("[data-sheet-field]")?.contains(screen.getByText(/Remove 1$/))).toBe(true);
+  expect(save.disabled).toBe(true);
+  await user.click(screen.getByRole("radio", { name: "Event cancelled" }));
+  expect(screen.getByLabelText("Note · Optional")).toBe(note);
+  expect(note.value).toBe(text + "\n\n");
+  expect(save.disabled).toBe(true);
+  await user.clear(note);
+  expect(save.disabled).toBe(false);
+});
+
 it("keeps a negotiation open, retries the exact loss once and refreshes without another write", async () => {
   stubDialog();
   const user = userEvent.setup();
@@ -1558,8 +1646,12 @@ it("uses inquiry wording, discards the draft on Back and blocks duplicate taps o
   expect(getEvent).toHaveBeenCalledTimes(2);
 });
 
-it("keeps the opening decision and a copyable note when an Undo read changes the event", async () => {
+it.each([
+  "Changed plans",
+  "a".repeat(2000) + "\nNo calls until March.",
+])("keeps the full note copyable when an Undo read changes the event (case %#)", async (draft) => {
   stubDialog();
+  const user = userEvent.setup();
   const haldi = { ...record.functions[0], id: crypto.randomUUID(), name: "Haldi", position: 2 };
   const initial = {
     ...record,
@@ -1578,15 +1670,16 @@ it("keeps the opening decision and a copyable note when an Undo read changes the
     .mockResolvedValueOnce(Response.json({ revision: 3 }));
   vi.stubGlobal("fetch", post);
   render(<EventPage />);
-  await userEvent.click(await screen.findByLabelText("Edit Haldi, function 1"));
-  await userEvent.click(screen.getByText("Delete"));
-  await userEvent.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!);
-  await userEvent.click(await screen.findByText("Undo"));
+  await user.click(await screen.findByLabelText("Edit Haldi, function 1"));
+  await user.click(screen.getByText("Delete"));
+  await user.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!);
+  await user.click(await screen.findByText("Undo"));
   await waitFor(() => expect(getEvent).toHaveBeenCalledTimes(3));
-  fireEvent.click(screen.getByRole("button", { name: "New" }));
-  fireEvent.click(screen.getByText("Inquiry declined"));
-  fireEvent.click(screen.getByRole("radio", { name: "Other" }));
-  fireEvent.change(screen.getByLabelText("Reason · Required"), { target: { value: "Changed plans" } });
+  await user.click(screen.getByRole("button", { name: "New" }));
+  await user.click(screen.getByText("Inquiry declined"));
+  await user.click(screen.getByRole("radio", { name: "Other" }));
+  await user.click(screen.getByLabelText("Reason · Required"));
+  await user.paste(draft);
   await act(async () => restored.resolve({
     ...initial,
     revision: 4,
@@ -1599,9 +1692,11 @@ it("keeps the opening decision and a copyable note when an Undo read changes the
   const sheet = within(screen.getByRole("dialog", { name: "Inquiry declined" }));
   expect(sheet.getByText("Sample")).toBeTruthy();
   expect(sheet.getByRole("alert").textContent).toMatch(/reloading discards your changes/i);
-  const note = sheet.getByDisplayValue("Changed plans") as HTMLTextAreaElement;
+  const note = sheet.getByLabelText("Reason · Required") as HTMLTextAreaElement;
   expect(note.readOnly).toBe(true);
   expect(note.disabled).toBe(false);
+  note.select();
+  expect(note.value.slice(note.selectionStart, note.selectionEnd)).toBe(draft);
   expect(sheet.queryByText("Mark as lost")).toBeNull();
   expect(sheet.getByText("Reload event")).toBeTruthy();
   expect(post).toHaveBeenCalledTimes(2);
