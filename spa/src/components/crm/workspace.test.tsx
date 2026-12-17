@@ -1460,20 +1460,22 @@ it("prevents owner edits during a notes draft and removes the control after clos
 it.each([
   ["New", "Other"],
   ["New", "Date unavailable"],
-  ["New", null],
+  ["New", "No response"],
   ["Quote sent", "Other"],
   ["Quote sent", "Price too high"],
-  ["Quote sent", null],
-])("keeps the entire %s outcome paste for reason %s until corrected", async (stage, reason) => {
+  ["Quote sent", "No response"],
+])("keeps the entire %s outcome paste for %s until corrected", async (stage, choice) => {
   stubDialog();
   const user = userEvent.setup();
+  const reason = choice === "No response" ? null : choice;
   const sentPrice = stage === "Quote sent" ? { id: crypto.randomUUID(), amount_paise: 500000, gst: null } : undefined;
   const event = sentPrice ? { ...record, stage: "quote_sent", sentPrice } : record;
   const post = vi.fn().mockResolvedValue(Response.json({ id: "saved" }));
   vi.stubGlobal("fetch", post);
   const changed = vi.fn();
   render(<QuoteOutcomeSheet event={event} onDismiss={vi.fn()} onPending={vi.fn()} onChanged={changed} />);
-  await user.click(screen.getByText(reason ? (sentPrice ? "Quote declined" : "Inquiry declined") : "No response"));
+  const decline = sentPrice ? "Quote declined" : "Inquiry declined";
+  await user.click(screen.getByText(reason ? decline : "No response"));
   if (reason) await user.click(screen.getByRole("radio", { name: reason }));
   const label = reason === "Other" ? "Reason · Required" : "Note · Optional";
   const note = screen.getByRole("textbox", { name: label }) as HTMLTextAreaElement;
@@ -1489,6 +1491,7 @@ it.each([
   expect(note.value).toBe(draft);
   expect(note.getAttribute("aria-invalid")).toBe("true");
   expect(screen.getByRole("textbox", { description: /2,197 of 2,000 characters.*Remove 197/ })).toBe(note);
+  expect(screen.getByRole("status").textContent).toMatch(/over the 2,000-character limit/i);
   expect(save.disabled).toBe(true);
   await user.click(save);
   expect(post).not.toHaveBeenCalled();
@@ -1500,6 +1503,7 @@ it.each([
   expect(note.value).toBe(corrected);
   expect(note.getAttribute("aria-invalid")).not.toBe("true");
   expect(screen.getByRole("textbox", { description: "2,000 of 2,000 characters" })).toBe(note);
+  expect(screen.getByRole("status").textContent).toMatch(/within the character limit/i);
   expect(save.disabled).toBe(false);
   expect(post).not.toHaveBeenCalled();
   await user.tab();
