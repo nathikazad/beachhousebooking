@@ -17,7 +17,6 @@ type ReviewData = Pricing & {
   channel: string | null;
   received_on: string;
   referral_source: string | null;
-  form_number?: string | null;
   bride_name?: string | null;
 };
 
@@ -67,7 +66,6 @@ export function RecordSections({ value, actions, contacts, functions, services, 
       {pricing ?? <PricingSummary title="Budget and quotes" value={value} action={actions?.budget} />}
       {draftSteps}
       <ReviewSection title="Inquiry details" action={actions?.inquiry}>
-        {value.form_number && <ReviewRow label="Form number" value={value.form_number} />}
         <ReviewRow label="Received" value={value.received_on ? day(value.received_on) : "Date required"} />
         <ReviewRow label="Inquiry source" value={sourceLabel(value)} />
       </ReviewSection>

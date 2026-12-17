@@ -24,7 +24,6 @@ export function sameSelection(a: PhotoSelection, b?: PhotoSelection) {
 // An absent field is unknown. Never infer No from an empty box.
 export const fields = {
   inquiry: {
-    form_number: "Form number",
     received_on: "Inquiry date",
     channel: "Channel",
     referral_source: "Source",
@@ -199,8 +198,15 @@ function checkStayOrder(stay: ScanDraftV1["functions"][number]["stays"][number])
 }
 
 export function parseReading(input: unknown, photos: ScanSelection): ScanDraftV1 {
-  // Reject the entire reading on structural failure. Keep ambiguous fragments
-  // for comparison, but never let model confidence override semantic validity.
+  // Older readers can still send a corner reference. Discard only that key
+  // before strict validation so it never becomes a required paper check.
+  if (input && typeof input === "object" && !Array.isArray(input) && "inquiry" in input) {
+    const { inquiry } = input;
+    if (inquiry && typeof inquiry === "object" && !Array.isArray(inquiry) && "form_number" in inquiry) {
+      const { form_number: _ignored, ...current } = inquiry;
+      input = { ...input, inquiry: current };
+    }
+  }
   if (!form.isValidSync(input, { strict: true })) throw Error("Invalid reading");
   const value = structuredClone(input);
   let count = 0;

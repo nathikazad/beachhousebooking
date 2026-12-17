@@ -80,7 +80,6 @@ export function EventReview({
       value={{
         ...value,
         bride_name: details?.bride_name,
-        form_number: details?.form_number,
         ...pricingAnswers(value),
         contacts: value.contacts.map((c) => ({
           ...c,

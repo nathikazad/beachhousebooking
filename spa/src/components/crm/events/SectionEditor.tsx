@@ -36,6 +36,8 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
       channel: source.channel,
       referral_source: source.referral_source,
       ...Object.fromEntries(new FormData(form)),
+      // Inquiry edits replace all fields. Keep the reference from this revision.
+      form_number: event.form_number ?? null,
     });
   }
 
@@ -83,7 +85,6 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
                 defaultValue={event.received_on}
               />
               <SourceField value={source} onChange={setSource} />
-              <TextField label="Form number" name="form_number" defaultValue={event.form_number ?? ""} />
               <TextField label="Bride’s name" name="bride_name" defaultValue={event.bride_name ?? ""} />
             </>
           )}

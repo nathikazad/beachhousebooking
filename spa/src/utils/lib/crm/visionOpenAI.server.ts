@@ -43,10 +43,10 @@ export const openAIFormat = {
 
 const answerKeys = new Set(Object.values(fields).flatMap((group) => Object.keys(group)));
 
-// The current paper has unlabelled corner references and service marks.
+// The current paper has unlabelled service marks.
 // The model also confidently read a covered price and a disputed stay tick.
 // Hold these fields for staff even if the model reports a clear reading.
-const comparisonOnly = new Set([...priceFields, "stay_requested", "form_number", "service_notes"]);
+const comparisonOnly = new Set([...priceFields, "stay_requested", "service_notes"]);
 
 // JSON reviver for this provider only. parseReading still checks the full result.
 export function openAIAnswer(key: string, value: unknown) {

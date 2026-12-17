@@ -5,6 +5,7 @@ import { afterEach, it, expect, vi } from "vitest";
 import { stubDialog } from "../ui/stubDialog";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { ContactSection } from "../contacts/SavedContacts";
+import { SavedEventSummary } from "../intake/Review";
 import { SectionEditor } from "./SectionEditor";
 
 afterEach(cleanup);
@@ -83,7 +84,7 @@ it("sends only inquiry fields and reloads once the update has committed", async 
   });
 });
 
-it("can correct the saved reference and clear the bride without editing a person", async () => {
+it("preserves the hidden reference when clearing the bride without editing a person", async () => {
   stubDialog();
   const save = vi.fn().mockResolvedValue("saved");
   const onReload = vi.fn();
@@ -92,7 +93,8 @@ it("can correct the saved reference and clear the bride without editing a person
     <SectionEditor section="inquiry" event={saved} save={save} onReload={onReload} onDismiss={vi.fn()} />,
   );
   fireEvent.change(screen.getByDisplayValue("Meera"), { target: { value: " " } });
-  fireEvent.change(screen.getByDisplayValue("0008"), { target: { value: " 0008/A " } });
+  expect(screen.queryByDisplayValue("0008")).toBeNull();
+  expect(screen.queryByLabelText(/form number/i)).toBeNull();
   fireEvent.click(screen.getByText("Save changes"));
   await vi.waitFor(() => expect(onReload).toHaveBeenCalledOnce());
   expect(save).toHaveBeenCalledWith(
@@ -100,7 +102,7 @@ it("can correct the saved reference and clear the bride without editing a person
       section: "inquiry",
       eventId: saved.id,
       bride_name: null,
-      form_number: "0008/A",
+      form_number: "0008",
     }),
   );
 });
@@ -138,4 +140,17 @@ it.each([
       expect.objectContaining({ channel, referral_source, received_on: "2026-12-14" }),
     ),
   );
+});
+
+it("shows the bride and receipt date without a legacy reference in event details", () => {
+  const saved = {
+    ...event,
+    functions: [],
+    form_number: "0008",
+    bride_name: "Meera",
+  };
+  render(<SavedEventSummary event={saved} pricing={<span />} functions={null} services={null} />);
+  expect(screen.getByText("Meera")).toBeTruthy();
+  expect(screen.getByText("17 Dec 2026")).toBeTruthy();
+  expect(screen.queryByText(/form number|0008/i)).toBeNull();
 });

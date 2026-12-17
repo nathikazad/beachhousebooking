@@ -50,7 +50,7 @@ their own activity.
 |---|---|
 | crm_staff | Unique Auth UUID, display name and explicit active approval. Admin-provisioned. Spelling variants such as Tejas/Thejas cannot grant access. |
 | crm_people | Full name and indexed non-unique E.164 phone. Multiple people may share a number. |
-| crm_events | Owner staff ID, date received, channel, referral, optional form number, bride name, notes, customer budget and working estimate in paise, next promise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
+| crm_events | Owner staff ID, date received, channel, referral, legacy form number, bride name, notes, customer budget and working estimate in paise, next promise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
 | crm_event_contacts | Current event/person membership with a unique pair, relationship and primary flag. Exactly one primary per saved event. |
 | crm_functions | At least one per event. Stable ID, display position, name, optional date, local times, guests and notes. Derive date range from known dates. Group by earliest date or show date pending if none. |
 | crm_stays | Ordered overnight requirements keyed by function ID and position. A property name, guest count, local arrival and departure dates and times, and notes can each be unknown. |
@@ -451,7 +451,7 @@ presenter and its tests alongside new writers. Unknown fields stay private.
 | Kind | Details used in Progress updates |
 |---|---|
 | created, notes_edited, inquiry_edited, contact_edited | Actor and time are on the history row. |
-| inquiry_added | Summarize the incoming bride_name and form_number when supplied. Full Progress updates also shows inquiry.notes and the relationship in each reported_roles entry. |
+| inquiry_added | Summarize the incoming bride_name and preserve form_number in older history entries. Full Progress updates also shows inquiry.notes and the relationship in each reported_roles entry. |
 | quote_edited | Changed version IDs, current and prior selections, amounts, changed pricing keys and event revision. Matched additions identify the incoming version IDs without private terms. |
 | contact_added, contact_unlinked, primary change | Name at the time of the change and count of moved follow-ups when applicable. Never display raw phone snapshots or transfer IDs. |
 | pricing_edited | Changed field names only. Keep amounts, promises and notes in their own sections. |

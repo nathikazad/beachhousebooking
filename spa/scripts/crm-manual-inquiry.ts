@@ -11,14 +11,15 @@ import { getEventWithHistory } from "./crm-record";
 type Session = { client: SupabaseClient; token: string };
 
 export async function verifyManualInquiry(rep: Session, colleague: Session, outsider: Session, staffId: string) {
-  function draft(bride_name: string, form_number: string) {
+  function draft(bride_name: string) {
     const value = newIntake(new Date("2026-12-17T05:00Z"), staffId);
     value.channel = "call";
     Object.assign(value.contacts[0], { full_name: "Manual caller", phone: "9876536036" });
     value.functions.push({ ...functionDraft(), name: "Reception" });
-    return { ...value, bride_name, form_number };
+    return { ...value, bride_name };
   }
-  const first = toInquiryCommand(draft("  மீரா  ", "  0007/A-26  "));
+  // Simulate a record created by an older client.
+  const first = { ...toInquiryCommand(draft("  மீரா  ")), form_number: "0007/A-26" };
   const saved = await saveInquiry(rep.token, first);
   assert.deepEqual(await saveInquiry(rep.token, first), { ...saved, replayed: true });
   const original = await getEventWithHistory(colleague.client, saved.event_id);
@@ -48,15 +49,15 @@ export async function verifyManualInquiry(rep: Session, colleague: Session, outs
     });
   }
 
-  const other = await saveInquiry(colleague.token, await linked(draft("Nila", "0008"), 1));
+  const other = await saveInquiry(colleague.token, await linked(draft("Nila"), 1));
   assert.notEqual(other.event_id, original.id);
   const separate = await getEventWithHistory(rep.client, other.event_id);
   assert(separate);
   assert.equal(separate.bride_name, "Nila");
-  assert.equal(separate.form_number, "0008");
+  assert.equal(separate.form_number, null);
   assert.deepEqual(separate.contacts[0].person, person);
 
-  const incoming = await linked({ ...draft("Riya", "0009-B"), ...chooseSource("Google") }, 2, original);
+  const incoming = { ...(await linked({ ...draft("Riya"), ...chooseSource("Google") }, 2, original)), form_number: "0009-B" };
   await assert.rejects(saveInquiry(outsider.token, incoming), { code: "42501" });
   const added = await saveInquiry(colleague.token, incoming);
   assert.deepEqual(added, { event_id: original.id, replayed: false });
@@ -91,12 +92,12 @@ export async function verifyManualInquiry(rep: Session, colleague: Session, outs
   assert.equal(await getEventWithHistory(outsider.client, original.id), null);
   assert.deepEqual(await readHistory(outsider.client, original.id), []);
 
-  const created = await saveInquiry(colleague.token, await linked(draft("", ""), 2));
+  const created = await saveInquiry(colleague.token, await linked(draft(""), 2));
   const blank = await getEventWithHistory(rep.client, created.event_id);
   assert(blank);
   assert.equal(blank.bride_name, null);
   assert.equal(blank.form_number, null);
-  const append = await linked(draft("Anu", "0010-C"), 3, blank);
+  const append = await linked(draft("Anu"), 3, blank);
   for (const replayed of [false, true]) {
     assert.deepEqual(await saveInquiry(colleague.token, append), { event_id: blank.id, replayed });
     const event = await getEventWithHistory(rep.client, blank.id);
@@ -109,7 +110,6 @@ export async function verifyManualInquiry(rep: Session, colleague: Session, outs
       received_on: append.received_on,
       channel: append.channel,
       bride_name: "Anu",
-      form_number: "0010-C",
     });
   }
   console.log("Manual inquiry details, separate event, update history, access and replay passed");
