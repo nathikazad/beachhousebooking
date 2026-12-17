@@ -48,11 +48,14 @@ async function launchDev(db, { offline, preview, whatsapp }) {
   if (!existsSync("spa/node_modules/next/dist/bin/next")) throw Error("Run Setup first.");
   const env = appEnvironment();
   const reservation = createServer(client => client.destroy());
+  let started = false;
   try {
     reservation.listen(port, host);
     await once(reservation, "listening");
-    if (!offline) Object.assign(env, startDatabase(db));
-    else console.log("Database and sign-in disabled.");
+    if (!offline) {
+      Object.assign(env, await startDatabase(db));
+      started = true;
+    } else console.log("Database and sign-in disabled.");
     if (whatsapp) env.NEXT_PUBLIC_CRM_CHAT_DEMO = prepareDemo(env, id);
     if (preview) {
       const build = spawnSync(process.execPath, ["node_modules/next/dist/bin/next", "build"], {
@@ -60,13 +63,21 @@ async function launchDev(db, { offline, preview, whatsapp }) {
       });
       if (build.status !== 0) throw Error("Local PWA build failed.");
     }
+    reservation.close();
+    return await startServer(db, env, { offline, preview });
   } catch (error) {
+    if (started) {
+      try { db.release(); }
+      catch (cleanup) { console.warn("Retry Stop:", cleanup.message); }
+    }
     if (error.code === "EADDRINUSE") throw Error(`Port ${port} is busy. Set WORKTREE_PORT to a free port.`);
     throw error;
   } finally {
-    reservation.close();
+    if (reservation.listening) reservation.close();
   }
+}
 
+async function startServer(db, env, { offline, preview }) {
   // A relative Unix socket is exclusive to this checkout, even on long paths.
   // Only the parent that started Next can stop it. Never kill a PID by port.
   const control = createServer();
@@ -87,7 +98,17 @@ async function launchDev(db, { offline, preview, whatsapp }) {
       child.once("exit", () => client.end());
     });
     console.log(`Starting ${origin}/login (set WORKTREE_PORT if busy)`);
-    return { exited: once(child, "exit").finally(() => control.close()) };
+    // Keep the socket until cleanup finishes so a replacement Dev cannot
+    // start between child exit and release. Stop/Archive already hold the lock
+    // and handle their own cleanup while waiting for this child to exit.
+    const exited = once(child, "exit").finally(async () => {
+      try {
+        if (!offline) await withLifecycleLock(db.dir, db.release, { skipBusy: true });
+      } finally {
+        control.close();
+      }
+    });
+    return { exited };
   } catch (error) {
     control.close();
     throw error;
@@ -98,7 +119,9 @@ async function stop() {
   if (lstatSync(".worktree", { throwIfNoEntry: false })?.isSymbolicLink()) {
     throw Error("Refusing to stop a server through a shared .worktree directory.");
   }
-  if (!existsSync(socket)) return console.log("No worktree server running.");
+  const entry = lstatSync(socket, { throwIfNoEntry: false });
+  if (!entry) return console.log("No worktree server running.");
+  if (!entry.isSocket()) throw Error("Refusing unexpected worktree server socket.");
   const client = connect(socket);
   try {
     client.write("stop");
@@ -144,18 +167,22 @@ async function main() {
       throw Error(`Refusing shared output or dependencies at ${path}.`);
     }
   }
-  if (action === "stop") return withLifecycleLock(db.dir, stop);
+  if (action === "stop") return withLifecycleLock(db.dir, async () => {
+    await stop();
+    db.release();
+  });
   if (action === "archive") return archive(db, process.cwd());
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid WORKTREE_PORT");
   mkdirSync(".worktree", { recursive: true, mode: 0o700 });
   switch (action) {
     case "setup":
-      return withLifecycleLock(db.dir, () => {
+      return withLifecycleLock(db.dir, async () => {
         if (existsSync(socket)) throw Error("Stop this worktree's server before reinstalling.");
         run("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund");
         if (!process.exitCode) {
-          startDatabase(db);
-          console.log("Local database ready. Run Dev to start the app.");
+          await startDatabase(db);
+          db.release();
+          console.log("Local database ready and idle. Dev will start its services and the app.");
         }
       });
     case "dev": {
@@ -165,7 +192,7 @@ async function main() {
       break;
     }
     case "check":
-      run(process.execPath, "--test", "../scripts/worktree.test.mjs");
+      run(process.execPath, "--test", "../scripts/worktree.test.mjs", "../scripts/worktree-db.test.mjs");
       run("npm", "test");
       run(process.execPath, "node_modules/typescript/bin/tsc", "--noEmit");
       run("npm", "run", "lint");
