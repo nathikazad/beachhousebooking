@@ -38,6 +38,7 @@ vi.mock("./supabase/client", () => ({
 
 import {
   createBooking,
+  deleteBooking,
   getBookingHistory,
   getLatestBookingHistory,
 } from "./serverCommunicator";
@@ -73,6 +74,36 @@ describe("booking list cache invalidation", () => {
 
     expect(readBookingListCache(cacheKey)).toHaveLength(1);
     expect(mocks.maybeSingle).toHaveBeenCalledOnce();
+  });
+
+  it("sends the original revision only on edits and deletes", async () => {
+    const send = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ bookingId: 42 }),
+    });
+    vi.stubGlobal("fetch", send);
+    await createBooking({ notes: "New" } as BookingForm);
+    await createBooking({ bookingId: 42, notes: "Edit" } as BookingForm, 3);
+    await deleteBooking(42, 4);
+    expect(send.mock.calls.map(([, options]) => [options.method, JSON.parse(options.body)])).toEqual([
+      ["POST", { notes: "New" }],
+      ["POST", { bookingId: 42, notes: "Edit", expectedRevision: 3 }],
+      ["DELETE", { bookingId: 42, expectedRevision: 4 }],
+    ]);
+  });
+
+  it("rejects stale deletes and edits and drops stale reads", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: async () => ({ error: "BOOKING_STALE", message: "Changed elsewhere" }),
+    }));
+    await getLatestBookingHistory({ bookingId: 42 });
+    await expect(deleteBooking(42, 1)).rejects.toMatchObject({ code: "BOOKING_STALE" });
+    await getLatestBookingHistory({ bookingId: 42 });
+    await expect(createBooking({ bookingId: 42 } as BookingForm, 1)).rejects.toThrow("Changed elsewhere");
+    await getLatestBookingHistory({ bookingId: 42 });
+    expect(mocks.maybeSingle).toHaveBeenCalledTimes(3);
   });
 
   it("loads authenticated booking history directly from Supabase", async () => {

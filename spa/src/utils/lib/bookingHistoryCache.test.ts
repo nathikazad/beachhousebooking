@@ -5,6 +5,7 @@ import {
   loadLatestBookingCached,
   loadBookingHistoryCached,
   readBookingHistoryCache,
+  refreshLatestBookingCached,
 } from "./bookingHistoryCache";
 import { BookingDB, Property } from "./bookingType";
 
@@ -179,5 +180,32 @@ describe("booking history cache", () => {
       1
     );
     expect(loader).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a detached history request arriving after a save", async () => {
+    let finish!: (value: BookingDB[]) => void;
+    const old = loadBookingHistoryCached(42, () => new Promise(resolve => { finish = resolve; }));
+    invalidateBookingHistoryCache(42);
+    await refreshLatestBookingCached(42, async () => ({ history: [booking("Winner")], historyCount: 2 }));
+    finish([booking()]);
+    await old;
+    expect(readBookingHistoryCache(42)).toBeNull();
+    expect((await loadLatestBookingCached(42, vi.fn())).history[0].client.name).toBe("Winner");
+  });
+
+  it("drops shorter cached histories and never revives an invalidated read", async () => {
+    await loadBookingHistoryCached(42, async () => [booking()]);
+    await refreshLatestBookingCached(42, async () => ({ history: [booking("Winner")], historyCount: 2 }));
+    expect(readBookingHistoryCache(42)).toBeNull();
+    let finish!: () => void;
+    const old = refreshLatestBookingCached(42, async () => {
+      await new Promise<void>(resolve => { finish = resolve; });
+      return { history: [booking("Old")], historyCount: 2 };
+    });
+    invalidateBookingHistoryCache(42);
+    await refreshLatestBookingCached(42, async () => ({ history: [booking("New")], historyCount: 3 }));
+    finish();
+    await old;
+    expect((await loadLatestBookingCached(42, vi.fn())).history[0].client.name).toBe("New");
   });
 });

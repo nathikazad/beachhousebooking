@@ -29,41 +29,50 @@ export const monthConvertFromNumber: Record<number, string> = {
   11: "november",
   12: "december"
 };
-export const createBooking = async (bookingForm: BookingForm) => {
-  console.log('Creating booking: ', bookingForm)
-  let sesh = await supabase.auth.getSession()
-  let token = sesh.data.session?.access_token;
-  let bookingId: string | null = null;
-  try {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
-    const body = JSON.stringify(bookingForm);
-    const response = await fetch(`${apiUrl}/api/booking`, {
-      method: "POST",
-      headers: {
-        'Authorization': `Bearer ${token}`
-      },
-      body: body
-    });
-    const data = await response.json();
-    bookingId = data.bookingId;
-    console.log('Response from POST function:', data);
-    if (data.error) {
-      return Promise.reject({ msg: data.message, error: true })
-    }
-    if (bookingId) {
-      invalidateBookingHistoryCache(Number(bookingId));
-    }
-    invalidateCheckInAuditCache();
-    invalidateDoubleBookingAuditCache();
-    invalidateBookingListCache();
-    markCalendarViewCacheStale();
-    return bookingId;
-
-  } catch (error) {
-    console.error('Error calling POST function:', error);
-
+export class BookingWriteError extends Error {
+  constructor(message: string, readonly code: string) {
+    super(message);
   }
+}
+
+function invalidateBookingReads(bookingId?: number) {
+  if (bookingId) invalidateBookingHistoryCache(bookingId);
+  invalidateCheckInAuditCache();
+  invalidateDoubleBookingAuditCache();
+  invalidateBookingListCache();
+  markCalendarViewCacheStale();
+}
+
+async function writeBooking(
+  method: "POST" | "DELETE",
+  form: BookingForm | { bookingId: number },
+  expectedRevision?: number
+) {
+  const { data: { session } } = await supabase.auth.getSession();
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
+  const response = await fetch(`${apiUrl}/api/booking`, {
+    method,
+    headers: { Authorization: `Bearer ${session?.access_token}` },
+    body: JSON.stringify({ ...form, expectedRevision }),
+  });
+  const data = await response.json();
+  if (!response.ok || data.error) {
+    if (response.status === 409) invalidateBookingReads(form.bookingId);
+    throw new BookingWriteError(data.message || "Unable to save this booking.", data.error);
+  }
+  const bookingId = method === "DELETE" ? form.bookingId : Number(data.bookingId);
+  if (!bookingId || !Number.isSafeInteger(bookingId)) throw new Error("Unconfirmed booking response");
+  invalidateBookingReads(bookingId);
   return bookingId;
+}
+
+export function createBooking(bookingForm: BookingForm, expectedRevision?: number) {
+  return writeBooking("POST", bookingForm, expectedRevision);
+}
+
+export async function deleteBooking(bookingId: number, expectedRevision: number) {
+  await writeBooking("DELETE", { bookingId }, expectedRevision);
+  void removeOfflineBooking(bookingId).catch(() => undefined);
 }
 
 export async function getBookingHistory(
@@ -303,35 +312,10 @@ async function fetchBookingHistory(
   };
 }
 
-export const deleteBooking = async (bookingId: number) => {
-  console.log('Deleting booking id: ', bookingId)
-  let sesh = await supabase.auth.getSession()
-  let token = sesh.data.session?.access_token;
-
-  try {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
-    const response = await fetch(`${apiUrl}/api/booking`, {
-      method: "DELETE",
-      headers: {
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify({ bookingId })
-    });
-    if (response.ok) {
-      invalidateBookingHistoryCache(bookingId);
-      invalidateCheckInAuditCache();
-      invalidateDoubleBookingAuditCache();
-      invalidateBookingListCache();
-      markCalendarViewCacheStale();
-      void removeOfflineBooking(bookingId).catch(() => undefined);
-    }
-    console.log('Deleted id: ', bookingId);
-
-  } catch (error) {
-    console.error('Error calling GET function:', error);
-  }
-}
 export const getDateAvailability = async (properties: string, month: number,year:number,bookingId?:number) => {
+  // Synthetic worktrees have no external calendar. Booking still checks
+  // local inventory inside the save transaction.
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL?.startsWith("http://127.0.0.1:")) return {};
   let sesh = await supabase.auth.getSession()
   let token = sesh.data.session?.access_token;
   

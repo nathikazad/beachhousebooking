@@ -4,10 +4,7 @@ import * as yup from "yup";
 import moment from "moment-timezone";
 import format from "date-fns/format";
 import {
-  BookingForm,
   Event,
-  defaultForm,
-  BookingDB,
   printInIndianTime,
   Property,
   getProperties,
@@ -28,30 +25,13 @@ import DateTimePickerInput from "../DateTimePickerInput/DateTimePickerInput";
 import Properties from "../Properties";
 import BaseInput from "../ui/BaseInput";
 import LoadingButton from "../ui/LoadingButton";
-import {
-  createBooking,
-  deleteBooking,
-  getBookingHistory,
-  getLatestBookingHistory,
-} from "@/utils/serverCommunicator";
+import { Page, type BookingFormProps } from "../useBookingEditor";
+import BookingVersionNavigation from "../BookingVersionNavigation";
 import BaseModalComponent from "../ui/BaseModal";
 import FinancialItemFields from "../FinancialItemFields";
 import BookingTaxFields from "../BookingTaxFields";
 import { setSingleBookingTaxAmount } from "@/utils/lib/gst";
 import { normalizeSecurityDepositInput } from "@/utils/lib/financials";
-
-enum Page {
-  BookingPage,
-  EventPage,
-}
-
-export interface CreateBookingState {
-  form: BookingForm;
-  bookingDB?: BookingDB | undefined;
-  allData: BookingDB[];
-  pageToShow: Page;
-  currentIndex: number;
-}
 
 interface formDataToValidate {
   name: string | undefined;
@@ -59,106 +39,21 @@ interface formDataToValidate {
   startDateTime: string | undefined;
 }
 
-interface BookingFormProps {
-  bookingId?: number | undefined;
-  className?: string;
-}
-
-export default function BookingFormComponent({
-  bookingId,
-  className,
-}: BookingFormProps) {
+export default function BookingFormComponent({ editor, className }: BookingFormProps) {
+  const {
+    bookingId, formState, setFormState, currentIndex, viewingHistory, returnToDraft,
+    loading, write, selectedEvent, setSelectedEvent, edited, setEdited,
+    showSecurityDeposit, setShowSecurityDeposit, showReturnDeposit, setShowReturnDeposit,
+  } = editor;
+  const EventStaySwitchValue = formState.form.bookingType === "Event";
   const router = useRouter();
   const searchParams = useSearchParams();
   const returnTo = searchParams.get("returnTo");
   const [formErrors, setFormErrors] = useState({} as formDataToValidate);
   const [isFormSubmitted, setIsFormSubmitted] = useState<boolean>(false);
-  const [historyCount, setHistoryCount] = useState(1);
-  const [errorModal, setErrorModal] = useState<string>("");
-  const [exitModal, setExitModal] = useState<boolean>(false);
-  const [edited, setEdited] = useState<boolean>(false);
+  const [exitModal, setExitModal] = useState(false);
   const submitBtnRef = useRef<any>(null);
-  const formRef = useRef<any>(null);
-  useEffect(() => {
-    if (bookingId) {
-      getLatestBookingHistory({ bookingId })
-        .then(({ history, historyCount: loadedHistoryCount }) => {
-          const currentIndex = history.length - 1;
-          const newData = history[currentIndex];
-          if (!newData) return;
-          setFormState((prevState) => ({
-            ...prevState,
-            form: newData,
-            bookingDB: newData,
-            allData: history,
-            currentIndex: currentIndex,
-          }));
-          setHistoryCount(loadedHistoryCount);
-          setIsSwitchOn(newData.bookingType === "Stay" ? false : true);
-          setShowSecurityDeposit(
-            !!newData?.securityDeposit?.originalSecurityAmount
-          );
-          setShowReturnDeposit(!!newData?.securityDeposit?.amountReturned);
-        })
-        .catch((error) => setErrorModal(error.message));
-    }
-  }, [bookingId]);
-
-  async function moveFormState(direction: "next" | "previous") {
-    if (direction === "next") {
-      if (formState.currentIndex === formState.allData.length - 1) return;
-      setFormState((prevState) => ({
-        ...prevState,
-        form: prevState.allData[prevState.currentIndex + 1],
-        bookingDB: prevState.allData[prevState.currentIndex + 1],
-        currentIndex: prevState.currentIndex + 1,
-      }));
-    } else {
-      if (
-        bookingId &&
-        formState.allData.length === 1 &&
-        historyCount > 1
-      ) {
-        try {
-          const history = await getBookingHistory({ bookingId });
-          const currentIndex = history.length - 2;
-          const previousBooking = history[currentIndex];
-          if (!previousBooking) return;
-
-          setHistoryCount(history.length);
-          setFormState((prevState) => ({
-            ...prevState,
-            form: previousBooking,
-            bookingDB: previousBooking,
-            allData: history,
-            currentIndex,
-          }));
-        } catch (error) {
-          setErrorModal(
-            error instanceof Error ? error.message : "Unable to load history."
-          );
-        }
-        return;
-      }
-      if (formState.currentIndex === 0) return;
-      setFormState((prevState) => ({
-        ...prevState,
-        form: prevState.allData[prevState.currentIndex - 1],
-        bookingDB: prevState.allData[prevState.currentIndex - 1],
-        currentIndex: prevState.currentIndex - 1,
-      }));
-    }
-  }
-
-  const [formState, setFormState] = useState<CreateBookingState>({
-    allData: [],
-    currentIndex: 0,
-    form: defaultForm(),
-    pageToShow: Page.BookingPage,
-  });
-  const [EventStaySwitchValue, setIsSwitchOn] = useState<boolean>(
-    formState.form.bookingType === "Stay" ? false : true
-  );
+  const formRef = useRef<HTMLFormElement>(null);
   const [textareaHeight, setTextareaHeight] = useState<number>(120);
 
   const validateForm = async () => {
@@ -202,55 +97,26 @@ export default function BookingFormComponent({
     formState.form.startDateTime,
     formState.form.endDateTime,
   ]);
-  //check if booking type changed
-  useEffect(() => {
-    if (!bookingId) {
-      if (formState.form.bookingType == "Event") {
-        setFormState((prevState) => ({
-          ...prevState,
-          form: {
-            ...prevState.form,
-            totalCost: 0,
-            costs: [],
-            outstanding: 0 - formState.form.paid,
-          },
-        }));
-      } else {
-        setFormState((prevState) => ({
-          ...prevState,
-          form: {
-            ...prevState.form,
-            totalCost: 0,
-            events: [],
-            outstanding: 0 - formState.form.paid,
-          },
-        }));
-      }
-    }
-  }, [formState.form.bookingType]);
   useEffect(() => {
     let numberOfNewlines = (formState.form.notes.match(/\n/g) || []).length + 1;
     const newHeight = Math.ceil(numberOfNewlines * 26); //formState.form.notes.length / 41) * 28 +
     setTextareaHeight(Math.max(120, newHeight));
   }, [formState.form.notes]);
 
-  const handleSwitchChange = (
-    e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
-  ) => {
-    setFormState((prevState) => ({
-      ...prevState,
+  const handleSwitchChange = () => {
+    if (bookingId) return;
+    setFormState((prev) => ({
+      ...prev,
       form: {
-        ...prevState.form,
+        ...prev.form,
         bookingType: EventStaySwitchValue ? "Stay" : "Event",
+        ...(EventStaySwitchValue ? { events: [] } : { costs: [] }),
+        totalCost: 0,
+        outstanding: -prev.form.paid,
       },
     }));
-    setIsSwitchOn(!EventStaySwitchValue);
     setEdited(true);
   };
-  //********************** Global Params and methods **********************
-  const [loading, setLoading] = useState<boolean>(false);
-  //********************** Event Params and methods **********************
-  const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
 
   const handleAddEvent = (event: Event) => {
     setFormState((prevState) => {
@@ -366,22 +232,6 @@ export default function BookingFormComponent({
   };
   //**********************End Stay settings **********************
 
-  //**********************start tax settings **********************
-
-  useEffect(() => {
-    setFormState((prevState) => ({
-      ...prevState,
-      form: {
-        ...prevState.form,
-        afterTaxTotal: prevState.form.totalCost + (prevState.form.tax ?? 0),
-        outstanding:
-          prevState.form.totalCost +
-          (prevState.form.tax ?? 0) -
-          prevState.form.paid,
-      },
-    }));
-  }, [formState.form.totalCost]);
-
   const handleTaxAmountChange = (amount: number) => {
     const tax = Number.isFinite(amount) && amount >= 0 ? amount : 0;
     setFormState((prevState) => ({
@@ -489,9 +339,6 @@ export default function BookingFormComponent({
     setEdited(true);
   };
   //********************** End Security deposit settings **********************
-  const [showSecurityDeposit, setShowSecurityDeposit] =
-    useState<boolean>(false);
-  const [showReturnDeposit, setShowReturnDeposit] = useState<boolean>(false);
   const onSecurityDepositClicked = () => {
     if (showSecurityDeposit) {
       setFormState((prevState) => ({
@@ -615,95 +462,26 @@ export default function BookingFormComponent({
   });
 
   const handleSubmit = async (e: FormEvent) => {
-    setLoading(true);
     e.preventDefault();
     setIsFormSubmitted(true);
-    console.log("validating");
-    const isValid = await validateForm();
-    if (isValid) {
-      console.log("creating");
-      let form = formState.form;
-      form.bookingId = bookingId;
-      try {
-        const id = await createBooking(formState.form);
-
-        if (id != null && id != "null") {
-          // Assuming `id` is the success condition
-          router.push(
-            returnTo
-              ? `/protected/booking/${id}?returnTo=${returnTo}`
-              : `/protected/booking/${id}`
-          );
-        }
-      } catch (error: any) {
-        setErrorModal(error?.msg);
-      }
-    }
     setExitModal(false);
-    setLoading(false);
+    await write("save", (id) => {
+      const path = `/protected/booking/${id}`;
+      router.push(returnTo ? `${path}?returnTo=${returnTo}` : path);
+    }, validateForm);
   };
 
-  const deleteCurrentBooking = async () => {
-    setLoading(true);
-    console.log("deleting");
-    await deleteBooking(bookingId!);
-    setLoading(false);
+  const deleteCurrentBooking = () =>
+    write("delete", () => router.push(returnTo || "/protected/booking/list"));
 
-    router.push(returnTo ? returnTo : "/protected/booking/list");
-  };
   //Show start end date inputs
   const isEvent = formState.form.bookingType == "Event";
 
-  const fixStartEndInputs = () => {
-    if (isEvent && !!formState.form.events.length) {
-      let firstDate = new Date("01/01/2050");
-      let lastDate = new Date("01/01/1980");
-      for (let index = 0; index < formState.form.events.length; index++) {
-        const event = formState.form.events[index];
-        if (!event.markForDeletion) {
-          firstDate = moment(event.startDateTime).isBefore(firstDate)
-            ? new Date(event.startDateTime)
-            : firstDate;
-          lastDate = moment(event.endDateTime).isAfter(lastDate)
-            ? new Date(event.endDateTime)
-            : lastDate;
-        }
-      }
-
-      setFormState((prevState) => ({
-        ...prevState,
-        form: {
-          ...prevState.form,
-          startDateTime: firstDate.toISOString(),
-          endDateTime: lastDate.toISOString(),
-          numberOfEvents: formState.form.events.filter(
-            (e) => !e.markForDeletion
-          ).length,
-        },
-      }));
-    } else if (
-      formState.form.bookingType == "Event" &&
-      formState.form.status !== "Inquiry" &&
-      !formState.form.events.length
-    ) {
-      setFormState((prevState) => ({
-        ...prevState,
-        form: {
-          ...prevState.form,
-          startDateTime: "",
-          endDateTime: "",
-          numberOfEvents: 0,
-        },
-      }));
-    }
-  };
-  useEffect(() => {
-    fixStartEndInputs();
-  }, [formState.form.events]);
   //Start and end date fetchAvailabilities
   const startDateRef = useRef<any>(null);
   const endDateRef = useRef<any>(null);
   useEffect(() => {
+    if (viewingHistory) return;
     let startDate = formState.form.startDateTime
       ? new Date(formState.form.startDateTime)
       : null;
@@ -716,12 +494,13 @@ export default function BookingFormComponent({
       let StartPlusOne = new Date();
       StartPlusOne.setDate(startDate.getDate() + 1);
       handleDateChange("endDateTime", null);
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         handleDateChange("endDateTime", StartPlusOne.toISOString());
-        endDateRef.current.setDate(StartPlusOne);
+        endDateRef.current?.setDate(StartPlusOne);
       }, 500);
+      return () => clearTimeout(timer);
     }
-  }, [formState.form.startDateTime]);
+  }, [formState.form.startDateTime, viewingHistory]);
   // useEffect(() => {
   //   startDateRef.current?.fetchAvailabilities();
   //   endDateRef.current?.fetchAvailabilities();
@@ -735,12 +514,6 @@ export default function BookingFormComponent({
 
   return (
     <div className={`w-full ${className} px-10`}>
-      {/* Error errorModal */}
-      <BaseModalComponent
-        openModal={!!errorModal}
-        message={errorModal}
-        onClose={() => setErrorModal("")}
-      />
       {/* Exit modal */}
       <BaseModalComponent
         openModal={!!exitModal}
@@ -751,7 +524,7 @@ export default function BookingFormComponent({
         okText="Save"
         noText="Don't save"
         onOk={() => {
-          formRef.current.requestSubmit();
+          formRef.current?.requestSubmit();
         }}
         onNo={() => {
           router.back();
@@ -767,7 +540,8 @@ export default function BookingFormComponent({
                 <button
                   type="button"
                   onClick={() => {
-                    if (edited) setExitModal(true);
+                    if (viewingHistory) returnToDraft();
+                    else if (edited) setExitModal(true);
                     else {
                       router.back();
                       setExitModal(false);
@@ -794,7 +568,7 @@ export default function BookingFormComponent({
               <h1 className="text-lg font-bold leading-6 w-full text-center">
                 {bookingId ? formState.form.client.name : "Create Booking"}
               </h1>
-              {bookingId && formState.pageToShow === Page.BookingPage && (
+              {bookingId && !viewingHistory && formState.pageToShow === Page.BookingPage && (
                 <span
                   className={`${formState.form.starred ? "material-symbols-filled " : "material-symbols-outlined"}  cursor-pointer text-2xl `}
                   onClick={() =>
@@ -811,7 +585,17 @@ export default function BookingFormComponent({
                 </span>
               )}
             </div>
-            <div className="flex flex-col gap-y-4 mt-6 ">
+            {viewingHistory && (
+              <div className="flex items-center justify-between my-3">
+                <span>Earlier version · Read only</span>
+                <button type="button" className="btn btn-sm" onClick={returnToDraft}>Back to draft</button>
+              </div>
+            )}
+            <div
+              key={currentIndex}
+              className="flex flex-col gap-y-4 mt-6"
+              ref={(node) => { node?.toggleAttribute("inert", viewingHistory || loading); }}
+            >
               <div className="flex items-center gap-10">
                 {/* Name Input */}
                 <div className="w-full">
@@ -1473,67 +1257,11 @@ export default function BookingFormComponent({
             selectedEvent={selectedEvent}
           />
         )}
-        {/* Version History  */}
         {bookingId && formState.pageToShow === Page.BookingPage && (
-          <div className="my-4">
-            <div className="flex items-center justify-between ">
-              {(formState.currentIndex != 0 ||
-                historyCount > formState.allData.length) && (
-                <button
-                  className="text-selectedButton bg-transparent flex items-center justify-center"
-                  onClick={() => moveFormState("previous")}
-                  disabled={
-                    formState.currentIndex === 0 &&
-                    historyCount <= formState.allData.length
-                  }
-                  type="button"
-                >
-                  <span className="material-symbols-outlined cursor-pointer">
-                    arrow_back
-                  </span>
-                </button>
-              )}
-              {formState.currentIndex == 0 &&
-                historyCount <= formState.allData.length && <p></p>}
-              <div className="text-sm flex items-center gap-10">
-                {" "}
-                <p className="py-2 px-4 rounded-lg bg-inputBoxbg">
-                  Created by{" "}
-                  <strong>{formState.bookingDB?.createdBy.name}</strong> on{" "}
-                  <strong>
-                    {printInIndianTime(formState.bookingDB?.createdDateTime)}
-                  </strong>
-                </p>
-                <p className="py-2 px-4 rounded-lg bg-inputBoxbg">
-                  Updated by{" "}
-                  <strong>{formState.bookingDB?.updatedBy.name}</strong> on{" "}
-                  <strong>
-                    {printInIndianTime(formState.bookingDB?.updatedDateTime)}
-                  </strong>{" "}
-                </p>
-              </div>
-              {formState.currentIndex != formState.allData.length - 1 && (
-                <button
-                  className={`${formState.currentIndex !== formState.allData.length - 1 && "text-selectedButton"} bg-transparent flex items-center justify-center`}
-                  onClick={() => moveFormState("next")}
-                  disabled={
-                    formState.currentIndex === formState.allData.length - 1
-                  }
-                  type="button"
-                >
-                  <span className="material-symbols-outlined cursor-pointer">
-                    arrow_forward
-                  </span>
-                </button>
-              )}
-              {formState.currentIndex == formState.allData.length - 1 && (
-                <p></p>
-              )}
-            </div>
-          </div>
+          <BookingVersionNavigation editor={editor} />
         )}
         {/* Created date Input */}
-        {bookingId && (
+        {bookingId && !viewingHistory && (
           <div className="w-full py-4 flex justify-between gap-4">
             <p className=" font-bold leading-normal my-4 title">Created at</p>
             <DateTimePickerInput
@@ -1547,7 +1275,7 @@ export default function BookingFormComponent({
           </div>
         )}
         {/* End Version History */}
-        {formState.pageToShow === Page.BookingPage && (
+        {!viewingHistory && formState.pageToShow === Page.BookingPage && (
           <div className="flex items-center justify-center w-full mt-6">
             <LoadingButton
               ref={submitBtnRef}
@@ -1560,7 +1288,7 @@ export default function BookingFormComponent({
           </div>
         )}
       </form>
-      {bookingId && formState.pageToShow === Page.BookingPage && (
+      {bookingId && !viewingHistory && formState.pageToShow === Page.BookingPage && (
         <div className="flex items-center justify-center w-full my-6">
           <LoadingButton
             className="btn btn-wide bg-error text-center text-white text-base font-bold leading-normal w-full border-[1px] hover:!text-error hover:!border-error"

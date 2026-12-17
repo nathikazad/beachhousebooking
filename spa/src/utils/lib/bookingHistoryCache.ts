@@ -91,23 +91,9 @@ export async function loadLatestBookingCached(
   }
 
   observeSource?.("network");
-  const request = loader()
-    .then((snapshot) => {
-      latestBookingCache.set(bookingId, cloneSnapshot(snapshot));
-      void writeOfflineBookingHistory(
-        bookingId,
-        snapshot.history,
-        snapshot.historyCount
-      ).catch(() => undefined);
-      return latestBookingCache.get(bookingId)!;
-    })
-    .finally(() => {
-      latestBookingRequests.delete(bookingId);
-    });
-
-  latestBookingRequests.set(bookingId, request);
+  const request = requestLatest(bookingId, loader);
   const stored = await readOfflineBookingHistory(bookingId).catch(() => null);
-  if (stored) {
+  if (stored && latestBookingRequests.get(bookingId) === request) {
     latestBookingCache.set(bookingId, cloneSnapshot(stored));
     observeSource?.("latest-cache");
     void request.catch(() => undefined);
@@ -130,17 +116,22 @@ export async function loadBookingHistoryCached(
 
   const request = loader()
     .then((history) => {
-      writeBookingHistoryCache(bookingId, history);
-      return bookingHistoryCache.get(bookingId)!;
+      if (bookingHistoryRequests.get(bookingId) === request &&
+          history.length >= (latestBookingCache.get(bookingId)?.historyCount ?? 0)) {
+        writeBookingHistoryCache(bookingId, history);
+      }
+      return history;
     })
     .finally(() => {
-      bookingHistoryRequests.delete(bookingId);
+      if (bookingHistoryRequests.get(bookingId) === request) bookingHistoryRequests.delete(bookingId);
     });
 
   bookingHistoryRequests.set(bookingId, request);
   const stored = await readOfflineBookingHistory(bookingId).catch(() => null);
-  if (stored && stored.historyCount === stored.history.length) {
-    writeBookingHistoryCache(bookingId, stored.history);
+  if (stored && stored.historyCount === stored.history.length &&
+      stored.historyCount >= (latestBookingCache.get(bookingId)?.historyCount ?? 0) &&
+      bookingHistoryRequests.get(bookingId) === request) {
+    bookingHistoryCache.set(bookingId, cloneHistory(stored.history));
     void request.catch(() => undefined);
     return stored.history;
   }
@@ -154,19 +145,31 @@ export async function refreshLatestBookingCached(
   const existing = latestBookingRequests.get(bookingId);
   if (existing) return existing.then(cloneSnapshot);
 
+  return requestLatest(bookingId, loader).then(cloneSnapshot);
+}
+
+// Invalidation detaches outstanding requests. A late response must not
+// replace a newer revision or remove the new request from the map.
+function requestLatest(bookingId: number, loader: LatestBookingLoader) {
   const request = loader()
     .then((snapshot) => {
+      if (latestBookingRequests.get(bookingId) !== request) return snapshot;
+      const full = bookingHistoryCache.get(bookingId);
+      if (full && full.length > snapshot.historyCount) return snapshot;
+      if (full && full.length < snapshot.historyCount) bookingHistoryCache.delete(bookingId);
       latestBookingCache.set(bookingId, cloneSnapshot(snapshot));
       void writeOfflineBookingHistory(
         bookingId,
         snapshot.history,
         snapshot.historyCount
       ).catch(() => undefined);
-      return latestBookingCache.get(bookingId)!;
+      return snapshot;
     })
-    .finally(() => latestBookingRequests.delete(bookingId));
+    .finally(() => {
+      if (latestBookingRequests.get(bookingId) === request) latestBookingRequests.delete(bookingId);
+    });
   latestBookingRequests.set(bookingId, request);
-  return request.then(cloneSnapshot);
+  return request;
 }
 
 export function clearBookingHistoryCache(): void {
