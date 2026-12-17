@@ -68,3 +68,39 @@ it("can return to the selected row even when session storage is disabled", async
   expect(list.takeTimelinePosition("rep")).toMatchObject(position);
   expect(list.openedFromEvents("rep", "event")).toBe(false);
 });
+
+it("keeps Today and Events independent and verifies the exact preceding Today entry after reload", async () => {
+  const today = { key: "day", url: location.origin + "/crm" };
+  const navigation = { currentEntry: { ...today, index: 0 }, entries: () => [today, detail] };
+  vi.stubGlobal("navigation", navigation);
+  const source = await import("./returnPosition");
+  const visit = { staffId: "rep", eventId: "event", appointmentId: "evening", offset: 140 };
+  source.rememberTodayVisit(visit);
+  source.rememberPosition(position, { browserKey: "origin" });
+  navigation.currentEntry = { ...detail, index: 1 };
+  vi.resetModules();
+  const { openedFromToday, openedFromEvents, takeTodayVisit, takeTimelinePosition } = await import("./returnPosition");
+  expect(openedFromToday("rep", "event", "evening")).toBe(true);
+  expect(openedFromEvents("rep", "event")).toBe(false);
+  expect(openedFromToday("rep", "event", "morning")).toBe(false);
+  expect(openedFromToday("rep", "elsewhere", "evening")).toBe(false);
+  expect(openedFromToday("other", "event", "evening")).toBe(false);
+  navigation.entries = () => [{ ...today, key: "later" }, detail];
+  expect(openedFromToday("rep", "event", "evening")).toBe(false);
+  navigation.entries = () => [{ ...today, url: list.url }, detail];
+  expect(openedFromToday("rep", "event", "evening")).toBe(false);
+  expect(takeTodayVisit("other")).toBeUndefined();
+  expect(takeTodayVisit("rep")).toMatchObject(visit);
+  expect(takeTodayVisit("rep")).toBeUndefined();
+  expect(takeTimelinePosition("rep")).toMatchObject(position);
+});
+
+it("does not trust a stored Today visit alone on browsers without navigation entries", async () => {
+  vi.stubGlobal("navigation", undefined);
+  const source = await import("./returnPosition");
+  source.rememberTodayVisit({ staffId: "rep", eventId: "event", appointmentId: "evening", offset: 75 });
+  expect(source.openedFromToday("rep", "event", "evening")).toBe(true);
+  vi.resetModules();
+  const pasted = await import("./returnPosition");
+  expect(pasted.openedFromToday("rep", "event", "evening")).toBe(false);
+});

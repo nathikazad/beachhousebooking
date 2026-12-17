@@ -14,7 +14,7 @@ import { readProgress } from "../../utils/lib/crm/progress";
 import { readVisits, visitIndicator } from "../../utils/lib/crm/visits";
 import { readAppointments } from "../../utils/lib/crm/appointments";
 import { listTimeline } from "../../utils/lib/crm/timeline";
-import { rememberPosition, takeTimelinePosition } from "./events/returnPosition";
+import { rememberPosition, rememberTodayVisit, takeTimelinePosition, takeTodayVisit } from "./events/returnPosition";
 import { requestPhotos } from "./photos/requests";
 import { ModalVisibility } from "./ui/feedback";
 import { stubDialog } from "./ui/stubDialog";
@@ -69,6 +69,7 @@ afterEach(() => {
   router.query.from = "today";
   router.query.appointment = undefined;
   takeTimelinePosition(session.staff.id);
+  takeTodayVisit(session.staff.id);
   sessionStorage.clear();
   vi.useRealTimers();
 });
@@ -260,6 +261,29 @@ it("does not select a sibling when the requested appointment is no longer open",
   expect(document.activeElement).toBe(notice);
   expect(screen.getByRole("article").hasAttribute("aria-current")).toBe(false);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it.each(["original", "copied"])("uses the safe Today return for an %s visit link", async (kind) => {
+  const today = { key: "today", url: location.origin + "/crm" };
+  const previous = kind === "original" ? today : { key: "intervening", url: location.origin + "/crm/events" };
+  vi.stubGlobal("navigation", { currentEntry: { index: 1 }, entries: () => [previous] });
+  rememberTodayVisit(
+    { staffId: session.staff.id, eventId: record.id, appointmentId: eveningVisit.id, offset: 120 },
+    { browserKey: today.key },
+  );
+  router.query.appointment = eveningVisit.id;
+  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(readAppointments).mockResolvedValue([eveningVisit]);
+  render(<EventPage />);
+  await screen.findByText(eveningVisit.note);
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  if (kind === "original") {
+    expect(router.back).toHaveBeenCalledOnce();
+    expect(router.replace).not.toHaveBeenCalled();
+  } else {
+    expect(router.replace).toHaveBeenCalledWith("/crm");
+    expect(router.back).not.toHaveBeenCalled();
+  }
 });
 
 it.each([

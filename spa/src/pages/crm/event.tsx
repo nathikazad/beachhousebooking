@@ -23,7 +23,7 @@ import { NextSteps, type EditingState } from "../../components/crm/follow-ups";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
 import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
 import { saveSection } from "../../components/crm/events/save";
-import { openedFromEvents } from "../../components/crm/events/returnPosition";
+import { openedFromEvents, openedFromToday } from "../../components/crm/events/returnPosition";
 import { useRouter } from "next/router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { unknownIndicators } from "../../utils/lib/crm/timeline";
@@ -58,7 +58,10 @@ export default function EventPage() {
   );
   const { result, reload } = useRead(load);
   const back = (mayReplace?: () => boolean) => {
-    if (router.query.from === "events" && typeof id === "string" && openedFromEvents(staff.id, id))
+    if (id && (
+      (router.query.from === "events" && openedFromEvents(staff.id, id)) ||
+      (appointmentId && openedFromToday(staff.id, id, appointmentId))
+    ))
       router.back();
     else if (!mayReplace || mayReplace())
       void router.replace(router.query.from === "today" ? "/crm" : "/crm/events");

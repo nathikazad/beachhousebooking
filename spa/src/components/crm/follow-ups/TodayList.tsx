@@ -12,6 +12,7 @@ import {
 } from "../../../utils/lib/crm/today";
 import { Editor, type SavedFollowUp } from "./Editor";
 import { useCompletionFocus } from "./useCompletionFocus";
+import { useVisitReturn } from "./useVisitReturn";
 import { actionName, context, type Session } from "./model";
 import s from "./work.module.css";
 
@@ -127,13 +128,15 @@ function useToday({ client, staff, recheck, listVersion }: Session) {
   };
 }
 
-export function TodayList({ session }: { session: Session }) {
-  return <Day key={session.staff.id} session={session} />;
+type Props = { session: Session; scroll?: React.RefObject<HTMLDivElement> };
+export function TodayList(props: Props) {
+  return <Day key={props.session.staff.id} {...props} />;
 }
-function Day({ session }: { session: Session }) {
+function Day({ session, scroll }: Props) {
   const { groups, now, items, loaded, failed, reload } = useToday(session);
   const [selected, setSelected] = useState<Reminder>();
   const focus = useCompletionFocus(items ?? []);
+  const rememberVisit = useVisitReturn(session.staff.id, loaded, focus.fallback, scroll);
   const sections = [
     { id: "overdue", title: "Overdue", rows: groups.overdue, urgent: true },
     {
@@ -209,6 +212,9 @@ function Day({ session }: { session: Session }) {
                     key={"visit-" + row.id}
                     href={"/crm/event?id=" + row.event_id + "&from=today&appointment=" + row.id}
                     className={s.row}
+                    data-event={row.event_id}
+                    data-appointment={row.id}
+                    onClick={rememberVisit}
                   >
                     {content}
                   </Link>

@@ -12,6 +12,7 @@ import { getEvent, listActiveStaff, type EventRecord } from "../../../utils/lib/
 import { parseFollowUpChange } from "../../../utils/lib/crm/contracts";
 import { dayEnd, india, listToday, type Reminder } from "../../../utils/lib/crm/today";
 import { TodayList } from "./TodayList";
+import { rememberTodayVisit, takeTodayVisit } from "../events/returnPosition";
 import { EventSteps } from "./EventSteps";
 import type { Session } from "./model";
 
@@ -150,6 +151,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   cleanup();
+  takeTodayVisit(staff.id);
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
@@ -828,6 +830,68 @@ it("links each Today visit to its own appointment and keeps Visit reminders sepa
     .toBe("/crm/event?id=" + eventId + "&from=today");
   expect(post).not.toHaveBeenCalled();
   expect(screen.queryByText(/caught up/)).toBeNull();
+});
+
+it("restores the exact visit once after a failed Today read, even when rows move", async () => {
+  const morning = appointment(new Date().toISOString());
+  const evening = { ...morning, id: crypto.randomUUID(), note: "Private plan" };
+  vi.mocked(listOwnerAppointments)
+    .mockResolvedValueOnce([morning, evening])
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue([evening, morning]);
+  const scroll = React.createRef<HTMLDivElement>();
+  const list = <div ref={scroll}><TodayList session={session} scroll={scroll} /></div>;
+  const view = render(list);
+  const row = await screen.findByRole("link", { name: /Private plan/ });
+  row.addEventListener("click", (event) => event.preventDefault());
+  fireEvent.click(row, { ctrlKey: true });
+  expect(takeTodayVisit(staff.id)).toBeUndefined();
+  fireEvent.click(row);
+  const saved = sessionStorage.getItem("crm-today-position");
+  expect(saved).toContain(evening.id);
+  expect(saved).not.toMatch(/Private plan|Bride|Wedding/);
+  view.rerender(<div>Event</div>);
+  view.rerender(list);
+  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  const restored = await screen.findByRole("link", { name: /Private plan/ });
+  expect(document.activeElement).toBe(restored);
+  expect(takeTodayVisit(staff.id)).toBeUndefined();
+  const other = screen.getByRole("link", { name: /Meet at the gate/ });
+  other.focus();
+  await act(async () => { window.dispatchEvent(new Event("online")); });
+  expect(document.activeElement).toBe(other);
+});
+
+it("uses the date instead of a sibling when a visit no longer belongs to this rep", async () => {
+  const plan = appointment(new Date().toISOString());
+  vi.mocked(listOwnerAppointments).mockResolvedValueOnce([plan]);
+  rememberTodayVisit({ staffId: staff.id, eventId: plan.event_id, appointmentId: "gone", offset: 100 });
+  const scroll = React.createRef<HTMLDivElement>();
+  render(<div ref={scroll}><TodayList session={session} scroll={scroll} /></div>);
+  await screen.findByRole("link", { name: /Meet at the gate/ });
+  expect(document.activeElement).toBe(screen.getByText(india(new Date()).format("dddd, D MMMM")));
+});
+
+it("captures the current Today position again on browser Forward", async () => {
+  const previous = { state: history.state, url: location.href };
+  try {
+    history.replaceState({ key: "day" }, "", "/crm");
+    vi.stubGlobal("navigation", { currentEntry: { key: "day-browser", index: 0 }, entries: () => [] });
+    const plan = appointment(new Date().toISOString());
+    vi.mocked(listOwnerAppointments).mockResolvedValue([plan]);
+    const scroll = React.createRef<HTMLDivElement>();
+    const list = <div ref={scroll}><TodayList session={session} scroll={scroll} /></div>;
+    const view = render(list);
+    const link = await screen.findByRole("link");
+    history.replaceState({ key: "detail" }, "", link.getAttribute("href")!);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    view.rerender(<div>Event</div>);
+    history.replaceState({ key: "day" }, "", "/crm");
+    view.rerender(list);
+    expect(await screen.findByRole("link")).toBe(document.activeElement);
+  } finally {
+    history.replaceState(previous.state, "", previous.url);
+  }
 });
 
 it("recovers a denied edit only after verification and hides the old number until review", async () => {
