@@ -64,7 +64,14 @@ export function StayEditor(props: Props) {
   return (
     <>
       <StaySummary answer={props.answer} stays={props.stays} />
-      <Button tone="secondary" onClick={() => setEditing(true)}>
+      <Button
+        tone="secondary"
+        onClick={(event) => {
+          // Some browsers don't focus tapped buttons. Let Modal capture this opener.
+          event.currentTarget.focus({ preventScroll: true });
+          setEditing(true);
+        }}
+      >
         {props.stays.length ? "Edit stay details" : "Add stay details"}
       </Button>
       {editing && <StayForm {...props} onBack={() => setEditing(false)} />}

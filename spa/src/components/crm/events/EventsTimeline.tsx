@@ -5,7 +5,7 @@ import moment from "moment-timezone";
 import { Stage, Visit, Portrait } from "./EventIndicators";
 import { groupEvents, type TimelineEvent, type TimelineRow } from "../../../utils/lib/crm/timeline";
 import { Button } from "../ui";
-import { rememberPosition, takeTimelinePosition } from "./returnPosition";
+import { rememberPosition, takeTimelinePosition, timelineEntry } from "./returnPosition";
 import s from "./events.module.css";
 import { estimateLabel } from "../../../utils/lib/crm/pricing";
 export { estimateLabel };
@@ -86,7 +86,7 @@ type Props = {
 
 export function EventsTimeline({ events, failed, retry, today, staffId, scroll, empty, matchedNames }: Props) {
   const remember = useCallback(
-    (link: HTMLAnchorElement, entry?: string, destination?: string) => {
+    (link: HTMLAnchorElement, entry = timelineEntry(), destination?: string) => {
       const screen = scroll.current;
       const month = link.closest<HTMLElement>("[data-month]")?.dataset.month;
       if (!screen || !month || !link.dataset.event) return;
@@ -112,7 +112,7 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
   // Browser Forward opens the detail without clicking its link. Capture a
   // fresh position before Next replaces the list, using the departing key.
   useLayoutEffect(() => {
-    const entry = history.state?.key;
+    const entry = timelineEntry();
     function onPop() {
       const screen = scroll.current;
       const query = new URLSearchParams(location.search);

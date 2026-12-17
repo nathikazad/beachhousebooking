@@ -8,6 +8,7 @@ import {
   BottomSheet,
   Button,
   CheckboxTile,
+  MobileLayout,
   SegmentedControl,
   Tabs,
   TextAction,
@@ -194,6 +195,45 @@ it("moves keyboard focus with tab selection and keeps each panel mounted", async
   await user.keyboard("{ArrowLeft}");
   expect(screen.getByRole("tabpanel")).toBe(history);
   expect(history.scrollTop).toBe(75);
+});
+
+it("reveals a sheet opener clipped above its event panel without moving the page", async () => {
+  stubDialog();
+  const user = userEvent.setup();
+  function EventPage() {
+    const [open, setOpen] = useState(false);
+    return (
+      <MobileLayout header="Event">
+        <Tabs
+          label="Event"
+          value="details"
+          onChange={vi.fn()}
+          items={[{
+            key: "details",
+            label: "Details",
+            panel: <Button onClick={() => setOpen(true)}>Add follow-up</Button>,
+          }]}
+        />
+        <BottomSheet title="Follow-up" open={open} onDismiss={() => setOpen(false)}>
+          <p>Choose a person</p>
+        </BottomSheet>
+      </MobileLayout>
+    );
+  }
+  const page = render(<EventPage />).container.firstElementChild!;
+  const panel = screen.getByRole("tabpanel");
+  const opener = screen.getByText("Add follow-up");
+  panel.scrollTop = 120;
+  panel.getBoundingClientRect = () => new DOMRect(0, 100, 390, 250);
+  let position = 270;
+  opener.getBoundingClientRect = () => new DOMRect(20, position - panel.scrollTop, 350, 46);
+  await user.click(opener);
+  position = 180; // Content above the button reflows while the sheet is open.
+  await user.click(screen.getByLabelText("Close"));
+  expect(document.activeElement).toBe(opener);
+  expect(opener.getBoundingClientRect().top).toBeGreaterThan(panel.getBoundingClientRect().top);
+  expect(opener.getBoundingClientRect().bottom).toBeLessThan(panel.getBoundingClientRect().bottom);
+  expect(page.scrollTop).toBe(0);
 });
 
 it("blocks sheet dismissal while busy and returns focus after dismissal", async () => {
