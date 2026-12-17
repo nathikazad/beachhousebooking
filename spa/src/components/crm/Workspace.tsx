@@ -25,11 +25,12 @@ import { SaveConfirmation } from "./intake/SaveConfirmation";
 const paths = { today: "/crm", events: "/crm/events" };
 export function Workspace({ tab }: { tab: Destination }) {
   const session = useCrmSession();
+  const scroll = useRef<HTMLDivElement>(null);
   return tab === "events" ? (
     <Events />
   ) : (
-    <Shell tab="today">
-      <TodayList session={session} />
+    <Shell tab="today" scroll={scroll}>
+      <TodayList session={session} scroll={scroll} />
     </Shell>
   );
 }

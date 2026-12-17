@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import type { SavedForm, Side } from "../../../utils/lib/crm/photos";
-import { BottomSheet, Button, ReviewSection, TextAction } from "../ui";
+import { BottomSheet, ReviewSection, TextAction } from "../ui";
 import { label, Photo } from "./Photo";
 import { requestPhotos, type PhotoSession } from "./requests";
 import s from "./photos.module.css";
@@ -48,7 +48,15 @@ function RemotePhoto({
     return (
       <div className={s.fallback} role="alert">
         Couldn’t open this photo.
-        <TextAction onClick={() => setAttempt((n) => n + 1)}>Retry</TextAction>
+        <TextAction
+          onClick={(event) => {
+            // Retry disappears while loading. Keep keyboard focus in the sheet.
+            event.currentTarget.closest("dialog")?.querySelector("h2")?.focus();
+            setAttempt((n) => n + 1);
+          }}
+        >
+          Retry
+        </TextAction>
       </div>
     );
   return <p role="status">Opening photo…</p>;
@@ -58,14 +66,21 @@ function FormPhotos({ form, session, index }: { form: SavedForm; session: PhotoS
   const [side, setSide] = useState<Side>();
   const both = form.sides.length === 2;
   const other = side === "front" ? "back" : "front";
+  function openPage(trigger: HTMLButtonElement, page: Side) {
+    // Some touch browsers don't focus the tapped button for the sheet to restore.
+    trigger.focus({ preventScroll: true });
+    setSide(page);
+  }
   return (
     <ReviewSection
       title={"Original photos" + (index ? " · Form " + index : "")}
-      action={both && <TextAction onClick={() => setSide("front")}>View both</TextAction>}
+      action={
+        both && <TextAction onClick={(e) => openPage(e.currentTarget, "front")}>View both</TextAction>
+      }
     >
       <div className={s.cards}>
         {form.sides.map((page) => (
-          <button type="button" key={page} onClick={() => setSide(page)}>
+          <button type="button" key={page} onClick={(e) => openPage(e.currentTarget, page)}>
             <RemotePhoto session={session} draft={form.draft_id} side={page} thumb />
             <span>
               {label[page]}
@@ -78,16 +93,18 @@ function FormPhotos({ form, session, index }: { form: SavedForm; session: PhotoS
         open={!!side}
         title={side ? label[side] + " of form" : "Original photos"}
         onDismiss={() => setSide(undefined)}
+        headerAction={
+          both && (
+            <TextAction className={s.pageSwitch} onClick={() => setSide(other)}>
+              View {other} page
+            </TextAction>
+          )
+        }
       >
         {side && (
-          <div className={s.frame}>
+          <div className={s.frame + " " + s.original}>
             <RemotePhoto key={side} session={session} draft={form.draft_id} side={side} />
           </div>
-        )}
-        {both && (
-          <Button tone="secondary" onClick={() => setSide(other)}>
-            View {other} page
-          </Button>
         )}
       </BottomSheet>
     </ReviewSection>

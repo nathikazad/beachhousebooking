@@ -67,9 +67,11 @@ function BookingApp({ Component, pageProps }: AppProps) {
   }, [currentPath, router]);
 
 
-  const useNoLayout = (!isLaptopOrMore && (currentPath === '/protected/booking/create' || currentPath === '/protected/booking/[id]')) || currentPath === '/client' || currentPath === '/login' || currentPath === '/privacy' || currentPath === '/oauth/authorize'
+  // Keep the create editor mounted when crossing the desktop breakpoint.
+  const hideNavigation = !isLaptopOrMore && currentPath === '/protected/booking/create';
+  const useNoLayout = (!isLaptopOrMore && currentPath === '/protected/booking/[id]') || currentPath === '/client' || currentPath === '/login' || currentPath === '/privacy' || currentPath === '/oauth/authorize'
   const Layout = !useNoLayout ? ProtectedLayout : DefaultLayout;
-  return <main className={`${plusJakartaSans.className} min-h-screen flex flex-col items-center w-full container !select-none`}> <Layout><Component {...pageProps} /></Layout> </main>
+  return <main className={`${plusJakartaSans.className} min-h-screen flex flex-col items-center w-full container !select-none`}> <Layout hideNavigation={hideNavigation}><Component {...pageProps} /></Layout> </main>
 }
 
 export default BookingApp;

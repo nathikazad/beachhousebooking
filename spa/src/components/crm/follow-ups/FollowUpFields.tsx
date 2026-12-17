@@ -78,7 +78,7 @@ export function FollowUpFields({
       >
         {!recipient && (
           <option disabled value={draft.recipient_contact_id}>
-            Contact removed · Choose another
+            {draft.recipient_contact_id ? "Contact removed · Choose another" : "Choose a contact"}
           </option>
         )}
         {event.contacts.map((c) => (

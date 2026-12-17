@@ -1,5 +1,5 @@
 import { Filter } from "./BookingFilter";
-import { CreateBookingState } from "./BookingForm";
+import type { CreateBookingState } from "./useBookingEditor";
 import { ListLogsState } from "./ListLogs";
 import PropertyBadge from "./PropertyBadge";
 import { Event, Property } from "@/utils/lib/bookingType";

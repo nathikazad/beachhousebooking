@@ -15,6 +15,13 @@ const command = {
   body: "  Call\ntomorrow  ",
 };
 
+it("accepts the complete final emoji at the limit and rejects a single extra unit", () => {
+  const body = "x".repeat(PROGRESS_LIMIT - 3) + "\n💬";
+  expect(parseProgress({ ...command, body }).body).toBe(body);
+  expect(() => parseProgress({ ...command, body: "x" + body })).toThrow("invalid_input");
+  expect(() => parseProgress({ ...command, body: body + "\n" })).toThrow("invalid_input");
+});
+
 it("accepts only an identified submission and trimmed private text", () => {
   expect(parseProgress(command).body).toBe("Call\ntomorrow");
   expect(parseProgress({ ...command, body: "नमस्ते 💬" }).body).toBe("नमस्ते 💬");

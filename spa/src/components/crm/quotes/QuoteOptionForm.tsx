@@ -1,5 +1,5 @@
 import { ViewOriginals } from "../photos/DraftOriginals";
-import React, { useRef, useState } from "react";
+import React, { useId, useRef, useState } from "react";
 import { parseRupees, formatRupees } from "../../../utils/lib/crm/pricing";
 import { GST_LABELS, type Gst, type QuoteOption } from "../../../utils/lib/crm/quotes";
 import { Modal } from "../ui/feedback";
@@ -46,6 +46,9 @@ type Props = {
 // Keep the budget and any surrounding edit sheet mounted and inert. Only
 // Done can replace this one option in the working draft.
 export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
+  // An unmatched form ID keeps native controls independent of the surrounding
+  // intake form so Enter on GST can keep its native selection behavior.
+  const detached = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [name, setName] = useState(option?.name ?? "");
   const [price, setPrice] = useState(inputAmount(option?.amount_paise ?? null));
@@ -101,9 +104,6 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
         event.stopPropagation();
         onCancel();
       }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
-      }}
     >
       <MobileLayout
         header={
@@ -118,12 +118,14 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
       >
         <ViewOriginals />
         <TextField
+          form={detached}
           label="Option name"
           value={name}
           placeholder={"Option " + number}
           onChange={(e) => setName(e.target.value)}
         />
         <TextField
+          form={detached}
           label="Quoted amount (₹)"
           inputMode="decimal"
           placeholder="Not quoted yet"
@@ -137,7 +139,7 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
                 : undefined
           }
         />
-        <SelectField label="GST" value={gst} onChange={(e) => setGst(e.target.value)}>
+        <SelectField form={detached} label="GST" value={gst} onChange={(e) => setGst(e.target.value)}>
           <option value="">Not discussed</option>
           {Object.entries(GST_LABELS).map(([value, label]) => (
             <option key={value} value={value}>
@@ -146,6 +148,7 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
           ))}
         </SelectField>
         <TextAreaField
+          form={detached}
           label="What’s included"
           rows={2}
           placeholder="Venues, services and guests"
@@ -167,12 +170,14 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
             return (
               <div key={extra.key} className={styles.extra}>
                 <TextField
+                  form={detached}
                   label={"Extra " + (i + 1)}
                   value={extra.name}
                   error={submitted && !extra.name.trim() ? "Name this extra or remove it." : undefined}
                   onChange={(e) => patch({ name: e.target.value })}
                 />
                 <TextField
+                  form={detached}
                   label={"Price " + (i + 1) + " (₹)"}
                   inputMode="decimal"
                   placeholder="Unknown"
@@ -192,6 +197,7 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
           })}
         </div>
         <TextField
+          form={detached}
           label="Refundable deposit quoted (₹)"
           value={deposit}
           inputMode="decimal"
@@ -199,12 +205,14 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
           onChange={(e) => setDeposit(e.target.value)}
         />
         <TextAreaField
+          form={detached}
           label="Refundable deposit terms"
           rows={2}
           value={terms}
           onChange={(e) => setTerms(e.target.value)}
         />
         <TextAreaField
+          form={detached}
           label="Revision note · Staff only"
           rows={2}
           value={note}

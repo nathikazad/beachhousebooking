@@ -62,9 +62,11 @@ export function EventReview({
               />
             ))}
           </ReviewSection>
-          <ReviewSection title="Progress updates" action={edit("progress", "progress update")}>
-            <ReviewRow label="Private note" value={value.progress_note.trim() || "None recorded"} />
-          </ReviewSection>
+          {!onEdit && (
+            <ReviewSection title="Progress updates">
+              <ReviewRow label="Private note" value={value.progress_note.trim() || "None recorded"} />
+            </ReviewSection>
+          )}
         </>
       }
       services={<ServicesSummary items={value.functions} />}

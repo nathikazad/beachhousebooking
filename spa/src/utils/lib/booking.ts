@@ -1,10 +1,11 @@
-
 import { User } from "./auth";
 
 import { BookingDB, BookingForm, convertIndianTimeToUTC } from "./bookingType";
 import {
   createBooking,
-  fetchLatestBooking,
+  appendHoldRelease,
+  lockBookingInventory,
+  lockCurrentBooking,
   findBookingConflicts,
   updateBooking,
 } from "./db";
@@ -13,6 +14,8 @@ import {
   BookingConflict,
   BookingConflictError,
   formatBookingConflictMessage,
+  isBlockingStatus,
+  normalizeBookingToOccupancies,
 } from "./occupancy";
 import { validateBookingFinancials } from "./financials";
 import { normalizeBookingTax } from "./gst";
@@ -34,6 +37,7 @@ export interface BookingMutationResult {
 
 export interface BookingMutationOptions {
   executor?: QueryExecutor;
+  expectedRevision?: number;
   recordTiming?: (name: string, duration: number) => void;
 }
 
@@ -74,12 +78,23 @@ export async function checkForDoubleBooking(
   };
 }
 
-export async function mutateBookingState(
-  booking: BookingForm,
-  user: User,
-  options: BookingMutationOptions = {}
-): Promise<BookingMutationResult> {
-  let newBooking: BookingDB = removeMarkedEvents(normalizeBookingTax({
+export class StaleBookingError extends Error {
+  constructor() {
+    super("This booking changed or is no longer available. Reload and check the latest booking before trying again.");
+    this.name = "StaleBookingError";
+  }
+}
+
+export class InvalidBookingError extends Error {}
+
+function prepareBooking(booking: BookingForm, user: User): BookingDB {
+  if (
+    !["Inquiry", "Quotation", "Preconfirmed", "Confirmed"].includes(booking.status) ||
+    !["Stay", "Event"].includes(booking.bookingType)
+  ) {
+    throw new InvalidBookingError("Choose a valid booking type and status.");
+  }
+  const newBooking: BookingDB = removeMarkedEvents(normalizeBookingTax({
     ...booking,
     startDateTime: booking.startDateTime!,
     endDateTime: booking.endDateTime!,
@@ -122,81 +137,141 @@ export async function mutateBookingState(
   if (newBooking.clientViewId === undefined) {
     newBooking.clientViewId = Math.floor(Math.random() * 1000000).toString();
   }
-  validateBookingFinancials(newBooking, Boolean(newBooking.bookingId));
-
-  let previousBooking: BookingDB | null = null;
-  if (newBooking.bookingId) {
-    const latest = await timed("booking_read", options, () =>
-      fetchLatestBooking(newBooking.bookingId!, options.executor)
-    );
-    previousBooking = latest.history[latest.history.length - 1];
-    newBooking.createdBy = previousBooking.createdBy;
+  try {
+    validateBookingFinancials(newBooking, Boolean(newBooking.bookingId));
+  } catch (error) {
+    if (!(error instanceof Error) || error.constructor !== Error) throw error;
+    throw new InvalidBookingError(error.message);
   }
 
-  if (newBooking.status == "Confirmed" || newBooking.status == "Preconfirmed") {
-    const { doubleBooking, conflicts } = await timed("conflicts", options, () =>
-      checkForDoubleBooking(newBooking, options.executor)
-    );
-    if (doubleBooking) {
-      throw new BookingConflictError(conflicts);
-    }
-  }
+  return newBooking;
+}
 
-  if(newBooking.bookingId) {
-    console.log("mutateBookingState modify booking")
-    try {
-      await timed("database_write", options, () =>
-        updateBooking(
-          newBooking,
-          newBooking.bookingId!,
-          options.executor
-        )
-      );
-    } catch (error) {
-      await throwFriendlyConstraintConflict(
-        error,
-        newBooking,
-        options.executor
-      );
-    }
-    return {
-      bookingId: newBooking.bookingId,
-      calendarSync: needsCalendarSync(previousBooking, newBooking)
-        ? {
-            bookingId: newBooking.bookingId,
-            previousBooking,
-            desiredBooking: newBooking,
-          }
-        : undefined,
+// The caller must send the history count it actually edited. Every Booking
+// save appends one entry. A fresh server read alone cannot detect a stale draft.
+async function currentBooking(db: QueryExecutor, bookingId: number, revision?: number) {
+  if (!Number.isSafeInteger(bookingId) || bookingId <= 0 ||
+      revision === undefined || !Number.isSafeInteger(revision) || revision <= 0) {
+    throw new StaleBookingError();
+  }
+  const current = await lockCurrentBooking(db, bookingId, revision);
+  if (!current) throw new StaleBookingError();
+  return current;
+}
+
+function mutationResult(
+  bookingId: number, previousBooking: BookingDB | null, desiredBooking: BookingDB
+): BookingMutationResult {
+  return {
+    bookingId,
+    calendarSync: needsCalendarSync(previousBooking, desiredBooking)
+      ? { bookingId, previousBooking, desiredBooking }
+      : undefined,
+  };
+}
+
+async function saveInTransaction(
+  db: QueryExecutor,
+  booking: BookingDB,
+  user: User,
+  options: BookingMutationOptions
+): Promise<BookingMutationResult> {
+  const id = booking.bookingId;
+  const previous = id === undefined ? null : await timed("booking_read", options, () =>
+    currentBooking(db, id, options.expectedRevision)
+  );
+  if (previous) {
+    booking.createdBy = previous.createdBy;
+    booking.clientViewId = previous.clientViewId ?? booking.clientViewId;
+  }
+  // Summary dates on an Event inquiry do not identify any occupied venue.
+  // Each remaining event needs its own period when the booking starts blocking.
+  const periods = normalizeBookingToOccupancies(booking);
+  if (isBlockingStatus(booking.status) && (
+    !periods.length || (booking.bookingType === "Event" && booking.events.some(event => !event.properties.length))
+  )) {
+    throw new InvalidBookingError("Choose a venue and dates for the stay or for each event before reserving.");
+  }
+  await lockBookingInventory(db, id, periods);
+  // Run this statement AFTER waiting so it sees the previous holder's commit.
+  if (periods.length) {
+    const { conflicts } = await timed("conflicts", options, () =>
+      checkForDoubleBooking(booking, db)
+    );
+    if (conflicts.length) throw new BookingConflictError(conflicts);
+  }
+  const bookingId = await timed("database_write", options, async () => {
+    if (id === undefined) return createBooking(booking, user.displayName ?? user.id, db);
+    await updateBooking(booking, id, db);
+    return id;
+  });
+  return mutationResult(bookingId, previous, booking);
+}
+
+export async function mutateBookingState(
+  booking: BookingForm,
+  user: User,
+  options: BookingMutationOptions = {}
+): Promise<BookingMutationResult> {
+  if ((booking.bookingId === undefined) !== (options.expectedRevision === undefined)) {
+    throw new StaleBookingError();
+  }
+  const prepared = prepareBooking(booking, user);
+  try {
+    return await withTransaction(async db => {
+      await db.query("SET LOCAL lock_timeout = '5s'");
+      return saveInTransaction(db, prepared, user, options);
+    }, options.executor);
+  } catch (error) {
+    // Constraint errors abort a transaction. Only look up details after rollback.
+    return throwFriendlyConstraintConflict(error, prepared, options.executor);
+  }
+}
+
+// SAVEPOINT also fails before any write on an autocommit connection. Releasing
+// it keeps the locks and the reservation private until the caller commits.
+async function inCallerTransaction<T>(db: QueryExecutor, operation: () => Promise<T>) {
+  await db.query("SAVEPOINT booking_mutation");
+  try {
+    const result = await operation();
+    await db.query("RELEASE SAVEPOINT booking_mutation");
+    return result;
+  } catch (error) {
+    await db.query("ROLLBACK TO SAVEPOINT booking_mutation");
+    await db.query("RELEASE SAVEPOINT booking_mutation");
+    throw error;
+  }
+}
+
+export async function createPreconfirmedInTransaction(
+  db: QueryExecutor, booking: BookingForm, user: User
+): Promise<BookingMutationResult> {
+  if (booking.bookingId !== undefined || booking.status !== "Preconfirmed") {
+    throw new InvalidBookingError("A new Preconfirmed hold is required.");
+  }
+  const prepared = prepareBooking(booking, user);
+  try {
+    return await inCallerTransaction(db, () => saveInTransaction(db, prepared, user, {}));
+  } catch (error) {
+    return throwFriendlyConstraintConflict(error, prepared, db);
+  }
+}
+
+export async function releasePreconfirmedInTransaction(
+  db: QueryExecutor, bookingId: number, expectedRevision: number, user: User
+): Promise<BookingMutationResult> {
+  return inCallerTransaction(db, async () => {
+    const previous = await currentBooking(db, bookingId, expectedRevision);
+    if (previous.status !== "Preconfirmed") throw new StaleBookingError();
+    await lockBookingInventory(db, bookingId, []);
+    const change = {
+      status: "Inquiry" as const,
+      updatedDateTime: new Date().toISOString(),
+      updatedBy: { id: user.id, name: user.displayName || "Anonymous" },
     };
-  } else {
-    console.log("mutateBookingState create booking")
-    try {
-      const bookingId = await timed("database_write", options, () =>
-        createBooking(
-          newBooking,
-          user.displayName ?? user.id,
-          options.executor
-        )
-      );
-      return {
-        bookingId,
-        calendarSync: needsCalendarSync(null, newBooking)
-          ? {
-              bookingId,
-              previousBooking: null,
-              desiredBooking: newBooking,
-            }
-          : undefined,
-      };
-    } catch (error) {
-      return await throwFriendlyConstraintConflict(
-        error,
-        newBooking,
-        options.executor
-      );
-    }
-  }
+    await appendHoldRelease(db, bookingId, change);
+    return mutationResult(bookingId, previous, { ...previous, ...change });
+  });
 }
 
 async function throwFriendlyConstraintConflict(
@@ -221,11 +296,13 @@ async function throwFriendlyConstraintConflict(
 
 export async function deleteBooking(
   bookingId: number,
+  expectedRevision: number,
   executor?: QueryExecutor
 ): Promise<CalendarSyncPlan> {
   return withTransaction(async (client) => {
-    const latest = await fetchLatestBooking(bookingId, client);
-    const booking = latest.history[latest.history.length - 1];
+    await client.query("SET LOCAL lock_timeout = '5s'");
+    const booking = await currentBooking(client, bookingId, expectedRevision);
+    await lockBookingInventory(client, bookingId, []);
     await client.query('DELETE FROM bookings WHERE id = $1', [bookingId]);
     return {
       bookingId,

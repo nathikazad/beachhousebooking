@@ -9,10 +9,15 @@ export function revealFocus(
 ) {
   if (bottom <= top) return;
   const room = bottom - top - 2 * focusInset;
-  let box = field.getBoundingClientRect();
-  if (box.height > room && field !== target) box = target.getBoundingClientRect();
-  const above = box.top - top - focusInset;
-  const below = box.bottom - bottom + focusInset;
-  if (above < 0 || box.height > room) area.scrollTop += Math.floor(above);
+  let { top: start, bottom: end } = field.getBoundingClientRect();
+  if (end - start > room && field !== target) {
+    const control = target.getBoundingClientRect();
+    start = control.top;
+    // When the label cannot fit, keep the control and its feedback together if possible.
+    if (!field.hasAttribute("data-sheet-field") || end - start > room) end = control.bottom;
+  }
+  const above = start - top - focusInset;
+  const below = end - bottom + focusInset;
+  if (above < 0 || end - start > room) area.scrollTop += Math.floor(above);
   else if (below > 0) area.scrollTop += Math.ceil(below);
 }

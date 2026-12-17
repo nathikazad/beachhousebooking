@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import CrmApp, { useCrmSession } from "./session";
 import { getCurrentStaff, type EventRecord } from "../../utils/lib/crm/reads";
@@ -26,6 +26,7 @@ const auth = {
     return { data: { subscription: { unsubscribe: vi.fn() } } };
   },
   admin: { signOut: vi.fn() },
+  signInWithPassword: vi.fn(),
   getSession: vi.fn(),
   getUser: vi.fn(),
 };
@@ -79,6 +80,148 @@ it("requires a session before querying membership", async () => {
   await screen.findByText("Sign in");
   expect(getCurrentStaff).not.toHaveBeenCalled();
 });
+
+async function login() {
+  localStorage.removeItem(storageKey);
+  auth.getSession.mockResolvedValue({ data: { session: null } });
+  show();
+  const phone = await screen.findByRole<HTMLInputElement>("textbox", { name: "Mobile number" });
+  const password = screen.getByLabelText<HTMLInputElement>("Password");
+  const submit = screen.getByRole<HTMLButtonElement>("button", { name: "Sign in" });
+  return { user: userEvent.setup(), phone, password, submit };
+}
+
+it("offers a labelled mobile login with a masked, revealable password and no private navigation", async () => {
+  const { user, phone, password, submit } = await login();
+  expect(screen.getByRole("heading", { name: "Welcome back" })).toBeTruthy();
+  expect(screen.queryByRole("navigation")).toBeNull();
+  expect(screen.queryByText(staff.id)).toBeNull();
+  expect(phone.type).toBe("tel");
+  expect(phone.inputMode).toBe("numeric");
+  expect(phone.autocomplete).toBe("tel-national");
+  expect(screen.getByRole("textbox", { description: /\+91/ })).toBe(phone);
+  expect(password.autocomplete).toBe("current-password");
+  expect(password.type).toBe("password");
+  expect(submit.form?.method).toBe("post");
+  await user.type(password, "sample");
+  await user.click(screen.getByRole("button", { name: "Show password" }));
+  expect(password.type).toBe("text");
+  await user.click(screen.getByRole("button", { name: "Hide password" }));
+  expect(password.type).toBe("password");
+  expect(password.value).toBe("sample");
+  expect(auth.signInWithPassword).not.toHaveBeenCalled();
+});
+
+it("associates local validation with the field to correct and never truncates invalid numbers", async () => {
+  const { user, phone, password, submit } = await login();
+  for (const value of ["+91 9000", "5000000000", "+44 9000000002", "90000000023", "90000x00002"]) {
+    await user.clear(phone);
+    await user.paste(value);
+    expect(phone.value).not.toContain("+91");
+    await user.click(submit);
+    expect(screen.getByRole("alert").textContent).toMatch(/valid 10-digit/);
+    expect(screen.getByRole("textbox", { description: /valid 10-digit/ })).toBe(phone);
+    expect(phone.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(phone);
+  }
+  await user.clear(phone);
+  await user.type(phone, "9100000002");
+  await user.click(submit);
+  const alert = screen.getByRole("alert");
+  expect(alert.textContent).toMatch(/password/i);
+  expect(password.getAttribute("aria-describedby")).toBe(alert.id);
+  expect(document.activeElement).toBe(password);
+  expect(auth.signInWithPassword).not.toHaveBeenCalled();
+});
+
+it("keeps field-specific guidance when the other field changes", async () => {
+  const { user, phone, password, submit } = await login();
+  await user.click(submit);
+  await user.type(password, "sample");
+  expect(screen.getByRole("textbox", { description: /valid 10-digit/ })).toBe(phone);
+  expect(phone.getAttribute("aria-invalid")).toBe("true");
+  await user.type(phone, "9000000002");
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  await user.clear(password);
+  await user.click(submit);
+  await user.clear(phone);
+  expect(screen.getByRole("alert").textContent).toBe("Enter your password.");
+  expect(password.getAttribute("aria-invalid")).toBe("true");
+  expect(password.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
+  await user.type(password, "sample");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(auth.signInWithPassword).not.toHaveBeenCalled();
+});
+
+it("submits a prefixed paste once, keeps the number on error and retries through the staff gate", async () => {
+  const { user, phone, password, submit } = await login();
+  let rejectDetails!: () => void;
+  auth.signInWithPassword.mockImplementationOnce(
+    () => new Promise((resolve) => (rejectDetails = () => resolve({ error: { status: 400 } }))),
+  );
+  await user.click(phone);
+  await user.paste("+91 90000 00002");
+  expect(phone.value.replace(/\s/g, "")).toBe("9000000002");
+  await user.type(password, "first");
+  await user.click(screen.getByRole("button", { name: "Show password" }));
+  await user.tab();
+  expect(document.activeElement).toBe(submit);
+  await user.keyboard("{Enter}");
+  expect(submit.disabled).toBe(true);
+  expect(password.type).toBe("password");
+  fireEvent.submit(submit.form!);
+  await user.click(submit);
+  expect(auth.signInWithPassword).toHaveBeenCalledTimes(1);
+  expect(auth.signInWithPassword).toHaveBeenCalledWith({ phone: "+919000000002", password: "first" });
+  await act(async () => rejectDetails());
+  expect(screen.getByRole("alert").textContent).toBe("Check your mobile number and password.");
+  expect(document.activeElement).toBe(submit);
+  expect(screen.getByRole("textbox", { description: /Check your mobile/ })).toBe(phone);
+  expect(password.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
+  expect(phone.value).toBe("90000 00002");
+  expect(getCurrentStaff).not.toHaveBeenCalled();
+
+  await user.clear(password);
+  await user.type(password, "second");
+  expect(screen.queryByRole("alert")).toBeNull();
+  auth.signInWithPassword.mockResolvedValueOnce({ data: { session }, error: null });
+  // A password manager and the user can submit before the next render.
+  await act(async () => {
+    fireEvent.submit(submit.form!);
+    fireEvent.submit(submit.form!);
+  });
+  expect(auth.signInWithPassword).toHaveBeenCalledTimes(2);
+  expect(auth.signInWithPassword).toHaveBeenLastCalledWith({ phone: "+919000000002", password: "second" });
+  expect(submit.disabled).toBe(true);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByText(staff.id)).toBeNull();
+  auth.getSession.mockResolvedValue({ data: { session } });
+  act(() => notify("SIGNED_IN", session));
+  await screen.findByText(staff.id);
+});
+
+it.each(["returned", "thrown"])("keeps native autofill on a %s connection error", async (failure) => {
+  const { user, phone, password, submit } = await login();
+  if (failure === "returned") {
+    auth.signInWithPassword.mockResolvedValueOnce({ data: { session: null }, error: { status: 0 } });
+  } else {
+    auth.signInWithPassword.mockRejectedValueOnce(Error("offline"));
+  }
+  phone.value = "+919100000002";
+  password.value = "autofilled";
+  // Password managers can submit without leaving focus on any control.
+  fireEvent.submit(submit.form!);
+  expect(auth.signInWithPassword).toHaveBeenCalledWith({ phone: "+919100000002", password: "autofilled" });
+  expect((await screen.findByRole("alert")).textContent).toBe("Couldn’t sign in. Check your connection and try again.");
+  expect(phone.value).toBe("91000 00002");
+  expect(phone.getAttribute("aria-invalid")).not.toBe("true");
+  expect(submit.disabled).toBe(false);
+  expect(document.activeElement).toBe(submit);
+  await user.type(phone, "0");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it.each([null, { ...staff, active: false }, { ...staff, auth_user_id: "someone-else" }])(
   "rejects absent, inactive or mismatched membership",
   async (row) => {

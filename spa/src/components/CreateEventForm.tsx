@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, ChangeEvent, useEffect, useRef } from "react";
-import { Event, Property } from "@/utils/lib/bookingType";
+import React, { useState, ChangeEvent, useEffect } from "react";
+import type { CreateEventFormProps } from "./useBookingEditor";
 import BaseInput from "./ui/BaseInput";
 import DateTimePickerInput from "./DateTimePickerInput/DateTimePickerInput";
 import Properties from "./Properties";
@@ -11,16 +11,6 @@ import moment from "moment-timezone";
 import BaseModalComponent from "./ui/BaseModal";
 import FinancialItemFields from "./FinancialItemFields";
 
-const properties = Object.values(Property);
-
-interface CreateEventFormProps {
-  onAddEvent: (event: Event) => void;
-  cancelAddEvent: () => void;
-  deleteEvent: (event: Event) => void;
-  status?: string;
-  selectedEvent?: Event | null;
-  className?: string;
-}
 interface formDataToValidate {
   name: string | undefined;
   startDateTime: string | undefined;
@@ -30,35 +20,14 @@ const CreateEventComponent: React.FC<CreateEventFormProps> = ({
   deleteEvent,
   onAddEvent,
   cancelAddEvent,
-  status,
+  event,
+  setEvent,
+  edited,
   selectedEvent,
-  className,
+  handleDateChange,
 }) => {
-  const [event, setEvent] = useState<Event>({
-    eventName: "",
-    calendarIds: {},
-    notes: "",
-    startDateTime: "",
-    endDateTime: "",
-    numberOfGuests: 0,
-    properties: [],
-    valetService: false,
-    djService: false,
-    kitchenService: false,
-    overNightStay: false,
-    overNightGuests: 0,
-    costs: [],
-    finalCost: 0,
-    markForDeletion: false,
-  });
-  const [edited, setEdited] = useState<boolean>(false);
   const [exitModal, setExitModal] = useState<boolean>(false);
 
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-
-    selectedEvent ? setEvent(selectedEvent) : null;
-  }, []);
   useEffect(() => {
     // Only validate form if it has been submitted at least once
     if (isFormSubmitted) {
@@ -85,7 +54,6 @@ const CreateEventComponent: React.FC<CreateEventFormProps> = ({
         [name]: value,
       }));
     }
-    setEdited(true);
   };
   // Cost params and methods
   const [openedDropDown, setOpenedDropDown] = useState<Boolean>(false);
@@ -105,32 +73,19 @@ const CreateEventComponent: React.FC<CreateEventFormProps> = ({
       costs: updatedCosts,
       finalCost: updatedCosts.reduce((acc, cost) => acc + cost.amount, 0),
     }));
-    setEdited(true);
   };
 
   const addCost = (name?: string) => {
-    let newCosts = event.costs;
-    newCosts.push({
-      name: name || "",
-      amount: 0,
-      itemType: "cost",
-      property:
-        event.properties.length === 1 ? event.properties[0] : undefined,
-    });
     setEvent((prevEvent) => ({
       ...prevEvent,
-      costs: newCosts,
+      costs: [...prevEvent.costs, {
+        name: name || "",
+        amount: 0,
+        itemType: "cost",
+        property: prevEvent.properties.length === 1 ? prevEvent.properties[0] : undefined,
+      }],
     }));
     setOpenedDropDown(false);
-    setEdited(true);
-  };
-
-  const handleDateChange = (name: string, value: string | null) => {
-    setEvent((prevEvent) => ({
-      ...prevEvent,
-      [name]: value,
-    }));
-    setEdited(true);
   };
 
   const removeEventCost = (costIndex: number) => {
@@ -140,7 +95,6 @@ const CreateEventComponent: React.FC<CreateEventFormProps> = ({
       costs: updatedCosts,
       finalCost: updatedCosts.reduce((acc, cost) => acc + cost.amount, 0),
     }));
-    setEdited(true);
   };
   // Form validation
   const [formErrors, setFormErrors] = useState({} as formDataToValidate);
@@ -202,38 +156,12 @@ const CreateEventComponent: React.FC<CreateEventFormProps> = ({
     setIsFormSubmitted(true);
     const isValid = await validateForm();
     if (isValid) {
-      onAddEvent(event);
-      cancelAddEvent();
+      onAddEvent();
     }
     setExitModal(false);
   };
-  //Start and end date fetchAvailabilities
-  const startDateRef = useRef<any>(null);
-  const endDateRef = useRef<any>(null);
-
-  useEffect(() => {
-    let startDate = event.startDateTime ? new Date(event.startDateTime) : null;
-    let endDate = event.endDateTime ? new Date(event.endDateTime) : null;
-    let endIsAfterStart = moment(endDate).isAfter(startDate);
-
-    if (startDate && !endIsAfterStart) {
-      let StartPlusOne = new Date();
-      StartPlusOne.setDate(startDate.getDate() + 1);
-      handleDateChange("endDateTime", null);
-      setTimeout(() => {
-        handleDateChange("endDateTime", StartPlusOne.toISOString());
-        endDateRef.current.setDate(StartPlusOne);
-      }, 500);
-    }
-  }, [event.startDateTime]);
-  // ***********************************************************************************////////////////////***********************************************************************************
-  // ***********************************************************************************////////////////////***********************************************************************************
-  // *************************************************************************////////////Html template///////********************************************************************************
-  // ***********************************************************************************////////////////////***********************************************************************************
-  // ***********************************************************************************////////////////////***********************************************************************************
-
   return (
-    <div className={`flex flex-col gap-4 ${className}`}>
+    <div className="flex flex-col gap-4">
       {/* Exit modal */}
       <BaseModalComponent
         openModal={!!exitModal}
@@ -313,7 +241,6 @@ const CreateEventComponent: React.FC<CreateEventFormProps> = ({
             maxDate={
               event.endDateTime ? new Date(event.endDateTime) : undefined
             }
-            ref={startDateRef}
             properties={event.properties.toString()}
             checkAvailability="start"
           />
@@ -332,7 +259,6 @@ const CreateEventComponent: React.FC<CreateEventFormProps> = ({
             minDate={
               event.startDateTime ? new Date(event.startDateTime) : undefined
             }
-            ref={endDateRef}
             properties={event.properties.toString()}
             checkAvailability="end"
           />
@@ -475,7 +401,7 @@ const CreateEventComponent: React.FC<CreateEventFormProps> = ({
           <button
             type="button"
             className="border-2 border-error rounded-xl h-12 px-6 text-error w-full title"
-            onClick={() => deleteEvent(event)}
+            onClick={deleteEvent}
           >
             Delete
           </button>

@@ -12,6 +12,7 @@ import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
 import { readAppointments } from "../src/utils/lib/crm/appointments";
 import { changeContact } from "../src/utils/lib/crm/contacts.server";
 import { functionDraft, functionInput } from "../src/utils/lib/crm/functions";
+import { handoffFunctions, type BookingCoverage } from "../src/utils/lib/crm/handoff";
 import { staffFixtures } from "./crm-fixtures";
 import { login, type FixtureSession } from "./crm-integration";
 import { getEventWithHistory as getEvent } from "./crm-record";
@@ -22,6 +23,10 @@ import { changeFunction } from "../src/utils/lib/crm/functions.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { filterEvents } from "../src/utils/lib/crm/eventFilters";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
+
+async function bookingSnapshot(db: Client, ids: string[]) {
+  return (await db.query("select * from public.bookings where id=any($1) order by id", [ids])).rows;
+}
 
 // Disposable stack only. Do not repurpose the four seed rows or their occupancy.
 export async function verifyBookingLinks(
@@ -52,8 +57,7 @@ export async function verifyBookingLinks(
   }
   const state = async (id: string, status: string) =>
     db.query("update public.bookings set status=$2 where id=$1", [id, status]);
-  const snapshot = async () =>
-    (await db.query("select * from public.bookings where id=any($1) order by id", [fixtureIds])).rows;
+  const snapshot = () => bookingSnapshot(db, fixtureIds);
   const functions = [
     {
       name: "Reception",
@@ -408,6 +412,8 @@ async function verifyRecovery(
   const original = await make();
   const event_id = original.id;
   const [r, w] = original.functions.map((f) => f.id);
+  const handoffStates = (data: BookingCoverage) =>
+    handoffFunctions(original.functions, data).map((row) => row.state);
   async function list(revision: number) {
     const data = await bookingLinks(a.token, { event_id, revision, action: "list" });
     assert("links" in data);
@@ -421,6 +427,7 @@ async function verifyRecovery(
   }
   const first = await reservation("2027-02-12", "preconfirmed", "bluehouse");
   const second = await reservation("2027-02-14", "confirmed", "glasshouse");
+  const snapshot = () => bookingSnapshot(db, [first, second]);
   await bookingLinks(a.token, await prepare(first, r, 1));
   const rename = async (revision: number, full_name: string) =>
     changeContact(a.token, {
@@ -435,12 +442,17 @@ async function verifyRecovery(
       responsibilities: null,
     });
   await rename(2, "Demo Renamed");
-  assert.deepEqual((await list(3)).covered, []);
+  const renamed = await list(3);
+  assert.deepEqual(renamed.covered, []);
+  assert.equal(renamed.links[0].booking?.status, "preconfirmed");
+  assert.deepEqual(handoffStates(renamed), ["review", "unlinked"]);
+  await assert.rejects(prepare(second, r, 3), { kind: "release_first" });
   await db.query("update public.bookings set client_name='Demo Relative' where id=$1", [second]);
   await bookingLinks(a.token, await prepare(second, w, 3));
   const partial = await list(4);
   assert.deepEqual(partial.covered, [w]);
   assert.deepEqual(partial.links[0].current, [r]);
+  assert.deepEqual(handoffStates(partial), ["review", "covered"]);
   assert.equal((await getEvent(a.client, event_id))?.stage, "new_inquiry");
   const release = {
     event_id,
@@ -453,11 +465,19 @@ async function verifyRecovery(
   await assert.rejects(bookingLinks(outsider.token, release), { code: "42501" });
   await db.query("update public.bookings set client_name='DEMO RENAMED' where id=$1", [first]);
   await assert.rejects(bookingLinks(a.token, release), { kind: "changed" });
-  assert.deepEqual((await list(4)).covered, [r, w]);
+  const revalidated = await list(4);
+  assert.deepEqual(revalidated.covered, [r, w]);
+  assert.deepEqual(handoffStates(revalidated), ["covered", "covered"]);
   await db.query("update public.bookings set status='cancelled' where id=$1", [first]);
-  release.review = (await list(4)).review;
+  const cancelled = await list(4);
+  assert.equal(cancelled.links[0].booking?.status, "cancelled");
+  assert.deepEqual(handoffStates(cancelled), ["review", "covered"]);
+  release.review = cancelled.review;
+  const beforeRelease = await snapshot();
   await bookingLinks(a.token, release);
   assert.deepEqual(await bookingLinks(a.token, release), { revision: 5, replayed: true });
+  assert.deepEqual(await snapshot(), beforeRelease);
+  assert.deepEqual(handoffStates(await list(5)), ["unlinked", "covered"]);
   const target = { eventId: event_id, functionId: r };
   await changeFunction(a.token, { ...target, action: "delete", revision: 5 });
   assert.equal((await list(6)).links[0].names[r], "Reception");
@@ -469,6 +489,34 @@ async function verifyRecovery(
   await bookingLinks(a.token, await prepare(first, r, 7));
   assert.equal((await list(8)).links.length, 2);
   assert.equal((await getEvent(a.client, event_id))?.stage, "converted");
+
+  // Reopening after a contact correction retires only the mismatched CRM mapping.
+  await rename(8, "Demo Bride");
+  const review = await list(9);
+  assert.deepEqual(handoffStates(review), ["review", "covered"]);
+  assert(review.links.every((link) => link.booking?.status === "confirmed"));
+  const beforeReopen = await snapshot();
+  await bookingLinks(a.token, {
+    action: "reopen",
+    event_id,
+    revision: 9,
+    review: review.review,
+    owner: a.staff.id,
+    request_id: randomUUID(),
+    item: {
+      recipient_contact_id: original.contacts[0].id,
+      assignee_staff_id: a.staff.id,
+      action: "call",
+      due_at: "2027-01-07T10:00:00+05:30",
+    },
+  });
+  const reopened = await list(10);
+  assert.deepEqual(handoffStates(reopened), ["unlinked", "covered"]);
+  assert.deepEqual(reopened.links.map((link) => link.booking), review.links.map((link) => link.booking));
+  assert.deepEqual(await snapshot(), beforeReopen);
+  const open = await getEvent(a.client, event_id);
+  assert.equal(open?.stage, "new_inquiry");
+  assert.equal(open.follow_ups.filter((item) => !item.completed_at).length, 1);
 
   // An actual Stay projects only its own occupancy, even when a stale
   // event selection still contributes to the aggregate property list.
@@ -538,8 +586,10 @@ async function verifyRecovery(
   await assert.rejects(bookingLinks(outsider.token, convert), { code: "42501" });
   await bookingLinks(a.token, convert);
   const history = (await getEvent(a.client, winner.id))?.history;
-  const { history: versions } = await fetchLatestBooking(bookingId);
-  await mutateBookingState({ ...versions[versions.length - 1], bookingId, status: "Confirmed" }, user);
+  const { history: versions, historyCount } = await fetchLatestBooking(bookingId);
+  await mutateBookingState({ ...versions[versions.length - 1], bookingId, status: "Confirmed" }, user, {
+    expectedRevision: historyCount,
+  });
   const promoted = await read(6);
   assert.equal(promoted.links[0].booking?.status, "confirmed");
   assert.deepEqual(promoted.covered, [winner.functions[0].id]);

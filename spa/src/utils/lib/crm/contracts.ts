@@ -151,8 +151,9 @@ export const replacementSchema = object({
   .required();
 export type Replacement = InferType<typeof replacementSchema>;
 
-// UTF-16 code units, matching textarea maxLength. SQL also caps characters.
+// Count raw UTF-16 code units (String.length) before trimming. SQL also caps characters.
 export const PROGRESS_LIMIT = 2000;
+export const progressExcess = (value: string) => Math.max(0, value.length - PROGRESS_LIMIT);
 const visibleText = new RegExp("[^\\s\\p{C}\\p{M}\\u2800]", "u");
 export const hasProgressText = (value: string) => visibleText.test(value);
 const progress = text.max(PROGRESS_LIMIT).matches(/^[^\u0000]*$/);

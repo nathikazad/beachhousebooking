@@ -4,7 +4,11 @@ import { readFileSync } from "node:fs";
 const astra = { driverKind: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "high" } };
 const opus = { driverKind: "claudeAgent", model: "claude-opus-5-5", options: { effort: "high" } };
 
-const standard = [
+const light = [
+  ["UI behavior and accessibility", astra, "Check the fix and adjacent journey against mobile evidence and focused tests. Trace Back, scrolling, touch, keyboard focus and resize. Flag regressions in drafts, writes or privacy."],
+];
+
+const specialists = [
   ["Frontend bugs", astra, "Follow the main user journey and a failure path. Trace stale responses, draft loss, double submission, navigation, offline recovery and phone/desktop differences. Show the action and incorrect visible result. Use the relevant checks in .agents/skills/break-ui/SKILL.md as a checklist only."],
   ["Backend bugs", opus, "Trace boundary input through authorization, domain decisions, SQL, commit and effects. Check rejected input, retry, concurrent updates and partial failure. Show the incorrect persisted or returned result. For bookings inspect dates, properties, payments and deposits as relevant."],
   ["Frontend architecture", opus, "Read .agents/skills/frontend-architecture/SKILL.md. Map state ownership, composition, URL, cache, requests and shared behavior across layouts. Identify conflicting sources of truth or an unnecessarily difficult next change. Compare a simpler structure with the current one."],
@@ -18,11 +22,22 @@ const additional = [
   ["End-to-end test coverage", opus, "Map each acceptance criterion to the actual UI, API and database contract and test evidence. Identify where both sides could pass independently yet disagree on shape, timing, permissions or state after reload. Give the smallest test that would catch each material gap."],
 ];
 
+const standard = [
+  ["Behavior and implementation", astra, "Trace the feature and failure paths through UI, callers and state. Check accessibility, implementation quality, stale responses, retry and draft safety. Identify concrete regressions."],
+  ["Workflow and regression coverage", opus, "Verify business rules, data flow, identity and persistence against the acceptance criteria. Inspect test and browser evidence for missed edge cases, incorrect writes or recovery gaps."],
+];
+const teams = new Map([
+  ["--light", light],
+  ["--standard", standard],
+  ["--deep-six", [...standard, specialists[2], specialists[3], ...additional]],
+  ["--deep", [...specialists, ...additional]],
+]);
 const args = process.argv.slice(2);
-if (args.some(arg => !["--deep", "--tasks"].includes(arg))) {
-  throw Error("Usage: node plan.mjs [--deep] [--tasks < brief.txt]");
+const modes = args.filter(arg => arg !== "--tasks");
+if (modes.length > 1 || (modes.length && !teams.has(modes[0]))) {
+  throw Error("Usage: node plan.mjs [--light | --standard | --deep-six | --deep] [--tasks < brief.txt]");
 }
-const roles = args.includes("--deep") ? [...standard, ...additional] : standard;
+const roles = teams.get(modes[0] ?? "--standard");
 const tasks = args.includes("--tasks");
 const brief = tasks && !process.stdin.isTTY ? readFileSync(0, "utf8").trim() : "";
 if (tasks && !brief) throw Error("Supply the shared feature brief on stdin.");

@@ -83,6 +83,12 @@ function bookingFinancialsFromRow(
   };
 }
 
+// Only the latest snapshot can use the current financial tables. Older
+// version-two snapshots omit money, while legacy versions embed it.
+export function omitsHistoricalAmounts(booking: BookingDB) {
+  return booking.encodingVersion >= 2;
+}
+
 function hydrateLatestBooking(
   bookingId: number,
   history: BookingDB[],
@@ -99,7 +105,7 @@ function hydrateLatestBooking(
   return history.map((booking, index) =>
     index === currentIndex
       ? hydrateBookingFinancials({ ...booking, bookingId }, financials)
-      : booking.encodingVersion >= 2
+      : omitsHistoricalAmounts(booking)
         ? hydrateBookingFinancials(
             { ...booking, bookingId },
             { costItems: [], payments: [], securityDeposit: null },

@@ -60,6 +60,8 @@ const errors = {
   uncertain: "Couldn’t confirm the save. Retry this decision or close to check the event.",
 };
 
+const limitLabel = LOSS_NOTE_LIMIT.toLocaleString("en-IN");
+
 export function dismissOutcome() {
   const dialog = document.querySelector("[data-outcome]")?.closest("dialog[open]");
   if (!dialog) return false;
@@ -89,6 +91,7 @@ export function QuoteOutcomeSheet({ event: latest, onDismiss, onPending, onChang
   const [decision, setDecision] = useState<LossCommand["decision"]>();
   const [reason, setReason] = useState<Reason | null>(null);
   const [note, setNote] = useState("");
+  const [wasTooLong, setWasTooLong] = useState(false);
   const [error, setError] = useState<keyof typeof errors>();
   const [retry, setRetry] = useState<LossCommand>();
   const [pending, setPending] = useState(false);
@@ -121,7 +124,11 @@ export function QuoteOutcomeSheet({ event: latest, onDismiss, onPending, onChang
       ? "No response"
       : decline;
   const requirements = decision && lossRequirements(decision, reason, note);
-  const ready = requirements && !requirements.error;
+  // Count the raw draft. Native maxLength would discard the end of a paste before onChange.
+  const excess = note.length - LOSS_NOTE_LIMIT;
+  const tooLong = excess > 0;
+  const count = `${note.length.toLocaleString("en-IN")} of ${limitLabel} characters`;
+  const ready = requirements && !requirements.error && !tooLong;
   // An uncertain write can still be checked by replaying the original command.
   const stale = error === "stale" || (changed && !retry && !pending);
   const locked = pending || !!retry || stale;
@@ -212,17 +219,27 @@ export function QuoteOutcomeSheet({ event: latest, onDismiss, onPending, onChang
               </div>
             </fieldset>
           )}
-          <TextAreaField
-            label={requirements?.noteRequired ? "Reason · Required" : "Note · Optional"}
-            placeholder={requirements?.noteRequired ? "Describe the reason" : "Add a detail for the team"}
-            required={requirements?.noteRequired}
-            rows={2}
-            maxLength={LOSS_NOTE_LIMIT}
-            value={note}
-            readOnly={stale}
-            disabled={!stale && locked}
-            onChange={(e) => setNote(e.target.value)}
-          />
+          <div data-sheet-field="">
+            <TextAreaField
+              label={requirements?.noteRequired ? "Reason · Required" : "Note · Optional"}
+              placeholder={requirements?.noteRequired ? "Describe the reason" : "Add a detail for the team"}
+              required={requirements?.noteRequired}
+              rows={2}
+              hint={count}
+              error={tooLong ? `${count} · Remove ${excess.toLocaleString("en-IN")}` : undefined}
+              value={note}
+              readOnly={stale}
+              disabled={!stale && locked}
+              onChange={(e) => {
+                setWasTooLong(tooLong);
+                setNote(e.target.value);
+              }}
+            />
+            <span role="status" className="sr-only">
+              {tooLong && `Over the ${limitLabel}-character limit. Shorten the text to mark as lost.`}
+              {wasTooLong && !tooLong && "Within the character limit."}
+            </span>
+          </div>
           <FormHint>
             {unanswered
               ? "This closes the inquiry as No response. It won’t count as a decline."
