@@ -1,13 +1,15 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ReopenCommand } from "../../../utils/lib/crm/contracts";
+import { functionDraft, orderFunctions, scheduleLabel } from "../../../utils/lib/crm/functions";
 import { formatRupees } from "../../../utils/lib/crm/pricing";
 import { gstLabel } from "../../../utils/lib/crm/quotes";
 import { listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
 import { ReopenFields } from "../follow-ups/FollowUpFields";
 import { initialDraft, reminder, type Draft } from "../follow-ups/model";
+import { SavedEventSummary } from "../intake/Review";
 import { submitDecision, type Attempt, type DecisionChange } from "../outcomes/submit";
 import { useCrmSession } from "../session";
-import { BottomSheet, Button, CheckboxTile } from "../ui";
+import { BottomSheet, Button, CheckboxTile, TextAction } from "../ui";
 import { useRead } from "../useRead";
 import s from "../follow-ups/work.module.css";
 
@@ -21,6 +23,12 @@ type Props = {
 
 function sameLoss(before: EventRecord, after: EventRecord) {
   return after.id === before.id && after.stage === "lost" && !!before.loss && after.loss?.id === before.loss.id;
+}
+
+function schedule(event: EventRecord) {
+  return orderFunctions(event.functions)
+    .map((item) => item.name + " · " + scheduleLabel(functionDraft(item)))
+    .join(" / ");
 }
 
 function reviewChanges(previous: EventRecord, current: EventRecord, selection: string, unresolvedId?: string) {
@@ -40,12 +48,29 @@ function reviewChanges(previous: EventRecord, current: EventRecord, selection: s
   ) {
     contactWarning = `The contact changed to ${after.person.full_name} · ${after.person.phone_e164}. Choose who to contact.`;
   }
+  const latestSchedule = schedule(current);
   return {
     contactWarning,
     unresolvedId: contactWarning ? recipientId : undefined,
+    updatedRole: after && !contactWarning && before?.relationship !== after.relationship
+      ? after.person.full_name + " · " + (after.relationship || "Role cleared")
+      : undefined,
+    updatedSchedule: latestSchedule !== schedule(previous) ? latestSchedule : undefined,
     notesChanged: previous.notes !== current.notes,
     primaryChanged: previous.contacts[0].id !== current.contacts[0].id,
   };
+}
+
+function UpdatedDetails({ event, pending }: { event: EventRecord; pending: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      <TextAction aria-expanded={expanded} disabled={pending} onClick={() => setExpanded(!expanded)}>
+        {expanded ? "Hide event details" : "Show updated event details"}
+      </TextAction>
+      {expanded && <SavedEventSummary event={event} />}
+    </>
+  );
 }
 
 type Review = { event: EventRecord; changes?: ReturnType<typeof reviewChanges> };
@@ -230,8 +255,10 @@ export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, o
         {changes && !frozen && (
           <div className={s.callout} data-sheet-instruction="" ref={instruction} tabIndex={-1} role="status">
             <p>The loss decision is unchanged. Review your draft before reopening.</p>
+            {changes.updatedSchedule && <p>Updated schedule · {changes.updatedSchedule}</p>}
             {changes.notesChanged && <p>Updated event notes · {event.notes || "Cleared"}</p>}
             {changes.primaryChanged && <p>New primary contact · {event.contacts[0].person.full_name}</p>}
+            {changes.updatedRole && <p>Updated role · {changes.updatedRole}</p>}
           </div>
         )}
         {!!team.length && changes && !frozen && !canAssign && (
@@ -241,6 +268,7 @@ export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, o
             {!draft.assignee_staff_id && " Choose an active assignee."}
           </p>
         )}
+        {changes && !frozen && <UpdatedDetails event={event} pending={pending} />}
         {team.length ? (
           <ReopenFields
             event={event}

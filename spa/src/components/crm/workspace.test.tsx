@@ -1798,6 +1798,38 @@ it("keeps the loss draft through a failed refresh and requires review before reo
   expect(listActiveStaff).toHaveBeenCalledTimes(2);
 });
 
+it("shows the revised schedule and lets the rep inspect the saved details without losing the draft", async () => {
+  const { open, post } = await openLostEvent();
+  const latest = {
+    ...lost,
+    revision: 2,
+    contacts: [{ ...lost.contacts[0], relationship: "Planner" }],
+    functions: [{ ...lost.functions[0], event_date: "2027-02-19", start_time: "17:30:00", guest_count: 150 }],
+  };
+  vi.mocked(getEvent).mockResolvedValueOnce(latest);
+  post.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }));
+  const submit = await open();
+  fireEvent.change(screen.getByLabelText("Note · Optional"), { target: { value: "Check seating" } });
+  fireEvent.click(submit);
+  fireEvent.click(await screen.findByRole("button", { name: "Refresh event" }));
+  const sheet = within(screen.getByRole("dialog"));
+  const consent = (await sheet.findByRole("checkbox")) as HTMLInputElement;
+  expect(sheet.getByRole("status").textContent).toContain("Reception · Fri 19 Feb 2027 · From 5:30 pm IST");
+  expect(sheet.getByRole("status").textContent).toContain("Sample · Planner");
+  expect((sheet.getByLabelText("Who should we contact?") as HTMLSelectElement).value).toBe("contact");
+  const details = sheet.getByRole("button", { name: "Show updated event details" });
+  fireEvent.click(details);
+  expect(details.getAttribute("aria-expanded")).toBe("true");
+  expect(sheet.getByText("150 guests")).toBeTruthy();
+  expect(sheet.queryByRole("button", { name: /Edit/ })).toBeNull();
+  fireEvent.click(sheet.getByRole("button", { name: "Hide event details" }));
+  expect(sheet.queryByText("150 guests")).toBeNull();
+  expect(sheet.getByDisplayValue("Check seating")).toBeTruthy();
+  expect(consent.checked).toBe(false);
+  expect(consent.disabled).toBe(false);
+  expect(post).toHaveBeenCalledOnce();
+});
+
 it("reopens the reviewed loss and retries only the event read when the refresh fails", async () => {
   const { trigger, open, post } = await openLostEvent();
   vi.mocked(getEvent)

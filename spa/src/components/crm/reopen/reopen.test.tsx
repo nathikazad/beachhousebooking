@@ -47,6 +47,7 @@ const event = {
   revision: 9,
   stage: "lost",
   loss,
+  functions: [] as EventRecord["functions"],
   contacts: [
     { id: customer, is_primary: true, person: { full_name: "Asha", phone_e164: "+919876543210" } },
     { id: planner, is_primary: false, person: { full_name: "Planner", phone_e164: "+919876543211" } },
