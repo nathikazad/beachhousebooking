@@ -62,6 +62,7 @@ export function FollowUpForm({
 }) {
   const [picking, setPicking] = useState<string>();
   const focusAfterChange = useRef<string>();
+  const lastTouch = useRef<{ x: number; y: number; time: number }>();
   const multiple = value.follow_ups.length > 1;
 
   // React attaches the ref after inserting or renumbering the reminder.
@@ -114,6 +115,28 @@ export function FollowUpForm({
     const remaining = value.follow_ups.filter((_, i) => i !== index);
     focusAfterChange.current = (remaining[index] ?? remaining[index - 1]).key;
     change(remaining);
+  }
+
+  // Scrolling can put another Add or Remove under the same finger.
+  function listAction(run: () => void) {
+    return {
+      // Focus moves to the reminder. A second press must not move it back.
+      onMouseDown(event: React.MouseEvent) {
+        if (event.button === 0) event.preventDefault();
+      },
+      onClick(event: React.MouseEvent) {
+        if (event.detail > 1) return;
+        // Some touch browsers report two single clicks. Allow half a
+        // 44px touch target of drift during the intake's 400ms tap guard.
+        const { nativeEvent, clientX: x, clientY: y, timeStamp: time } = event;
+        if ("pointerType" in nativeEvent && nativeEvent.pointerType === "touch") {
+          const last = lastTouch.current;
+          lastTouch.current = { x, y, time };
+          if (last && time - last.time < 400 && Math.hypot(x - last.x, y - last.y) < 22) return;
+        }
+        run();
+      },
+    };
   }
 
   return (
@@ -210,13 +233,13 @@ export function FollowUpForm({
             active={team.some((rep) => rep.id === item.assignee_staff_id)}
           />
           {multiple && (
-            <TextAction danger onClick={() => removeReminder(index)}>
+            <TextAction danger {...listAction(() => removeReminder(index))}>
               Remove follow-up {index + 1}
             </TextAction>
           )}
         </section>
       ))}
-      <Button tone="secondary" onClick={addReminder}>
+      <Button tone="secondary" {...listAction(addReminder)}>
         + Add another follow-up
       </Button>
       <p className={s.notice}>All reminders use India time (IST).</p>

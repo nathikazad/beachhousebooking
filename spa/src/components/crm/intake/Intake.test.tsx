@@ -233,6 +233,38 @@ it("reveals the new follow-up and puts its fields before Save in keyboard order"
   expect(post).not.toHaveBeenCalled();
 });
 
+it("does not apply a double-click to another reminder after the list moves", async () => {
+  const { click, user, post } = start();
+  await toReview(click);
+  await click("Continue");
+  const add = button("+ Add another follow-up");
+  await user.dblClick(add);
+  expect(screen.getAllByRole("region", { name: /^Follow-up / })).toHaveLength(2);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
+  change("Note · Optional", "Keep this assignment", 1);
+  await click("+ Add another follow-up");
+  fireEvent.click(button("Remove follow-up 3"), { detail: 1 });
+  fireEvent.click(button("Remove follow-up 2"), { detail: 2 });
+  expect(field("Note · Optional", 1).value).toBe("Keep this assignment");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
+
+  // Touch can deliver two clicks with detail 1 to different buttons at the same spot.
+  function tap(target: HTMLElement, time: number, y: number) {
+    const event = new MouseEvent("click", { bubbles: true, detail: 1, clientX: 195, clientY: y });
+    Object.defineProperties(event, { pointerType: { value: "touch" }, timeStamp: { value: time } });
+    fireEvent(target, event);
+  }
+  tap(add, 1000, 697);
+  tap(add, 1100, 700);
+  expect(screen.getAllByRole("region", { name: /^Follow-up / })).toHaveLength(3);
+  tap(button("Remove follow-up 3"), 1200, 642);
+  tap(button("Remove follow-up 2"), 1300, 642);
+  expect(field("Note · Optional", 1).value).toBe("Keep this assignment");
+  tap(button("Remove follow-up 2"), 2000, 642);
+  expect(screen.queryByText(/Remove follow-up/)).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
 it("keeps the next or previous reminder and its explicit assignment through removal and review", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-17T08:00:00Z"));
