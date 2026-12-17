@@ -44,11 +44,13 @@ export function QuoteOptions({ book, saved, estimate, onChange, draftActions, di
       !book && !item && estimate !== null
         ? putOption(undefined, plainOption(estimate, "Original estimate"))
         : book;
-    setEditing({
-      base,
-      item,
-      number: item && base ? base.options.indexOf(item) + 1 : (base?.options.length ?? 0) + 1,
-    });
+    let number = item && base ? base.options.indexOf(item) + 1 : (base?.options.length ?? 0) + 1;
+    if (draftActions && base) {
+      // Removing a row keeps the surviving names. Skip already used defaults.
+      const names = new Set(base.options.filter((option) => option !== item).map((option) => option.name));
+      while (names.has("Option " + number)) number++;
+    }
+    setEditing({ base, item, number });
   }
   function close() {
     setEditing(undefined);
@@ -102,7 +104,7 @@ export function QuoteOptions({ book, saved, estimate, onChange, draftActions, di
               disabled={disabled}
               aria-label={
                 draftActions && book.options.some((other) => other !== item && other.name === item.name)
-                  ? `Make ${item.name} current, option ${index + 1}, ${formatRupees(item.amount_paise)}`
+                  ? `Make ${item.name} current, row ${index + 1}, ${formatRupees(item.amount_paise)}`
                   : "Make " + item.name + " current"
               }
               onClick={(event) => {
@@ -118,7 +120,7 @@ export function QuoteOptions({ book, saved, estimate, onChange, draftActions, di
             <TextAction
               danger
               disabled={disabled}
-              aria-label={`Remove option ${index + 1}, ${item.name}, ${formatRupees(item.amount_paise)}`}
+              aria-label={`Remove option, row ${index + 1}, ${item.name}, ${formatRupees(item.amount_paise)}`}
               onClick={(event) => {
                 event.currentTarget.focus({ preventScroll: true });
                 draftActions.requestRemoval(item.option_id, event);

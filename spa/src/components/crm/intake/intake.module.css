@@ -37,6 +37,10 @@
   padding-block: var(--crm-sm);
   cursor: pointer;
 }
+.replacements label:has(:focus-visible) {
+  outline: 2px solid var(--crm-active);
+  outline-offset: 1px;
+}
 .replacements input {
   flex: none;
   width: var(--crm-icon);

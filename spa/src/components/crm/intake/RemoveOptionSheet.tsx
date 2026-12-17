@@ -4,10 +4,10 @@ import { currentOption, gstLabel, type QuoteBook, type QuoteOption } from "../..
 import { BottomSheet, Button } from "../ui";
 import s from "./intake.module.css";
 
-function Offer({ option }: { option: QuoteOption }) {
+function Offer({ row, option }: { row: number; option: QuoteOption }) {
   return (
     <>
-      {option.name} · {formatRupees(option.amount_paise)} · {gstLabel(option.gst)}
+      Row {row} · {option.name} · {formatRupees(option.amount_paise)} · {gstLabel(option.gst)}
       {option.inclusions && <small className={s.offerTerms}>{option.inclusions}</small>}
     </>
   );
@@ -32,10 +32,10 @@ export function RemoveOptionSheet({
   const last = book.options.length === 1;
   const replacing = !last && optionId === book.current_option_id;
   return (
-    <BottomSheet open title={`Remove option ${index + 1}?`} onDismiss={onCancel}>
+    <BottomSheet open title="Remove this option?" onDismiss={onCancel}>
       <p>
         <strong>
-          <Offer option={book.options[index]} />
+          <Offer row={index + 1} option={book.options[index]} />
         </strong>
       </p>
       {last ? (
@@ -54,7 +54,7 @@ export function RemoveOptionSheet({
                   onChange={() => setReplacement(item.option_id)}
                 />
                 <span>
-                  {i + 1}. <Offer option={item} />
+                  <Offer row={i + 1} option={item} />
                 </span>
               </label>
             ),
@@ -62,9 +62,9 @@ export function RemoveOptionSheet({
         </fieldset>
       ) : (
         <p>
-          Option {book.options.indexOf(current) + 1} stays current.
+          The current offer stays the same.
           <br />
-          <Offer option={current} />
+          <Offer row={book.options.indexOf(current) + 1} option={current} />
         </p>
       )}
       <Button tone="secondary" onClick={onCancel}>

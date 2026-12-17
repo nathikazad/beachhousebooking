@@ -508,7 +508,7 @@ it("requires new decisions on a late match and retains the follow-up through an 
   expect(screen.getByRole("alert").textContent).toContain("changed");
   expect(JSON.parse(post.mock.calls[0][1].body).quotes.options[0].amount_paise).toBe(94500);
   await click("Edit budget");
-  await click("Remove option 1, Original estimate, ₹945");
+  await click("Remove option, row 1, Original estimate, ₹945");
   await click("Confirm removal");
   await click("Done");
   const personId = crypto.randomUUID();
@@ -1200,10 +1200,10 @@ it("removes only a mistaken alternate in step 3 and replays the corrected inquir
   change("What’s included", "Extra snacks");
   change("Revision note · Staff only", "Discard terms");
   await click("Done");
-  const remove = "Remove option 2, Original estimate, ₹999";
+  const remove = "Remove option, row 2, Original estimate, ₹999";
   await click(remove);
-  const sheet = within(screen.getByRole("dialog", { name: "Remove option 2?" }));
-  expect(sheet.getByText(/Option 1 stays current/).textContent).toContain("Original estimate · ₹105.05");
+  const sheet = within(screen.getByRole("dialog", { name: "Remove this option?" }));
+  expect(sheet.getByText(/current offer stays the same/).textContent).toContain("Row 1 · Original estimate · ₹105.05");
   expect(sheet.getByText("Family lunch")).toBeTruthy();
   expect(sheet.getByText("Extra snacks")).toBeTruthy();
   await click("Cancel");
@@ -1254,13 +1254,19 @@ it("requires a deliberate replacement in Edit budget and lets Back restore the o
   change("Note · Optional", "Keep this reminder");
   await click("Back");
   await click("Edit budget");
-  const remove = "Remove option 1, Original estimate, ₹200";
+  const remove = "Remove option, row 1, Original estimate, ₹200";
   const confirm = "Remove and change current offer";
   const choose = () => user.click(screen.getByRole("radio", { name: /Dinner/ }));
   await click(remove);
   expect(screen.queryByRole("radio", { checked: true })).toBeNull();
   expect((button(confirm) as HTMLButtonElement).disabled).toBe(true);
-  await choose();
+  // Model a browser forwarding a label press to its radio with the original
+  // coordinates and click count, instead of jsdom's positionless click.
+  const radio = screen.getByRole("radio", { name: /Dinner/ });
+  const label = radio.closest("label")!;
+  label.addEventListener("click", (event) => event.preventDefault(), { once: true });
+  tap(label, 500, 365);
+  tap(radio, 501, 365);
   expect(screen.getByRole<HTMLInputElement>("radio", { checked: true }).form).toBeNull();
   const back = () => act(() => {
     expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
@@ -1268,7 +1274,7 @@ it("requires a deliberate replacement in Edit budget and lets Back restore the o
   setVisible(false);
   back();
   setVisible(true);
-  expect(screen.getByRole("dialog", { name: "Remove option 1?" })).toBeTruthy();
+  expect(screen.getByRole("dialog", { name: "Remove this option?" })).toBeTruthy();
   back();
   expect(document.activeElement).toBe(button(remove));
   await click(remove);
@@ -1298,13 +1304,35 @@ it("requires a deliberate replacement in Edit budget and lets Back restore the o
   expect(command.follow_ups[0].note).toBe("Keep this reminder");
 });
 
+it("keeps the surviving default name and skips it when adding another option", async () => {
+  const { click, user } = start();
+  await toBudget(click);
+  const add = async (amount: string) => {
+    await click("+ Add option");
+    const editor = within(screen.getByRole("dialog", { name: "Quote option" }));
+    fireEvent.change(editor.getByLabelText("Quoted amount (₹)"), { target: { value: amount } });
+    await click("Done");
+  };
+  await add("100");
+  await add("200");
+  await user.click(screen.getAllByRole("button", { name: /^Remove option/ })[0]);
+  await user.click(screen.getByText(/Option 2 · ₹200 · GST unknown/));
+  await click("Remove and change current offer");
+  await add("300");
+  expect(screen.getByRole("button", { name: /Option 3 · ₹300/ })).toBeTruthy();
+  await user.click(screen.getAllByRole("button", { name: /^Remove option/ })[0]);
+  const sheet = within(screen.getByRole("dialog", { name: "Remove this option?" }));
+  expect(sheet.getByText(/Row 1 · Option 2 · ₹200/)).toBeTruthy();
+  expect(sheet.getByRole("radio", { name: /Row 2 · Option 3 · ₹300/ })).toBeTruthy();
+});
+
 it("returns a converted quote to a blank field, then accepts an explicit zero without reviving any option", async () => {
   const { click, post } = start();
   await toBudget(click);
   change("Quoted amount (₹)", "100");
   await click("₹100 · Quote details");
   await click("Done");
-  const remove = button("Remove option 1, Original estimate, ₹100");
+  const remove = button("Remove option, row 1, Original estimate, ₹100");
   tap(remove, 1000, 490);
   expect(screen.getByText(/clears the quoted amount/)).toBeTruthy();
   tap(button("Confirm removal"), 1100, 490);

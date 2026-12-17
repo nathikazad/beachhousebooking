@@ -537,7 +537,16 @@ export function Intake({
       </form>
       {removingOption && draft.quotes && (
         // Dismissing the sheet can put Done or a different option under the same finger.
-        <div style={{ display: "contents" }} onClick={guardQuoteTap}>
+        <div
+          style={{ display: "contents" }}
+          onClick={(event) => {
+            // Only a button or the backdrop closes this sheet. A label tap
+            // can forward a second click at the same spot to its radio.
+            const target = event.target;
+            if (target instanceof Element && (target.matches("dialog") || target.closest("button")))
+              guardQuoteTap(event);
+          }}
+        >
           <RemoveOptionSheet
             book={draft.quotes}
             optionId={removingOption}
