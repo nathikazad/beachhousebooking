@@ -1,5 +1,5 @@
 import { ViewOriginals } from "../photos/DraftOriginals";
-import React, { useId, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { parseRupees, formatRupees } from "../../../utils/lib/crm/pricing";
 import { GST_LABELS, type Gst, type Quote } from "../../../utils/lib/crm/quotes";
 import { Modal } from "../ui/feedback";
@@ -25,12 +25,8 @@ function amount(value: string) {
 }
 const invalid = "Enter ₹0 or more with up to two decimal places.";
 
-export function findOpenQuoteDialog() {
-  return document.querySelector<HTMLDialogElement>("dialog[data-quote-editor][open]");
-}
-
 export function dismissQuoteDialog() {
-  const dialog = findOpenQuoteDialog();
+  const dialog = document.querySelector<HTMLDialogElement>("dialog[data-quote-editor][open]");
   if (!dialog) return false;
   dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
   return true;
@@ -39,6 +35,7 @@ export function dismissQuoteDialog() {
 type Props = {
   quote?: Quote;
   firstInput?: string;
+  previousNote?: string | null;
   onDone: (item: Quote) => void;
   onClear?: () => void;
   onCancel: () => void;
@@ -46,7 +43,18 @@ type Props = {
 
 // The surrounding budget and notes remain mounted and inert. Only the
 // explicit action at the bottom can commit this editor's local changes.
-export function QuoteDetails({ quote, firstInput, onDone, onCancel, onClear }: Props) {
+export function QuoteDetails({ quote, firstInput, previousNote, onDone, onCancel, onClear }: Props) {
+  // Verification detaches the private DOM without unmounting this draft.
+  // Its input has not reached the budget form until the rep presses Done.
+  useEffect(() => {
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+
   // An unmatched form ID keeps native controls independent of the surrounding
   // intake form so Enter on GST can keep its native selection behavior.
   const detached = useId();
@@ -216,9 +224,12 @@ export function QuoteDetails({ quote, firstInput, onDone, onCancel, onClear }: P
           value={other}
           onChange={(e) => setOther(e.target.value)}
         />
+        {previousNote && (
+          <FormHint>Staff note on the saved quote · {previousNote}</FormHint>
+        )}
         <TextAreaField
           form={detached}
-          label="Notes from the quote · Staff only"
+          label={previousNote ? "Note for this change · Staff only" : "Notes from the quote · Staff only"}
           rows={2}
           value={note}
           onChange={(e) => setNote(e.target.value)}

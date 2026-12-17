@@ -80,6 +80,7 @@ async function hideWithDraft() {
   act(() => window.dispatchEvent(new Event("pagehide")));
   expect(screen.getByText(/Checking staff access/)).toBeTruthy();
   expect(editor.isConnected).toBe(false);
+  expect(reloadBlocked()).toBe(true);
   expect(editor.open).toBe(false);
   expect(sheet.open).toBe(false);
   return { trigger, sheet, editor };
@@ -109,12 +110,27 @@ it("restores the draft above the budget sheet and handles browser Back only in t
   expect(reloadBlocked()).toBe(false);
 });
 
+it("protects the detached quote during a failed check until staff access is verified", async () => {
+  const { editor } = await hideWithDraft();
+  vi.mocked(getCurrentStaff).mockRejectedValueOnce(Error("offline"));
+  act(() => window.dispatchEvent(new Event("pageshow")));
+  await screen.findByText(/Couldn’t verify/);
+  expect(screen.queryByDisplayValue("Lawn")).toBeNull();
+  expect(reloadBlocked()).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("dialog", { name: "Quote details" })).toBe(editor);
+  expect(within(editor).getByDisplayValue("Lawn")).toBeTruthy();
+  await userEvent.click(within(editor).getByText("Cancel"));
+  expect(reloadBlocked()).toBe(false);
+});
+
 it("keeps both dialogs closed when staff access is denied", async () => {
   const { sheet, editor } = await hideWithDraft();
   vi.mocked(getCurrentStaff).mockResolvedValueOnce(null);
   const openEditor = vi.spyOn(editor, "showModal");
   act(() => window.dispatchEvent(new Event("pageshow")));
   await screen.findByText(/isn’t approved/);
+  expect(reloadBlocked()).toBe(false);
   expect(openEditor).not.toHaveBeenCalled();
   expect(sheet.open).toBe(false);
   expect(screen.queryByDisplayValue("Lawn")).toBeNull();

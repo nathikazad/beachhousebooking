@@ -60,7 +60,8 @@ export function SavedPricing({
   const body = useRef<HTMLDivElement>(null);
   const guardTap = useRepeatGuard(body);
   const base = conflict?.current ?? original;
-  const needsConfirmation = !!conflict || !!(base.quote_needs_review && draft.quote);
+  const resolvingQuote = !!(base.quote_needs_review && draft.quote);
+  const needsConfirmation = !!conflict || resolvingQuote;
   const disabled = !!budgetError(draft) || (needsConfirmation && !confirmed);
 
   function cancel() {
@@ -87,7 +88,7 @@ export function SavedPricing({
           eventId: original.id,
           revision: base.revision,
           ...answers,
-          confirm_quote: base.quote_needs_review && draft.quote ? confirmed : undefined,
+          confirm_quote: resolvingQuote ? confirmed : undefined,
         },
         controller.signal,
       );
@@ -173,7 +174,7 @@ export function SavedPricing({
         {needsConfirmation && (
           <CheckboxTile
             label={
-              base.quote_needs_review ? "I’ve confirmed the event quote" : "I’ve reviewed the saved pricing"
+              resolvingQuote ? "I’ve confirmed the event quote" : "I’ve reviewed the saved pricing"
             }
             checked={confirmed}
             disabled={pending}

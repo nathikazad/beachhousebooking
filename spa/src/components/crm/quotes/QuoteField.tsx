@@ -3,7 +3,7 @@ import { FiChevronRight, FiFileText } from "react-icons/fi";
 import { formatRupees } from "../../../utils/lib/crm/pricing";
 import { gstLabel, type Quote } from "../../../utils/lib/crm/quotes";
 import { sameTerms } from "../../../utils/lib/crm/quoteHistory";
-import { FormHint, TextAction, TextField } from "../ui";
+import { TextAction, TextField } from "../ui";
 import { restoreFocus } from "../ui/layout";
 import { QuoteDetails } from "./QuoteDetails";
 import styles from "./quotes.module.css";
@@ -74,6 +74,8 @@ export function QuoteField({ quote, saved, suggestion, onChange, disabled, openI
             disabled={disabled}
             label="Quoted amount (₹)"
             placeholder="Not quoted yet"
+            hint="Entering an amount opens the quote details, including GST, extras and terms."
+            aria-haspopup="dialog"
             inputMode="decimal"
             value=""
             onChange={(event) => {
@@ -81,7 +83,6 @@ export function QuoteField({ quote, saved, suggestion, onChange, disabled, openI
               if (firstInput) setEditor({ firstInput });
             }}
           />
-          <FormHint>Entering an amount opens the quote details, including GST, extras and terms.</FormHint>
           {suggestion && (
             <TextAction disabled={disabled} onClick={(event) => open(event.currentTarget, suggestion)}>
               Check {formatRupees(suggestion.amount_paise)} from the paper form
@@ -98,6 +99,7 @@ export function QuoteField({ quote, saved, suggestion, onChange, disabled, openI
         >
           <QuoteDetails
             firstInput={editor.firstInput}
+            previousNote={saved?.revision_note}
             quote={original ? { ...original, revision_note: null } : editor.quote}
             onCancel={() => setEditor(null)}
             onClear={!saved && quote ? () => commit() : undefined}

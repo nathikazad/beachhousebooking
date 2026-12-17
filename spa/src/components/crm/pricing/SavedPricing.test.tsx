@@ -105,6 +105,12 @@ it("keeps notes in the shared intake fields and summary by default", () => {
   });
 });
 
+it("describes the automatic quote editor before the first key", () => {
+  const { amount } = open();
+  const hint = amount.getAttribute("aria-describedby");
+  expect(hint && document.getElementById(hint)?.textContent).toMatch(/opens the quote details/i);
+});
+
 it("validates both inputs and cancels without changing the record", async () => {
   const { user, request, props, view, sheet, amount, budget, done } = open();
   expect(budget.value).toBe("0");
@@ -379,6 +385,21 @@ it.each([true, false])(
   },
 );
 
+it("never claims a budget-only conflict resolves the quote history", async () => {
+  const { request, user, budget, done, sheet } = open(undefined, true);
+  fireEvent.change(budget, { target: { value: "5" } });
+  vi.mocked(getEvent).mockResolvedValueOnce({
+    ...event, revision: 2, quote_needs_review: true, next_promise: "Call",
+  } as EventRecord);
+  request.mockResolvedValueOnce(stale()).mockResolvedValueOnce(Response.json({ revision: 3 }));
+  await user.click(done);
+  await user.click(sheet.getByRole("checkbox", { name: "I’ve reviewed the saved pricing" }));
+  await user.click(sheet.getByText("Replace with my edits"));
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({
+    eventId: event.id, revision: 2, budget_paise: 500, next_promise: "Call",
+  });
+});
+
 it("requires a fresh confirmation of ambiguous history after each change", async () => {
   const { request, user, amount, done, sheet, promise } = open(undefined, true);
   expect(sheet.getByRole("status").textContent).toContain("Check the quote history");
@@ -435,7 +456,8 @@ it("keeps unchanged quotes clean and starts a new revision without the previous 
   expect(screen.queryByRole("button", { name: /Remove option/ })).toBeNull();
   const row = screen.getByRole("button", { name: /₹1.05/ });
   await user.click(row);
-  expect((editor().getByLabelText(/Staff only/) as HTMLInputElement).value).toBe("");
+  expect(editor().getByText(/Offer through Tuesday/)).toBeTruthy();
+  expect((editor().getByLabelText(/Note for this change · Staff only/) as HTMLInputElement).value).toBe("");
   await user.click(editor().getByText("Done"));
   expect(props.onDirty).toHaveBeenLastCalledWith(false);
   await user.click(row);

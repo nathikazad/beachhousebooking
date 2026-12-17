@@ -13,7 +13,7 @@ import { dismissContactScreen } from "../../components/crm/contacts/controls";
 import { SavedContacts } from "../../components/crm/contacts";
 import { OriginalPhotos } from "../../components/crm/photos/OriginalPhotos";
 import { ProgressUpdates, type ProgressLeaveState } from "../../components/crm/progress";
-import { dismissQuoteDialog, findOpenQuoteDialog } from "../../components/crm/quotes/QuoteDetails";
+import { dismissQuoteDialog } from "../../components/crm/quotes/QuoteDetails";
 import { PricingSummary } from "../../components/crm/pricing/PricingFields";
 import { SavedPricing } from "../../components/crm/pricing/SavedPricing";
 import { effectiveEstimate } from "../../utils/lib/crm/pricing";
@@ -133,8 +133,8 @@ function Details({
   const visible = React.useContext(ModalVisibility);
   const [contactDraft, setContactDraft] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
-  const openQuote = useRef(false);
-  const [section, setSection] = useState<EditableSection | "loss" | "reopen">();
+  const [activeSection, setSection] = useState<EditableSection | "quote" | "loss" | "reopen">();
+  const section = activeSection === "quote" ? "pricing" : activeSection;
   const [outcome, setOutcome] = useState<string | null>(null);
   const [refresh, setRefresh] = useState<"ready" | "loading" | "failed">("ready");
   const [confirmed, setConfirmed] = useState(false);
@@ -284,7 +284,6 @@ function Details({
         assignment === "dirty" || assignment === "pending")) return;
       if (
         section === "pricing" &&
-        !findOpenQuoteDialog() &&
         !unresolvedVisit &&
         !pricingDirty.current &&
         !editing.current &&
@@ -393,10 +392,9 @@ function Details({
   }
   function editQuote(button: HTMLButtonElement) {
     trigger.current = button;
-    openQuote.current = true;
     setSaved(false);
     setConfirmed(false);
-    setSection("pricing");
+    setSection("quote");
   }
   const edit = (key: EditableSection) => (
     <TextAction
@@ -406,7 +404,6 @@ function Details({
         trigger.current = e.currentTarget;
         setSaved(false);
         setConfirmed(false);
-        openQuote.current = false;
         setSection(key);
       }}
     >
@@ -610,7 +607,7 @@ function Details({
       {!appointmentId && siteVisits}
       {section === "pricing" && (
         <SavedPricing
-          openQuote={openQuote.current}
+          openQuote={activeSection === "quote"}
           event={record}
           client={client}
           subject={staff.auth_user_id}

@@ -93,9 +93,20 @@ it("retries the same request after uncertainty and only refreshes on confirmatio
   expect(changed).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
-it("pins the preview revision across refreshes, and requires a new review on conflict", async () => {
+it("requires a new review before editing or confirming a refreshed event", async () => {
+  const edit = vi.fn();
   const view = await review();
-  view.rerender(<MarkQuoteSent event={{ ...event, revision: 8 }} onChanged={changed} />);
+  view.rerender(<MarkQuoteSent event={{ ...event, revision: 8 }} onChanged={changed} onEdit={edit} />);
+  expect(screen.queryByRole("button", { name: "Edit quote" })).toBeNull();
+  expect(screen.queryByText("Mark as sent")).toBeNull();
+  expect(screen.getByRole("alert").textContent).toContain("This event changed");
+  await click("Refresh event");
+  expect(changed).toHaveBeenCalledWith(false, expect.any(HTMLButtonElement));
+  expect(edit).not.toHaveBeenCalled();
+  expect(fetchQuote).toHaveBeenCalledOnce();
+});
+it("pins the preview revision and requires a new review on server conflict", async () => {
+  await review();
   fetchQuote.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }));
   await click("Mark as sent");
   expect(body(1).revision).toBe(7);

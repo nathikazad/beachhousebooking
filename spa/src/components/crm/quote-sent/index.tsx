@@ -145,11 +145,17 @@ function QuoteAction({
     }
   }
 
+  // A verified return may refresh the event under a pinned preview. Require
+  // a fresh review before opening a different price. Recover pending receipts
+  // against the original revision even if the event has since changed.
+  const stale = sheet?.kind === "stale" ||
+    (sheet?.kind === "review" && !retryId && original.current.revision !== event.revision);
+
   function close() {
     if (saving.current) return;
     attempt.current++;
     setSheet(undefined);
-    if (sheet?.kind === "stale" || (sheet?.kind === "review" && retryId)) onChanged(false, trigger.current);
+    if (stale || (sheet?.kind === "review" && retryId)) onChanged(false, trigger.current);
   }
 
   function recorded() {
@@ -178,7 +184,7 @@ function QuoteAction({
   }
 
   async function confirm() {
-    if (saving.current || sheet?.kind !== "review") return;
+    if (saving.current || stale || sheet?.kind !== "review") return;
     const current = attempt.current;
     saving.current = true;
     setPending(true);
@@ -228,10 +234,10 @@ function QuoteAction({
         {sheet?.kind === "invalid" && (
           <p role="alert">Request rejected. Review the quote before trying again.</p>
         )}
-        {sheet?.kind === "stale" && (
+        {stale && (
           <p role="alert">This event changed. Review the latest quote before saving.</p>
         )}
-        {sheet?.kind === "review" && (
+        {sheet?.kind === "review" && !stale && (
           <>
             <Offer event={original.current} preview={sheet.preview} />
             {onEdit && !retryId && !disabled && !pending && (
@@ -251,7 +257,7 @@ function QuoteAction({
           </>
         )}
         <Button tone="secondary" data-sent-quote disabled={pending} onClick={close}>
-          {sheet?.kind === "stale"
+          {stale
             ? "Refresh event"
             : sheet?.kind === "review" && retryId && !pending
               ? "Close review"

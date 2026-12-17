@@ -1123,6 +1123,29 @@ async function expectQuote(amount: string) {
   expect(screen.getByRole("button", { name: amount + " · GST unknown" })).toBeTruthy();
 }
 
+it("opens the saved quote from a sent preview and always rechecks after Cancel", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValue({ ...record, ...price(12500000) });
+  const preview = { kind: "preview", amount: "₹1,25,000", terms: [], fingerprint: "a".repeat(64) };
+  const post = vi.fn(async (_url: string, _request: RequestInit) => Response.json(preview));
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  const open = await screen.findByRole("button", { name: "Mark quote as sent" });
+  await userEvent.click(open);
+  await userEvent.click(await screen.findByRole("button", { name: "Edit quote" }));
+  const amount = details().getByLabelText("Quoted amount (₹)");
+  expect((amount as HTMLInputElement).value).toBe("1,25,000");
+  fireEvent.change(amount, { target: { value: "44" } });
+  await userEvent.click(details().getByText("Cancel"));
+  await userEvent.click(screen.getByText("Cancel"));
+  await waitFor(() => expect(document.activeElement).toBe(open));
+  await userEvent.click(open);
+  await screen.findByRole("button", { name: "Edit quote" });
+  expect(post.mock.calls.map(([, request]) => JSON.parse(String(request.body)).mode)).toEqual(["preview", "preview"]);
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await expectQuote("₹1,25,000");
+});
+
 it("refreshes saved pricing in place, recovering a failed read without repeating the write", async () => {
   stubDialog();
   vi.mocked(getEvent)
