@@ -9,6 +9,7 @@ import s from "./quoteSent.module.css";
 type Props = {
   event: Pick<EventRecord, "id" | "stage" | "revision" | "owner" | "follow_ups">;
   disabled?: boolean;
+  onEdit?: (button: HTMLButtonElement) => void;
   onChanged: (committed: boolean, trigger: HTMLButtonElement | null) => void;
 };
 type Session = ReturnType<typeof useCrmSession>;
@@ -66,7 +67,7 @@ function Offer({ event, preview }: Pick<Props, "event"> & { preview: Preview }) 
   return (
     <div className={s.offer}>
       <p>Confirm what you already shared with the customer. This won’t send a message.</p>
-      <strong>{preview.amount}</strong>
+      <ReviewRow label="Event quote" value={<strong>{preview.amount}</strong>} />
       {preview.terms.map(({ label, value }, i) => (
         <ReviewRow key={i} label={label} value={value} />
       ))}
@@ -106,6 +107,7 @@ export function MarkQuoteSent(props: Props) {
 function QuoteAction({
   event,
   onChanged,
+  onEdit,
   session,
   disabled,
   scope,
@@ -142,11 +144,17 @@ function QuoteAction({
     }
   }
 
+  // A verified return may refresh the event under a pinned preview. Require
+  // a fresh review before opening a different price. Recover pending receipts
+  // against the original revision even if the event has since changed.
+  const stale = sheet?.kind === "stale" ||
+    (sheet?.kind === "review" && !retryId && original.current.revision !== event.revision);
+
   function close() {
     if (saving.current) return;
     attempt.current++;
     setSheet(undefined);
-    if (sheet?.kind === "stale" || (sheet?.kind === "review" && retryId)) onChanged(false, trigger.current);
+    if (stale || (sheet?.kind === "review" && retryId)) onChanged(false, trigger.current);
   }
 
   function recorded() {
@@ -175,7 +183,7 @@ function QuoteAction({
   }
 
   async function confirm() {
-    if (saving.current || sheet?.kind !== "review") return;
+    if (saving.current || stale || sheet?.kind !== "review") return;
     const current = attempt.current;
     saving.current = true;
     setPending(true);
@@ -220,17 +228,25 @@ function QuoteAction({
             <Button onClick={open}>Try again</Button>
           </>
         )}
-        {sheet?.kind === "missing" && <p>Save an estimate or select a quote option first.</p>}
+        {sheet?.kind === "missing" && <p>Confirm and save the event quote in Budget and quote first.</p>}
         {sheet?.kind === "denied" && <p role="alert">Check your staff access and try again.</p>}
         {sheet?.kind === "invalid" && (
           <p role="alert">Request rejected. Review the quote before trying again.</p>
         )}
-        {sheet?.kind === "stale" && (
+        {stale && (
           <p role="alert">This event changed. Review the latest quote before saving.</p>
         )}
-        {sheet?.kind === "review" && (
+        {sheet?.kind === "review" && !stale && (
           <>
             <Offer event={original.current} preview={sheet.preview} />
+            {onEdit && !retryId && !disabled && !pending && (
+              <TextAction onClick={() => {
+                close();
+                if (trigger.current) onEdit(trigger.current);
+              }}>
+                Edit quote
+              </TextAction>
+            )}
             {retryId && !pending && (
               <p role="alert">Couldn’t confirm the save. Review the quote above before retrying.</p>
             )}
@@ -240,7 +256,7 @@ function QuoteAction({
           </>
         )}
         <Button tone="secondary" data-sent-quote disabled={pending} onClick={close}>
-          {sheet?.kind === "stale"
+          {stale
             ? "Refresh event"
             : sheet?.kind === "review" && retryId && !pending
               ? "Close review"

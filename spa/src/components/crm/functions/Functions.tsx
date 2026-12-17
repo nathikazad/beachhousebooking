@@ -135,8 +135,7 @@ export function SavedFunctions(props: SavedProps) {
 }
 
 function comparableInput(item: FunctionItem) {
-  // Compare absent and empty stays alike, but still send [] to clear saved rows.
-  return JSON.stringify(functionInput({ ...item, stays: item.stays ?? [] }));
+  return JSON.stringify(functionInput(item));
 }
 
 function deletionMessage(name: string) {
@@ -310,7 +309,7 @@ function Functions({
       } else if (cause instanceof Error && cause.message === "invalid") {
         setError("Change rejected. Check the function details and any Booking links before trying again.");
       } else if (cause instanceof Error && cause.message === "too_large") {
-        setError("This function is too large. Shorten service notes or remove extra stays and try again.");
+        setError("This function is too large. Shorten service notes and try again.");
       } else if (cause instanceof Error && cause.message === "stale") {
         setRecovery(action === "restore" ? "undo" : "stale");
       } else {

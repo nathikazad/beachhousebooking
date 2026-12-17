@@ -1,3 +1,4 @@
+import { plainQuote } from "../src/utils/lib/crm/quotes";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
@@ -28,8 +29,8 @@ export async function testReopen(
   assert(a.staff && b.staff);
   const owner = a.staff.id;
   const rep = b.staff.id;
-  const create = async (estimate_paise: number) =>
-    (await createEvent(a.token, { ...input, request_id: randomUUID(), estimate_paise })).event_id;
+  const create = async (paise: number) =>
+    (await createEvent(a.token, { ...input, request_id: randomUUID(), quote: plainQuote(paise) })).event_id;
   const other = await getEvent(a.client, await create(0));
   assert(other);
   for (const quoted of [true, false]) {
@@ -70,7 +71,7 @@ export async function testReopen(
       await editPricing(a.token, {
         eventId: event_id,
         revision: (await read()).revision,
-        estimate_paise: 123400,
+        quote: plainQuote(123400),
         budget_paise: null,
         next_promise: null,
       });

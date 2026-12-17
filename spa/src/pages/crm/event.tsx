@@ -13,13 +13,13 @@ import { dismissContactScreen } from "../../components/crm/contacts/controls";
 import { SavedContacts } from "../../components/crm/contacts";
 import { OriginalPhotos } from "../../components/crm/photos/OriginalPhotos";
 import { ProgressUpdates, type ProgressLeaveState } from "../../components/crm/progress";
-import { dismissQuoteDialog, findOpenQuoteDialog } from "../../components/crm/quotes/QuoteOptionForm";
+import { dismissQuoteDialog } from "../../components/crm/quotes/QuoteDetails";
 import { PricingSummary } from "../../components/crm/pricing/PricingFields";
 import { SavedPricing } from "../../components/crm/pricing/SavedPricing";
-import { effectiveEstimate } from "../../utils/lib/crm/pricing";
+import { quoteIndicator } from "../../utils/lib/crm/pricing";
 import { SavedFunctions, dismissFunctionDialog } from "../../components/crm/functions";
 import { OwnerEditor } from "../../components/crm/events/OwnerEditor";
-import { LatestUpdates } from "../../components/crm/progress/LatestUpdates";
+import { EventRevisionCheck } from "../../components/crm/events/EventRevisionCheck";
 import { dismissAssignment } from "../../components/crm/follow-ups/Assignment";
 import { SaveHandoff } from "../../components/crm/intake/handoff";
 import { EventReminders, type EditingState } from "../../components/crm/follow-ups";
@@ -29,7 +29,6 @@ import { saveSection } from "../../components/crm/events/save";
 import { openedFromEvents, openedFromToday } from "../../components/crm/events/returnPosition";
 import { useRouter } from "next/router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { unknownIndicators } from "../../utils/lib/crm/timeline";
 import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
 import { eventStaff, SavedEventSummary } from "../../components/crm/intake/Review";
 import { useCrmSession } from "../../components/crm/session";
@@ -40,8 +39,8 @@ import {
   MobileLayout,
   ReviewSection,
   TextAction,
-  TextAreaField,
 } from "../../components/crm/ui";
+import { FiEdit2 } from "react-icons/fi";
 import s from "../../components/crm/workspace.module.css";
 
 function routeId(value: string | string[] | undefined) {
@@ -136,14 +135,15 @@ function Details({
   const reservationRevision = useRef(0);
   const [draft, setDraft] = useState<{ text: string; baseline: string | null } | null>(null);
   const conflictMessage =
-    "This event changed. Compare the latest notes below with your draft before saving again.";
+    "This event changed. Compare the saved notes below with your draft before saving again.";
   const alert = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const visible = React.useContext(ModalVisibility);
   const [contactDraft, setContactDraft] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
-  const [section, setSection] = useState<EditableSection | "loss" | "reopen">();
+  const [activeSection, setSection] = useState<EditableSection | "quote" | "loss" | "reopen">();
+  const section = activeSection === "quote" ? "pricing" : activeSection;
   const [outcome, setOutcome] = useState<string | null>(null);
   const [refresh, setRefresh] = useState<"ready" | "loading" | "failed">("ready");
   const [confirmed, setConfirmed] = useState(false);
@@ -233,9 +233,15 @@ function Details({
     );
   }, [listVersion, readLatest]);
 
+  const [leaveAfterSave, setLeaveAfterSave] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(false), 2500);
+    return () => clearTimeout(timer);
+  }, [saved]);
   const [ownerState, setOwnerState] = useState<EditingState>("closed");
   const [reminderState, setReminderState] = useState<EditingState>("closed");
   const assignment = section === "owner" ? ownerState : reminderState;
@@ -285,21 +291,33 @@ function Details({
     setConfirmed(false);
     reloadSection();
   }, [contactsOpen, section, draft, refresh, listVersion, lastVersion, reloadSection, visible, bookings, reservationOpen]);
+  const notesText = draft?.text ?? record.notes ?? "";
+  const notesField = useRef<HTMLTextAreaElement>(null);
+  // When the final line wraps, keep the caret above the bottom of the panel.
+  useEffect(() => {
+    const field = notesField.current;
+    if (field && field === document.activeElement && field.selectionStart === field.value.length)
+      field.scrollIntoView?.({ block: "nearest" });
+  }, [notesText]);
   const dirty = draft !== null && draft.text !== (record.notes ?? "");
+  const saveBeforeLeaving = progress === "clean" && (pending || (dirty && !error));
   const mayLeave = useCallback(() => {
+    if (saveBeforeLeaving) {
+      setLeaveAfterSave(true);
+      return false;
+    }
     if (pending || writingReminder || progress === "posting") return false;
     if (progress === "clean") return !dirty || window.confirm("Discard unsaved notes?");
     const discard = dirty ? "Discard unsaved notes and the progress draft?" : "Discard the progress draft?";
     const warning = progress === "uncertain" ? "Your progress update may already be saved. " : "";
     return window.confirm(warning + discard);
-  }, [dirty, pending, progress, writingReminder]);
+  }, [dirty, pending, progress, writingReminder, saveBeforeLeaving]);
   useEffect(() => {
     function warn(event: BeforeUnloadEvent) {
       if (!(dirty || pending || contactDraft || section || progress !== "clean" || unresolvedVisit ||
         assignment === "dirty" || assignment === "pending")) return;
       if (
         section === "pricing" &&
-        !findOpenQuoteDialog() &&
         !unresolvedVisit &&
         !pricingDirty.current &&
         !editing.current &&
@@ -321,7 +339,7 @@ function Details({
         history.forward();
         return false;
       }
-      if ((!visible && (contactDraft || section === "inquiry" || reservationOpen ||
+      if ((!visible && (contactDraft || section === "inquiry" || section === "pricing" || reservationOpen ||
           visitEditorOpen || section === "loss" || section === "reopen")) ||
           dismissBookingDialog() || dismissOutcome() || dismissSentQuote() || dismissDropdown() || dismissContactScreen()) {
         history.forward();
@@ -345,8 +363,29 @@ function Details({
       window.removeEventListener("beforeunload", warn);
     };
   }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection, unresolvedVisit, visitEditorOpen, assignment, visible, reservationOpen]);
+  // Blur usually starts the write before the Back click. Wait for that
+  // same write and navigate only after React has cleared the draft.
+  const latestSave = useRef(save);
+  latestSave.current = save;
+  useEffect(() => {
+    if (!leaveAfterSave || pending) return;
+    if (!error && draft && visible) {
+      void latestSave.current();
+      return;
+    }
+    setLeaveAfterSave(false);
+    if (saved && !draft && progress === "clean") back(mayLeave);
+  }, [leaveAfterSave, pending, saved, draft, progress, back, mayLeave, error, visible]);
+
   async function save() {
-    if (pending || draft === null) return;
+    if (pending || draft === null || !visible) return;
+    const notes = draft.text.trim() || null;
+    if (notes === record.notes) {
+      setDraft(null);
+      setError("");
+      setSaved(true);
+      return;
+    }
     // A function refresh can advance the record while a notes draft is open.
     // Only carry it forward silently if its original text still matches.
     if (record.notes !== draft.baseline) {
@@ -360,8 +399,11 @@ function Details({
       const {
         data: { session },
       } = await client.auth.getSession();
-      if (!session || session.user.id !== staff.auth_user_id) return recheck();
-      const notes = draft.text.trim() || null;
+      if (!session || session.user.id !== staff.auth_user_id) {
+        setError("Check your staff access before trying again.");
+        void recheck();
+        return;
+      }
       const response = await fetch("/api/crm/notes", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
@@ -405,6 +447,12 @@ function Details({
     const saved = section === "reopen" ? "Inquiry reopened" : "Marked as lost";
     setOutcome(change === "refresh" ? null : change === "replayed" ? "Earlier save confirmed" : saved);
     refreshAfterEdit(change !== "refresh");
+  }
+  function editQuote(button: HTMLButtonElement) {
+    trigger.current = button;
+    setSaved(false);
+    setConfirmed(false);
+    setSection("quote");
   }
   const edit = (key: EditableSection) => (
     <TextAction
@@ -458,10 +506,11 @@ function Details({
       event={record}
       owner={eventStaff(record)(record.owner_staff_id)}
       indicators={{
-        ...unknownIndicators,
+        ...quoteIndicator(record),
         visit: visits.indicator,
-        estimatePaise: effectiveEstimate(record),
+        ownerPhotoUrl: null,
       }}
+      onEditQuote={draft === null && refresh === "ready" ? editQuote : undefined}
       onOwner={isOpenStage(record.stage) ? (e) => {
         trigger.current = e.currentTarget;
         setConfirmed(false);
@@ -469,14 +518,7 @@ function Details({
         setSection("owner");
       } : undefined}
       ownerDisabled={editLocked}
-      review={(active) => (
-        <>
-          {/* Keep this placement for the entire targeted visit. Moving the
-              section on tab changes would remount the form and shift focus. */}
-          {appointmentId && siteVisits}
-          {active && <LatestUpdates event={record} posts={posts} readLatest={readLatest} />}
-        </>
-      )}
+      revisionCheck={<EventRevisionCheck event={record} posts={posts} readLatest={readLatest} />}
       onReturnToDetails={() => {
         visits.reload();
         refreshBookings();
@@ -493,7 +535,10 @@ function Details({
           onLeaveStateChange={setProgress}
         />
       )}
-      onBack={() => back(mayLeave)}
+      onBack={() => {
+        if (saveBeforeLeaving) setLeaveAfterSave(true);
+        else back(mayLeave);
+      }}
     >
       {refresh === "loading" && <p role="status">Refreshing event…</p>}
       {refresh === "failed" && (
@@ -543,6 +588,8 @@ function Details({
           onChanged={refreshDecision}
         />
       )}
+      {/* A visit opened directly from Today stays above the record while editing. */}
+      {appointmentId && siteVisits}
       <SavedEventSummary
         event={record}
         contacts={
@@ -570,12 +617,13 @@ function Details({
         pricing={
           <>
             <PricingSummary
-              title="Budget and quotes"
+              onEditQuote={draft === null && refresh === "ready" ? editQuote : undefined}
               value={record}
               action={edit("pricing")}
               showNotes={false}
             />
             <MarkQuoteSent
+              onEdit={editQuote}
               event={record}
               disabled={editLocked}
               onChanged={(committed, button) => {
@@ -608,6 +656,7 @@ function Details({
       {!appointmentId && siteVisits}
       {section === "pricing" && (
         <SavedPricing
+          openQuote={activeSection === "quote"}
           event={record}
           client={client}
           subject={staff.auth_user_id}
@@ -651,58 +700,74 @@ function Details({
         />
       )}
       <ReviewSection
-        title="Event notes"
+        title="Notes"
         action={
-          draft === null ? (
-            <TextAction
-              disabled={refresh !== "ready" || writingReminder}
-              onClick={() => {
-                setDraft({ text: record.notes ?? "", baseline: record.notes });
-                setSaved(false);
-              }}
-            >
-              Edit notes
-            </TextAction>
-          ) : undefined
+          <span className={s.saved} role="status">
+            {pending ? "Saving…" : saved ? "Saved" : error ? "Not saved" : ""}
+          </span>
         }
       >
-        {draft !== null && (
+        <div className={s.notesText} data-value={notesText}>
+          <textarea
+            ref={notesField}
+            aria-label="Notes"
+            placeholder="Add notes…"
+            rows={1}
+            value={notesText}
+            disabled={!draft && (refresh !== "ready" || writingReminder)}
+            readOnly={pending}
+            onBlur={() => {
+              if (!error) void save();
+            }}
+            onChange={(e) => {
+              const text = e.currentTarget.value;
+              setSaved(false);
+              if (text === (record.notes ?? "")) {
+                setDraft(null);
+                setError("");
+              } else {
+                setDraft({ text, baseline: draft ? draft.baseline : record.notes });
+              }
+            }}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
+          />
+          <FiEdit2 aria-hidden />
+        </div>
+        {draft && error && (
           <>
-            <TextAreaField
-              label="Your notes"
-              value={draft.text}
-              disabled={pending}
-              onChange={(e) => setDraft({ ...draft, text: e.target.value })}
-            />
-            {error && <p role="alert">{error}</p>}
+            <p role="alert" className={s.notesError}>{error}</p>
+            {(draft.baseline !== record.notes || error === conflictMessage) && (
+              <p className={s.comparison}>
+                <strong>Saved notes</strong>
+                {record.notes || "No notes"}
+              </p>
+            )}
+            <div className={s.notesActions}>
+              <TextAction onClick={() => {
+                setDraft(null);
+                setError("");
+              }}>
+                Discard draft
+              </TextAction>
+              <Button onClick={save}>
+                {error === conflictMessage ? "Save my notes" : "Retry save"}
+              </Button>
+            </div>
           </>
         )}
-        <p className={s.notes}>{record.notes || "No notes yet"}</p>
-        {saved && <p role="status">Notes saved</p>}
       </ReviewSection>
-      {draft !== null && (
-        <>
-          <Button pending={pending} onClick={save}>
-            Save notes
-          </Button>
-          <Button
-            tone="secondary"
-            disabled={pending}
-            onClick={() => {
-              setDraft(null);
-              setError("");
-            }}
-          >
-            Cancel
-          </Button>
-        </>
-      )}
-          <EventReminders arrival={arrival}
-            event={record}
-            disabled={draft !== null || refresh !== "ready" || lastVersion !== listVersion}
-            onChanged={refreshAfterEdit}
-            onEditingChange={setReminderState}
-          />
+      <EventReminders
+        arrival={arrival}
+        event={record}
+        disabled={draft !== null || refresh !== "ready" || lastVersion !== listVersion}
+        onChanged={refreshAfterEdit}
+        onEditingChange={setReminderState}
+      />
     </EventDetailsScreen>
   );
 }

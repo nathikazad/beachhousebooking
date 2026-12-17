@@ -7,13 +7,12 @@ import { CrmInputError, progressExcess } from "../../../utils/lib/crm/contracts"
 import {
   inquiryDetails,
   newIntake,
-  removeIntakeOption,
   toInquiryCommand,
   type InquiryCommand,
   type IntakeDraft,
 } from "../../../utils/lib/crm/intake";
 import { listActiveStaff } from "../../../utils/lib/crm/reads";
-import { dismissQuoteDialog } from "../quotes/QuoteOptionForm";
+import { dismissQuoteDialog } from "../quotes/QuoteDetails";
 import {
   Button,
   BottomSheet,
@@ -25,14 +24,13 @@ import {
   TextAction,
 } from "../ui";
 import { ModalVisibility } from "../ui/feedback";
-import { restoreFocus } from "../ui/layout";
 import { PricingFields } from "../pricing/PricingFields";
-import { pricingErrors } from "../../../utils/lib/crm/pricing";
+import { budgetError } from "../../../utils/lib/crm/pricing";
 import { validSource } from "../../../utils/lib/crm/inquirySource";
 import { validContact } from "../../../utils/lib/crm/contactDraft";
 import { ScanCamera } from "../photos/ScanCamera";
-import { sameSelection, type ScanDraftV1 } from "../../../utils/lib/crm/scan";
-import { startScannedIntake, paperQuotes } from "../../../utils/lib/crm/scanIntake";
+import { sameSelection, type ScanDraftV2 } from "../../../utils/lib/crm/scan";
+import { startScannedIntake, paperQuote } from "../../../utils/lib/crm/scanIntake";
 import type { PhotoSelection, Side } from "../../../utils/lib/crm/photos";
 import { PaperChecks, visibleChecks } from "./PaperChecks";
 import { PaperReferences } from "./PaperReferences";
@@ -48,7 +46,6 @@ import { SelectField } from "../ui";
 import { REPEAT_TAP_MS, useRepeatGuard } from "./useRepeatGuard";
 import { EventReview, type Section } from "./Review";
 import { ProgressCount } from "../progress/ProgressCount";
-import { RemoveOptionSheet } from "./RemoveOptionSheet";
 import { MatchReview } from "../match/MatchReview";
 import type { Matches, MatchDecision } from "../../../utils/lib/crm/matching";
 import { submitEvent, lookupMatches } from "./save";
@@ -110,10 +107,10 @@ export function Intake({
   const tooLong = progressExcess(draft.progress_note) > 0;
   const photos = usePhotos({ staff, client, recheck });
   const initial = useRef(draft);
-  const [reading, setReading] = useState<ScanDraftV1>();
+  const [reading, setReading] = useState<ScanDraftV2>();
   const [source, setSource] = useState<{
-    reading: ScanDraftV1;
-    options: ReturnType<typeof paperQuotes>;
+    reading: ScanDraftV2;
+    suggestion: ReturnType<typeof paperQuote>;
     checks: ReturnType<typeof scanChecks>;
   }>();
   const [checked, setChecked] = useState(new Set<string>());
@@ -140,9 +137,7 @@ export function Intake({
   const cameraBack = useRef<() => void>(null);
   const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
   const [step, setStep] = useState<Step>("contact");
-  const [beforeEdit, setBeforeEdit] = useState<IntakeDraft>();
-  const [removingOption, setRemovingOption] = useState<string>();
-  const focusOffer = useRef(false);
+  const [beforeEdit, setBeforeEdit] = useState<{ draft: IntakeDraft; openQuote?: boolean }>();
   const [team, setTeam] = useState<Staff[]>([staff]);
   const [teamError, setTeamError] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -241,7 +236,7 @@ export function Intake({
   }
   const editing = draft.contacts.find((c) => c.key === correction);
   const locked = pending || photos.discarding || submission.kind !== "editing";
-  const pricing = pricingErrors(draft);
+  const validBudget = !budgetError(draft);
   const assigned = team.some((rep) => rep.id === draft.owner_staff_id);
   const repName = repLabels(team);
   const complete =
@@ -250,14 +245,13 @@ export function Intake({
     hasFunctions &&
     contactsValid &&
     inquiryValid &&
-    !pricing.budget &&
-    !pricing.estimate;
+    validBudget;
   const valid = {
     contact: contactsValid && (!!beforeEdit || inquiryValid),
     inquiry: inquiryValid,
     progress: !tooLong,
     function: hasFunctions,
-    budget: !pricing.budget && !pricing.estimate,
+    budget: validBudget,
     review:
       !!saved ||
       !!retry ||
@@ -271,18 +265,24 @@ export function Intake({
     setStep(next);
     setError("");
   }
-  function edit(section: Section) {
+  function edit(target: Section | "quote") {
+    const section = target === "quote" ? "budget" : target;
     returnTo.current = section;
-    setBeforeEdit(draft);
+    setBeforeEdit({ draft, openQuote: target === "quote" });
     go(section);
+  }
+  function reviewPhotos() {
+    // The amount shortcut opens Quote details only on entry from Review.
+    // Returning from the camera remounts the budget form.
+    if (beforeEdit?.openQuote) setBeforeEdit({ draft: beforeEdit.draft });
+    setCamera("review");
   }
   function back() {
     if (locked || busy.current) return;
-    if (removingOption) return setRemovingOption(undefined);
     if (camera) return cameraBack.current?.();
     if (review) return go("review");
     if (beforeEdit) {
-      setDraft(beforeEdit);
+      setDraft(beforeEdit.draft);
       setBeforeEdit(undefined);
       go("review");
     } else if (index === 0 || (source && step === "review")) setDiscard(true);
@@ -421,7 +421,7 @@ export function Intake({
                 setCheckedPhotos(next.photos);
                 setSource({
                   reading: next,
-                  options: paperQuotes(next),
+                  suggestion: paperQuote(next),
                   checks: scanChecks(next, seeded),
                 });
                 setDraft(seeded);
@@ -448,7 +448,7 @@ export function Intake({
         hasInquiryDetails={!!inquiryDetails(draft)}
         onBack={back}
         onCorrect={(key) => {
-          setBeforeEdit(draft);
+          setBeforeEdit({ draft });
           go("contact");
           setCorrection(key);
         }}
@@ -562,13 +562,13 @@ export function Intake({
         }}
       >
         <fieldset disabled={locked} className={s.stack}>
-          <PhotoStatus draft={photos} onReview={() => setCamera("review")} />
+          <PhotoStatus draft={photos} onReview={reviewPhotos} />
           <ViewOriginals />
           {step === "contact" && !beforeEdit && !photos.present.length && (
-            <TextAction onClick={() => setCamera("review")}>Scan a paper form</TextAction>
+            <TextAction onClick={reviewPhotos}>Scan a paper form</TextAction>
           )}
           {step === "review" && source && !photos.present.length && (
-            <TextAction onClick={() => setCamera("review")}>Add photos</TextAction>
+            <TextAction onClick={reviewPhotos}>Add photos</TextAction>
           )}
           {step === "contact" && draft.contacts.length > 1 && !contactsValid && (
             <FormHint>Edit each incomplete contact to add a name and valid mobile.</FormHint>
@@ -595,20 +595,11 @@ export function Intake({
           {step === "budget" && (
             <>
               <PricingFields
-                suggestions={imported?.options}
+                openQuote={beforeEdit?.openQuote}
+                suggestion={imported?.suggestion}
                 value={draft}
                 onChange={(next) => setDraft({ ...draft, ...next })}
-                draftActions={{
-                  requestRemoval: (id, event) => {
-                    guardQuoteTap(event);
-                    setRemovingOption(id);
-                  },
-                  offerRef: (target) => {
-                    if (!target || !focusOffer.current) return;
-                    focusOffer.current = false;
-                    restoreFocus(target);
-                  },
-                }}
+                guardTap={guardQuoteTap}
               />
             </>
           )}
@@ -674,30 +665,6 @@ export function Intake({
           {step === "progress" && progressEditor}
         </fieldset>
       </form>
-      {removingOption && draft.quotes && (
-        // Dismissing the sheet can put Done or a different option under the same finger.
-        <div
-          style={{ display: "contents" }}
-          onClick={(event) => {
-            // Only a button or the backdrop closes this sheet. A label tap
-            // can forward a second click at the same spot to its radio.
-            const target = event.target;
-            if (target instanceof Element && (target.matches("dialog") || target.closest("button")))
-              guardQuoteTap(event);
-          }}
-        >
-          <RemoveOptionSheet
-            book={draft.quotes}
-            optionId={removingOption}
-            onCancel={() => setRemovingOption(undefined)}
-            onConfirm={(replacement) => {
-              focusOffer.current = true;
-              setDraft((current) => removeIntakeOption(current, removingOption, replacement));
-              setRemovingOption(undefined);
-            }}
-          />
-        </div>
-      )}
       {conflict && <EventReview value={draft} />}
       <BottomSheet
         open={discard}

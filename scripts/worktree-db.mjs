@@ -172,7 +172,7 @@ export function database(id, origin, root = databaseRoot(), { execute = execFile
     }
   }
 
-  async function start(onPrepared) {
+  async function start(onPrepared, { beforeMigration } = {}) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     for (const name of ["compose.yaml", "roles.sql"]) {
       copyFileSync(join(import.meta.dirname, "local-db", name), join(dir, name));
@@ -201,7 +201,7 @@ export function database(id, origin, root = databaseRoot(), { execute = execFile
     }
     resources();
     try {
-      return await migrateAndSeed();
+      return await migrateAndSeed(beforeMigration);
     } catch (error) {
       try { release(); }
       catch (cleanup) { console.warn("Retry Stop:", cleanup.message); }
@@ -209,12 +209,17 @@ export function database(id, origin, root = databaseRoot(), { execute = execFile
     }
   }
 
-  async function migrateAndSeed() {
+  async function migrateAndSeed(beforeMigration) {
     await up("db");
     if (existsSync(pending)) unlinkSync(pending);
     psql("CREATE SCHEMA IF NOT EXISTS worktree; CREATE TABLE IF NOT EXISTS worktree.applied (name text PRIMARY KEY);");
     const applied = new Set(psql("SELECT name FROM worktree.applied").split("\n"));
-    for (const name of readdirSync("supabase/migrations").sort()) {
+    const migrations = readdirSync("supabase/migrations").sort();
+    // Only the disposable upgrade rehearsal stops at a previous schema.
+    if (beforeMigration && (!migrations.includes(beforeMigration) || applied.has(beforeMigration)))
+      throw Error("Upgrade rehearsal requires an unapplied migration.");
+    for (const name of migrations) {
+      if (name === beforeMigration) break;
       if (!name.endsWith(".sql") || applied.has(name)) continue;
       if (!/^\d+_[\w-]+\.sql$/.test(name)) throw Error(`Unexpected migration name: ${name}`);
       console.log("Applying", name);

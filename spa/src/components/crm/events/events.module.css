@@ -143,7 +143,7 @@
 .overview {
   display: grid;
   gap: 12px;
-  padding-top: 10px;
+  padding-top: 19px;
 }
 .overview h2 {
   font-size: 19px;
@@ -184,22 +184,44 @@
 
 button.rep {
   min-height: var(--crm-target);
-  color: var(--crm-active);
-  gap: var(--crm-xs);
+  color: var(--crm-ink);
+  gap: 5px;
   overflow-wrap: anywhere;
 }
-button.rep:active {
-  background: var(--crm-tint);
-}
 
+.overview :is(.visited, .scheduled) {
+  padding: 7px 9px;
+  border-radius: 8px;
+  gap: 5px;
+}
+.overview .visited {
+  background: #e7f5ee;
+}
+.overview .scheduled {
+  background: var(--crm-check-bg);
+}
+.overview :is(.rep, .outcome) > svg {
+  width: 14px;
+  height: 14px;
+  color: var(--crm-muted);
+}
 .outcome {
   display: flex;
   align-items: center;
   gap: 4px;
   min-height: var(--crm-target);
-  padding: 0 9px;
+  padding: 0 8px;
+  position: relative;
+}
+.outcome::before {
+  content: "";
+  position: absolute;
+  inset: 5px 0;
   border-radius: 8px;
   background: var(--crm-subtle);
+}
+.outcome > * {
+  position: relative;
 }
 .outcome .stage {
   padding: 0;

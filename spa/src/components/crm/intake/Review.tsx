@@ -1,6 +1,7 @@
 import { DraftFunctions, FunctionList } from "../functions";
 import { ServicesSummary } from "../functions/FunctionChoices";
 import { functionDraft } from "../../../utils/lib/crm/functions";
+import { PricingSummary } from "../pricing/PricingFields";
 import { RecordSections } from "../events/RecordSections";
 import React from "react";
 import { pricingAnswers } from "../../../utils/lib/crm/pricing";
@@ -24,7 +25,7 @@ export function EventReview({
   actions?: Partial<Record<Section, React.Ref<HTMLButtonElement>>>;
   editorHost?: React.RefObject<HTMLDivElement>;
   onFunctionsChange?: (items: IntakeDraft["functions"]) => void;
-  onEdit?: (section: Section) => void;
+  onEdit?: (target: Section | "quote") => void;
 }) {
   const edit = (section: Section, label: string = section) =>
     onEdit && (
@@ -37,9 +38,17 @@ export function EventReview({
       </TextAction>
     );
   const details = inquiryDetails(value);
+  const pricing = pricingAnswers(value);
   const sections = (
     <RecordSections
-      actions={{ contact: edit("contact"), inquiry: edit("inquiry"), budget: edit("budget") }}
+      actions={{ contact: edit("contact"), inquiry: edit("inquiry") }}
+      pricing={
+        <PricingSummary
+          value={pricing}
+          action={edit("budget")}
+          onEditQuote={onEdit && (() => onEdit("quote"))}
+        />
+      }
       services={<ServicesSummary items={value.functions} />}
       functions={
         onFunctionsChange ? (
@@ -56,7 +65,7 @@ export function EventReview({
       value={{
         ...value,
         bride_name: details?.bride_name,
-        ...pricingAnswers(value),
+        ...pricing,
         contacts: value.contacts.map((c) => ({
           ...c,
           name: c.full_name.trim() || "Name required",

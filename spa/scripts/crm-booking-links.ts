@@ -5,7 +5,7 @@ import type { Client } from "pg";
 import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
 import { reopenInquiry } from "../src/utils/lib/crm/reopen.server";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
-import { plainOption, putOption } from "../src/utils/lib/crm/quotes";
+import { plainQuote } from "../src/utils/lib/crm/quotes";
 import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
 import { readAppointments } from "../src/utils/lib/crm/appointments";
 import { changeContact } from "../src/utils/lib/crm/contacts.server";
@@ -118,7 +118,7 @@ export async function verifyBookingLinks(
   assert.equal(partial.stage, "new_inquiry");
   assert.deepEqual(partial.follow_ups, first.follow_ups);
   assert.deepEqual(partial.functions, first.functions);
-  assert.equal(partial.functions[0].stays[0].notes, "Private family arrangement");
+  assert.equal(partial.functions[0].choices?.stay_requested, "yes");
   assert(!JSON.stringify(await list(2)).includes("Private family arrangement"));
   for (const operation of ["change_function", "change_function_with_choices"]) {
     await assert.rejects(
@@ -293,8 +293,8 @@ export async function verifyBookingLinks(
 // event has the same staff and dates, so a broad close would fail this check.
 async function verifyQuotedConversion(input: CreateEvent, a: FixtureSession, b: FixtureSession) {
   assert(a.staff && b.staff);
-  const option = {
-    ...plainOption(21000000, "Reception"),
+  const terms = {
+    ...plainQuote(21000000),
     inclusions: "Valet and venue",
     deposit_terms: "Return at checkout",
   };
@@ -302,8 +302,7 @@ async function verifyQuotedConversion(input: CreateEvent, a: FixtureSession, b: 
     ...input,
     functions: slots("2031-03-12", "2031-03-14"),
     request_id: randomUUID(),
-    estimate_paise: option.amount_paise,
-    quotes: putOption(undefined, option),
+    quote: terms,
   });
   const unrelated = (await inquiry(a, input, slots("2031-03-12", "2031-03-14"))).id;
   const read = async () => {

@@ -1,3 +1,4 @@
+import { plainQuote } from "../src/utils/lib/crm/quotes";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -16,7 +17,7 @@ import type { MatchDecision } from "../src/utils/lib/crm/matching";
 type Session = { client: SupabaseClient; token: string };
 
 // Run the actual Pages handlers with the isolated Auth and database clients.
-async function post(handler: typeof events, token: string, body: unknown) {
+export async function post(handler: typeof events, token: string, body: unknown) {
   const req = { method: "POST", headers: { authorization: "Bearer " + token }, body } as NextApiRequest;
   const result: { status?: number; body?: unknown } = {};
   const res = {
@@ -273,6 +274,165 @@ async function verifyLegacyReceipts(a: Session, base: CreateEvent) {
   );
 }
 
+// Simulate a lost pre-upgrade response independently of the decoder. Both
+// kinds of receipt must still match after the selected quote has been edited.
+async function verifyRetiredDrafts(a: Session, base: CreateEvent) {
+  const person = {
+    key: "a",
+    is_primary: true,
+    phone: "9876500159",
+    full_name: "Legacy form",
+    relationship: "Planner",
+  };
+  const event = parseEvent({
+    ...base,
+    request_id: randomUUID(),
+    contacts: [person],
+    functions: [{ name: "Dinner" }],
+  });
+  const { other_terms: _later, ...terms } = plainQuote(12000);
+  const selected = { ...terms, name: "Dinner", option_id: randomUUID(), gst: "included" };
+  const other = { ...terms, name: "Lunch", option_id: randomUUID(), gst: "extra" };
+  const quotes = { current_option_id: selected.option_id, options: [other, selected] };
+  const legacy = {
+    ...event,
+    follow_ups: [{
+      recipient_key: "a", assignee_staff_id: base.owner_staff_id, action: "call",
+      due_at: "2027-01-01T12:00+05:30", note: "Confirm number",
+    }],
+    contacts: [{ ...event.contacts[0], responsibilities: "Kitchen" }],
+    functions: [
+      { ...event.functions[0], stays: [{ property: "Annex", arrival_time: "14:00", guest_count: 0 }] },
+    ],
+    estimate_paise: 12000,
+    quotes,
+  };
+  const request = {
+    ...legacy,
+    quotes: {
+      ...quotes,
+      options: [
+        { ...other, deposit_terms: "" },
+        { ...selected, revision_note: "" },
+      ],
+    },
+    contacts: [{ ...person, responsibilities: " Kitchen " }],
+    functions: [
+      { name: "Dinner", stays: [{ property: " Annex ", arrival_time: "14:00:00", guest_count: 0 }] },
+    ],
+  };
+  const id = await asStaff(a.token, async (db) => {
+    const { rows } = await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(event)]);
+    const id = rows[0].saved.event_id;
+    // Reproduce original receipt bytes and structured work independently of today's writers.
+    await db.query("update crm_events set request_hash=sha256(convert_to($1::jsonb::text,'UTF8')) where id=$2",
+      [JSON.stringify(legacy), id]);
+    await db.query(
+      "select crm_private.add_follow_up(event_id,id,$2,public.crm_current_staff_id()) from crm_event_contacts where event_id=$1",
+      [id, JSON.stringify(legacy.follow_ups[0])],
+    );
+    await db.query("select crm_private.save_event_pricing($1,null,$2)", [
+      id,
+      JSON.stringify({ quote: { ...plainQuote(12000), gst: "included" } }),
+    ]);
+    return id;
+  });
+  const success = { status: 200, body: { event_id: id, replayed: true } };
+  assert.deepEqual(await post(events, a.token, request), success);
+  const found = await checkInquiry(a.token, [person]);
+  const match = {
+    snapshot: found.snapshot,
+    people: [{ key: "a", kind: "existing", personId: found.people[0].id }],
+    event: { kind: "update", eventId: id, revision: 1 },
+  };
+  const append = { ...legacy, request_id: randomUUID() };
+  await asStaff(a.token, async (db) => {
+    await db.query("select crm_private.add_inquiry($1,1,$2)", [
+      id,
+      JSON.stringify({
+        ...event,
+        request_id: append.request_id,
+        contacts: [{ key: "a", existing_person_id: found.people[0].id }],
+      }),
+    ]);
+    for (const receipt of [{ event: legacy }, { event: append, match }]) {
+      await db.query(
+        `insert into crm_private.inquiry_submissions(actor_id,request_id,fingerprint,event_id)
+         values(public.crm_current_staff_id(),$1,sha256(convert_to($2::jsonb::text,'UTF8')),$3)`,
+        [receipt.event.request_id, JSON.stringify(receipt), id],
+      );
+    }
+    await db.query("select crm_private.save_event_pricing($1,2,$2)", [
+      id,
+      JSON.stringify({ budget_paise: null, next_promise: null, quote: plainQuote(15000) }),
+    ]);
+  });
+  const before = await getEvent(a.client, id);
+  assert.equal(before?.quote?.amount_paise, 15000);
+  assert.equal(before?.previous_quotes.length, 1);
+  for (const retry of [request, { ...request, request_id: append.request_id, match }]) {
+    assert.deepEqual(await post(events, a.token, retry), success);
+    for (const changed of [
+      { follow_ups: [] },
+      { quotes: { ...quotes, current_option_id: other.option_id } },
+      { functions: [{ name: "Dinner", stays: [] }] },
+      { contacts: [{ ...person, responsibilities: "Other" }] },
+    ]) {
+      assert.deepEqual(await post(events, a.token, { ...retry, ...changed }), {
+        status: 409,
+        body: { kind: "changed_retry", event_id: id },
+      });
+    }
+  }
+  assert.deepEqual(await getEvent(a.client, id), before);
+  assert.doesNotMatch(JSON.stringify(before), /Annex|responsibilities|Kitchen|option_id/);
+  const fresh = { ...request, follow_ups: undefined, request_id: randomUUID(), contacts: [{ ...person, phone: "9876500169" }] };
+  assert.equal((await post(events, a.token, fresh)).status, 400);
+  const competing = { ...fresh, functions: [{ name: "Dinner", stays: [] }] };
+  assert.deepEqual(await post(events, a.token, competing), {
+    status: 400,
+    body: { kind: "invalid", path: "quote" },
+  });
+  assert.equal((await checkInquiry(a.token, competing.contacts)).events.length, 0);
+  const safe = {
+    ...competing,
+    quotes: { ...competing.quotes, options: [selected] },
+  };
+  assert.equal((await post(events, a.token, { ...safe, estimate_paise: 0 })).status, 400);
+  assert.equal((await post(events, a.token, { ...safe, quotes: { options: quotes.options } })).status, 400);
+  const saved = await saveInquiry(a.token, safe);
+  assert(!saved.replayed);
+  assert.deepEqual(await saveInquiry(a.token, safe), {
+    ...saved,
+    replayed: true,
+  });
+  const record = await getEvent(a.client, saved.event_id);
+  assert(record);
+  assert.deepEqual(record.quote, { ...plainQuote(12000), gst: "included" });
+  assert.equal(record.previous_quotes.length, 0);
+  assert.equal(record.functions.length, 1);
+  const lookup = await checkInquiry(a.token, safe.contacts);
+  const priceWithoutConsent = {
+    ...safe,
+    request_id: randomUUID(),
+    match: {
+      snapshot: lookup.snapshot,
+      people: [{ key: "a", kind: "existing", personId: lookup.people[0].id }],
+      event: {
+        kind: "update",
+        eventId: saved.event_id,
+        revision: record.revision,
+      },
+    },
+  };
+  assert.deepEqual(await post(events, a.token, priceWithoutConsent), {
+    status: 400,
+    body: { kind: "invalid", path: "quote" },
+  });
+  assert.deepEqual(await getEvent(a.client, saved.event_id), record);
+  console.log("Legacy receipt replay, single offers, conflicting drafts and old-tab match protection passed");
+}
+
 export async function verifyMatches(
   a: Session,
   b: Session,
@@ -468,6 +628,7 @@ export async function verifyMatches(
   );
   await verifyCorrections(a, subject, event);
   await verifyLegacyReceipts(a, event);
+  await verifyRetiredDrafts(a, event);
   console.log(
     "Returning planner, shared family number, separate events, atomic append, replays, handler contracts and racing identity corrections passed",
   );

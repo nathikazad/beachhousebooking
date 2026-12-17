@@ -8,7 +8,7 @@ import { checkoutId } from "./worktree-archive.mjs";
 
 process.chdir(resolve(import.meta.dirname, ".."));
 const action = process.argv[2];
-if (!["test", "types"].includes(action)) throw Error("Expected test or types");
+if (!["test", "types", "upgrade"].includes(action)) throw Error("Expected test, types or upgrade");
 for (const dir of [".worktree", "spa/node_modules"]) {
   if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) throw Error("Shared directory");
 }
@@ -18,6 +18,10 @@ const id = checkoutId(root);
 const db = database(id, "http://127.0.0.1:18001", root);
 
 async function runSuite(signal) {
+  if (action === "upgrade") {
+    const { rehearseUpgrade } = await import("./crm-upgrade.mjs");
+    return rehearseUpgrade(db, signal);
+  }
   const env = await db.start(() => {});
   signal.throwIfAborted();
   if (action === "test") await db.start(() => {}); // Also exercise repeat migration and seed.

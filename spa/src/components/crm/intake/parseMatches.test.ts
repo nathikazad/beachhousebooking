@@ -8,6 +8,7 @@ const fn = { name: "Wedding", date: "2028-02-29", venues: [] };
 const event = {
   id: crypto.randomUUID(),
   revision: 1,
+  quote_state: "empty",
   primary: person.name,
   owner: "Tejas",
   stage: "quote_sent",
@@ -31,6 +32,8 @@ it.each([
   ["repeated link", { events: [{ ...event, people: [link, link] }] }],
   ["missing link", { events: [{ ...event, people: [] }] }],
   ["missing functions", { events: [{ ...event, functions: [] }] }],
+  ["missing quote state", { events: [{ ...event, quote_state: undefined }] }],
+  ["unknown quote state", { events: [{ ...event, quote_state: "selected" }] }],
   ["bad revision", { events: [{ ...event, revision: "1" }] }],
   ["bad event ID", { events: [{ ...event, id: "" }] }],
   ["unknown stage", { events: [{ ...event, stage: "open" }] }],

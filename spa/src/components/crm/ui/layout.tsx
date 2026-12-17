@@ -177,11 +177,14 @@ export function BottomNav({
     return (
       <button
         type="button"
+        className={s.destination}
         aria-current={active === tab ? "page" : undefined}
         onClick={() => onNavigate(tab)}
       >
-        <NavIcon tab={tab} active={active === tab} />
-        {label}
+        <span>
+          <NavIcon tab={tab} active={active === tab} />
+          {label}
+        </span>
       </button>
     );
   }

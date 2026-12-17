@@ -1,11 +1,15 @@
-import { array, lazy, mixed, number, object, string } from "yup";
+import { array, boolean, lazy, mixed, number, object, string } from "yup";
 import { CrmInputError, normalizePhone, STAGES } from "./contracts";
+import type { Quote } from "./quotes";
+
+export const MATCH_QUOTE_STATES = ["current", "unresolved", "empty"] as const;
 
 export type MatchContact = { key: string; full_name: string; phone: string };
 export type MatchedPerson = { id: string; name: string; phone: string };
 export type MatchedEvent = {
   id: string;
   revision: number;
+  quote_state: (typeof MATCH_QUOTE_STATES)[number];
   stage: (typeof STAGES)[number];
   primary: string;
   owner: string;
@@ -22,7 +26,7 @@ export type PersonChoice = { key: string } & ({ kind: "new" } | { kind: "existin
 export type MatchDecision = {
   snapshot: string;
   people: PersonChoice[];
-  event: { kind: "create" } | { kind: "update"; eventId: string; revision: number };
+  event: { kind: "create" } | { kind: "update"; eventId: string; revision: number; keep_quote?: boolean };
 };
 
 const contactList = array()
@@ -73,6 +77,7 @@ const decision = object({
       ? object({
           kind: mixed<"update">().oneOf(["update"]).required(),
           eventId: id,
+          keep_quote: boolean().optional(),
           revision: number().integer().positive().max(2147483647).required(),
         })
           .noUnknown()
@@ -93,6 +98,12 @@ export function parseMatch(input: unknown): MatchDecision | undefined {
 
 export function canUpdate(event: MatchedEvent) {
   return event.stage === "new_inquiry" || event.stage === "quote_sent";
+}
+
+// A reviewed match may fill an empty price. Otherwise the rep must agree
+// to leave out the incoming terms, even when history has no confirmed price.
+export function protectedQuote(event: MatchedEvent | undefined, incoming: Quote | undefined) {
+  return incoming && event && event.quote_state !== "empty" ? event.quote_state : undefined;
 }
 
 // Each supplied contact has its own key, even relatives sharing one phone.

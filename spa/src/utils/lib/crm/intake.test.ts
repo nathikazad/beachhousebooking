@@ -2,8 +2,8 @@ import { functionDraft } from "./functions";
 import { repLabels } from "./labels";
 import { expect, it } from "vitest";
 import { PROGRESS_LIMIT } from "./contracts";
-import { newIntake, removeIntakeOption, toCreateEvent, toInquiryCommand } from "./intake";
-import { plainOption, putOption } from "./quotes";
+import { newIntake, toCreateEvent, toInquiryCommand } from "./intake";
+import { plainQuote } from "./quotes";
 
 const now = new Date("2026-12-31T18:31:00Z");
 const rep = crypto.randomUUID();
@@ -15,48 +15,17 @@ function call() {
   return draft;
 }
 
-it("removes only the requested draft option and never guesses a replacement", () => {
-  const original = plainOption(105, "Dinner");
-  const duplicate = { ...plainOption(105, "Dinner"), revision_note: "Different terms" };
-  const other = { ...plainOption(0, "Dinner"), extras: [{ name: "Room", price_paise: null }] };
-  const quotes = { current_option_id: original.option_id, options: [original, duplicate, other] };
-  const draft = { ...call(), estimate: "1.05", estimateOptionId: original.option_id, quotes };
-
-  expect(removeIntakeOption(draft, crypto.randomUUID())).toBe(draft);
-  for (const invalid of [undefined, original.option_id, crypto.randomUUID()]) {
-    expect(removeIntakeOption(draft, original.option_id, invalid)).toBe(draft);
-  }
-  const kept = removeIntakeOption(draft, duplicate.option_id, other.option_id);
-  expect(kept.quotes).toEqual({ current_option_id: original.option_id, options: [original, other] });
-  expect(removeIntakeOption(kept, duplicate.option_id)).toBe(kept);
-  const changed = removeIntakeOption(draft, original.option_id, other.option_id);
-  expect(changed.estimateOptionId).toBeUndefined();
-  expect(toInquiryCommand(changed)).toMatchObject({
-    estimate_paise: 0,
-    quotes: { current_option_id: other.option_id, options: [duplicate, other] },
-  });
-  expect(draft.quotes.options).toEqual([original, duplicate, other]);
-  expect(draft.quotes.current_option_id).toBe(original.option_id);
-});
-
-it.each([0, 37000055])("clears a converted estimate of %i paise with its last option", (amount) => {
-  const option = plainOption(amount, "Original estimate");
-  const initial = { ...call(), budget: "100", notes: "Keep this", next_promise: "Call" };
-  const draft = {
-    ...initial,
-    estimate: String(amount / 100),
-    estimateOptionId: option.option_id,
-    quotes: putOption(undefined, option),
-  };
-  const cleared = removeIntakeOption(draft, option.option_id);
-  expect(cleared.estimate).toBe("");
-  expect(cleared.estimateOptionId).toBeUndefined();
-  expect(cleared.quotes).toBeUndefined();
-  const command = toInquiryCommand(cleared);
-  expect(command).toEqual(toInquiryCommand(initial));
+it("submits at most one quote independently of budget and the number of functions", () => {
+  const draft = call();
+  draft.functions.push({ ...functionDraft(), name: "Dinner" });
+  draft.budget = "320000";
+  expect(toInquiryCommand(draft)).not.toHaveProperty("quote");
+  draft.quote = plainQuote(0);
+  const command = toInquiryCommand(draft);
+  expect(command).toMatchObject({ budget_paise: 32000000, quote: plainQuote(0) });
+  expect(command.functions).toHaveLength(2);
+  expect(command).not.toHaveProperty("estimate_paise");
   expect(command).not.toHaveProperty("quotes");
-  expect(command.estimate_paise).toBeNull();
-  expect(toInquiryCommand({ ...cleared, estimate: "0" }).estimate_paise).toBe(0);
 });
 
 it("keeps unknowns separate from zero and converts INR without rounding", () => {

@@ -20,8 +20,12 @@ export function slots(first: string, second: string): CreateEvent["functions"] {
       start_time: "10:00",
       end_time: "16:00",
       guest_count: 120,
-      choices: { ...functionChoices(), venues: ["Blue House"], stay_requested: "yes" },
-      stays: [{ property: "Glass House", guest_count: 14, notes: "Private family arrangement" }],
+      choices: {
+        ...functionChoices(),
+        venues: ["Blue House"],
+        stay_requested: "yes",
+        service_notes: "Private family arrangement",
+      },
     },
     {
       name: "Wedding",

@@ -2,20 +2,13 @@ import { LOSS_KINDS, LOSS_TITLES, type LossSummary } from "./outcomes";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
 import { assertCurrentStaff } from "./reads";
-import { effectiveEstimate } from "./pricing";
+import { quoteIndicator, type QuoteIndicator } from "./pricing";
 import { projectVisits, selectVisitCounts, type VisitCounts } from "./visits";
 import { orderFunctions } from "./functions";
 
-export type EventIndicators = {
-  estimatePaise: number | null;
+export type EventIndicators = QuoteIndicator & {
   visit: { completed: number; scheduled: boolean } | null;
   ownerPhotoUrl: string | null;
-};
-
-export const unknownIndicators: EventIndicators = {
-  estimatePaise: null,
-  visit: null,
-  ownerPhotoUrl: null,
 };
 
 type FunctionSummary = Pick<CrmRows["crm_functions"], "name" | "event_date" | "position"> & {
@@ -26,7 +19,7 @@ type Summary = Pick<CrmRows["crm_events"], "id" | "stage" | "owner_staff_id"> & 
   contacts: { person: { full_name: string } }[];
   functions: FunctionSummary[];
 };
-type TimelineRecord = Summary & Pick<CrmRows["crm_events"], "estimate_paise"> & VisitCounts & {
+type TimelineRecord = Summary & Pick<CrmRows["crm_events"], "estimate_paise" | "quote_needs_review"> & VisitCounts & {
   losses?: LossSummary[];
 };
 export type TimelineEvent = Summary & EventIndicators & { lossReason?: string };
@@ -38,7 +31,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
   for (;;) {
     signal?.throwIfAborted();
     let query = selectVisitCounts(client, `
-      id, stage, estimate_paise, owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
+      id, stage, estimate_paise, quote_needs_review, owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
       contacts:crm_event_contacts(person:crm_people(full_name)),
       functions:crm_functions(position,name,event_date,start_time),
       losses:crm_event_history(kind,reason:details->>reason)
@@ -57,15 +50,15 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
     const { data, error } = await query.returns<TimelineRecord[]>();
     if (error) throw error;
     if (!data.length) break;
-    for (const { estimate_paise, crm_visits, plans, losses, ...event } of data) {
+    for (const { estimate_paise, quote_needs_review, crm_visits, plans, losses, ...event } of data) {
       if (!event.owner || !event.contacts[0]?.person || !event.functions.length)
         throw new Error("Incomplete event");
       const loss = event.stage === "lost" ? losses?.[0] : undefined;
       rows.push({
         lossReason: loss?.kind === "no_response" ? LOSS_TITLES.no_response : loss?.reason ?? undefined,
         ...event,
-        ...unknownIndicators,
-        estimatePaise: effectiveEstimate({ estimate_paise }),
+        ...quoteIndicator({ estimate_paise, quote_needs_review }),
+        ownerPhotoUrl: null,
         visit: projectVisits({ crm_visits, plans }),
       });
     }

@@ -22,6 +22,8 @@ import s from "./workspace.module.css";
 type Session = {
   client: SupabaseClient;
   staff: CrmRows["crm_staff"];
+  avatarUrl?: string;
+  phoneEnding?: string;
   signOut: () => void;
   recheck: () => Promise<boolean>;
   listVersion: number;
@@ -43,10 +45,8 @@ type Access =
 
 // Keep React state and the original form elements together. A native modal
 // lives in the top layer, so hiding a parent alone would leave it interactive.
-
-
 function PrivateTree({ visible, children }: { visible: boolean; children: ReactNode }) {
-  const handoff = useRef<{id:string;prompt:boolean}>();
+  const handoff = useRef<{ id: string; prompt: boolean }>();
   const mount = useRef<HTMLDivElement>(null);
   const [host] = useState(() => document.createElement("div"));
   useLayoutEffect(() => {
@@ -64,7 +64,12 @@ function PrivateTree({ visible, children }: { visible: boolean; children: ReactN
   // A sheet can also be requested while the host is detached.
   return (
     <div ref={mount}>
-      {createPortal(<ModalVisibility.Provider value={visible}><SaveHandoff.Provider value={handoff}>{children}</SaveHandoff.Provider></ModalVisibility.Provider>, host)}
+      {createPortal(
+        <ModalVisibility.Provider value={visible}>
+          <SaveHandoff.Provider value={handoff}>{children}</SaveHandoff.Provider>
+        </ModalVisibility.Provider>,
+        host,
+      )}
     </div>
   );
 }
@@ -142,7 +147,10 @@ export default function CrmApp({ children }: { children: ReactNode }) {
             }
             if (!staff?.active || staff.auth_user_id !== user.id) return denied();
             if (refreshLists) listVersion++;
-            session = { staff, client, signOut, recheck, listVersion };
+            const avatarUrl = [user.user_metadata?.avatar_url, user.user_metadata?.picture].find(
+              (url): url is string => typeof url === "string" && url.startsWith("https://"),
+            );
+            session = { staff, client, signOut, recheck, listVersion, avatarUrl, phoneEnding: user.phone?.slice(-4) };
             setAccess({ kind: "ready", session });
             return true;
           } catch (error) {
@@ -261,28 +269,13 @@ export default function CrmApp({ children }: { children: ReactNode }) {
 
 function LoginHeader() {
   return (
-    <header>
-      <div className={s.brand}>
-        <svg aria-hidden="true" viewBox="0 0 40 40">
-          <rect width="40" height="40" rx="11" fill="var(--crm-primary)" />
-          <path d="M11 19a9 9 0 0 1 18 0c-3 1.4-5.4 1.4-9 0s-6-1.4-9 0Z" fill="white" />
-          <path
-            d="M7.5 24Q14 20.6 20 23.5T32.5 23M9 29Q14.5 26 20 28.5T31 28.5"
-            fill="none" stroke="white" strokeWidth="2.4" strokeLinecap="round"
-          />
-        </svg>
-        Blue House CRM
-      </div>
-      <svg aria-hidden="true" className={s.coast} viewBox="0 0 390 96" fill="none" strokeLinecap="round">
-        <circle cx="309" cy="39" r="22" fill="#E1E4FF" />
-        <path d="M0 59 Q98 52 168 60 T390 57L390 86Q268 76 165 84T0 80Z" fill="#F0F2FF" />
+    <header className={s.brand}>
+      <svg aria-hidden="true" viewBox="0 0 40 40">
+        <rect width="40" height="40" rx="11" fill="var(--crm-primary)" />
+        <path d="M11 19a9 9 0 0 1 18 0c-3 1.4-5.4 1.4-9 0s-6-1.4-9 0Z" fill="white" />
         <path
-          d="M0 58Q80 54 170 60T390 57 M0 68 Q60 63 136 69 T246 69 M263 70h42m10 0h18m-55 7h34M22 79h72"
-          stroke="#C2C8F8" strokeWidth="1.4"
-        />
-        <path
-          d="M159 59V42l34-16 34 16v18M151 45l42-20 42 20M177 60V45h32v15M193 45v15M227 44h27v16M225 38h28l9 7h-32M128 57Q127 34 112 22M112 22Q125 11 139 23M112 22Q126 19 132 32M112 22Q95 19 89 34M112 22Q92 10 82 22M112 22Q107 6 94 7M112 22Q114 6 126 5M112 22Q99 25 102 39M271 20q5-4 10 1 5-6 10-4"
-          stroke="#8D97E3" strokeLinejoin="round" strokeWidth="1.6"
+          d="M7.5 24Q14 20.6 20 23.5T32.5 23M9 29Q14.5 26 20 28.5T31 28.5"
+          fill="none" stroke="white" strokeWidth="2.4" strokeLinecap="round"
         />
       </svg>
     </header>
@@ -362,8 +355,7 @@ function Login({ client }: { client: SupabaseClient }) {
     <main className={s.login}>
       <LoginHeader />
       <form method="post" noValidate onSubmit={submit}>
-        <h1>Welcome back</h1>
-        <p className={s.intro}>Sign in with your staff account.</p>
+        <h1>Sign in to Blue House CRM</h1>
         <label htmlFor="crm-mobile">Mobile number</label>
         <div className={s.loginField}>
           <span id="crm-prefix" className={s.prefix}>

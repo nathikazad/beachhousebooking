@@ -6,7 +6,7 @@ function pagedClient(failAfterFirst = false) {
   const transport = vi.fn(async (url: URL | RequestInfo) => {
     const { pathname, searchParams } = new URL(String(url));
     if (pathname.endsWith("/crm_current_staff")) return Response.json({ id: "rep" });
-    expect(searchParams.get("select")).toContain("estimate_paise");
+    expect(searchParams.get("select")).toContain("estimate_paise,quote_needs_review");
     expect(searchParams.get("select")).toContain("crm_visits(count)");
     expect(searchParams.get("plans.completed_visit_id")).toBe("is.null");
     expect(searchParams.get("plans.closed_by_event")).toBe("eq.false");
@@ -20,6 +20,7 @@ function pagedClient(failAfterFirst = false) {
       {
         id: cursor ? "b" : "a",
         estimate_paise: cursor ? 0 : null,
+        quote_needs_review: !cursor,
         plans: [{ count: cursor ? 1 : 0 }],
         crm_visits: [{ count: cursor ? 2 : 0 }],
         stage: "new_inquiry",
@@ -41,6 +42,7 @@ it("pages through a low server cap and checks access at the end", async () => {
   const { client, transport } = pagedClient();
   const rows = await listTimeline(client, "rep");
   expect(rows.map((row) => row.id)).toEqual(["a", "b"]);
+  expect(rows.map((row) => row.quoteNeedsReview)).toEqual([true, false]);
   expect(rows.map((row) => row.estimatePaise)).toEqual([null, 0]);
   expect(rows.map((row) => row.visit)).toEqual([
     { completed: 0, scheduled: false },

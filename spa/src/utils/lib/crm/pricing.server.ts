@@ -1,17 +1,23 @@
-import { applyInquiryQuotes } from "./quotes.server";
 import type { QueryExecutor } from "../helper";
-import type { CreateEvent, SaveResult } from "./contracts";
+import type { CreateEvent, SaveResult, parsePricingEdit } from "./contracts";
 
-// The caller has just created or locked and revised the event inside asStaff.
-// Keep its revision, actor and inquiry history. A replay must never restore
-// answers that staff have since cleared. Only explicit edits replace answers.
+// Keep the parent inquiry's revision and receipt. Only explicit edits can
+// replace an existing quote, including after a timed-out submission.
 export async function applyInquiryPricing(db: QueryExecutor, event: CreateEvent, saved: SaveResult) {
   if (saved.replayed) return;
-  await applyInquiryQuotes(db, event.quotes, saved);
-  await db.query("select crm_private.apply_inquiry_pricing($1,$2,$3,$4)", [
+  const { budget_paise, next_promise, quote } = event;
+  await db.query("select crm_private.save_event_pricing($1,null,$2)", [
     saved.event_id,
-    event.budget_paise,
-    event.estimate_paise,
-    event.next_promise,
+    JSON.stringify({ budget_paise, next_promise, quote }),
   ]);
+}
+
+export async function editQuotePricing(db: QueryExecutor, edit: ReturnType<typeof parsePricingEdit>) {
+  const { eventId, revision, ...answers } = edit;
+  const { rows } = await db.query("select crm_private.save_event_pricing($1,$2,$3) as revision", [
+    eventId,
+    revision,
+    JSON.stringify(answers),
+  ]);
+  return rows[0].revision as number;
 }

@@ -1,3 +1,4 @@
+import { plainQuote } from "../src/utils/lib/crm/quotes";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
@@ -140,7 +141,7 @@ export async function verifyReview(
   assert.deepEqual(recent.history, (await reload()).history.slice(-3));
 
   // An owner transfer invalidates the old confirmation but never changes a sent offer.
-  const quote = await createEvent(a.token, { ...input, estimate_paise: 32500000, request_id: randomUUID() });
+  const quote = await createEvent(a.token, { ...input, quote: plainQuote(32500000), request_id: randomUUID() });
   const preview = async (revision: number) => {
     const target = { eventId: quote.event_id, revision };
     const shown = await recordSentQuote(b.token, { ...target, mode: "preview" });

@@ -12,7 +12,6 @@ export function gstLabel(gst: Gst | null) {
 }
 
 const paise = number().integer().min(0).max(Number.MAX_SAFE_INTEGER);
-const id = string().uuid().lowercase().required();
 const label = string().trim().required();
 const optional = string()
   .trim()
@@ -26,9 +25,7 @@ const extra = object({
   .noUnknown()
   .required();
 
-const option = object({
-  option_id: id,
-  name: label,
+export const quoteSchema = object({
   amount_paise: paise.required(),
   gst: mixed<Gst>()
     .oneOf(Object.keys(GST_LABELS) as Gst[])
@@ -38,94 +35,51 @@ const option = object({
   extras: array().of(extra).required(),
   deposit_paise: paise.nullable().defined(),
   deposit_terms: optional,
+  other_terms: optional,
   revision_note: optional,
 })
   .noUnknown()
-  .required();
-
-// The parent validates strictly before casting. No options means the original
-// estimate-only flow, so keep the key absent on older submission retries.
-export const quotesSchema = object({
-  current_option_id: id,
-  options: array().of(option).min(1).required(),
-})
-  .noUnknown()
   .default(undefined)
-  .optional()
-  .test("selection", "Invalid selection", (quotes) => {
-    if (!quotes) return true;
-    if (!Array.isArray(quotes.options)) return false;
-    const ids = new Set(quotes.options.map((item) => item?.option_id));
-    return ids.size === quotes.options.length && ids.has(quotes.current_option_id);
-  });
+  .optional();
 
-export type QuoteBook = NonNullable<InferType<typeof quotesSchema>>;
-export type QuoteOption = QuoteBook["options"][number];
+export type Quote = NonNullable<InferType<typeof quoteSchema>>;
 
-// An editor seed has no price until one can be read or supplied by staff.
-// Only a validated QuoteOption can enter the book.
-export type QuoteSeed = Omit<QuoteOption, "amount_paise"> & { amount_paise: number | null };
-
-export function currentOption(book: QuoteBook) {
-  return book.options.find((item) => item.option_id === book.current_option_id)!;
-}
-
-export function putOption(book: QuoteBook | undefined, option: QuoteOption): QuoteBook {
-  if (!book) return { current_option_id: option.option_id, options: [option] };
-  const matches = (item: QuoteOption) => item.option_id === option.option_id;
-  const options = book.options.some(matches)
-    ? book.options.map((item) => (matches(item) ? option : item))
-    : [...book.options, option];
-  return { ...book, options };
-}
-
-export function plainOption(
-  amount_paise: number,
-  name: string,
-  option_id: string = crypto.randomUUID(),
-): QuoteOption {
+export function plainQuote(amount_paise: number): Quote {
   return {
-    option_id,
-    name,
     amount_paise,
     gst: null,
     inclusions: null,
     extras: [],
     deposit_paise: null,
     deposit_terms: null,
+    other_terms: null,
     revision_note: null,
   };
 }
 
 export type OfferSnapshot = Readonly<{
-  version_id: string | null;
-  option_id: string | null;
-  name: string | null;
+  version_id: string;
   amount_paise: number;
   gst: Gst | null;
   inclusions: string | null;
-  extras: ReadonlyArray<Readonly<QuoteOption["extras"][number]>>;
+  extras: ReadonlyArray<Readonly<Quote["extras"][number]>>;
   deposit_paise: number | null;
   deposit_terms: string | null;
+  other_terms: string | null;
 }>;
 
 // Allowlist at both levels. A revision note can contain internal instructions.
-export function offerSnapshot(
-  estimate: number | null,
-  version?: QuoteOption & { id: string },
-): OfferSnapshot | null {
-  if (!version && estimate === null) return null;
+export function offerSnapshot(version: Quote & { id: string }): OfferSnapshot {
   return Object.freeze({
-    version_id: version?.id ?? null,
-    option_id: version?.option_id ?? null,
-    name: version?.name ?? null,
-    amount_paise: version?.amount_paise ?? estimate!,
-    gst: version?.gst ?? null,
-    inclusions: version?.inclusions ?? null,
+    version_id: version.id,
+    amount_paise: version.amount_paise,
+    gst: version.gst,
+    inclusions: version.inclusions,
     extras: Object.freeze(
-      (version?.extras ?? []).map(({ name, price_paise }) => Object.freeze({ name, price_paise })),
+      version.extras.map(({ name, price_paise }) => Object.freeze({ name, price_paise })),
     ),
-    deposit_paise: version?.deposit_paise ?? null,
-    deposit_terms: version?.deposit_terms ?? null,
+    deposit_paise: version.deposit_paise,
+    deposit_terms: version.deposit_terms,
+    other_terms: version.other_terms,
   });
 }

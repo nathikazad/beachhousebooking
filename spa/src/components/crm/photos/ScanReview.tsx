@@ -1,5 +1,5 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
-import { fields, needsCheck, type Reading, type ScanDraftV1 } from "../../../utils/lib/crm/scan";
+import { fields, needsCheck, type Reading, type ScanDraftV2 } from "../../../utils/lib/crm/scan";
 import { sides, type Side } from "../../../utils/lib/crm/photos";
 import {
   BottomSheet,
@@ -19,23 +19,20 @@ import s from "./photos.module.css";
 type Answers = Record<string, Reading | undefined>;
 type Block = { title: string; labels: Record<string, string>; values: Answers };
 
-function sections(scan: ScanDraftV1) {
+function sections(scan: ScanDraftV2) {
   const blocks: Block[] = [];
-  scan.functions.forEach(({ stays, ...values }, i) => {
+  scan.functions.forEach((values, i) => {
     blocks.push({ title: "Paper function " + (i + 1), labels: fields.functions, values });
-    stays.forEach((stay, j) =>
-      blocks.push({ title: `Paper function ${i + 1} · Stay ${j + 1}`, labels: fields.stays, values: stay }),
-    );
   });
   if (!scan.functions.length) blocks.push({ title: "Functions", labels: fields.functions, values: {} });
-  const { budget, estimate, next_promise, notes, ...inquiry } = scan.inquiry;
+  const { budget, next_promise, notes, ...inquiry } = scan.inquiry;
   blocks.push({
     title: "Budget and quote",
-    labels: { budget: "Budget", estimate: "Estimate" },
-    values: { budget, estimate },
+    labels: { budget: "Customer budget", ...fields.quote },
+    values: { budget, ...scan.quote },
   });
-  scan.quotes.forEach((values, i) =>
-    blocks.push({ title: "Quote option " + (i + 1), labels: fields.quotes, values }),
+  scan.prices.forEach((values, i) =>
+    blocks.push({ title: "Written price " + (i + 1), labels: fields.prices, values }),
   );
   if (next_promise || !scan.next_steps.length)
     blocks.push({ title: "Written promise", labels: { next_promise: "Promise" }, values: { next_promise } });
@@ -53,7 +50,7 @@ function sections(scan: ScanDraftV1) {
 }
 
 type Props = {
-  reading: ScanDraftV1;
+  reading: ScanDraftV2;
   draft: PhotoDraft;
   backRef?: React.Ref<() => void>;
   onBack: () => void;
@@ -179,8 +176,8 @@ export function ScanReview({ reading, draft, backRef, onBack, onContinue, canImp
         {canImport && (
           <p className={s.muted}>
             Continue to edit contacts, inquiry, functions, services and pricing. Unclear fields stay blank.
-            Open each paper option in Budget to check its price and terms before adding it. Enter extras
-            and revised prices yourself. Check stays under each function. Only Yes requests a stay.
+            Check the quoted amount against the original. If several prices appear, enter the confirmed
+            amount yourself. Only an explicit Yes requests an overnight stay.
             Written actions and updates are for comparison only. The photos are saved with the event.
           </p>
         )}

@@ -1,3 +1,4 @@
+import { plainQuote } from "../src/utils/lib/crm/quotes";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
@@ -251,7 +252,7 @@ export async function photoIntegration(
   const initial = {
     ...intake,
     budget_paise: 12000000,
-    estimate_paise: 13000005,
+    quote: plainQuote(13000005),
     bride_name: "First bride",
     form_number: "001/A",
     progress_note: "Private first scan",
@@ -303,14 +304,14 @@ export async function photoIntegration(
     request_id: randomUUID(),
     photos: { draft_id: next, front: 1 },
     budget_paise: 5000,
-    estimate_paise: 6000,
+    quote: plainQuote(6000),
     bride_name: "Second bride",
     form_number: "002/B",
     progress_note: "Private second scan",
     next_promise: "Share menu",
     match: {
       snapshot: review.snapshot,
-      event: { kind: "update", eventId: target.id, revision: target.revision },
+      event: { kind: "update", eventId: target.id, revision: target.revision, keep_quote: true },
       people: [{ key: "a", kind: "existing", personId: review.people[0].id }],
     },
   };
@@ -330,7 +331,7 @@ export async function photoIntegration(
     functions: original.functions + append.functions.length,
   });
   await assert.rejects(saveInquiry(token, append), { code: "CR002" });
-  await assert.rejects(saveInquiry(token, { ...corrected, estimate_paise: 0 }), { code: "CR002" });
+  await assert.rejects(saveInquiry(token, { ...corrected, quote: plainQuote(0) }), { code: "CR002" });
   await assert.rejects(saveInquiry(token, { ...corrected, progress_note: "Different" }), { code: "CR002" });
   assert.deepEqual(await privateNotes(), [initial.progress_note, append.progress_note]);
   const originals = await asStaff(colleague, (tx) => listOriginals(tx, target.id));

@@ -1,4 +1,4 @@
-import { plainOption, putOption } from "../src/utils/lib/crm/quotes";
+import { plainQuote } from "../src/utils/lib/crm/quotes";
 import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
 import { listOwnerAppointments, readAppointments } from "../src/utils/lib/crm/appointments";
 import assert from "node:assert/strict";
@@ -22,7 +22,7 @@ export async function testOutcomes(
 ) {
   assert(rep.staff && owner.staff);
   const create = async () =>
-    (await createEvent(owner.token, { ...input, request_id: randomUUID(), estimate_paise: 0 })).event_id;
+    (await createEvent(owner.token, { ...input, request_id: randomUUID(), quote: plainQuote(0) })).event_id;
   const read = async (id: string) => {
     const event = await getEvent(owner.client, id);
     assert(event);
@@ -60,7 +60,7 @@ export async function testOutcomes(
   await editPricing(owner.token, {
     eventId: id,
     revision: 10,
-    estimate_paise: 1234500,
+    quote: plainQuote(1234500),
     budget_paise: null,
     next_promise: null,
   });
@@ -208,16 +208,15 @@ export async function testOutcomes(
     null,
   );
 
-  const option = { ...plainOption(32500001, "Wedding"), gst: "extra_18" as const };
+  const terms = { ...plainQuote(32500001), gst: "extra_18" as const };
   const { event_id: priced } = await createEvent(owner.token, {
     ...input,
     request_id: randomUUID(),
-    estimate_paise: option.amount_paise,
-    quotes: putOption(undefined, option),
+    quote: terms,
   });
   const offer = await send(priced, 1);
   const quoted = await read(priced);
-  assert.deepEqual(quoted.sentPrice, { id: offer, amount_paise: option.amount_paise, gst: option.gst });
+  assert.deepEqual(quoted.sentPrice, { id: offer, amount_paise: terms.amount_paise, gst: terms.gst });
   await act({
     ...decline,
     event_id: priced,
@@ -228,9 +227,10 @@ export async function testOutcomes(
     note: null,
   });
   const final = await read(priced);
-  assert.equal(final.loss?.amount_paise, option.amount_paise);
-  assert.equal(final.loss.gst, option.gst);
-  assert.deepEqual(final.packages, quoted.packages);
+  assert.equal(final.loss?.amount_paise, terms.amount_paise);
+  assert.equal(final.loss.gst, terms.gst);
+  assert.deepEqual(final.quote, quoted.quote);
+  assert.deepEqual(final.previous_quotes, quoted.previous_quotes);
 
   const rows = await listTimeline(rep.client, rep.staff.id);
   const label = (eventId: string) => rows.find((r) => r.id === eventId)?.lossReason;

@@ -1,4 +1,4 @@
-import { asStaff, insertFunctionDetails, saveIntakeProgress } from "../src/utils/lib/crm/events.server";
+import { asStaff, insertFunctionChoices, saveIntakeProgress } from "../src/utils/lib/crm/events.server";
 import { parseEvent, type SaveResult } from "../src/utils/lib/crm/contracts";
 import { applyInquiryPricing } from "../src/utils/lib/crm/pricing.server";
 import { attachPhotos } from "../src/utils/lib/crm/photos.server";
@@ -12,7 +12,7 @@ export async function createEvent(token: string, input: unknown): Promise<SaveRe
       JSON.stringify({ ...event, follow_ups: undefined }),
     ]);
     const saved: SaveResult = result.rows[0].saved;
-    await insertFunctionDetails(db, saved, event.functions);
+    await insertFunctionChoices(db, saved, event.functions);
     await applyInquiryPricing(db, event, saved);
     await saveIntakeProgress(db, saved, event.progress_note);
     await attachPhotos(db, event.photos, saved);

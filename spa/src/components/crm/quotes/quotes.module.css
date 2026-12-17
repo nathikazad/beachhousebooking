@@ -11,8 +11,7 @@
 .editor::backdrop {
   background: var(--crm-backdrop);
 }
-.bar,
-.option {
+.bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -32,30 +31,11 @@
   grid-column: 1 / -1;
   justify-self: end;
 }
-.option {
-  border-bottom: 1px solid var(--crm-border);
-}
-.option[data-draft] {
-  gap: 0 var(--crm-md);
-}
-.option[data-draft] .open {
-  flex-basis: 100%;
-  padding-bottom: var(--crm-xs);
-}
-.open > .number {
-  display: grid;
-  place-items: center;
-  flex: none;
-  min-width: 32px;
-  min-height: 32px;
-  border-radius: 8px;
-  background: var(--crm-subtle);
-  color: var(--crm-muted);
-  font-weight: 600;
-}
 .open {
   display: flex;
-  flex: 1 1 190px;
+  width: 100%;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--crm-border);
   align-items: center;
   gap: var(--crm-sm);
   text-align: left;
@@ -73,15 +53,10 @@
   box-sizing: content-box;
   color: var(--crm-muted);
 }
-.open small,
-.current {
+.open small {
   display: block;
   color: var(--crm-muted);
   font-size: var(--crm-caption);
-}
-.current {
-  color: var(--crm-active);
-  font-weight: 600;
 }
 .history summary {
   cursor: pointer;

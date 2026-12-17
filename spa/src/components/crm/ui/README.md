@@ -59,7 +59,7 @@ For forms and records see `spa/dev/crm-ui/examples.tsx`. Compose an action into 
 
 When a sheet changes steps, the feature can focus an instruction with `tabIndex={-1}` and `data-sheet-instruction`. The sheet keeps that instruction clear of sticky actions marked `data-sheet-actions`, including when text is enlarged.
 
-Extend a feature locally first. Add an export and interaction test here when two consumers need the same change. Sections 13–16 illustrate larger patterns. BH-2/3 own intake, review and saved records, BH-4–6 search and contacts, BH-7–11 functions, stays and pricing, BH-12–16 timelines, Today, visits and filters, BH-18–20 quote outcomes, BH-23–25 scanning and BH-29 mock chats. Legacy tabs are excluded.
+Extend a feature locally first. Add an export and interaction test here when two consumers need the same change. Sections 13–16 illustrate larger patterns. BH-2/3 own intake, review and saved records, BH-4–6 search and contacts, BH-7–11 functions, services and pricing, BH-12–16 timelines, Today, visits and filters, BH-18–20 quote outcomes, BH-23–25 scanning and BH-29 mock chats. Legacy tabs are excluded.
 
 ## Visual and interaction checks
 
@@ -75,7 +75,7 @@ value, picker and validation as the row wraps.
 
 Sign in to this worktree’s local CRM with a [synthetic CRM account](../../../../../supabase/README.md#crm-development).
 At 320×568, 390×844, 390×320 and desktop, open each form below and wait for it
-to load. Fill the dates and times, including both times on functions and stays.
+to load. Fill the dates and times, including both times on each function.
 Tab out of the last field and close any picker. In T3, pass the entire contents
 of [check-form-layout.js](../../../../dev/crm-ui/check-form-layout.js) as the
 `expression` in one `preview_evaluate` call on that tab with `awaitPromise: true`.
@@ -86,7 +86,6 @@ dialog or intake screen. Leave the editor open during the check.
 | --- | --- | --- |
 | Primary contact or Event contacts at `/crm/new` | 1 | 4 |
 | Add function, then Edit function from review and a saved event | 3 | 15 across five services |
-| Overnight stay, after choosing Yes and opening Add or Edit stay details | 4 per property | 3 in total |
 | New reminder or Edit reminder | Inline calendar and time wheel | 0 |
 | Reopen inquiry? or Reopen event | 2 | 7 |
 | Site visits → Schedule a visit | 2 | 0 |

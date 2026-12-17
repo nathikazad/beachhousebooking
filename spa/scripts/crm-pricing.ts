@@ -1,3 +1,4 @@
+import { plainQuote } from "../src/utils/lib/crm/quotes";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -37,7 +38,7 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
       },
     ],
     budget_paise: null,
-    estimate_paise: 0,
+    quote: plainQuote(0),
     next_promise: "  Discuss menu ",
     notes: "Keep original",
   };
@@ -50,7 +51,7 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
   assert.equal(first.estimate_paise, 0);
   assert.equal(first.next_promise, "Discuss menu");
   assert.equal(await getEvent(outsider.client, eventId), null);
-  for (const change of [{ estimate_paise: 105 }, { next_promise: "Changed" }]) {
+  for (const change of [{ quote: plainQuote(105) }, { next_promise: "Changed" }]) {
     await assert.rejects(createEvent(a.token, { ...input, ...change }), { code: "CR002" });
   }
 
@@ -58,13 +59,13 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
   const decision = {
     snapshot: match.snapshot,
     people: [{ key: "payer", kind: "existing", personId: first.contacts[0].person_id }],
-    event: { kind: "update", eventId, revision: first.revision },
+    event: { kind: "update", eventId, revision: first.revision, keep_quote: true },
   };
   const append = parseEvent({
     ...input, follow_ups:undefined,
     request_id: randomUUID(),
     budget_paise: 500,
-    estimate_paise: 600,
+    quote: plainQuote(600),
     notes: "Later",
     next_promise: "Later",
   });
@@ -93,14 +94,17 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
     eventId,
     revision: 1,
     budget_paise: 0,
-    estimate_paise: 123456789,
+    quote: plainQuote(123456789),
     next_promise: "Confirm timing",
   };
   await assert.rejects(editPricing(outsider.token, edit), { code: "42501" });
   for (const invalid of [-1, Number.MAX_SAFE_INTEGER + 1]) {
     await assert.rejects(
       asStaff(b.token, (db) =>
-        db.query("select crm_private.edit_pricing($1,1,null,$2,null)", [eventId, invalid]),
+        db.query("select crm_private.save_event_pricing($1,1,$2)", [
+          eventId,
+          { budget_paise: null, next_promise: null, quote: plainQuote(invalid) },
+        ]),
       ),
       { code: "23514" },
     );
@@ -119,26 +123,34 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
   assert.equal(after.notes, "Keep original");
   assert.equal(after.updated_by, b.staff.id);
   assert.equal(after.history[1].actor_staff_id, b.staff.id);
-  assert.equal(after.history[1].kind, "pricing_edited");
+  assert.equal(after.history[1].kind, "quote_edited");
   assert.deepEqual(after.history[1].details, {
     revision: 2,
+    current_version_id: after.current_quote_version_id,
+    previous_version_id: first.current_quote_version_id,
+    previous_estimate_paise: 0,
+    amount_paise: 123456789,
     fields: ["budget_paise", "estimate_paise", "next_promise"],
   });
-  const [activity] = presentActivity(after, [after.history[1]], new Map([[b.staff.id, b.staff.display_name]]));
+  const [activity] = presentActivity(
+    after,
+    [after.history[1]],
+    new Map([[b.staff.id, b.staff.display_name]]),
+  );
   assert.deepEqual(activity.content, {
     type: "change",
-    title: "Pricing updated",
-    description: b.staff.display_name + " · Customer budget · Estimate · Next step",
+    title: "Quote updated",
+    description:
+      b.staff.display_name + " · Current quote changed · Customer budget · Quoted amount · Next step",
     visit: false,
   });
-  const clear = [eventId, 2, null, null, null];
+  // Removing budget and promise leaves the current quote in place.
+  const clear = [eventId, 2, { budget_paise: null, next_promise: null }];
   assert.deepEqual(
-    await race(a.staff.auth_user_id, "select crm_private.edit_pricing($1,$2,$3,$4,$5) as result", clear, [
+    await race(a.staff.auth_user_id, "select crm_private.save_event_pricing($1,$2,$3) as result", clear, [
       eventId,
       2,
-      1,
-      2,
-      "stale",
+      { budget_paise: 1, next_promise: "stale", quote: plainQuote(2) },
     ]),
     [3, "CR003"],
   );
@@ -146,7 +158,8 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
   const final = await read();
   assert(final && final.revision === 3 && final.history.length === 3);
   assert.equal(final.budget_paise, null);
-  assert.equal(final.estimate_paise, null);
+  assert.deepEqual(final.quote, after.quote);
+  assert.equal(final.history.at(-1)?.kind, "pricing_edited");
   assert.equal(final.next_promise, null);
   assert.equal(final.stage, "new_inquiry");
   assert.deepEqual(final.follow_ups, first.follow_ups);
@@ -159,14 +172,14 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
   assert.equal(await editPricing(b.token, { ...edit, revision: 4 }), 5);
   const latest = await read();
   assert.equal(latest?.notes, "Updated by another rep");
-  assert.equal(latest?.estimate_paise, edit.estimate_paise);
+  assert.equal(latest?.estimate_paise, edit.quote.amount_paise);
   assert.equal(latest?.stage, first.stage);
   await assert.rejects(saveInquiry(b.token, { ...append, match: decision }), { code: "CR003" });
 
   // Delete and undo each invalidate an open pricing edit, even when the function list ends up unchanged.
   assert(latest && latest.revision === 5);
   const target = { eventId, functionId: latest.functions[1].id };
-  const revisedPrice = { ...edit, revision: latest.revision, estimate_paise: 150000000 };
+  const revisedPrice = { ...edit, revision: latest.revision, quote: plainQuote(150000000) };
   const deletedRevision = await changeFunction(a.token, {
     ...target,
     action: "delete",
@@ -199,7 +212,7 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
   assert.equal(await editPricing(b.token, { ...revisedPrice, revision: restoredRevision }), 8);
   const repriced = await read();
   assert(repriced && repriced.revision === 8);
-  assert.equal(repriced.estimate_paise, revisedPrice.estimate_paise);
+  assert.equal(repriced.estimate_paise, revisedPrice.quote.amount_paise);
   assert.deepEqual(repriced.functions, latest.functions);
 
   // Exercise both branches of the staff intake API on a separate number.
@@ -208,7 +221,7 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
     request_id: randomUUID(),
     contacts: [{ key: "payer", full_name: "Second Sample", phone: "9850001002", is_primary: true }],
     budget_paise: 0,
-    estimate_paise: 105,
+    quote: plainQuote(105),
     next_promise: "Send menu",
     notes: null,
   };
@@ -222,7 +235,6 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
       eventId: created.event_id,
       revision: 1,
       budget_paise: 0,
-      estimate_paise: null,
       next_promise: null,
     }),
     2,
@@ -232,23 +244,23 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
     ...incoming,
     request_id: randomUUID(),
     budget_paise: 987654,
-    estimate_paise: 0,
+    quote: plainQuote(0),
     next_promise: "Call before noon",
     notes: "Incoming only",
     match: {
       snapshot: matches.snapshot,
       people: [{ key: "payer", kind: "existing", personId: initial.contacts[0].person_id }],
-      event: { kind: "update", eventId: created.event_id, revision: 2 },
+      event: { kind: "update", eventId: created.event_id, revision: 2, keep_quote: true },
     },
   };
-  assert.throws(() => saveInquiry(b.token, { ...update, estimate_paise: -1 }), { code: "invalid_input" });
+  assert.throws(() => saveInquiry(b.token, { ...update, quote: plainQuote(-1) }), { code: "invalid_input" });
   const added = await saveInquiry(b.token, update);
   assert.deepEqual(added, { event_id: created.event_id, replayed: false });
   const merged = await readMatched();
   assert(merged && merged.revision === 3 && merged.history.length === 3);
   assert.equal(merged.stage, "new_inquiry");
   assert.equal(merged.budget_paise, 0);
-  assert.equal(merged.estimate_paise, 0);
+  assert.equal(merged.estimate_paise, 105);
   assert.equal(merged.next_promise, update.next_promise);
   assert.equal(merged.notes, null);
   assert.equal(merged.history[2].kind, "inquiry_added");
@@ -256,7 +268,7 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
     JSON.stringify(merged.history[2].details),
     /budget_paise|estimate_paise|next_promise|Call before noon/,
   );
-  for (const change of [{ budget_paise: 1 }, { estimate_paise: 1 }, { next_promise: "Other" }]) {
+  for (const change of [{ budget_paise: 1 }, { quote: plainQuote(1) }, { next_promise: "Other" }]) {
     await assert.rejects(saveInquiry(b.token, { ...update, ...change }), { code: "CR002" });
   }
   assert.equal(
@@ -264,7 +276,6 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
       eventId: created.event_id,
       revision: 3,
       budget_paise: null,
-      estimate_paise: null,
       next_promise: null,
     }),
     4,

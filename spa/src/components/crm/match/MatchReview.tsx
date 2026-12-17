@@ -3,6 +3,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import {
   canUpdate,
   matchContacts,
+  protectedQuote,
   resolvePeople,
   type MatchContact,
   type MatchDecision,
@@ -95,13 +96,24 @@ export function MatchReview(props: Props) {
   return <Review key={props.matches.snapshot} {...props} />;
 }
 
-function Review({ contacts, matches, functions, pricing, hasInquiryDetails, onBack, onCorrect, onContinue }: Props) {
+function Review({
+  contacts,
+  matches,
+  functions,
+  pricing,
+  hasInquiryDetails,
+  onBack,
+  onCorrect,
+  onContinue,
+}: Props) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     title.current?.focus();
   }, []);
   const [choices, setChoices] = useState<PersonChoice[]>([]);
   const [target, setTarget] = useState<MatchedEvent>();
+  const [keepQuote, setKeepQuote] = useState(false);
+  const protection = protectedQuote(target, pricing.quote);
   const group = useId();
   const hasOpenEvent = matches.events.some(canUpdate);
   const normalized = matchContacts(contacts);
@@ -138,7 +150,10 @@ function Review({ contacts, matches, functions, pricing, hasInquiryDetails, onBa
                 name={group}
                 disabled={!canUpdate(event)}
                 checked={target?.id === event.id}
-                onChange={() => setTarget(event)}
+                onChange={() => {
+                  setTarget(event);
+                  setKeepQuote(false);
+                }}
               />
               <EventDetails event={event} matches={matches} />
             </label>
@@ -148,11 +163,27 @@ function Review({ contacts, matches, functions, pricing, hasInquiryDetails, onBa
       <IncomingFunctions functions={functions} />
       {hasOpenEvent && (
         <>
-          <UpdateEffects pricing={pricing} hasInquiryDetails={hasInquiryDetails} />
+          <UpdateEffects event={target} pricing={pricing} hasInquiryDetails={hasInquiryDetails} />
+          {protection && (
+            <label className={s.choice}>
+              <input type="checkbox" checked={keepQuote} onChange={(e) => setKeepQuote(e.target.checked)} />
+              <span>
+                {protection === "unresolved"
+                  ? "Leave out the new quote. I’ll review the quote history on the event."
+                  : "Keep the saved quote and leave out the new one."}
+              </span>
+            </label>
+          )}
           <Button
-            disabled={!people || !target}
+            disabled={!people || !target || (!!protection && !keepQuote)}
             onClick={() =>
-              target && proceed({ kind: "update", eventId: target.id, revision: target.revision })
+              target &&
+              proceed({
+                kind: "update",
+                eventId: target.id,
+                revision: target.revision,
+                ...(protection && { keep_quote: true }),
+              })
             }
           >
             Update existing event

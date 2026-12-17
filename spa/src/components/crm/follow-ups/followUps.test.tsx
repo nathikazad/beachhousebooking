@@ -76,13 +76,13 @@ const functions = [
     guest_count: null,
     notes: null,
     choices: null,
-    stays: [],
     name: "Wedding",
     event_date: "2027-02-10",
   },
 ];
 const event: EventRecord = {
-  packages: [],
+  previous_quotes: [],
+  quote_needs_review: false,
   current_quote_version_id: null,
   ...created,
   updated_by: staff.id,

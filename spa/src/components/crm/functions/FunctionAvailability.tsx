@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { FiCheck, FiClock, FiInfo, FiLock } from "react-icons/fi";
+import { FiClock, FiInfo, FiLock } from "react-icons/fi";
 import {
   bookingProperty,
   isBookingId,
@@ -110,7 +110,6 @@ function HoldDetails({ venue, hold, refresh }: { venue: string; hold: Hold; refr
 }
 
 const icons = {
-  available: FiCheck,
   held_here: FiClock,
   held: FiLock,
   held_elsewhere: FiLock,
@@ -118,12 +117,19 @@ const icons = {
   unknown: FiInfo,
 };
 
-function Status({ kind = "unknown", children }: { kind?: keyof typeof icons; children: React.ReactNode }) {
+function Status({ kind = "unknown", venue, children }: {
+  kind?: keyof typeof icons;
+  venue?: string;
+  children: React.ReactNode;
+}) {
   const Icon = icons[kind];
   return (
     <div className={s.availability} data-state={kind} aria-live="polite">
       <Icon aria-hidden />
-      <span>{children}</span>
+      <span>
+        {venue && <strong>{venue} · </strong>}
+        {children}
+      </span>
     </div>
   );
 }
@@ -131,26 +137,27 @@ function Status({ kind = "unknown", children }: { kind?: keyof typeof icons; chi
 function VenueStatus({
   venue,
   result,
+  showVenue,
   refresh,
 }: {
   venue: string;
   result?: VenueAvailability;
+  showVenue: boolean;
   refresh?: () => void;
 }) {
+  const name = showVenue ? venue : undefined;
   switch (result?.kind) {
-    case "available":
-      return <Status kind="available">Available</Status>;
     case "unsupported":
       return <Status>Booking has no matching venue for {venue}.</Status>;
     case "review":
-      return <Status>Couldn’t verify this time. Check the reservation in Booking.</Status>;
+      return <Status venue={name}>Couldn’t verify this time. Check the reservation in Booking.</Status>;
     case "booked":
       if (!isBookingId(result.bookingId)) break;
       if (!Number.isSafeInteger(Number(result.bookingId)))
-        return <Status kind="booked">Booked · Check the reservation in Booking.</Status>;
+        return <Status venue={name} kind="booked">Booked · Check the reservation in Booking.</Status>;
       return (
         <>
-          <Status kind="booked">Booked</Status>
+          <Status venue={name} kind="booked">Booked</Status>
           <a
             className={ui.button}
             data-tone="secondary"
@@ -174,7 +181,7 @@ function VenueStatus({
             : "Held in Booking";
       return (
         <>
-          <Status kind={result.kind}>
+          <Status venue={name} kind={result.kind}>
             {label}
             {result.holder ? " by " + result.holder : " · Rep unknown"}
           </Status>
@@ -183,7 +190,7 @@ function VenueStatus({
       );
     }
   }
-  return <Status>Couldn’t check availability.</Status>;
+  return <Status venue={name}>Couldn’t check availability.</Status>;
 }
 
 export function FunctionAvailability({
@@ -227,15 +234,21 @@ export function FunctionAvailability({
   const results = data?.[item.key];
   if (!results) return <Status>Couldn’t check availability.</Status>;
   const venues = period?.venues ?? item.choices.venues;
+  if (!venues.length) return <Status>Couldn’t check availability.</Status>;
+  const exceptions = venues.filter((venue) => results[venue]?.kind !== "available");
   return (
     <>
-      {venues.map((venue) => (
+      {!exceptions.length && (
+        <span className="sr-only" role="status">
+          {venues.length === 1 ? "Available" : "All venues available"}
+        </span>
+      )}
+      {exceptions.map((venue) => (
         <div className={s.venue} key={venue} role="group" aria-label={venue + " availability"}>
-          {venues.length > 1 && <strong>{venue}</strong>}
-          <VenueStatus venue={venue} result={results[venue]} refresh={refresh} />
+          <VenueStatus venue={venue} showVenue={venues.length > 1} result={results[venue]} refresh={refresh} />
         </div>
       ))}
-      {action === "hold" && onAction && venues.every((v) => results[v]?.kind === "available") && (
+      {action === "hold" && onAction && !exceptions.length && (
         <Button onClick={open}>Hold date</Button>
       )}
       {action === "release_hold" &&

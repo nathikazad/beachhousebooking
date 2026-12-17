@@ -14,9 +14,7 @@ export type PaperCheck = {
   raw: string;
   side: Side;
   uncertain: boolean;
-  subject?:
-    | { kind: "contact" | "function"; key: string }
-    | { kind: "stay"; key: string; paperNumber: number; stayKey: string | null };
+  subject?: { kind: "contact" | "function"; key: string };
 };
 
 export function visibleChecks(items: PaperCheck[], draft: IntakeDraft) {
@@ -32,14 +30,6 @@ export function visibleChecks(items: PaperCheck[], draft: IntakeDraft) {
     const row = draft.functions.find((f) => f.key === subject.key);
     if (!row) return [];
     const parts = [item.group, row.name.trim()];
-    if (subject.kind === "stay") {
-      parts.push("Paper stay " + subject.paperNumber);
-      const stays = row.stays ?? [];
-      const index = stays.findIndex((s) => s.key === subject.stayKey);
-      if (subject.stayKey === null) parts.push("Not imported");
-      else if (index < 0) parts.push("Removed from draft");
-      else parts.push("Draft stay " + (index + 1), stays[index].property.trim() || "Property pending");
-    }
     return [{ ...item, group: parts.filter(Boolean).join(" · ") }];
   });
 }

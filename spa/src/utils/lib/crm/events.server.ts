@@ -1,7 +1,7 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { QueryExecutor, withTransaction } from "../helper";
 import { type CreateEvent, parseNotes, parseOwnerChange, parsePricingEdit, parseProgress, SaveResult } from "./contracts";
-import { editQuotePricing } from "./quotes.server";
+import { editQuotePricing } from "./pricing.server";
 
 type Failure =
   | { kind: "invalid"; path?: string }
@@ -93,13 +93,13 @@ export async function staffTransactions(token: string) {
 }
 
 // The owning save has already appended its functions and still holds the event lock.
-export async function insertFunctionDetails(
+export async function insertFunctionChoices(
   db: QueryExecutor,
   saved: SaveResult,
   items: CreateEvent["functions"],
 ) {
-  if (saved.replayed || !items.some((item) => item.choices || item.stays?.length)) return;
-  await db.query("select crm_private.insert_function_details($1,$2)", [
+  if (saved.replayed || !items.some((item) => item.choices)) return;
+  await db.query("select crm_private.insert_function_choices($1,$2)", [
     saved.event_id,
     JSON.stringify(items),
   ]);
@@ -107,17 +107,7 @@ export async function insertFunctionDetails(
 
 export async function editPricing(token: string, input: unknown): Promise<number> {
   const edit = parsePricingEdit(input);
-  return asStaff(token, async (db) => {
-    if (edit.quotes) return editQuotePricing(db, { ...edit, quotes: edit.quotes });
-    const result = await db.query("select crm_private.edit_pricing($1,$2,$3,$4,$5) as revision", [
-      edit.eventId,
-      edit.revision,
-      edit.budget_paise,
-      edit.estimate_paise,
-      edit.next_promise,
-    ]);
-    return result.rows[0].revision;
-  });
+  return asStaff(token, (db) => editQuotePricing(db, edit));
 }
 
 export async function editNotes(

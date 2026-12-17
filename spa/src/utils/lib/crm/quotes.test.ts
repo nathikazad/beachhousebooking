@@ -1,93 +1,59 @@
-import { matchesQuotes, reconcileQuotes } from "./quoteHistory";
 import { expect, it } from "vitest";
-import { currentOption, gstLabel, offerSnapshot, plainOption, putOption, quotesSchema } from "./quotes";
+import { currentQuote, sameTerms, type QuoteVersion } from "./quoteHistory";
+import { gstLabel, offerSnapshot, plainQuote, quoteSchema } from "./quotes";
 
-const glass = {
-  ...plainOption(35000000, "Glass House"),
+const quote = {
+  ...plainQuote(35000000),
   gst: "extra_18" as const,
-  extras: [{ name: "Room", price_paise: 105 }],
+  extras: [{ name: "DJ", price_paise: 105 }],
   deposit_paise: 0,
+  other_terms: "Valid for 30 days",
   revision_note: "Discuss privately",
 };
-const lawn = plainOption(0, "Lawn");
-const original = putOption(putOption(undefined, glass), lawn);
 
-it("keeps a deliberate choice through alternative edits and applies the selected revision", () => {
-  const changes = putOption(original, { ...lawn, amount_paise: 200 });
-  expect(currentOption(changes)).toBe(glass);
-  const chosen = { ...changes, current_option_id: lawn.option_id };
-  const revised = putOption(chosen, { ...lawn, amount_paise: 100 });
-  expect(currentOption(revised).amount_paise).toBe(100);
-  expect(currentOption(chosen).amount_paise).toBe(200);
-  expect(original.options[1].amount_paise).toBe(0);
-  expect(revised.options[0]).toBe(glass);
-});
-
-it("rejects malformed or ambiguous offers before they can change the projection", () => {
-  const valid = (value: unknown) => quotesSchema.isValidSync(value, { strict: true });
-  expect(valid(original)).toBe(true);
+it("accepts an optional whole quote, rejecting partial or package writes", () => {
+  const valid = (value: unknown) => quoteSchema.isValidSync(value, { strict: true });
+  expect(valid(quote)).toBe(true);
   expect(valid(undefined)).toBe(true);
-  for (const malformed of [{}, { options: "x" }, { options: [null] }]) {
-    expect(valid(malformed)).toBe(false);
-  }
-  expect(valid({ ...original, current_option_id: crypto.randomUUID() })).toBe(false);
-  expect(valid({ ...original, options: [glass, glass] })).toBe(false);
+  for (const malformed of [null, {}, { options: [] }, { amount_paise: 0 }]) expect(valid(malformed)).toBe(false);
   for (const fields of [
-    { name: " " },
-    { amount_paise: "0" },
-    { amount_paise: -1 },
-    { amount_paise: 0.3 },
-    { deposit_paise: Number.MAX_SAFE_INTEGER + 1 },
-    { gst: "unknown" },
-    { actor: "me" },
-    { extras: [{ name: "Valet", price_paise: -1 }] },
+    { name: "Wedding" }, { option_id: crypto.randomUUID() }, { amount_paise: "0" },
+    { amount_paise: -1 }, { amount_paise: 0.3 }, { deposit_paise: Number.MAX_SAFE_INTEGER + 1 },
+    { gst: "unknown" }, { actor: "me" }, { extras: [{ name: "Valet", price_paise: -1 }] },
     { extras: [{ name: "DJ", price_paise: 2, notes: "x" }] },
-  ])
-    expect(valid({ ...original, options: [{ ...glass, ...fields }] })).toBe(false);
+  ]) expect(valid({ ...quote, ...fields })).toBe(false);
 });
 
-it("copies only customer terms and distinguishes unknown, zero and GST extra", () => {
-  expect(offerSnapshot(null)).toBeNull();
-  expect(offerSnapshot(0)).toMatchObject({ amount_paise: 0, version_id: null, gst: null });
+it("selects only the pointed-to revision even if the amount matches a newer one", () => {
+  const versions = [{ ...quote, id: "new", gst: "none" }, { ...quote, id: "old" }] as QuoteVersion[];
+  expect(currentQuote(versions, "old", quote.amount_paise)).toEqual(quote);
+  expect(currentQuote(versions, null, null)).toBeUndefined();
+  expect(() => currentQuote(versions, "unknown", quote.amount_paise)).toThrow("Incomplete");
+  expect(() => currentQuote(versions, "old", 0)).toThrow("Incomplete");
+});
+
+it("copies only customer terms, including unknown, zero and GST extra", () => {
   const version = {
-    ...glass,
-    id: crypto.randomUUID(),
-    notes: "private",
-    extras: [{ ...glass.extras[0], notes: "private" }],
+    ...quote, id: crypto.randomUUID(), notes: "private",
+    extras: [{ ...quote.extras[0], notes: "private" }],
   };
-  const snapshot = offerSnapshot(1, version)!;
+  const snapshot = offerSnapshot(version);
   version.extras[0].price_paise = 10;
   expect(snapshot).toEqual({
-    version_id: version.id,
-    option_id: glass.option_id,
-    name: glass.name,
-    amount_paise: 35000000,
-    gst: "extra_18",
-    inclusions: null,
-    extras: [{ name: "Room", price_paise: 105 }],
-    deposit_paise: 0,
-    deposit_terms: null,
+    version_id: version.id, amount_paise: 35000000, gst: "extra_18", inclusions: null,
+    extras: [{ name: "DJ", price_paise: 105 }], deposit_paise: 0,
+    deposit_terms: null, other_terms: quote.other_terms,
   });
   expect(gstLabel(snapshot.gst)).toBe("18% GST extra");
   expect(Object.isFrozen(snapshot.extras[0])).toBe(true);
 });
 
-it("treats an equal-price retry as unresolved if any package, selection or terms differ", () => {
-  expect(matchesQuotes(original, structuredClone(original))).toBe(true);
-  expect(matchesQuotes(undefined, undefined)).toBe(true);
-  expect(matchesQuotes(undefined, original)).toBe(false);
-  expect(matchesQuotes(original, { ...original, current_option_id: lawn.option_id })).toBe(false);
-  expect(matchesQuotes(original, putOption(original, { ...lawn, gst: "none" }))).toBe(false);
-  expect(
-    matchesQuotes(original, putOption(original, { ...glass, extras: [{ name: "Room", price_paise: null }] })),
-  ).toBe(false);
-  expect(matchesQuotes(original, putOption(original, { ...glass, revision_note: null }))).toBe(false);
-});
-
-it("reconciles an independently edited package without reverting another rep's selection", () => {
-  const local = putOption(original, { ...glass, deposit_terms: "Refund next day" });
-  const saved = putOption({ ...original, current_option_id: lawn.option_id }, { ...lawn, gst: "included" });
-  const merged = reconcileQuotes(original, local, saved)!;
-  expect(currentOption(merged)).toEqual(currentOption(saved));
-  expect(merged.options[0].deposit_terms).toBe("Refund next day");
+it("requires every term for equal-price retry recovery", () => {
+  expect(sameTerms(quote, structuredClone(quote))).toBe(true);
+  expect(sameTerms(undefined, undefined)).toBe(true);
+  expect(sameTerms(undefined, quote)).toBe(false);
+  for (const patch of [
+    { gst: "none" as const }, { extras: [{ name: "DJ", price_paise: null }] },
+    { revision_note: null }, { other_terms: null }, { deposit_paise: null }, { inclusions: "Lunch" },
+  ]) expect(sameTerms(quote, { ...quote, ...patch })).toBe(false);
 });
