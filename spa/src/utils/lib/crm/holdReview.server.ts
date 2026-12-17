@@ -103,13 +103,12 @@ export function releasePeriods(
   for (const period of booking.periods) {
     const affected = items.filter((item) => matchesPeriod(item, period));
     const venues = period.properties.map(propertyName);
-    if (
-      !affected.length ||
-      !venues.length ||
-      !everyDateMapped(period, affected) ||
-      venues.some((venue) => !affected.some((item) => item.venues.includes(venue)))
-    )
-      return null;
+    if (!affected.length || !venues.length) return null;
+    // A Friday function at one venue cannot cover Friday at another.
+    for (const venue of venues) {
+      const atVenue = affected.filter((item) => item.venues.includes(venue));
+      if (!everyDateMapped(period, atVenue)) return null;
+    }
     for (const item of affected) {
       if (seen.has(item.id) || !item.venues.length || !requestedTime(item)) return null;
       for (const venue of item.venues) {

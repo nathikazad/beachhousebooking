@@ -453,8 +453,8 @@ export async function integration(db: Client) {
   assert.deepEqual(await bookings(), before);
   await verifyBookingLinks(db, input, a, b, outsider);
   const held = await bookings();
-  // 9 core and loss, 7 legacy, release and removal, 9 contention fixtures.
-  assert.equal(held.length, before.length + 25, "Unexpected reservation count after hold and release tests");
+  // 9 core and loss, 8 legacy (including one cross-venue Stay), release and removal, 9 contention fixtures.
+  assert.equal(held.length, before.length + 26, "Unexpected reservation count after hold and release tests");
   assert.deepEqual(held.slice(0, before.length), before);
   await testSentQuotes(db, input, a, b, outsider);
   await testOutcomes(db, input, a, b, outsider);

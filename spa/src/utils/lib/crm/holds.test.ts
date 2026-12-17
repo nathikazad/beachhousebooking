@@ -208,6 +208,36 @@ it("does not release an extra day merely because the requested function fits ins
   ).toBeNull();
 });
 
+function reviewSharedHold(items: ScheduledFunction[], end: string) {
+  const start = "2027-02-11T18:30:00.000Z";
+  const period = { start, end, properties: ["Bluehouse", "Glasshouse"] };
+  const shared = { ...link, booking: { ...booking, periods: [period] } };
+  const slot = { kind: "held_here", holder: "Demo Rep", start, end } as const;
+  const slots: Availability = {};
+  for (const item of items) {
+    slots[item.id] = Object.fromEntries(item.venues.map((venue) => [venue, slot]));
+  }
+  return {
+    periods: releasePeriods(shared, items, slots),
+    actions: holdActions("converted", items, [shared], slots),
+  };
+}
+
+it("cannot release both venues for both days with only Friday at Blue and Saturday at Glass", () => {
+  expect(reviewSharedHold(functions, "2027-02-13T18:30:00.000Z")).toEqual({ periods: null, actions: {} });
+});
+
+it("allows both venues on both days up to, but excluding, midnight in India", () => {
+  const venues = ["Blue House", "Glass House"];
+  const bothDays = functions.map((item) => ({ ...item, venues }));
+  const end = "2027-02-13T18:30:00.000Z";
+  expect(reviewSharedHold(bothDays, end)).toMatchObject({
+    periods: [{ end, venues, functions: [{ id: wedding.id }, { id: reception.id }] }],
+    actions: { [wedding.id]: "release_hold", [reception.id]: "release_hold" },
+  });
+  expect(reviewSharedHold(bothDays, "2027-02-13T18:30:00.001Z")).toEqual({ periods: null, actions: {} });
+});
+
 it("reviews every date and function of a shared hold, including an earlier or later actual boundary", () => {
   expect(releasePeriods(link, functions, availability)).toEqual(functions.map(holdPeriod));
   expect(holdActions("converted", functions, [link], availability)).toEqual({

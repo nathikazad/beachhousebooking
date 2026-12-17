@@ -277,6 +277,49 @@ export async function verifyLegacyReservations(
   });
   assert.deepEqual((await read(a, mapped.id)).history, mapped.history);
 
+  // A Stay occupies both venues on both days. Each date and each venue
+  // occurs in the CRM mapping, but only two of the four pairs are covered.
+  const crossed = await inquiry(a, input, slots("2031-07-17", "2031-07-18"));
+  const shared = await mutateBookingState(
+    {
+      ...stayForm,
+      properties: [Property.Bluehouse, Property.Glasshouse],
+      startDateTime: "2031-07-17T04:30:00.000Z",
+      endDateTime: "2031-07-18T13:00:00.000Z",
+    },
+    user,
+  );
+  const sharedId = String(shared.bookingId);
+  await legacyLink(db, a, crossed, sharedId, [0, 1]);
+  const original = await bookingSnapshot(db, [sharedId]);
+  const inventory = async () =>
+    (
+      await db.query("select * from public.booking_occupancies where booking_id=$1 order by property", [
+        sharedId,
+      ])
+    ).rows;
+  const occupied = await inventory();
+  assert.equal(occupied.length, 2);
+  const partialMap = await list(b, crossed);
+  assert.deepEqual(partialMap.covered.slice().sort(), crossed.functions.map((f) => f.id).sort());
+  for (const [index, item] of crossed.functions.entries()) {
+    assert.equal(partialMap.actions?.[item.id], undefined);
+    await assert.rejects(release(b, crossed, index), { kind: "scope" });
+    await assert.rejects(
+      bookingLinks(b.token, {
+        ...target(crossed),
+        action: "release_hold",
+        function_id: item.id,
+        request_id: randomUUID(),
+        proof: "a".repeat(64),
+      }),
+      { kind: "scope" },
+    );
+  }
+  assert.deepEqual(await inventory(), occupied);
+  assert.deepEqual(await bookingSnapshot(db, [sharedId]), original);
+  assert.deepEqual(await read(a, crossed.id), crossed);
+
   // A single old Booking may span multiple dates. The preview must name
   // every requested function, and an unmapped extra period blocks release.
   for (const complete of [true, false]) {
