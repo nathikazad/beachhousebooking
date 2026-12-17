@@ -58,6 +58,8 @@ export function QuoteSummary({
   needsReview?: boolean;
   onEdit?: (button: HTMLButtonElement) => void;
 }) {
+  // An imported estimate's timestamp records the upgrade, not when it was quoted.
+  const offers = [...history].sort((a, b) => Number(a.imported_estimate) - Number(b.imported_estimate));
   return (
     <>
       {needsReview ? (
@@ -82,13 +84,16 @@ export function QuoteSummary({
       {history.length > 0 && (
         <details className={styles.history}>
           <summary>Quote history ({history.length})</summary>
-          {history.map((version) => (
+          <p>Some offers may never have been current. Check Progress updates for the terms recorded as sent.</p>
+          {offers.map((version) => (
             <article key={version.id}>
               <strong>{amount(version)}</strong>
               <p>
-                {version.imported_estimate ? "Imported estimate" : version.actor?.display_name}
-                {" · "}
-                {date.format(new Date(version.created_at))} IST
+                {version.imported_estimate
+                  ? "Imported estimate · Original date unknown"
+                  : [version.actor?.display_name, date.format(new Date(version.created_at)) + " IST"]
+                      .filter(Boolean)
+                      .join(" · ")}
               </p>
               <Terms item={version} />
             </article>

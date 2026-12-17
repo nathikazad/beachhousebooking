@@ -4,6 +4,7 @@ import { afterEach, expect, it } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type QuoteVersion } from "../../../utils/lib/crm/quoteHistory";
+import { plainQuote } from "../../../utils/lib/crm/quotes";
 import { QuoteSummary } from "./QuoteSummary";
 
 afterEach(cleanup);
@@ -50,4 +51,35 @@ it("shows the revised offer and preserves the original terms, staff note, author
   expect(history.getByText("₹10,000 · Return after inspection")).toBeTruthy();
   expect(history.getByText("Valid until Friday")).toBeTruthy();
   expect(history.getByText("Staff note").nextElementSibling?.textContent).toBe("Check weekend rate");
+});
+
+it("separates undated estimates from dated offers without implying which terms were sent", async () => {
+  const imported: QuoteVersion = {
+    ...plainQuote(4000000),
+    id: "import",
+    event_id: "event",
+    imported_estimate: true,
+    actor_staff_id: null,
+    actor: null,
+    created_at: "2026-12-17T18:35:00Z",
+  };
+  const offer = {
+    ...imported,
+    id: "offer",
+    amount_paise: 4200000,
+    imported_estimate: false,
+    actor_staff_id: "rep",
+    actor: { display_name: "Priya" },
+    created_at: "2026-12-10T18:35:00Z",
+  };
+  const versions = [imported, offer];
+  render(<QuoteSummary needsReview history={versions} />);
+  await userEvent.click(screen.getByText("Quote history (2)"));
+  const [dated, undated] = screen.getAllByRole("article");
+  expect(dated.textContent).toMatch(/₹42,000.*Priya · 11 Dec 2026/);
+  expect(undated.textContent).toContain("₹40,000");
+  expect(undated.textContent).toContain("Imported estimate · Original date unknown");
+  expect(undated.textContent).not.toContain("2026");
+  expect(screen.getByText(/Progress updates/).textContent).toContain("never have been current");
+  expect(versions[0]).toBe(imported);
 });

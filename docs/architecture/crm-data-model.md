@@ -317,8 +317,10 @@ extras or deposits to it, changes the event stage or sends a message.
 
 Migration `20261217190000` preserves version IDs, actors, terms and original
 sent snapshots. Explicit current pointers win, including older revisions.
-A standalone estimate becomes a marked imported version. Where earlier offers
-exist without a pointer, preserve all versions and any distinct estimate,
+A standalone estimate becomes a marked imported version. History shows
+undated estimates after dated offers. Earlier offers may have been alternatives,
+so Progress updates remain the source of truth for terms recorded as sent.
+Where earlier offers exist without a pointer, preserve all versions and any distinct estimate,
 set `quote_needs_review` and leave the current amount and pointer empty.
 Staff can inspect history, enter confirmed terms and explicitly confirm
 the price. No send can be recorded before that. See the

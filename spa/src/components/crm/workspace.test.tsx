@@ -272,7 +272,7 @@ it("keeps the saved record in review order and leaves history to Progress", asyn
   render(<EventPage />);
   const details = within(await screen.findByRole("tabpanel", { name: "Event details" }));
   const headings = details.getAllByRole("heading").map((heading) => heading.textContent);
-  const sections = ["Contacts · 1", "Reception", "Services", "Budget and quotes", "Next steps",
+  const sections = ["Contacts · 1", "Reception", "Services", "Budget and quote", "Next steps",
     "Inquiry details", "Notes"];
   expect(details.queryByText("Latest updates")).toBeNull();
   expect(readProgress).not.toHaveBeenCalled();
