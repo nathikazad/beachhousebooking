@@ -574,7 +574,7 @@ export async function integration(db: Client) {
   await verifyIntakeFollowUps(a, b, sampleId);
   assert.deepEqual(await bookings(), reviewed);
   assert.deepEqual(reviewed.slice(0, before.length), before);
-  console.log("Overlapping saves, last two completions and unchanged existing Booking rows passed");
+  console.log("Overlapping saves, optional reminders and unchanged existing Booking rows passed");
 
   await verifyCorrections(db, a, b);
   const corrected = await bookings();

@@ -11,7 +11,7 @@
 }
 .group h2 {
   color: var(--crm-ink);
-  font-size:17px;
+  font-size: 17px;
   font-weight: 610;
 }
 .group[data-urgent="true"] :is(h2, time) {
@@ -89,4 +89,15 @@
   flex: 1 0 8em;
   max-width: 100%;
   padding-inline: var(--crm-sm);
+}
+
+.group h2.completed {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--crm-muted);
+}
+.group h2 small {
+  font-size: 14px;
+  color: var(--crm-muted);
+  font-weight: 480;
 }

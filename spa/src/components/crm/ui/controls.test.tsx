@@ -211,7 +211,7 @@ it("reveals a sheet opener clipped above its event panel without moving the page
           items={[{
             key: "details",
             label: "Details",
-            panel: <Button onClick={() => setOpen(true)}>Add follow-up</Button>,
+            panel: <Button onClick={() => setOpen(true)}>Add reminder</Button>,
           }]}
         />
         <BottomSheet title="Follow-up" open={open} onDismiss={() => setOpen(false)}>
@@ -222,7 +222,7 @@ it("reveals a sheet opener clipped above its event panel without moving the page
   }
   const page = render(<EventPage />).container.firstElementChild!;
   const panel = screen.getByRole("tabpanel");
-  const opener = screen.getByText("Add follow-up");
+  const opener = screen.getByText("Add reminder");
   panel.scrollTop = 120;
   panel.getBoundingClientRect = () => new DOMRect(0, 100, 390, 250);
   let position = 270;

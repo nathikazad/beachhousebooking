@@ -1,7 +1,7 @@
-import {asStaff,insertFunctionDetails,saveIntakeProgress} from "../src/utils/lib/crm/events.server";
-import {parseEvent,type SaveResult} from "../src/utils/lib/crm/contracts";
-import {applyInquiryPricing} from "../src/utils/lib/crm/pricing.server";
-import {attachPhotos} from "../src/utils/lib/crm/photos.server";
+import { asStaff, insertFunctionDetails, saveIntakeProgress } from "../src/utils/lib/crm/events.server";
+import { parseEvent, type SaveResult } from "../src/utils/lib/crm/contracts";
+import { applyInquiryPricing } from "../src/utils/lib/crm/pricing.server";
+import { attachPhotos } from "../src/utils/lib/crm/photos.server";
 
 // Populate legacy records for contact transfers, reopen, stage closure and receipt
 // recovery. Only integration fixtures insert linked work. Real intake uses saveInquiry.
@@ -14,7 +14,7 @@ export async function createEvent(token: string, input: unknown): Promise<SaveRe
     await applyInquiryPricing(db, event, saved);
     await saveIntakeProgress(db, saved, event.progress_note);
     await attachPhotos(db, event.photos, saved);
-    if(!saved.replayed && event.follow_ups?.length) {
+    if (!saved.replayed && event.follow_ups?.length) {
       await db.query(
         `select crm_private.add_follow_up($1,c.id,w.item,public.crm_current_staff_id())
          from jsonb_array_elements($2::jsonb) w(item)
@@ -24,10 +24,9 @@ export async function createEvent(token: string, input: unknown): Promise<SaveRe
          where p.id=(x.person->>'existing_person_id')::uuid or
           (p.full_name=x.person->>'full_name' and p.phone_e164=x.person->>'phone'
            and c.is_primary=(x.person->>'is_primary')::boolean)`,
-        [saved.event_id,JSON.stringify(event.follow_ups),JSON.stringify(event.contacts)]
+        [saved.event_id, JSON.stringify(event.follow_ups), JSON.stringify(event.contacts)],
       );
     }
     return saved;
   });
 }
-

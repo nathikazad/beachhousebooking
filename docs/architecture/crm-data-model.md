@@ -54,7 +54,7 @@ their own activity.
 | crm_event_contacts | Current event/person membership with a unique pair, relationship and primary flag. Exactly one primary per saved event. |
 | crm_functions | At least one per event. Stable ID, display position, name, optional date, local times, guests and notes. Derive date range from known dates. Group by earliest date or show date pending if none. |
 | crm_stays | Ordered overnight requirements keyed by function ID and position. A property name, guest count, local arrival and departure dates and times, and notes can each be unknown. |
-| crm_follow_ups | One assignee, recipient contact ID, action, due instant and optional note per row. The generated linked_recipient_id enforces the same-event contact while work is open. Completion records actor and time together. Outstanding means completed_at is null. |
+| crm_follow_ups | Each reminder has task text, due instant, event, assigned rep and creator. Completion and deletion each record actor and time. Outstanding means both completed_at and deleted_at are null. The generated linked_recipient_id enforces the same-event contact for open structured work. |
 | crm_visits | Each completed visit has a permanent number within its event. Actual time, recording staff, recorded time and optional note. A staff member’s request UUID makes a retry safe. |
 | crm_event_history | Append-only for app callers. Event, kind, actor, server time and details such as revision or affected reminder IDs. |
 | crm_quote_options | One stable ID and display position per package within the event. |
@@ -206,8 +206,8 @@ background calendar synchronization starts only after commit.
 | Paper intake | source_photos links reviewed front and back private object keys to an event with upload attribution. Restrict storage and metadata to approved staff. No processing here. |
 | WhatsApp | Mock only. Future authorized messages carry conversation, provider ID, direction, instant and verified person ID where known. Flag shared numbers without attribution. Only verified outbound messages advance last contacted. Missing access differs from empty history. |
 
-New inquiry and Quote sent remain open with one owner and at least one
-outstanding reminder. Budget or estimate alone leaves the stage unchanged.
+New inquiry and Quote sent remain open with one owner and zero or more
+outstanding reminders. Budget or estimate alone leaves the stage unchanged.
 Only recording an externally shared quote advances to Quote sent. Declined
 and No response are different decisions. Mark as lost closes the event and
 clears open work in one transaction. Reopening a lost quote restores Quote
@@ -232,16 +232,11 @@ Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
   means no approval. Read errors are distinct from empty results. Clear private
   state at sign-out and discard requests started under any previous session.
   Recheck approval on focus or a permission failure. Use `listActiveStaff(client)` for owner and assignee choices.
-- BH-2 calls `findPeopleByPhone(client, phone)` for each contact. Review matches
-  before saving. Confirm a person by existing_person_id or explicitly create
-  a new person. Updating an existing event is a separate future command.
-- Keep a `CreateEvent` draft with a random request_id UUID for one submission.
-  The contacts' unique local keys bind follow_ups.recipient_key before permanent
-  IDs exist. Default to the signed-in owner and primary recipient independently.
-  Tejas can call the bride tomorrow while Yasmin sends the planner a quote on
-  Friday. Selecting a recipient never changes the primary.
-- A server route passes the user's access token and input to
-  `createEvent(token, input)`. Keep the draft on failure. Retry the identical
+- Review matches before committing either intake path. Selecting an existing
+  person can still create a separate event. Only an explicit update decision
+  appends to an existing event. The new event owner defaults to the signed-in rep.
+- Send one request UUID per draft to `saveInquiry(token, input)`. The draft
+  carries no reminders. Keep the draft on failure and retry the identical
   payload and UUID after a timeout. On success use `event_id` to reload with
   `getEvent(client, id)`, including history and completed work. A retry returns
   the same ID and replayed=true. Keep one key per staff member and draft,
@@ -250,11 +245,10 @@ Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
   `findSubmission(client, requestId)` to open the caller's committed event.
   Preserve any new edits separately until reviewed.
 - `editNotes(token, eventId, revision, notes)` rejects stale edits and returns
-  the next revision. Use `changeFollowUp(token, command)` for add, edit and
-  complete. Send the current event revision and a fresh request_id. Retry the
-  identical command on a lost response to retrieve the original revision.
-  On completion pass item=null for no replacement. A replacement uses
-  recipient_contact_id. The revision covers the whole event,
+  the next revision. Use `changeFollowUp(token, command)` for add, edit,
+  complete, delete and restore. Supply a fresh request UUID for each change.
+  Retry the identical command on a lost response to recover its receipt.
+  The parent revision covers the whole event,
   including completions. Keep the notes draft across conflicts and reload the
   event before reconciling edits. An omitted notes edit is invalid. Use explicit
   null to clear notes. Contact order is primary first then stable ID.
@@ -277,11 +271,31 @@ Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
   is a separate operation with its own coverage review.
 - Map failures with `classifyCrmError`. Return only its safe category and
   optional field path. Distinguish invalid input, denied access, changed retry,
-  stale revision, missing next step, retryable outage and unexpected failure.
+  stale revision, retryable outage and unexpected failure.
   Never send raw validation or database errors to the client.
-- CR001 means schedule another reminder or close. CR002 means input changed
+- CR002 means input changed
   under a previously committed key. CR003 means reload stale or missing work.
   CR004 means select an active assignee or owner. 42501 means check access.
+
+### Optional reminders
+
+The staff gate holds a one-use in-memory handoff while navigating from intake
+to Event details. Only a newly created event with a fresh receipt opens the
+sheet. An append or replay never prompts. Saving or dismissing a reminder
+cannot undo the event. The Today list uses the assigned rep, India midnight
+and genuine completions during that day. Stage retirement is excluded.
+
+The server derives the assignee from verified staff. Edits retain that assignment.
+Add and edit require visible text and a future timestamp. The receipt check
+precedes the clock and revision checks. Delete leaves an audited row. Undo
+restores that row only for its deleting actor within a minute, on the same
+open revision with an active assignee. The interface offers Undo for six seconds.
+
+Keep action, note and recipient_contact_id for older rows, contact transfers
+and reviewed reopen assignments. New simple reminders leave all three null.
+The migration derives task text once and keeps original notes and historical
+activity intact. Legacy request parsing exists for receipt recovery only.
+Refresh older clients when rolling out the nullable relationship.
 
 Normalize Indian mobile input with region IN, including local ten digits,
 leading 0 or 91. Use + or 00 for international input. Validate with phone
@@ -351,7 +365,7 @@ mutate them. Public helpers resolve the caller's active staff ID or row and reco
 caller's submission ID under RLS.
 Server code verifies the token with Auth, sets the subject transaction-locally
 and rechecks membership in private SQL operations. The server connection can
-bypass RLS, so every new operation must check its actor. Reassign open work
+bypass RLS, so every new operation must check its actor. Transfer open event ownership and resolve outstanding reminders
 before deactivating staff. The existing Booking policy allows authenticated
 accounts to read Booking. Existing Booking API routes also allow authenticated
 users with an Auth record to create, edit and delete bookings. Only provision
@@ -365,7 +379,7 @@ submit answers. Only the retry hash reflects them, never new contact or history 
 
 The unique creator/request key serializes duplicate submissions. The hash
 covers normalized jsonb including array order. Creating people, associations,
-functions, reminders and history shares one commit. Edits take the parent
+functions and history shares one commit. Edits take the parent
 event lock before changing work. Under READ COMMITTED a waiting completion
 rechecks outstanding work after the competing transaction commits. Every
 future change affecting this invariant must lock the same parent first.
@@ -462,7 +476,7 @@ presenter and its tests alongside new writers. Unknown fields stay private.
 | contact_added, contact_unlinked, primary change | Name at the time of the change and count of moved follow-ups when applicable. Never display raw phone snapshots or transfer IDs. |
 | pricing_edited | Changed field names only. Keep amounts, promises and notes in their own sections. |
 | function_added, function_edited, function_deleted, function_restored | function_id, name |
-| follow_up_added, follow_up_edited, follow_up_assigned, follow_up_rescheduled, follow_up_completed | follow_up_id, work, before and after for edits, next_id and next for a replacement |
+| follow_up_added, follow_up_edited, follow_up_rescheduled, follow_up_completed, follow_up_deleted, follow_up_restored | follow_up_id, revision, assignee, before and after snapshots. Preserve earlier follow_up_assigned entries and replacement snapshots next_id and next. |
 | follow_ups_closed | follow_up_ids, stage |
 | owner_changed | owner_staff_id |
 | inquiry_reopened | stage, owner_staff_id, follow_up_id, work |

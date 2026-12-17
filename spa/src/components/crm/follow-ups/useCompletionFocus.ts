@@ -13,11 +13,11 @@ export function useCompletionFocus(rows: { id: string }[], disabled = false) {
   const [position, setPosition] = useState<Position>();
   const row = useRef<HTMLButtonElement>(null);
   const fallback = useRef<HTMLParagraphElement>(null);
-  const target = position && (
-    rows.find((item) => item.id === position.next) ??
-    rows.find((item) => item.id === position.previous) ??
-    rows[Math.min(position.index, rows.length - 1)]
-  );
+  const target =
+    position &&
+    (rows.find((item) => item.id === position.next) ??
+      rows.find((item) => item.id === position.previous) ??
+      rows[Math.min(position.index, rows.length - 1)]);
 
   useEffect(() => {
     if (position === undefined || disabled || !visible) return;
@@ -29,18 +29,24 @@ export function useCompletionFocus(rows: { id: string }[], disabled = false) {
     button.focus({ preventScroll: true });
     // A refresh can remove the opener before a retry confirms completion.
     const index = rows.findIndex((item) => item.id === id);
-    opener.current = index < 0 ? undefined : {
-      id,
-      index,
-      next: rows[index + 1]?.id,
-      previous: rows[index - 1]?.id,
-    };
+    opener.current =
+      index < 0
+        ? undefined
+        : {
+            id,
+            index,
+            next: rows[index + 1]?.id,
+            previous: rows[index - 1]?.id,
+          };
   }
 
   function afterSave({ command }: SavedFollowUp) {
-    if ((command.operation === "complete" || command.operation === "delete") && command.work_id === opener.current?.id)
+    if (
+      (command.operation === "complete" || command.operation === "delete") &&
+      command.work_id === opener.current?.id
+    )
       setPosition(opener.current);
   }
 
-  return { onOpen, afterSave, fallback, rowRef: (id: string) => id === target?.id ? row : undefined };
+  return { onOpen, afterSave, fallback, rowRef: (id: string) => (id === target?.id ? row : undefined) };
 }

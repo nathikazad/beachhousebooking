@@ -79,15 +79,12 @@
         }
         break;
       }
-      case "Plan follow-up": {
-        const rows = form.querySelectorAll('section[aria-label^="Follow-up "]');
-        if (!rows.length) fail("Missing follow-up");
-        for (const row of rows) reminder(row);
+      case "New reminder":
+      case "Edit reminder":
+        if (!form.querySelector('textarea[aria-label="Task"]') ||
+            !form.querySelector('button[aria-label^="Choose date"]') ||
+            !form.querySelector('button[aria-label^="Choose time"]')) fail("Missing task or schedule");
         break;
-      }
-      case "Add follow-up":
-      case "Follow-up":
-      case "Plan the next follow-up":
       case "Reopen inquiry?":
       case "Reopen event":
         reminder(form);

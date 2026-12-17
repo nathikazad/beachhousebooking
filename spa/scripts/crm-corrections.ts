@@ -230,7 +230,7 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
   await verifyLinkedCorrection(db, a, b, "convert");
   await verifyLinkedCorrection(db, a, b, "reopen");
   console.log(
-    "Corrected paper forms, shared family, closed match, two reminders, exact originals, rollback and replay passed",
+    "Corrected paper forms, shared family, closed match, optional reminders, exact originals, rollback and replay passed",
   );
 }
 

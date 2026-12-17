@@ -1,19 +1,29 @@
 import React, { useRef, useState } from "react";
 import { eventStaff } from "../intake/Review";
-import { recipientLabels } from "../follow-ups/Assignment";
+
 import { isOpenStage } from "../../../utils/lib/crm/contracts";
-import { repLabels } from "../../../utils/lib/crm/labels";
+import { contactLabels, repLabels } from "../../../utils/lib/crm/labels";
 import { india } from "../../../utils/lib/crm/today";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { SegmentedControl, SelectField, DateTimeRow, TextAreaField, TextField } from "../ui";
-import { actions, type Draft, type Staff } from "../follow-ups/model";
+import { actions, type Draft } from "./model";
+import type { Staff } from "../follow-ups/model";
 import s from "../follow-ups/work.module.css";
+
+function recipientLabels(event: EventRecord) {
+  return contactLabels(
+    event.contacts.map((c) => ({
+      key: c.id,
+      full_name: c.person.full_name,
+      phone: c.person.phone_e164,
+    })),
+  );
+}
 
 type Props = {
   event: EventRecord;
   team: Staff[];
   staffId: string;
-  assigneeLabel?: string;
   draft: Draft;
   onDraft: (draft: Draft) => void;
   disabled: boolean;
@@ -50,15 +60,7 @@ export function ReopenFields({
   );
 }
 
-function ReopenAssignment({
-  event,
-  team,
-  staffId,
-  assigneeLabel = "Who will follow up?",
-  draft,
-  onDraft: setDraft,
-  disabled,
-}: Props) {
+function ReopenAssignment({ event, team, staffId, draft, onDraft: setDraft, disabled }: Props) {
   const dateField = useRef<HTMLInputElement>(null);
   const today = india(new Date());
   const dates = [today.format("YYYY-MM-DD"), today.clone().add(1, "day").format("YYYY-MM-DD")];
@@ -89,7 +91,7 @@ function ReopenAssignment({
       </SelectField>
       <SelectField
         required
-        label={assigneeLabel}
+        label="Who will follow up?"
         value={draft.assignee_staff_id}
         onChange={(e) => setDraft({ ...draft, assignee_staff_id: e.target.value })}
       >

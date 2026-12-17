@@ -3,7 +3,8 @@ import { bookingProblems, bookingStatus, type BookingList } from "../../../utils
 import type { HoldReview, ReservationCommand } from "../../../utils/lib/crm/holds";
 import { listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
 import { ReopenFields } from "../reopen/ReopenFields";
-import { initialDraft, reminder, type Session } from "../follow-ups/model";
+import { initialDraft, reminder } from "../reopen/model";
+import type { Session } from "../follow-ups/model";
 import { BottomSheet, Button, FormHint } from "../ui";
 import { useRead } from "../useRead";
 import { answersFor, MissingFields, ReviewedSlots, type Answers } from "./HoldFields";

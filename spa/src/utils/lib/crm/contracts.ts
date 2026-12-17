@@ -355,16 +355,6 @@ export function parseNotes(eventId: unknown, revision: unknown, notes: unknown) 
   return validate(notesSchema, { eventId, revision, notes });
 }
 
-const completionSchema = object({
-  eventId: id,
-  workId: id,
-  next: replacementSchema.nullable(),
-}).required();
-
-export function parseCompletion(eventId: unknown, workId: unknown, next?: unknown) {
-  return validate(completionSchema, { eventId, workId, next: next ?? null });
-}
-
 // Edits replace one complete section. Missing keys cannot silently erase data.
 export const contactFields = {
   full_name: label,
@@ -473,7 +463,7 @@ export function parseFollowUpChange(input: unknown) {
   if (!input || typeof input !== "object" || !("operation" in input)) throw new CrmInputError("operation");
   if (input.operation === "add") return validate(addReminder,input);
   if (input.operation === "edit") return validate(editReminder,input);
-  return validate(lifecycle,input);
+  return { ...validate(lifecycle,input), item: null };
 }
 export type FollowUpChange = ReturnType<typeof parseFollowUpChange>;
 

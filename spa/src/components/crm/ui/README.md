@@ -87,8 +87,7 @@ dialog or intake screen. Leave the editor open during the check.
 | Primary contact or Event contacts at `/crm/new` | 1 | 4 |
 | Add function, then Edit function from review and a saved event | 3 | 15 across five services |
 | Overnight stay, after choosing Yes and opening Add or Edit stay details | 4 per property | 3 in total |
-| Plan follow-up | 2 per reminder | 7 per reminder |
-| A saved event’s Next steps → Follow-up or Add follow-up, or Plan the next follow-up | 2 | 7 |
+| New reminder or Edit reminder | Inline calendar and time wheel | 0 |
 | Reopen inquiry? or Reopen event | 2 | 7 |
 | Site visits → Schedule a visit | 2 | 0 |
 | Edit inquiry details on a saved event | 1 | 0 |

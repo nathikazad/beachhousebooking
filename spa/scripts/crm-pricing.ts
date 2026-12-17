@@ -61,7 +61,7 @@ export async function pricingIntegration(a: Session, b: Session, outsider: Sessi
     event: { kind: "update", eventId, revision: first.revision },
   };
   const append = parseEvent({
-    ...input,
+    ...input, follow_ups:undefined,
     request_id: randomUUID(),
     budget_paise: 500,
     estimate_paise: 600,

@@ -5,7 +5,7 @@ import { formatRupees } from "../../../utils/lib/crm/pricing";
 import { gstLabel } from "../../../utils/lib/crm/quotes";
 import { listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
 import { ReopenFields } from "../reopen/ReopenFields";
-import { initialDraft, reminder, type Draft } from "../follow-ups/model";
+import { initialDraft, reminder, type Draft } from "./model";
 import { SavedEventSummary } from "../intake/Review";
 import { submitDecision, type Attempt, type DecisionChange } from "../outcomes/submit";
 import { useCrmSession } from "../session";

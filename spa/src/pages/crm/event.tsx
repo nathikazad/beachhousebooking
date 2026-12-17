@@ -54,12 +54,16 @@ export default function EventPage() {
   const router = useRouter();
   const id = routeId(router.query.id);
   const handoff = React.useContext(SaveHandoff);
-  const [arrival] = useState(() => handoff?.current);
+  const [arrival,setArrival] = useState(() => handoff?.current);
   React.useLayoutEffect(() => { if (handoff) handoff.current = undefined; }, [handoff]);
   const appointmentId = router.query.from === "today" ? routeId(router.query.appointment) : undefined;
   const { client, staff } = useCrmSession();
   const load = useCallback(() => (id ? getEvent(client, id) : Promise.resolve(null)), [client, id]);
   const { result, reload } = useRead(load);
+  React.useEffect(() => {
+    if (router.isReady && arrival && (id !== arrival.id || (result && "data" in result && result.data)))
+      setArrival(undefined);
+  }, [arrival,id,result,router.isReady]);
   const back = (mayReplace?: () => boolean) => {
     if (
       id &&

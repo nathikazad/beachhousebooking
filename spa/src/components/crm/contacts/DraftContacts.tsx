@@ -50,7 +50,6 @@ export function EventContactsForm({ value, onChange }: Props) {
         <ContactEditor
           contacts={contacts}
           initial={editing === "add" ? undefined : editing}
-          reminders={[]}
           onBack={() => setEditing(undefined)}
           onSave={(change) => {
             onChange(editContacts(contacts, change));

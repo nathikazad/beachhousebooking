@@ -38,7 +38,7 @@ function sections(scan: ScanDraftV1) {
     blocks.push({ title: "Quote option " + (i + 1), labels: fields.quotes, values }),
   );
   if (next_promise || !scan.next_steps.length)
-    blocks.push({ title: "Next steps", labels: { next_promise: "Promise" }, values: { next_promise } });
+    blocks.push({ title: "Written promise", labels: { next_promise: "Promise" }, values: { next_promise } });
   scan.next_steps.forEach((values, i) =>
     blocks.push({ title: "Next step " + (i + 1), labels: fields.next_steps, values }),
   );
@@ -182,7 +182,6 @@ export function ScanReview({ reading, draft, backRef, onBack, onContinue, canImp
             Open each paper option in Budget to check its price and terms before adding it. Enter extras
             and revised prices yourself. Check stays under each function. Only Yes requests a stay.
             Written actions and updates are for comparison only. The photos are saved with the event.
-            Set reminders yourself.
           </p>
         )}
       </ReviewSection>
