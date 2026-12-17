@@ -54,7 +54,7 @@ export function inventoryState(booking: Reservation, rows: Occupancy[]): Reserva
 export async function reservations(db: QueryExecutor, ids: string[], lock: boolean) {
   if (!ids.length) return new Map<string, Reservation>();
   const existing = await db.query(
-    `select id::text from public.bookings where id=any($1::bigint[]) order by id ${lock ? "for update" : ""}`,
+    `select b.id::text from public.bookings b where b.id=any($1::bigint[]) order by b.id ${lock ? "for update" : ""}`,
     [ids],
   );
   await db.query("set local role authenticated");

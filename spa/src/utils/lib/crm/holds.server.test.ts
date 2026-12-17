@@ -82,6 +82,8 @@ beforeEach(() => {
   read.mockResolvedValue(available);
   db.query = vi.fn(async (sql: string) => {
     statements.push(sql);
+    if (sql.includes("current_setting('transaction_isolation')"))
+      return { rows: [{ isolation: "read committed" }] };
     if (sql.includes("select stage,revision")) return { rows: [staff] };
     if (sql.includes("select fingerprint")) return { rows: receipt ? [receipt] : [] };
     if (sql.includes("from crm_private.booking_references")) return { rows: linked ? [reference] : [] };
@@ -218,9 +220,17 @@ it("uses the ordered Booking locks and verifies Inquiry and freed inventory befo
     displayName: "Demo Rep",
   });
   expect(statements.findIndex((sql) => sql.includes("for no key update"))).toBeLessThan(
-    statements.findIndex((sql) => sql.includes("order by id for update")),
+    statements.findIndex((sql) => sql.includes("order by b.id for update")),
   );
   expect(statements.some((sql) => sql.includes("set retired_at"))).toBe(true);
+});
+
+it("refuses a stale transaction snapshot before calling Booking", async () => {
+  const cmd = await reviewed();
+  vi.mocked(db.query).mockResolvedValueOnce({ rows: [{ isolation: "repeatable read" }] });
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "uncertain" });
+  expect(booking.createPreconfirmedInTransaction).not.toHaveBeenCalled();
+  expect(statements.some((sql) => sql.includes("set_config('lock_timeout','4s',true)"))).toBe(true);
 });
 
 it("requires an explicit next step when a release reopens a converted inquiry", async () => {

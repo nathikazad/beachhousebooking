@@ -60,6 +60,14 @@ export async function handleReservation(
   const writing = "request_id" in command;
 
   return asStaff(token, async (db) => {
+    // Booking rechecks occupancy after taking its venue locks. A fixed
+    // transaction snapshot could miss a competitor that just committed.
+    const {
+      rows: [settings],
+    } = await db.query(
+      "select current_setting('transaction_isolation') as isolation, set_config('lock_timeout','4s',true)",
+    );
+    if (writing && settings?.isolation !== "read committed") throw new BookingError("uncertain");
     const {
       rows: [event],
     }: { rows: EventState[] } = await db.query(
