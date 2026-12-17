@@ -83,6 +83,32 @@ it("opens the quoted amount and discards Back and Escape without promoting a dra
   expect(screen.getByRole("button", { name: /Option 2 · ₹1.15/ })).toBeTruthy();
 });
 
+it("returns to the tapped quote action even when the tap leaves focus on another field", () => {
+  stubDialog();
+  render(<Budget estimate={105} />);
+  const tap = (opener: HTMLElement) => {
+    screen.getByLabelText("Other draft").focus();
+    // Some browsers do not focus a button on tap.
+    fireEvent.click(opener);
+  };
+  const add = screen.getByText("+ Add option");
+  tap(add);
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(document.activeElement).toBe(add);
+
+  const details = screen.getByText("₹1.05 · Quote details");
+  tap(details);
+  fireEvent.click(screen.getByLabelText("Back"));
+  expect(document.activeElement).toBe(details);
+  tap(details);
+  fireEvent.click(screen.getByText("Done"));
+  const option = screen.getByRole("button", { name: /Original estimate · ₹1.05/ });
+  expect(document.activeElement).toBe(option);
+  tap(option);
+  fireEvent.click(screen.getByText("Done"));
+  expect(document.activeElement).toBe(option);
+});
+
 it("keeps malformed prices and unnamed extras in the dialog until corrected", async () => {
   stubDialog();
   const user = userEvent.setup();
