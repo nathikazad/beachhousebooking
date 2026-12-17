@@ -384,7 +384,7 @@ presenter and its tests alongside new writers. Unknown fields stay private.
 | Kind | Details used in Progress updates |
 |---|---|
 | created, notes_edited, inquiry_edited, contact_edited | Actor and time are on the history row. |
-| inquiry_added | Show only the additional inquiry’s bride_name and form_number when supplied. The original event fields stay unchanged. |
+| inquiry_added | Summarize the incoming bride_name and form_number when supplied. Full Progress updates also shows inquiry.notes and the relationship and responsibilities in each reported_roles entry. |
 | quote_edited | Changed version IDs, current and prior selections, amounts, changed pricing keys and event revision. Matched additions identify the incoming version IDs without private terms. |
 | contact_added, contact_unlinked, primary change | Name at the time of the change and count of moved follow-ups when applicable. Never display raw phone snapshots or transfer IDs. |
 | pricing_edited | Changed field names only. Keep amounts, promises and notes in their own sections. |
@@ -405,6 +405,21 @@ The history insert trigger captures the action, recipient name, assignee ID
 and due time in `work` and `next` before a later edit can change them. Earlier
 ID-only rows label any live reminder details as current. The paged
 `readHistory` query runs separately from ordinary event details.
+
+An additional inquiry leaves the original event notes and existing roles
+unchanged. A newly linked contact gets its role on the event. For a contact
+already linked, the writer records the supplied role fields when at least
+one differs. Resolve each report by its event contact ID, never by phone,
+primary status or reminder recipient. Every writer that changes or removes
+a membership's identity must record the previous name in `details.name`.
+Use that evidence for the name at the time of the inquiry. If it is missing,
+keep the report without guessing a name. Use a short contact reference when
+names match on the event at the time of the call or across roles reported
+on separate calls. Keep each successful history read paired with its event
+context during a refresh. Load newer event details before using a newer
+inquiry to identify a contact.
+Older inquiries may have no role reports or contain extra private fields.
+Keep incoming notes and roles out of Latest updates, lists and handoffs.
 
 `POST /api/crm/progress` accepts only event_id, request_id and body. The staff
 member's request UUID identifies one attempt across retries. Reusing it with
