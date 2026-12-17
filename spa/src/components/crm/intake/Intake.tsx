@@ -6,6 +6,7 @@ import { CrmInputError, progressExcess } from "../../../utils/lib/crm/contracts"
 import {
   inquiryDetails,
   newIntake,
+  removeIntakeOption,
   toInquiryCommand,
   type InquiryCommand,
   type IntakeDraft,
@@ -14,6 +15,7 @@ import { listActiveStaff } from "../../../utils/lib/crm/reads";
 import { dismissQuoteDialog } from "../quotes/QuoteOptionForm";
 import { Button, BottomSheet, Header, MobileLayout, StepProgress, TextAreaField, FormHint, TextAction } from "../ui";
 import { ModalVisibility } from "../ui/feedback";
+import { restoreFocus } from "../ui/layout";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
 import { validContact } from "../../../utils/lib/crm/contactDraft";
@@ -21,9 +23,11 @@ import { IntakeCamera, PhotoStatus } from "../photos/IntakeCamera";
 import { usePhotos } from "../photos/usePhotos";
 import { ContactEditor } from "./ContactEditor";
 import { DraftFunctions, dismissFunctionDialog } from "../functions";
-import { FollowUpForm, REPEAT_TAP_MS, type Staff } from "./FollowUpForm";
+import { FollowUpForm, type Staff } from "./FollowUpForm";
+import { REPEAT_TAP_MS, useRepeatGuard } from "./useRepeatGuard";
 import { EventReview, type Section } from "./Review";
 import { ProgressCount } from "../progress/ProgressCount";
+import { RemoveOptionSheet } from "./RemoveOptionSheet";
 import { MatchReview } from "../match/MatchReview";
 import type { Matches, MatchDecision } from "../../../utils/lib/crm/matching";
 import { submitEvent, lookupMatches } from "./save";
@@ -86,6 +90,8 @@ export function Intake({
   const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
   const [step, setStep] = useState<Step>("contact");
   const [beforeEdit, setBeforeEdit] = useState<IntakeDraft>();
+  const [removingOption, setRemovingOption] = useState<string>();
+  const focusOffer = useRef(false);
   const [team, setTeam] = useState<Staff[]>([staff]);
   const [teamError, setTeamError] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -122,6 +128,7 @@ export function Intake({
     budget: React.createRef<HTMLButtonElement>(),
   }));
   const layout = useRef<HTMLDivElement>(null);
+  const guardQuoteTap = useRepeatGuard(layout, step === "budget" && !camera);
   useEffect(() => {
     active.current = true;
     return () => {
@@ -215,6 +222,7 @@ export function Intake({
   }
   function back() {
     if (locked || busy.current) return;
+    if (removingOption) return setRemovingOption(undefined);
     if (camera) return cameraBack.current?.();
     if (review) return go("review");
     if (beforeEdit) {
@@ -473,7 +481,21 @@ export function Intake({
           )}
           {step === "budget" && (
             <>
-              <PricingFields value={draft} onChange={(next) => setDraft({ ...draft, ...next })} />
+              <PricingFields
+                value={draft}
+                onChange={(next) => setDraft({ ...draft, ...next })}
+                draftActions={{
+                  requestRemoval: (id, event) => {
+                    guardQuoteTap(event);
+                    setRemovingOption(id);
+                  },
+                  offerRef: (target) => {
+                    if (!target || !focusOffer.current) return;
+                    focusOffer.current = false;
+                    restoreFocus(target);
+                  },
+                }}
+              />
               <FormHint>You’ll set the reminder after reviewing the event.</FormHint>
             </>
           )}
@@ -550,6 +572,30 @@ export function Intake({
           )}
         </fieldset>
       </form>
+      {removingOption && draft.quotes && (
+        // Dismissing the sheet can put Done or a different option under the same finger.
+        <div
+          style={{ display: "contents" }}
+          onClick={(event) => {
+            // Only a button or the backdrop closes this sheet. A label tap
+            // can forward a second click at the same spot to its radio.
+            const target = event.target;
+            if (target instanceof Element && (target.matches("dialog") || target.closest("button")))
+              guardQuoteTap(event);
+          }}
+        >
+          <RemoveOptionSheet
+            book={draft.quotes}
+            optionId={removingOption}
+            onCancel={() => setRemovingOption(undefined)}
+            onConfirm={(replacement) => {
+              focusOffer.current = true;
+              setDraft((current) => removeIntakeOption(current, removingOption, replacement));
+              setRemovingOption(undefined);
+            }}
+          />
+        </div>
+      )}
       {conflict && (
         <>
           <EventReview value={draft} />

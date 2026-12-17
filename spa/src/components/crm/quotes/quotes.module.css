@@ -35,6 +35,24 @@
 .option {
   border-bottom: 1px solid var(--crm-border);
 }
+.option[data-draft] {
+  gap: 0 var(--crm-md);
+}
+.option[data-draft] .open {
+  flex-basis: 100%;
+  padding-bottom: var(--crm-xs);
+}
+.open > .number {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 32px;
+  min-height: 32px;
+  border-radius: 8px;
+  background: var(--crm-subtle);
+  color: var(--crm-muted);
+  font-weight: 600;
+}
 .open {
   display: flex;
   flex: 1 1 190px;

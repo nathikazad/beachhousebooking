@@ -319,6 +319,7 @@ it("keeps a completed option local until the budget is saved and discards it on 
   await user.click(nested.getByText("Done"));
   expect(promise.value).toBe("Discuss menu this week");
   expect(sheet.getByText(/Valet/)).toBeTruthy();
+  expect(sheet.queryByRole("button", { name: /Remove option/ })).toBeNull();
   expect(request).not.toHaveBeenCalled();
   await user.click(sheet.getByText("Cancel"));
   expect(props.onDismiss).toHaveBeenCalledOnce();
@@ -449,6 +450,7 @@ it("keeps unchanged packages clean and starts a new revision without the previou
     quotes: putOption(undefined, item),
   };
   view.rerender(<SavedPricing key="priced" {...props} event={saved} />);
+  expect(screen.queryByRole("button", { name: /Remove option/ })).toBeNull();
   const row = screen.getByRole("button", { name: /Dinner · ₹1.05/ });
   await user.click(row);
   const editor = () => within(screen.getByRole("dialog", { name: "Quote option" }));

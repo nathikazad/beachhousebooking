@@ -2,6 +2,7 @@
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import type { Session } from "../follow-ups/model";
 import { stubDialog } from "../ui/stubDialog";
@@ -59,7 +60,7 @@ const list = { links: [link], review: "first", covered: ["r"] };
 const complete = { ...list, covered: ["r", "w"], links: [{ ...link, covered: ["r", "w"] }] };
 const acknowledge = () => fireEvent.click(screen.getByRole("checkbox", { name: /I’ve reviewed/ }));
 const click = (label: string) => fireEvent.click(screen.getByRole("button", { name: label }));
-function show() {
+function openLink(covered = list.covered) {
   stubDialog();
   const onChanged = vi.fn();
   render(
@@ -67,11 +68,15 @@ function show() {
       session={session}
       event={event}
       disabled={false}
-      data={{ ...list, links: [] }}
+      data={{ ...list, links: [], covered }}
       onChanged={onChanged}
     />,
   );
   click("Link existing booking");
+  return onChanged;
+}
+function show() {
+  const onChanged = openLink();
   expect(screen.queryByText(/Reception/)).toBeNull();
   fireEvent.change(screen.getByLabelText("Booking number"), { target: { value: "51" } });
   click("Check booking");
@@ -84,6 +89,116 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+it("explains the staff address and keeps missing and invalid references out of requests", async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json(preview));
+  vi.stubGlobal("fetch", fetch);
+  openLink([]);
+  const field = screen.getByRole("textbox", {
+    name: "Booking number",
+    description: /digits after \/booking\/.*address bar.*browser.*Logs/i,
+  });
+  const check = screen.getByRole("button", { name: "Check booking" });
+  const wedding = screen.getByRole("checkbox", { name: /Wedding/ });
+  fireEvent.click(wedding);
+  expect(check).toHaveProperty("disabled", true);
+  fireEvent.change(field, { target: { value: "051" } });
+  screen.getByText(/positive number/);
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(check).toHaveProperty("disabled", true);
+  fireEvent.change(field, { target: { value: "51" } });
+  expect(check).toHaveProperty("disabled", false);
+  for (const address of [
+    location.origin + "/client?id=private",
+    "https://other.example/protected/booking/51",
+  ]) {
+    fireEvent.paste(field, { clipboardData: { getData: () => address } });
+    screen.getByRole("textbox", { description: /address.*browser.*Logs.*client link/i });
+    expect(field).toHaveProperty("value", "");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(check).toHaveProperty("disabled", true);
+    fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
+  }
+  expect(getSession).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(wedding).toHaveProperty("checked", true);
+  fireEvent.change(field, { target: { value: "51" } });
+  expect(field.hasAttribute("aria-invalid")).toBe(false);
+  fireEvent.click(check);
+  await screen.findByText("Confirmed");
+});
+
+it("keeps typed separators and malformed numbers editable without joining their digits", async () => {
+  const user = userEvent.setup();
+  openLink();
+  const field = screen.getByLabelText("Booking number");
+  const check = screen.getByRole("button", { name: "Check booking" });
+  await user.type(field, "5 1");
+  expect(field).toHaveProperty("value", "5 1");
+  expect(check).toHaveProperty("disabled", true);
+  await user.paste("#51");
+  expect(field).toHaveProperty("value", "#51");
+  expect(check).toHaveProperty("disabled", true);
+  await user.paste("9223372036854775808");
+  screen.getByText(/number is too large/);
+  expect(check).toHaveProperty("disabled", true);
+  await user.paste("51");
+  fireEvent.paste(field, { clipboardData: { getData: () => "" } });
+  expect(field).toHaveProperty("value", "51");
+  expect(check).toHaveProperty("disabled", false);
+  await user.clear(field);
+  await user.type(field, location.origin + "/client?id=51");
+  await user.tab();
+  expect(field).toHaveProperty("value", "");
+  expect(check).toHaveProperty("disabled", true);
+});
+
+it("handles addresses inserted without a paste event and keeps server recovery available", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ kind: "unexpected" }, { status: 500 })));
+  const saved = openLink();
+  const field = screen.getByLabelText("Booking number");
+  fireEvent.change(field, { target: { value: location.origin + "/client?id=private" } });
+  expect(field).toHaveProperty("value", "");
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  fireEvent.change(field, { target: { value: location.origin + "/protected/booking/51" } });
+  expect(field).toHaveProperty("value", "51");
+  const address = location.origin + "/protected/booking/52?returnTo=%2Fprotected%2Flogs";
+  fireEvent.input(field, { target: { value: "51" + address }, inputType: "insertText", data: address });
+  expect(field).toHaveProperty("value", "52");
+  click("Check booking");
+  await screen.findByRole("alert");
+  fireEvent.change(field, { target: { value: "53" } });
+  click("Close and refresh event");
+  expect(saved).toHaveBeenCalledWith(false);
+});
+
+it("replaces the whole field with only the pasted ID and keeps confirmation separate", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(preview))
+    .mockResolvedValueOnce(Response.json({ revision: 5 }));
+  vi.stubGlobal("fetch", fetch);
+  const saved = openLink();
+  const field = screen.getByLabelText("Booking number");
+  fireEvent.change(field, { target: { value: "7" } });
+  const address = location.origin + "/protected/booking/51?returnTo=%2Fprotected%2Flogs&searchText=private";
+  expect(fireEvent.paste(field, { clipboardData: { getData: () => address } })).toBe(false);
+  expect(field).toHaveProperty("value", "51");
+  expect(fetch).not.toHaveBeenCalled();
+  click("Check booking");
+  await screen.findByText("Confirmed");
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(saved).not.toHaveBeenCalled();
+  acknowledge();
+  click("Confirm link and convert");
+  await waitFor(() => expect(saved).toHaveBeenCalledWith(true));
+  expect(fetch).toHaveBeenCalledTimes(2);
+  for (const [url, options] of fetch.mock.calls) {
+    expect(url).toBe("/api/crm/booking-links");
+    expect(options.body).not.toContain("private");
+    expect(JSON.parse(options.body)).toMatchObject({ booking_id: "51", functions: ["w"] });
+  }
 });
 
 it("requires explicit review and retries a lost response with the exact selection and request", async () => {

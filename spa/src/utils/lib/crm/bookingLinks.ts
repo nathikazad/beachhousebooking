@@ -9,6 +9,26 @@ const bookingId = string()
   .required()
   .matches(/^[1-9]\d{0,18}$/)
   .test("bigint", "Invalid Booking ID", (value) => value.length < 19 || value <= "9223372036854775807");
+
+// Only the CRM field accepts staff detail links. Compare the literal path before
+// any URL normalization and discard Booking's return filters, which can include a name or phone.
+const returnFilters = new Set([
+  "returnTo", "searchText", "dateMode", "dateFrom", "dateTo", "dateMonth", "dateYear",
+  "properties", "starred", "paymentPending", "status", "createdBy",
+]);
+export function bookingNumber(input: string, origin: string) {
+  let value = input.trim();
+  const prefix = origin + "/protected/booking/";
+  if (value.startsWith(prefix)) {
+    const detail = /^(\d+)(?:\?([^\s?#]+))?$/.exec(value.slice(prefix.length));
+    if (!detail) return null;
+    const query = new URLSearchParams(detail[2]);
+    if (Array.from(query.keys()).some((key) => !returnFilters.has(key))) return null;
+    value = detail[1];
+  }
+  return bookingId.isValidSync(value, { strict: true }) ? value : null;
+}
+
 const signature = string()
   .required()
   .matches(/^[a-f0-9]{64}$/);
