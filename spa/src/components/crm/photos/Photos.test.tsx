@@ -63,6 +63,131 @@ function Session() {
   );
 }
 
+it.each(["front", "back"] as const)("replaces an unreadable %s without losing the other side", async (bad) => {
+  const front = page("front");
+  const back = page("back");
+  const replacement = page("replacement");
+  const badFront = bad === "front";
+  const good = badFront ? "back" : "front";
+  const status = badFront ? "Front needs replacing · Back uploaded" : "Front uploaded · Back needs replacing";
+  mockFetch
+    .mockResolvedValueOnce(allocation())
+    .mockResolvedValueOnce(badFront ? invalidImage() : success())
+    .mockResolvedValueOnce(badFront ? success() : invalidImage())
+    .mockResolvedValueOnce(success());
+  render(<Session />);
+  put(front);
+  if (badFront) {
+    await screen.findByText("This photo couldn’t be read.");
+    expect(screen.queryByText("Retry upload")).toBeNull();
+    expect(screen.queryByText(/with the event when you save/)).toBeNull();
+    expect(screen.queryByAltText("Front of form")).toBeNull();
+  } else {
+    await screen.findByText(/This photo stays with the event/);
+  }
+  click("Add back page");
+  put(back);
+  await screen.findByText(status);
+  expect(screen.queryByText(/with the event when you save/)).toBeNull();
+  expect(screen.queryByText("Retry upload")).toBeNull();
+  click("Enter details instead");
+  expect(screen.getByText(status)).toBeTruthy();
+  expect(screen.queryByText(/draft_id/)).toBeNull();
+  click("Review photos");
+  expect(screen.getByRole("alert").textContent).toContain("won’t be attached");
+  expect(screen.queryByAltText(/of form/)).toBeNull();
+  click("Retake or choose another photo");
+  click("Cancel retake");
+  expect(screen.getByText(status)).toBeTruthy();
+  click("Retake or choose another photo");
+  put(replacement);
+  await screen.findByText(/Both photos stay with the event/);
+  click("View " + good + " page");
+  expect(screen.getByAltText(/of form/).getAttribute("src")).toBe("blob:" + good + ".png");
+  click("Continue to details");
+  const expected = { draft_id: "form", front: badFront ? 3 : 1, back: badFront ? 2 : 3 };
+  expect(screen.getByText(JSON.stringify(expected))).toBeTruthy();
+  expect(mockFetch).toHaveBeenCalledTimes(4);
+  expect(mockFetch.mock.calls[3][1]?.body).toBe(replacement);
+});
+
+it("keeps server-accepted originals when the device cannot display them", async () => {
+  let finish!: (response: Response) => void;
+  mockFetch
+    .mockResolvedValueOnce(allocation())
+    .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    .mockResolvedValueOnce(success());
+  render(<Session />);
+  const original = page("valid");
+  put(original);
+  const preview = screen.getByAltText("Front of form") as HTMLImageElement;
+  expect(preview.hidden).toBe(true);
+  fireEvent.error(preview);
+  await screen.findByText("Front uploading…");
+  expect(screen.getByText("Preview unavailable on this device.")).toBeTruthy();
+  expect(screen.queryByAltText("Front of form")).toBeNull();
+  expect(screen.queryByText(/with the event when you save/)).toBeNull();
+  await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+  expect(mockFetch.mock.calls[1][1]?.body).toBe(original);
+  await act(async () => finish(success()));
+  expect(screen.getByText(/This photo stays with the event/)).toBeTruthy();
+  expect(screen.queryByText("Retry upload")).toBeNull();
+  click("Add back page");
+  expect(revoke).toHaveBeenCalledWith("blob:valid.png");
+  put(page("other"));
+  const next = screen.getByAltText("Back of form") as HTMLImageElement;
+  fireEvent.load(next);
+  expect(next.hidden).toBe(false);
+  expect(screen.queryByText(/Preview unavailable/)).toBeNull();
+  await screen.findByText("Continue to details");
+  click("Continue to details");
+  expect(screen.getByText(JSON.stringify({ draft_id: "form", front: 1, back: 2 }))).toBeTruthy();
+});
+
+it("restores the previous photo at a higher version after a rejected retake", async () => {
+  mockFetch
+    .mockResolvedValueOnce(allocation())
+    .mockResolvedValueOnce(success())
+    .mockResolvedValueOnce(invalidImage())
+    .mockResolvedValueOnce(success());
+  render(<Session />);
+  const original = page("original");
+  put(original);
+  await screen.findByText("Front uploaded");
+  click("Retake");
+  put(page("corrupt"));
+  await screen.findByText("Use previous photo");
+  expect(screen.queryByText("Retry upload")).toBeNull();
+  click("Use previous photo");
+  await screen.findByText("Front uploaded");
+  expect(mockFetch.mock.calls[3][1]?.body).toBe(original);
+  click("Enter details instead");
+  expect(screen.getByText(JSON.stringify({ draft_id: "form", front: 3 }))).toBeTruthy();
+});
+
+it("allows discard without retry when both a corrupt and an oversized upload are rejected", async () => {
+  mockFetch
+    .mockResolvedValueOnce(allocation())
+    .mockResolvedValueOnce(invalidImage())
+    .mockResolvedValueOnce(new Response("Too large", { status: 413 }))
+    .mockResolvedValueOnce(success());
+  render(<Session />);
+  put(page("corrupt"));
+  await screen.findByText("Front needs replacing");
+  click("Add back page");
+  put(page("large"));
+  await screen.findByText(/This photo is too large/);
+  expect(screen.getByText("Front needs replacing · Back needs replacing")).toBeTruthy();
+  expect(screen.queryByText("Retry upload")).toBeNull();
+  expect(screen.queryByText(/with the event when you save/)).toBeNull();
+  click("Discard");
+  expect(screen.queryByText(/Keep .* only/)).toBeNull();
+  click("Discard photos");
+  await waitFor(() => expect(screen.queryByText("Discard photos")).toBeNull());
+  expect(screen.queryByText("Review photos")).toBeNull();
+  expect(mockFetch.mock.calls.at(-1)?.[1]?.method).toBe("DELETE");
+});
+
 it("keeps each page through denial, cancellation, outage, manual entry and a front retake", async () => {
   mockFetch
     .mockResolvedValueOnce(allocation())
@@ -76,6 +201,7 @@ it("keeps each page through denial, cancellation, outage, manual entry and a fro
   click("Add back page");
   put(page("back"));
   await screen.findByText("Upload failed. Your photo is still here.");
+  expect(screen.queryByText(/with the event when you save/)).toBeNull();
   click("Enter details instead");
   expect(screen.getByText("Front uploaded · Back needs retry")).toBeTruthy();
   click("Review photos");
@@ -100,6 +226,8 @@ it("keeps each page through denial, cancellation, outage, manual entry and a fro
       .filter(([, init]) => init?.method === "PUT")
       .map(([, init]) => (init?.body as File).name),
   ).toEqual(["front.png", "back.png", "back.png", "new.png"]);
+  expect(mockFetch.mock.calls[3][0]).toBe(mockFetch.mock.calls[2][0]);
+  expect(mockFetch.mock.calls[3][1]?.body).toBe(mockFetch.mock.calls[2][1]?.body);
 });
 
 it("keeps a prior page when a replacement fails and retries an unconfirmed discard", async () => {
@@ -254,6 +382,35 @@ it("can finish manually with just the good page after an ambiguous second upload
   await screen.findByText(JSON.stringify({ draft_id: "fresh", front: 3 }));
   expect(mockFetch.mock.calls[3][1]?.method).toBe("DELETE");
   expect(mockFetch.mock.calls[5][1]?.body).toBe(original);
+});
+
+it("doesn’t promise a deleted page after losing the keep-only acknowledgement", async () => {
+  mockFetch
+    .mockResolvedValueOnce(allocation())
+    .mockResolvedValueOnce(success())
+    .mockResolvedValueOnce(invalidImage())
+    .mockRejectedValueOnce(Error("lost DELETE"))
+    .mockResolvedValueOnce(success())
+    .mockResolvedValueOnce(Response.json({ draft_id: "fresh" }))
+    .mockResolvedValueOnce(success());
+  render(<Session />);
+  const front = page("front");
+  put(front);
+  await screen.findByText("Front uploaded");
+  click("Add back page");
+  put(page("corrupt"));
+  await screen.findByText("Back needs replacing", { exact: false });
+  click("Keep only the front photo…");
+  click("Keep front only");
+  await screen.findByText(/confirm deletion/);
+  click("Cancel");
+  expect(screen.getByText("Front on this device · Back needs replacing")).toBeTruthy();
+  expect(screen.queryByText("Retry upload")).toBeNull();
+  expect(screen.queryByText(/with the event when you save/)).toBeNull();
+  click("Discard");
+  click("Keep front only");
+  await screen.findByText(JSON.stringify({ draft_id: "fresh", front: 3 }));
+  expect(mockFetch.mock.calls[6][1]?.body).toBe(front);
 });
 
 const rejectedDraft = () => Response.json({ kind: "invalid", path: "photos.draft" }, { status: 400 });
