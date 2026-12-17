@@ -2,9 +2,11 @@ import { BookingForm } from '@/utils/lib/bookingType';
 import {
   CalendarSyncPlan,
   deleteBooking,
+  InvalidBookingError,
   mutateBookingState,
+  StaleBookingError,
 } from '@/utils/lib/booking';
-import { BookingConflictError } from '@/utils/lib/occupancy';
+import { BookingConflictError, OccupancyNormalizationError } from '@/utils/lib/occupancy';
 import { NextApiRequest, NextApiResponse } from 'next';
 import { fetchUser, verifyAndGetPayload } from '@/utils/lib/auth';
 import {
@@ -152,13 +154,15 @@ const handlePost = async (req: NextApiRequest, res: NextApiResponse) => {
     const authStartedAt = performance.now();
     const payload = await verifyAndGetPayload(req);
     recordTiming("auth", performance.now() - authStartedAt);
-    const booking: BookingForm = JSON.parse(req.body);
+    const { expectedRevision, ...booking }: BookingForm & { expectedRevision?: number } =
+      typeof req.body === "string" ? JSON.parse(req.body) : req.body;
     const mutation = await withDatabaseClient(async (client) => {
       const userStartedAt = performance.now();
       const user = await fetchUser(payload.sub, client);
       recordTiming("user", performance.now() - userStartedAt);
       return mutateBookingState(booking, user, {
         executor: client,
+        expectedRevision,
         recordTiming,
       });
     });
@@ -169,7 +173,7 @@ const handlePost = async (req: NextApiRequest, res: NextApiResponse) => {
   } catch (error) {
     recordTiming("total", performance.now() - startedAt);
     setServerTiming(res, timings);
-    console.error('Error creating booking:', error);
+    if (handleWriteRejection(res, error)) return;
     if (error instanceof BookingConflictError) {
       return res.status(409).json({
         error: "BOOKING_CONFLICT",
@@ -186,11 +190,11 @@ const handleDelete = async (req: NextApiRequest, res: NextApiResponse) => {
   console.log('Delete request');
   try {
     const payload = await verifyAndGetPayload(req);
-    const { bookingId } = JSON.parse(req.body)
-    console.log('Booking id:', bookingId);
+    const { bookingId, expectedRevision } =
+      typeof req.body === "string" ? JSON.parse(req.body) : req.body;
     const calendarSync = await withDatabaseClient(async (client) => {
       await fetchUser(payload.sub, client);
-      return deleteBooking(bookingId, client);
+      return deleteBooking(bookingId, expectedRevision, client);
     });
     scheduleCalendarSync(calendarSync);
     res.setHeader(
@@ -203,13 +207,31 @@ const handleDelete = async (req: NextApiRequest, res: NextApiResponse) => {
       "Server-Timing",
       `total;dur=${(performance.now() - startedAt).toFixed(1)}`
     );
-    console.error('Error deleting booking:', error);
+    if (handleWriteRejection(res, error)) return;
     return res.status(500).json({ error: "Error deleting booking", message: (error as Error).message });
   }
 }
 
+function handleWriteRejection(res: NextApiResponse, error: unknown) {
+  if (error instanceof StaleBookingError) {
+    res.status(409).json({ error: "BOOKING_STALE", message: error.message });
+  } else if (error instanceof InvalidBookingError || error instanceof OccupancyNormalizationError) {
+    res.status(400).json({ error: "INVALID_BOOKING", message: error.message });
+  } else if (error && typeof error === "object" && "code" in error &&
+      ["55P03", "40P01", "40001"].includes(String(error.code))) {
+    res.status(503).json({
+      error: "BOOKING_BUSY",
+      message: "Another change is in progress. Nothing was saved. Please try again.",
+    });
+  } else {
+    return false;
+  }
+  return true;
+}
+
 function scheduleCalendarSync(plan: CalendarSyncPlan | undefined) {
-  if (!plan) return;
+  // The isolated worktree has no external calendar.
+  if (!plan || process.env.NEXT_PUBLIC_SUPABASE_URL?.startsWith("http://127.0.0.1:")) return;
 
   waitUntil(
     Promise.resolve()

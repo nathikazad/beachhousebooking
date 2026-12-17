@@ -586,8 +586,10 @@ async function verifyRecovery(
   await assert.rejects(bookingLinks(outsider.token, convert), { code: "42501" });
   await bookingLinks(a.token, convert);
   const history = (await getEvent(a.client, winner.id))?.history;
-  const { history: versions } = await fetchLatestBooking(bookingId);
-  await mutateBookingState({ ...versions[versions.length - 1], bookingId, status: "Confirmed" }, user);
+  const { history: versions, historyCount } = await fetchLatestBooking(bookingId);
+  await mutateBookingState({ ...versions[versions.length - 1], bookingId, status: "Confirmed" }, user, {
+    expectedRevision: historyCount,
+  });
   const promoted = await read(6);
   assert.equal(promoted.links[0].booking?.status, "confirmed");
   assert.deepEqual(promoted.covered, [winner.functions[0].id]);
