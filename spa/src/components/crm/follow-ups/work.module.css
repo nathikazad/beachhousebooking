@@ -1,18 +1,18 @@
 .date,
 .summary small,
-.summary time,
-.context {
+.summary time {
   color: var(--crm-muted);
 }
 .date {
   font-size: var(--crm-field);
 }
 .group {
-  margin-top: var(--crm-sm);
+  margin-top: 22px;
 }
 .group h2 {
-  color: var(--crm-muted);
-  font-weight: 600;
+  color: var(--crm-ink);
+  font-size: 17px;
+  font-weight: 610;
 }
 .group[data-urgent="true"] :is(h2, time) {
   color: var(--crm-danger);
@@ -26,41 +26,6 @@
   align-items: flex-start;
   padding: var(--crm-md) 0;
   border-bottom: 1px solid var(--crm-border);
-}
-.step.step {
-  display: grid;
-  grid-template-columns: 32% minmax(0, 1fr);
-  gap: var(--crm-md);
-  width: 100%;
-  min-height: var(--crm-target);
-  padding-block: var(--crm-sm);
-  border-radius: 0;
-  text-align: left;
-  line-height: 22px;
-  font-weight: 520;
-}
-.step.step:enabled:active {
-  background-image: linear-gradient(#20213c0d, #20213c0d);
-}
-.step.step:disabled {
-  background: transparent;
-}
-.step time,
-.step small {
-  color: var(--crm-muted);
-  font-weight: 440;
-}
-.step small,
-.step > span > span:not(.task) {
-  display: block;
-}
-.task {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--crm-sm);
-}
-.step small {
-  font-size: var(--crm-caption);
 }
 .summary {
   display: grid;
@@ -82,7 +47,7 @@
   text-align: right;
 }
 .summary > small,
-.summary > span:not(.edit) {
+.summary > span {
   grid-column: 1/-1;
 }
 .form,
@@ -91,26 +56,6 @@
   gap: var(--crm-gap);
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
-}
-.context {
-  display: flex;
-  gap: var(--crm-sm);
-  align-items: center;
-  justify-content: space-between;
-  font-size: var(--crm-caption);
-}
-.form .link,
-.link,
-.edit {
-  color: var(--crm-active);
-  font-weight: 550;
-}
-.link {
-  display: flex;
-  align-items: center;
-  min-height: var(--crm-target);
-  font-size: var(--crm-body);
-  flex: none;
 }
 .footer {
   position: sticky;
@@ -144,4 +89,15 @@
   flex: 1 0 8em;
   max-width: 100%;
   padding-inline: var(--crm-sm);
+}
+
+.group h2.completed {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--crm-muted);
+}
+.group h2 small {
+  font-size: 14px;
+  color: var(--crm-muted);
+  font-weight: 480;
 }

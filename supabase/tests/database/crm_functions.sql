@@ -12,9 +12,7 @@ create temp table wedding as select
     'request_id',gen_random_uuid(),'owner_staff_id',public.crm_current_staff_id(),
     'received_on','2026-12-17','channel','call',
     'contacts','[{"key":"a","full_name":"Demo","phone":"+919876543210","is_primary":true}]'::jsonb,
-    'functions','[{"name":"Haldi"},{"name":"Wedding"}]'::jsonb,
-    'follow_ups',jsonb_build_array(jsonb_build_object('recipient_key','a','action','call',
-      'due_at','2026-12-18T00:05+05:30','assignee_staff_id',public.crm_current_staff_id()))
+    'functions','[{"name":"Haldi"},{"name":"Wedding"}]'::jsonb
   ))->>'event_id')::uuid as event_id;
 create temp table selected as select event_id,id from public.crm_functions join wedding using(event_id) where position=1;
 select is(crm_private.change_function(event_id,1,'delete',id,null),2,'Delete advances revision') from selected;

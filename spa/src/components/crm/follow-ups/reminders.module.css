@@ -1,0 +1,408 @@
+.section {
+  border-top: 1px solid var(--crm-border);
+  margin-top: 20px;
+  padding-bottom: 16px;
+}
+.section h2 {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  min-height: 54px;
+  font-size: 19px;
+  font-weight: 630;
+  letter-spacing: -0.03em;
+}
+.section small,
+.row small {
+  font-size: 14px;
+  line-height: 19px;
+  color: var(--crm-muted);
+  font-weight: 460;
+  letter-spacing: normal;
+}
+.empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 9px;
+  min-height: 106px;
+  border-radius: 14px;
+  border: 1px solid var(--crm-disabled);
+  color: var(--crm-muted);
+  margin-bottom: 6px;
+}
+.empty svg {
+  width: 36px;
+  height: 28px;
+  color: #a6abbf;
+}
+.section .add {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  gap: 13px;
+  font-size: 16px;
+  font-weight: 530;
+  color: var(--crm-active);
+}
+.add svg,
+.checked svg {
+  background: var(--crm-primary);
+  color: white;
+  border-radius: 50%;
+  padding: 3px;
+  width: 23px;
+  height: 23px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  min-height: 78px;
+  border-bottom: 1px solid var(--crm-disabled);
+  gap: 8px;
+}
+.row:has(+ .add) {
+  border-bottom: none;
+}
+.row .circle,
+.checked {
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  flex: none;
+  margin-left: -10px;
+  margin-right: -5px;
+}
+.circle i,
+.task i {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid #babdcc;
+  flex: none;
+}
+.row.row button:disabled {
+  background: transparent;
+}
+.row .body {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  min-height: 76px;
+  padding-block: 12px;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+  font-weight: 520;
+  line-height: 21px;
+  touch-action: pan-y pinch-zoom;
+  min-width: 0;
+}
+.body > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.body svg,
+.body s {
+  color: var(--crm-muted);
+}
+.body small {
+  display: block;
+  margin-top: 5px;
+}
+/* Reminder controls acknowledge a press; they have no hover state. */
+.row .body:enabled:active {
+  background-image: linear-gradient(#20213c0d, #20213c0d);
+}
+.row .circle:enabled:active i {
+  border-color: var(--crm-primary);
+}
+.section .add:enabled:active,
+.row .remove:enabled:active {
+  opacity: 0.7;
+}
+.row[data-late="true"] small {
+  color: var(--crm-danger);
+}
+.row .remove,
+.row button.remove:hover:enabled {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  background: #cf343e;
+  color: white;
+  min-height: 65px;
+  width: 82px;
+  flex: none;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.sheet {
+  width: min(100%, 560px);
+  max-width: 100%;
+  max-height: 92dvh;
+  padding: 0;
+  margin: auto auto 0;
+  border-radius: var(--crm-sheet-radius) var(--crm-sheet-radius) 0 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--crm-paper);
+  color: var(--crm-ink);
+}
+.sheet::backdrop {
+  background: var(--crm-backdrop);
+}
+.sheet > div {
+  padding: 0 var(--crm-edge) calc(22px + var(--crm-safe-bottom));
+}
+.sheet header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto 1fr;
+  min-height: 81px;
+  padding-top: 15px;
+  background: white;
+  touch-action: pan-x pinch-zoom;
+}
+.sheet header:before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: calc(50% - 19px);
+  width: 38px;
+  height: 5px;
+  border-radius: 10px;
+  background: #d6d8e0;
+}
+.sheet h2 {
+  font-weight: 640;
+  font-size: 17px;
+  letter-spacing: -0.025em;
+  outline: none;
+}
+.sheet button,
+.sheet .open {
+  color: var(--crm-active);
+  min-height: 44px;
+  font-size: 16px;
+}
+.sheet header button:first-child {
+  text-align: left;
+}
+.sheet header button:last-child {
+  text-align: right;
+  font-weight: 650;
+}
+.sheet.sheet button:disabled,
+.sheet fieldset:disabled button {
+  background: transparent;
+  color: #979baa;
+  cursor: default;
+}
+.sheet fieldset {
+  min-width: 0;
+}
+.task {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 68px;
+  border-bottom: 1px solid var(--crm-disabled);
+}
+.task textarea {
+  min-width: 0;
+  flex: 1;
+  font-size: clamp(16px, 5vw, 20px);
+  font-weight: 510;
+  letter-spacing: -0.025em;
+  line-height: 26px;
+  resize: none;
+  padding: 10px 0;
+  field-sizing: content;
+  max-height: 26dvh;
+  outline: none;
+}
+.task:focus-within {
+  border-bottom-color: var(--crm-primary);
+}
+.schedule,
+.schedule button,
+.done {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.schedule,
+.done {
+  justify-content: space-between;
+  min-height: 60px;
+}
+.schedule button {
+  font-weight: 510;
+}
+.schedule button span {
+  background: var(--crm-tint);
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 15px;
+  min-width: 108px;
+}
+.schedule:has([aria-expanded="true"]) span + svg {
+  transform: rotate(180deg);
+}
+.calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  padding: 8px 12px 10px;
+  background: #f7f8fb;
+  border-radius: 18px;
+  text-align: center;
+}
+.calendar > div {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  padding-inline: 6px;
+}
+.calendar strong {
+  margin-right: auto;
+  font-weight: 630;
+  font-size: 16px;
+}
+.calendar small {
+  color: var(--crm-muted);
+  line-height: 26px;
+}
+.calendar button {
+  min-width: 36px;
+  min-height: 40px;
+  display: grid;
+  place-content: center;
+}
+.calendar > button {
+  color: var(--crm-ink);
+}
+.calendar span {
+  width: 36px;
+  line-height: 36px;
+  border-radius: 50%;
+}
+.calendar [aria-current="date"] span {
+  color: var(--crm-primary);
+  font-weight: 630;
+}
+.calendar [aria-pressed="true"] span {
+  background: var(--crm-primary);
+  color: white;
+  font-weight: 630;
+}
+.done {
+  padding: 0 10px;
+  font-weight: 570;
+}
+.wheels {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  position: relative;
+}
+.wheels:before {
+  content: "";
+  position: absolute;
+  inset: 78px 8px;
+  background: #f0f1f7;
+  border-radius: 11px;
+}
+.wheel {
+  position: relative;
+  width: 64px;
+  height: 195px;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  overflow: auto;
+  padding-block: 78px;
+  text-align: center;
+}
+.wheel span {
+  display: block;
+  scroll-snap-align: center;
+  line-height: 39px;
+  font-size: 20px;
+  color: #9297a5;
+  cursor: pointer;
+  user-select: none;
+}
+.wheel span[data-selected="true"] {
+  font-size: 22px;
+  font-weight: 580;
+  color: var(--crm-ink);
+}
+.sheet .delete,
+.sheet .open {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 58px;
+  border-top: 1px solid var(--crm-disabled);
+  font-weight: 530;
+}
+.sheet .delete,
+.sheet [role="alert"] {
+  color: var(--crm-danger);
+}
+.sheet p {
+  padding-block: 8px;
+}
+@media (max-width: 359px) {
+  .schedule,
+  .schedule button {
+    gap: 5px;
+  }
+  .schedule button span {
+    min-width: auto;
+    padding: 7px;
+  }
+  .sheet > div {
+    padding-inline: 14px;
+  }
+  .calendar {
+    padding-inline: 3px;
+  }
+  .sheet header button {
+    font-size: 14px;
+  }
+  .sheet h2 {
+    font-size: 16px;
+  }
+}
+@media (max-height: 450px) {
+  .sheet header {
+    position: relative;
+    min-height: 62px;
+  }
+}
+
+[role="status"] svg.bin {
+  color: white;
+  width: 17px;
+  height: 17px;
+}
+.row[data-open="true"] button.body:hover:enabled {
+  color: inherit;
+  background: transparent;
+}
+.sheet [data-assignment] > [role="status"]:first-child:not(:empty) {
+  left: auto;
+  right: max(20px, calc((100vw - 520px) / 2));
+  transform: none;
+  pointer-events: none;
+}

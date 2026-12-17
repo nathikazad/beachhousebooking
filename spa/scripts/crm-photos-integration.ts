@@ -9,7 +9,8 @@ import handlePhotos from "../src/pages/api/crm/photos";
 import sharp from "sharp";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
-import { asStaff, createEvent } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
+import { asStaff } from "../src/utils/lib/crm/events.server";
 import { maxPhotoBytes } from "../src/utils/lib/crm/photos";
 import {
   beginPhotos,
@@ -247,7 +248,7 @@ export async function photoIntegration(
   // Both intake paths must include the selection in the receipt. A failed
   // attach must roll back the entire inquiry, including its revision.
   const contacts = [{ key: "a", full_name: "Paper caller", phone: "9876523023", is_primary: true }];
-  const intake = { ...input, contacts, follow_ups: [input.follow_ups[0]], request_id: randomUUID() };
+  const intake = { ...input, contacts, follow_ups: undefined, request_id: randomUUID() };
   const initial = {
     ...intake,
     budget_paise: 12000000,

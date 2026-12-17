@@ -7,7 +7,7 @@ import { editContacts, type ContactDraft } from "../../../utils/lib/crm/contactD
 import { parseContactChange } from "../../../utils/lib/crm/contacts";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { stubDialog } from "../ui/stubDialog";
-import { EventContactsForm, RecipientPicker } from "./DraftContacts";
+import { EventContactsForm } from "./DraftContacts";
 import { ContactSection } from "./SavedContacts";
 
 beforeEach(() => stubDialog());
@@ -33,30 +33,26 @@ const reminders = [
   { key: "z", recipient_key: "two" },
 ];
 
-it("preserves recipients through promotion and requires every move before unlink", () => {
-  const promoted = editContacts(people, reminders, {
+it("preserves identity through promotion and guards the primary",()=>{
+  const promoted = editContacts(people, {
     kind: "save",
     person: { ...planner, is_primary: true },
   });
-  expect(promoted.follow_ups).toBe(reminders);
   expect(promoted.contacts.map((c) => [c.key, c.is_primary])).toEqual([
     ["two", true],
     ["one", false],
   ]);
   const remove = { kind: "remove" as const, key: "two", recipients: { x: "one", z: "one" } };
-  expect(() => editContacts(promoted.contacts, reminders, remove)).toThrow();
-  expect(() => editContacts(people, reminders, { ...remove, recipients: { x: "one" } })).toThrow();
-  expect(() => editContacts(people, reminders, { ...remove, recipients: { x: "one", z: "two" } })).toThrow();
-  const next = editContacts(people, reminders, remove);
-  expect(next.follow_ups.map((f) => f.recipient_key)).toEqual(["one", "one", "one"]);
-  expect(next.follow_ups[1]).toBe(reminders[1]);
+  expect(() => editContacts(promoted.contacts, remove)).toThrow();
+  const next = editContacts(people, remove);
+  expect(next.contacts).toEqual([bride]);
   expect(next.contacts).toEqual([bride]);
 });
 
 it("clears a match after identity changes and keeps it after role changes", () => {
   const person = { ...planner, existing_person_id: "person" };
   const change = (patch: Partial<ContactDraft>) =>
-    editContacts([bride, person], reminders, { kind: "save", person: { ...person, ...patch } }).contacts[1];
+    editContacts([bride, person], { kind: "save", person: { ...person, ...patch } }).contacts[1];
   expect(change({ relationship: "Sibling" }).existing_person_id).toBe("person");
   expect(change({ phone: "9888811615" }).existing_person_id).toBeUndefined();
   expect(change({ full_name: "Someone else" }).existing_person_id).toBeUndefined();
@@ -66,9 +62,8 @@ const click = (name: string | RegExp) => userEvent.click(screen.getByRole("butto
 it("validates every additional mobile without submitting intake and cancels unsaved edits", async () => {
   const submitted = vi.fn();
   function Draft() {
-    const [state, set] = useState<{ contacts: ContactDraft[]; follow_ups: typeof reminders }>({
+    const [state, set] = useState<{ contacts: ContactDraft[] }>({
       contacts: [bride],
-      follow_ups: [],
     });
     return (
       <form onSubmit={submitted}>
@@ -96,24 +91,6 @@ it("validates every additional mobile without submitting intake and cancels unsa
   expect(screen.getByText("Nisha")).toBeTruthy();
   expect(submitted).not.toHaveBeenCalled();
 });
-it("commits only the chosen recipient on Done and discards inline additions on Back", async () => {
-  const done = vi.fn(),
-    cancel = vi.fn();
-  render(<RecipientPicker contacts={people} value={bride.key} onBack={cancel} onDone={done} />);
-  await click("Choose Nisha");
-  expect(done).not.toHaveBeenCalled();
-  await click("Done");
-  expect(done).toHaveBeenCalledWith(people, "two");
-  await click("+ Add contact");
-  await userEvent.type(screen.getByLabelText("Full name"), "Anya");
-  await userEvent.type(screen.getByLabelText("Mobile number"), "9888811615");
-  await click("Save");
-  expect(screen.getByRole("button", { name: "Choose Anya" }).getAttribute("aria-pressed")).toBe("true");
-  await click("Back");
-  expect(cancel).toHaveBeenCalledOnce();
-  expect(done).toHaveBeenCalledOnce();
-  expect(people[0]).toEqual(bride);
-});
 
 const record = {
   id: "event",
@@ -126,7 +103,7 @@ const record = {
   })),
   follow_ups: [...reminders, { key: "done", recipient_key: "two" }].map((f) => ({
     id: f.key,
-    action: "call",
+    action: "call", task:"Call · "+f.key,
     recipient_contact_id: f.recipient_key,
     due_at: "2027-01-12T12:00:00Z",
     note: f.key,

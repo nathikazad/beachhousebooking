@@ -5,7 +5,8 @@ import type { Client } from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
-import { asStaff, createEvent, editPricing } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
+import { asStaff, editPricing } from "../src/utils/lib/crm/events.server";
 import { readCurrentOffer } from "../src/utils/lib/crm/quotes.server";
 import { plainQuote, type Quote } from "../src/utils/lib/crm/quotes";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
@@ -50,9 +51,6 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
     channel: "call",
     contacts: [{ key: "q", full_name: "Quote Sample", phone: "9850001111", is_primary: true }],
     functions: [{ name: "Lunch" }, { name: "Wedding" }],
-    follow_ups: [
-      { recipient_key: "q", action: "call", assignee_staff_id: a.staff.id, due_at: "2027-01-01T10:00+05:30" },
-    ],
     budget_paise: 30000000,
     notes: "Private",
     quote: original,

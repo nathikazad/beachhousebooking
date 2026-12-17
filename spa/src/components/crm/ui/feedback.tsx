@@ -182,10 +182,12 @@ export function BottomSheet({
 }
 
 export function Toast({
+  icon,
   message,
   action,
   pending,
 }: {
+  icon?: ReactNode;
   message: string | null;
   action?: { label: string; onClick: () => void; ref?: React.Ref<HTMLButtonElement> };
   pending?: boolean;
@@ -194,7 +196,7 @@ export function Toast({
     <div className={s.toast} role="status" aria-atomic="true">
       {message && (
         <>
-          {pending ? <FiClock aria-hidden /> : <FiCheckCircle aria-hidden />}
+          {pending ? <FiClock aria-hidden /> : icon ?? <FiCheckCircle aria-hidden />}
           <span>{message}</span>
           {action && (
             <button ref={action.ref} type="button" onClick={action.onClick}>

@@ -90,7 +90,7 @@ export function EmptyState({
         <h2>{today ? "You’re all caught up" : "No events yet"}</h2>
         <p>
           {today
-            ? "You have no follow-ups or site visits due today."
+            ? "You have no reminders or site visits due today."
             : "Scan a paper form or enter the details to add your first event."}
         </p>
       </div>

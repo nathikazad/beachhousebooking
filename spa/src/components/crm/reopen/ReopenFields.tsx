@@ -1,20 +1,29 @@
 import React, { useRef, useState } from "react";
 import { eventStaff } from "../intake/Review";
-import { recipientLabels } from "./Assignment";
+
 import { isOpenStage } from "../../../utils/lib/crm/contracts";
-import { repLabels } from "../../../utils/lib/crm/labels";
+import { contactLabels, repLabels } from "../../../utils/lib/crm/labels";
 import { india } from "../../../utils/lib/crm/today";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { SegmentedControl, SelectField, DateTimeRow, TextAreaField, TextField } from "../ui";
-import { actions, type Draft, type Staff } from "./model";
-import s from "./work.module.css";
+import { actions, type Draft } from "./model";
+import type { Staff } from "../follow-ups/model";
+import s from "../follow-ups/work.module.css";
+
+function recipientLabels(event: EventRecord) {
+  return contactLabels(
+    event.contacts.map((c) => ({
+      key: c.id,
+      full_name: c.person.full_name,
+      phone: c.person.phone_e164,
+    })),
+  );
+}
 
 type Props = {
   event: EventRecord;
   team: Staff[];
   staffId: string;
-  showCallLink: boolean;
-  assigneeLabel?: string;
   draft: Draft;
   onDraft: (draft: Draft) => void;
   disabled: boolean;
@@ -24,7 +33,7 @@ export function ReopenFields({
   owner,
   onOwner,
   ...props
-}: Omit<Props, "showCallLink"> & { owner: string; onOwner: (owner: string) => void }) {
+}: Props & { owner: string; onOwner: (owner: string) => void }) {
   const label = repLabels(props.team);
   return (
     <>
@@ -46,21 +55,12 @@ export function ReopenFields({
           </option>
         ))}
       </SelectField>
-      <FollowUpFields {...props} showCallLink={false} />
+      <ReopenAssignment {...props} />
     </>
   );
 }
 
-export function FollowUpFields({
-  event,
-  team,
-  staffId,
-  showCallLink,
-  assigneeLabel = "Who will follow up?",
-  draft,
-  onDraft: setDraft,
-  disabled,
-}: Props) {
+function ReopenAssignment({ event, team, staffId, draft, onDraft: setDraft, disabled }: Props) {
   const dateField = useRef<HTMLInputElement>(null);
   const today = india(new Date());
   const dates = [today.format("YYYY-MM-DD"), today.clone().add(1, "day").format("YYYY-MM-DD")];
@@ -89,14 +89,9 @@ export function FollowUpFields({
           </option>
         ))}
       </SelectField>
-      {showCallLink && recipient && (
-        <a className={s.link} href={"tel:" + recipient.person.phone_e164}>
-          Call {recipient.person.full_name} · {recipient.person.phone_e164}
-        </a>
-      )}
       <SelectField
         required
-        label={assigneeLabel}
+        label="Who will follow up?"
         value={draft.assignee_staff_id}
         onChange={(e) => setDraft({ ...draft, assignee_staff_id: e.target.value })}
       >

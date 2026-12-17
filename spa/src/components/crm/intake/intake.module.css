@@ -1,17 +1,8 @@
-.stack,
-.group {
+.stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--crm-gap);
   min-width: 0;
-}
-.group {
-  border-top: 1px solid var(--crm-border);
-  padding-top: var(--crm-md);
-  scroll-margin-block-start: var(--crm-safe-top);
-}
-.group > h2 {
-  font-weight: 700;
 }
 .note {
   /* Keep the visually hidden status inside the scrolling review. */
@@ -57,13 +48,6 @@
   color: var(--crm-muted);
   font-size: var(--crm-caption);
   font-weight: 400;
-}
-
-.recipient > span {
-  display: block;
-  color: var(--crm-muted);
-  font-size: var(--crm-caption);
-  margin-bottom: var(--crm-xs);
 }
 
 .checks {

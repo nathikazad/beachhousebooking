@@ -5,7 +5,7 @@ import { mutateBookingState } from "../src/utils/lib/booking";
 import type { BookingForm } from "../src/utils/lib/bookingType";
 import { fetchLatestBooking } from "../src/utils/lib/db";
 import { bookingLinks } from "../src/utils/lib/crm/bookingLinks.server";
-import { createEvent } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { functionChoices } from "../src/utils/lib/crm/functionChoices";
 import type { MissingDetails } from "../src/utils/lib/crm/holds";

@@ -4,18 +4,16 @@ import { functionDraft } from "../../../utils/lib/crm/functions";
 import { PricingSummary } from "../pricing/PricingFields";
 import { RecordSections } from "../events/RecordSections";
 import React from "react";
-import moment from "moment-timezone";
 import { pricingAnswers } from "../../../utils/lib/crm/pricing";
 import { inquiryDetails, mobile, type IntakeDraft } from "../../../utils/lib/crm/intake";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { ReviewRow, ReviewSection, TextAction } from "../ui";
-import { contactLabels, actionLabel, repLabels } from "../../../utils/lib/crm/labels";
+import { repLabels } from "../../../utils/lib/crm/labels";
 
-export type Section = "contact" | "inquiry" | "budget" | "reminders" | "progress";
+export type Section = "contact" | "inquiry" | "budget" | "progress";
 
 export function EventReview({
   value,
-  team = [],
   onEdit,
   actions,
   progress,
@@ -23,7 +21,6 @@ export function EventReview({
   editorHost,
 }: {
   value: IntakeDraft;
-  team?: { id: string; display_name: string }[];
   progress?: React.ReactNode;
   actions?: Partial<Record<Section, React.Ref<HTMLButtonElement>>>;
   editorHost?: React.RefObject<HTMLDivElement>;
@@ -41,8 +38,6 @@ export function EventReview({
       </TextAction>
     );
   const details = inquiryDetails(value);
-  const recipient = contactLabels(value.contacts);
-  const rep = repLabels(team);
   const pricing = pricingAnswers(value);
   const sections = (
     <RecordSections
@@ -53,25 +48,6 @@ export function EventReview({
           action={edit("budget")}
           onEditQuote={onEdit && (() => onEdit("quote"))}
         />
-      }
-      nextSteps={
-        <ReviewSection title="Next steps" action={edit("reminders", "next steps")}>
-          {value.follow_ups.map((f) => (
-            <ReviewRow
-              key={f.key}
-              label={actionLabel(f.action)}
-              value={
-                <>
-                  {recipient(f.recipient_key) || "Name required"} · {rep(f.assignee_staff_id)}
-                  <br />
-                  {f.due_date ? moment.utc(f.due_date).format("D MMM YYYY") : "Date pending"} ·{" "}
-                  {f.due_time ? moment.utc(f.due_time, "HH:mm").format("h:mm a") + " IST" : "Time pending"}
-                  {f.note && <p>{f.note}</p>}
-                </>
-              }
-            />
-          ))}
-        </ReviewSection>
       }
       services={<ServicesSummary items={value.functions} />}
       functions={

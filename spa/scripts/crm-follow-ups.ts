@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
-import { createEvent } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
 import { listToday } from "../src/utils/lib/crm/today";
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
 import type { login, race } from "./crm-integration";
@@ -18,286 +18,165 @@ export async function testFollowUps(
   input: CreateEvent,
 ) {
   assert(a.staff && b.staff);
-  const bride = a.staff.id,
-    planner = b.staff.id;
   const { event_id } = await createEvent(a.token, {
     ...input,
     request_id: randomUUID(),
-    contacts: [input.contacts[0], { ...input.contacts[1], relationship: "Planner" }],
-    follow_ups: [{ ...input.follow_ups[0], due_at: "2026-12-18T00:00+05:30" }],
+    follow_ups: undefined,
   });
   const reload = async () => {
-    const value = await getEvent(b.client, event_id);
-    assert(value);
-    return value;
+    const event = await getEvent(b.client, event_id);
+    assert(event);
+    return event;
   };
-  const initial = await reload();
-  const call = initial.follow_ups[0];
-  const start = new Date("2026-12-17T18:30Z");
-  const mine = async (user: Account, now = start) =>
-    (await listToday(user.client, user.staff?.id ?? bride, now)).filter((row) => row.event_id === event_id);
-  await assert.rejects(mine(outsider), { code: "42501" });
-  assert.deepEqual(await mine(a, new Date(+start - 1)), []);
-  assert.equal((await mine(a))[0].recipient.person.full_name, "Demo Bride");
-  const item = {
-    assignee_staff_id: planner,
-    recipient_contact_id: initial.contacts[1].id,
-    due_at: "2026-12-18T14:00+05:30",
-    action: "send_quote",
-    note: "Planner copy",
+  const item = { task: "Call about lunch", due_at: "2099-12-18T00:00:00+05:30" };
+  // Seed a pre-upgrade receipt independently of the current parser. Fresh
+  // structured requests fail, while an identical old retry returns its revision.
+  const old = {
+    event_id,
+    revision: 1,
+    operation: "add",
+    request_id: randomUUID(),
+    item: {
+      due_at: "2020-01-01T10:10+05:30",
+      action: "call",
+      note: "Old task",
+      recipient_contact_id: (await reload()).contacts[0].id,
+      assignee_staff_id: a.staff.id,
+    },
   };
-  const add = { event_id, operation: "add", item, request_id: randomUUID(), revision: 1 };
-  await assert.rejects(changeFollowUp(outsider.token, add), { code: "42501" });
-  const sql = "select crm_private.change_follow_up($1) as result";
-  const args = [JSON.stringify(add)];
-  assert.deepEqual(await raceWrites(a.staff.auth_user_id, sql, args, args), [2, 2]);
-  assert.deepEqual(await changeFollowUp(a.token, add), { revision: 2 });
-  await assert.rejects(changeFollowUp(a.token, { ...add, item: { ...item, note: "Changed" } }), {
+  await db.query(
+    `insert into crm_private.follow_up_receipts(event_id,actor_id,request_id,fingerprint,revision)
+     values($1,$2,$3,sha256(convert_to($4::jsonb::text,'UTF8')),2)`,
+    [event_id, a.staff.id, old.request_id, JSON.stringify(old)],
+  );
+  assert.deepEqual(await changeFollowUp(a.token, old), { revision: 2 });
+  await assert.rejects(changeFollowUp(a.token, { ...old, request_id: randomUUID() }), { code: "22023" });
+  await assert.rejects(changeFollowUp(a.token, { ...old, item: { ...old.item, note: "Changed" } }), {
     code: "CR002",
   });
-  const afterAdd = await reload();
-  assert.equal(afterAdd.follow_ups.length, 2);
-  const quote = afterAdd.follow_ups[1];
-  assert.deepEqual(
-    (await mine(a)).map((r) => r.id),
-    [call.id],
+  const at = new Date(item.due_at);
+  const mine = async (rep: Account, date = at) =>
+    (await listToday(rep.client, rep.staff?.id ?? a.staff!.id, date)).filter(
+      (row) => row.event_id === event_id,
+    );
+  const add = { event_id, revision: 1, operation: "add", request_id: randomUUID(), item };
+  assert.deepEqual((await reload()).follow_ups, []);
+  await assert.rejects(mine(outsider), { code: "42501" });
+  await assert.rejects(changeFollowUp(outsider.token, add), { code: "42501" });
+  await assert.rejects(changeFollowUp(a.token, { ...add, item: { ...item, due_at: "2001-01-01T00:00Z" } }), {
+    code: "22023",
+  });
+  assert.throws(
+    () => changeFollowUp(a.token, { ...add, item: { ...item, assignee_staff_id: b.staff!.id } }),
+    {
+      code: "invalid_input",
+    },
   );
-  const [recipient] = await mine(b);
-  assert.equal(recipient.id, quote.id);
-  assert.equal(recipient.event.revision, afterAdd.revision);
-  assert.equal(recipient.recipient.person.full_name, initial.contacts[1].person.full_name);
-  assert.equal(recipient.event.functions[0].name, "Haldi");
+  const write = (cmd: unknown) => changeFollowUp(b.token, cmd);
+  assert.deepEqual(await Promise.all([write(add), write(add)]), [{ revision: 2 }, { revision: 2 }]);
+  await assert.rejects(write({ ...add, item: { ...item, task: "Changed" } }), { code: "CR002" });
+  const first = await reload();
+  assert.equal(first.follow_ups.length, 1);
+  const task = first.follow_ups[0];
+  assert.equal(task.task, item.task);
+  assert.equal(task.assignee_staff_id, b.staff.id);
+  assert.equal(task.recipient_contact_id, null);
+  assert.equal(task.action, null);
+  assert.equal(first.owner_staff_id, a.staff.id);
+  assert.deepEqual(await mine(a), []);
+  assert.deepEqual(await mine(b, new Date(+at - 1)), []);
+  assert.equal((await mine(b))[0].id, task.id);
+  const target = { event_id, work_id: task.id, item: null };
   const edit = {
-    ...add,
-    request_id: randomUUID(),
-    revision: recipient.event.revision,
+    ...target,
     operation: "edit",
-    work_id: quote.id,
-    item: { ...item, assignee_staff_id: bride, due_at: "2026-12-18T15:00+05:30" },
-  };
-  await assert.rejects(
-    changeFollowUp(a.token, { ...edit, item: { ...item, assignee_staff_id: randomUUID() } }),
-    { code: "CR004" },
-  );
-  const foreign = await createEvent(a.token, { ...input, request_id: randomUUID() });
-  const other = await getEvent(a.client, foreign.event_id);
-  assert(other);
-  await assert.rejects(
-    changeFollowUp(a.token, { ...edit, item: { ...item, recipient_contact_id: other.contacts[0].id } }),
-    { code: "23503" },
-  );
-  assert.deepEqual(await reload(), afterAdd);
-  const finish = {
-    event_id,
-    revision: 2,
-    operation: "complete",
-    work_id: quote.id,
-    item: null,
     request_id: randomUUID(),
+    revision: 2,
+    item: { ...item, task: "Check menu" },
   };
+  const remove = { ...target, operation: "delete", request_id: randomUUID(), revision: 3 };
+  const sql = "select crm_private.change_follow_up($1) as result";
   assert.deepEqual(
-    await raceWrites(b.staff.auth_user_id, sql, [JSON.stringify(edit)], [JSON.stringify(finish)]),
+    await raceWrites(
+      a.staff.auth_user_id,
+      sql,
+      [JSON.stringify(edit)],
+      [JSON.stringify({ ...remove, revision: 2 })],
+      sql,
+      undefined,
+      b.staff.auth_user_id,
+    ),
     [3, "CR003"],
   );
+  const edited = (await reload()).follow_ups[0];
+  assert.equal(edited.task, "Check menu");
+  assert.equal(edited.assignee_staff_id, b.staff.id);
+  assert.deepEqual(await write(remove), { revision: 4 });
+  assert.deepEqual((await reload()).follow_ups, []);
   assert.deepEqual(await mine(b), []);
+  const undo = { ...target, operation: "restore", request_id: randomUUID(), revision: 4 };
+  await assert.rejects(changeFollowUp(a.token, undo), { code: "CR003" });
+  assert.deepEqual(await write(undo), { revision: 5 });
+  assert.deepEqual(await write(remove), { revision: 4 });
+  assert.deepEqual(await write(undo), { revision: 5 });
+  assert.deepEqual((await reload()).follow_ups, [edited]);
+  const complete = { ...target, operation: "complete", request_id: randomUUID(), revision: 5 };
+  assert.deepEqual(await write(complete), { revision: 6 });
+  assert.deepEqual(await write(complete), { revision: 6 });
+  await assert.rejects(write({ ...complete, request_id: randomUUID(), revision: 6 }), { code: "CR003" });
+  assert.equal((await mine(b, new Date()))[0].id, task.id);
+  assert((await mine(b, new Date()))[0].completed_at);
+  assert.deepEqual(await mine(b), []);
+  const final = await reload();
   assert.deepEqual(
-    (await mine(a)).map((r) => r.id),
-    [call.id, quote.id],
+    final.history.map((h) => h.kind),
+    [
+      "created",
+      "follow_up_added",
+      "follow_up_edited",
+      "follow_up_deleted",
+      "follow_up_restored",
+      "follow_up_completed",
+    ],
   );
-  const moved = await reload();
-  assert.deepEqual(moved.follow_ups[0], call);
-  const change = moved.history.at(-1)!;
-  assert.equal(change.actor_staff_id, planner);
-  assert.equal(change.kind, "follow_up_rescheduled");
-  assert(Number.isFinite(Date.parse(change.occurred_at)));
-  const details = change.details as {
-    before: Omit<typeof quote, "assignee">;
-    after: Omit<typeof quote, "assignee">;
-  };
-  const { assignee: previousRep, ...before } = quote;
-  const { assignee: currentRep, ...after } = moved.follow_ups[1];
-  assert.equal(previousRep.display_name, b.staff.display_name);
-  assert.equal(currentRep.display_name, a.staff.display_name);
-  assert.deepEqual(details.before, before);
-  assert.deepEqual(details.after, after);
-  const complete = { ...finish, work_id: call.id, revision: 3 };
-  await changeFollowUp(b.token, complete);
-  const finished = await reload();
-  assert.deepEqual(finished.follow_ups[1], moved.follow_ups[1]);
-  assert.equal(finished.follow_ups[0].completed_by, planner);
-  assert.equal(finished.follow_ups[0].closed_by_event, false);
-  assert(finished.follow_ups[0].completed_at);
-  await assert.rejects(changeFollowUp(a.token, { ...finish, revision: 4 }), { code: "CR001" });
-  const replace = { ...finish, revision: 4, item: { ...item, due_at: "2026-12-19T00:00+05:30" } };
-  await changeFollowUp(a.token, replace);
-  assert.deepEqual(await changeFollowUp(a.token, replace), { revision: 5 });
-  assert.deepEqual(await changeFollowUp(b.token, edit), { revision: 3 });
-  assert.deepEqual(await mine(a), []);
-  assert.deepEqual(await mine(b), []);
-  const tomorrow = new Date(+start + 86400000);
-  assert.equal((await mine(b, tomorrow)).length, 1);
-  // Stage transitions belong to other features. Exercise their SQL contract.
-  await assert.rejects(db.query("update crm_events set stage='lost' where id=$1", [event_id]), {
-    code: "42501",
+  assert.equal(final.follow_ups[0].completed_by, b.staff.id);
+  assert.deepEqual(await write(add), { revision: 2 });
+  const another = { ...add, request_id: randomUUID(), revision: 6 };
+  await write(another);
+  const sibling = (await reload()).follow_ups.find((f) => !f.completed_at)!;
+  await write({ ...remove, revision: 7, work_id: sibling.id, request_id: randomUUID() });
+  await db.query("update crm_follow_ups set deleted_at=now()-interval '2 minutes' where id=$1", [sibling.id]);
+  await assert.rejects(write({ ...undo, revision: 8, work_id: sibling.id, request_id: randomUUID() }), {
+    code: "CR003",
   });
-  assert.equal((await mine(b, tomorrow)).length, 1);
-  await db.query("begin");
-  try {
-    await db.query("select set_config('request.jwt.claims',$1,true)", [
-      JSON.stringify({ sub: a.staff.auth_user_id }),
-    ]);
-    await db.query("update crm_events set stage='lost',updated_by=$2,revision=revision+1 where id=$1", [
-      event_id,
-      bride,
-    ]);
-    await db.query("commit");
-    assert.deepEqual(await mine(b, tomorrow), []);
-    const closed = await reload();
-    assert.equal(closed.follow_ups.length, 3);
-    assert.deepEqual(closed.follow_ups[0], finished.follow_ups[0]);
-    assert.equal(closed.follow_ups[2].closed_by_event, true);
-    assert.equal(closed.follow_ups[2].completed_by, bride);
-    assert.equal(closed.history.at(-1)?.kind, "follow_ups_closed");
-    await assert.rejects(changeFollowUp(a.token, { ...add, request_id: randomUUID(), revision: 6 }), {
-      code: "CR003",
-    });
-    await assert.rejects(db.query("update crm_events set stage='quote_sent' where id=$1", [event_id]), {
-      code: "CR001",
-    });
-    await db.query("begin");
-    await db.query("update crm_events set stage='quote_sent',revision=revision+1 where id=$1", [event_id]);
-    await db.query("select crm_private.add_follow_up($1,$2,$3,$4)", [
-      event_id,
-      item.recipient_contact_id,
-      item,
-      bride,
-    ]);
-    await db.query("commit");
-    const reopened = await mine(b, tomorrow);
-    assert.equal(reopened.length, 1);
-    assert.notEqual(reopened[0].id, closed.follow_ups[2].id);
-    const work_id = reopened[0].id;
-    let revision = reopened[0].event.revision;
-    const amend = (replacement: typeof item) =>
-      changeFollowUp(a.token, {
-        ...edit,
-        work_id,
-        revision,
-        item: replacement,
-        request_id: randomUUID(),
-      });
-    assert.deepEqual(await amend(item), { revision });
-    const reassigned = { ...item, assignee_staff_id: bride };
-    assert.deepEqual(await amend(reassigned), { revision: ++revision });
-    assert.deepEqual(await amend({ ...reassigned, note: "Revised" }), { revision: ++revision });
-    const amended = await reload();
-    assert.deepEqual(
-      amended.history.slice(-2).map((row) => row.kind),
-      ["follow_up_assigned", "follow_up_edited"],
-    );
-    assert.deepEqual(await mine(b, tomorrow), []);
-    assert.equal((await mine(a, tomorrow))[0].id, work_id);
-
-    await db.query("begin");
-    await db.query("select set_config('request.jwt.claims',$1,true)", [
-      JSON.stringify({ sub: b.staff.auth_user_id }),
-    ]);
-    await db.query("update crm_events set stage='converted',updated_by=$2,revision=revision+1 where id=$1", [
-      event_id,
-      planner,
-    ]);
-    await db.query("commit");
-    assert.deepEqual(await mine(a, tomorrow), []);
-    const converted = await reload();
-    assert.equal(converted.history.at(-1)?.actor_staff_id, planner);
-    assert.equal(converted.follow_ups.find((row) => row.id === work_id)?.completed_by, planner);
-    assert.equal(converted.follow_ups.find((row) => row.id === work_id)?.closed_by_event, true);
-  } catch (error) {
-    await db.query("rollback");
-    throw error;
-  }
-
-  // Contend on distinct tasks as two different staff. The event revision
-  // serializes even sibling changes, so the losing draft must be reconciled.
-  for (const operation of ["edit", "complete"]) {
-    const saved = await createEvent(a.token, { ...input, request_id: randomUUID() });
-    const record = await getEvent(a.client, saved.event_id);
-    assert(record);
-    const [first, second] = record.follow_ups;
-    const one = {
-      ...finish,
-      request_id: randomUUID(),
-      event_id: record.id,
-      revision: record.revision,
-      work_id: first.id,
-    };
-    const two = {
-      ...one,
-      request_id: randomUUID(),
-      operation,
-      work_id: second.id,
-      item: operation === "edit" ? { ...item, recipient_contact_id: second.recipient_contact_id } : null,
-    };
-    assert.deepEqual(
-      await raceWrites(
-        a.staff.auth_user_id,
-        sql,
-        [JSON.stringify(one)],
-        [JSON.stringify(two)],
-        sql,
-        undefined,
-        b.staff.auth_user_id,
-      ),
-      [2, "CR003"],
-    );
-    const result = await getEvent(b.client, record.id);
-    assert(result);
-    assert.equal(result.follow_ups[0].completed_by, bride);
-    assert.deepEqual(
-      result.follow_ups.filter((task) => !task.completed_at),
-      [second],
-    );
-  }
+  assert.equal((await reload()).follow_ups.length, 1);
   const busy = await createEvent(a.token, {
     ...input,
     request_id: randomUUID(),
-    follow_ups: Array.from({ length: 501 }, () => input.follow_ups[0]),
+    follow_ups: Array.from({ length: 501 }, () => input.follow_ups![0]),
   });
-  const tasks = (await listToday(a.client, bride, start)).filter((task) => task.event_id === busy.event_id);
+  const tasks = (await listToday(a.client, a.staff.id, at)).filter((row) => row.event_id === busy.event_id);
   assert.equal(new Set(tasks.map((task) => task.id)).size, 501);
   console.log(
-    "Today paging, reassignment, replay, two-rep races, replacement, both closures and reopening passed",
+    "Reminder lifecycle, clocks, concurrent retries, preserved assignment, deletion, Undo, history and Today paging passed",
   );
 }
 
-// Use the real matching-aware intake result, including its shared recipient.
-// A planner quote and a call remain independent after the first Today action.
-export async function verifyIntakeFollowUps(owner: Account, rep: Account, eventId: string) {
+export async function verifyIntakeFollowUps(owner: Account, rep: Account, event_id: string) {
   assert(owner.staff && rep.staff);
-  const at = new Date("2026-12-19T00:05:00+05:30");
-  const before = await getEvent(rep.client, eventId);
-  assert(before);
-  const [quote, call] = before.follow_ups;
-  const rows = await listToday(rep.client, rep.staff.id, at);
-  const assigned = rows.filter((row) => row.event_id === eventId);
-  assert.deepEqual(assigned.map((row) => row.id), [quote.id]);
-  assert.equal(assigned[0].recipient.person.full_name, "Sample Caller");
-  assert.equal(assigned[0].event.revision, before.revision);
-  await changeFollowUp(rep.token, {
-    event_id: eventId,
-    revision: assigned[0].event.revision,
+  const before = await getEvent(rep.client, event_id);
+  assert(before && !before.follow_ups.length);
+  const add = {
+    event_id,
+    operation: "add",
+    revision: before.revision,
     request_id: randomUUID(),
-    work_id: assigned[0].id,
-    operation: "complete",
-    item: null,
-  });
-  const after = await getEvent(owner.client, eventId);
-  assert(after);
-  assert.equal(after.follow_ups[0].completed_by, rep.staff.id);
-  assert.deepEqual(after.follow_ups[1], call);
-  const remaining = (await listToday(owner.client, owner.staff.id, new Date("2026-12-20T00:00:00+05:30")))
-    .filter((row) => row.event_id === eventId);
-  assert.deepEqual(remaining.map((row) => row.id), [call.id]);
-  assert.equal(remaining[0].event.revision, after.revision);
-  console.log("Matching-aware intake to Today and saved next steps passed");
+    item: { task: "Send quote", due_at: "2099-12-18T10:15+05:30" },
+  };
+  const first = await changeFollowUp(rep.token, add);
+  assert.deepEqual(await changeFollowUp(rep.token, add), first);
+  const after = await getEvent(owner.client, event_id);
+  assert(after && after.follow_ups.length === 1);
+  assert.equal(after.follow_ups[0].assignee_staff_id, rep.staff.id);
+  assert.equal(after.owner_staff_id, owner.staff.id);
 }

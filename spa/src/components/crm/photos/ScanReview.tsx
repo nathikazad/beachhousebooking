@@ -35,7 +35,7 @@ function sections(scan: ScanDraftV2) {
     blocks.push({ title: "Written price " + (i + 1), labels: fields.prices, values }),
   );
   if (next_promise || !scan.next_steps.length)
-    blocks.push({ title: "Next steps", labels: { next_promise: "Promise" }, values: { next_promise } });
+    blocks.push({ title: "Written promise", labels: { next_promise: "Promise" }, values: { next_promise } });
   scan.next_steps.forEach((values, i) =>
     blocks.push({ title: "Next step " + (i + 1), labels: fields.next_steps, values }),
   );
@@ -179,7 +179,6 @@ export function ScanReview({ reading, draft, backRef, onBack, onContinue, canImp
             Check the quoted amount against the original. If several prices appear, enter the confirmed
             amount yourself. Only an explicit Yes requests an overnight stay.
             Written actions and updates are for comparison only. The photos are saved with the event.
-            Set reminders yourself.
           </p>
         )}
       </ReviewSection>

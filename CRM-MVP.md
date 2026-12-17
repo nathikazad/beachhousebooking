@@ -12,7 +12,7 @@ Tejas, Yasmin and Indhu capture inquiries and follow up. Rafica reviews open eve
 
 - All approved CRM staff can view and edit all events. Ownership assigns responsibility. Record who changed what and when.
 - Every saved contact needs a valid phone number. Different people can share a number. Confirm identity before reusing a person across events and keep roles specific to each event.
-- Each open event has one owner and at least one outstanding follow-up. Allow multiple follow-ups, each with its own assignee, recipient, action and due time.
+- Each open event has one owner and can have any number of reminders, including none. The rep who adds a reminder is responsible for it.
 - One inquiry can have multiple verified Booking records. Track the functions each covers. Preserve follow-ups for unresolved functions when only part of the event is booked.
 
 ## What the team sees
@@ -36,13 +36,12 @@ Tejas, Yasmin and Indhu capture inquiries and follow up. Rafica reviews open eve
 | Functions | Name, date, start and end time, guests, venues and services for each function. Leave unanswered details unknown. |
 | Services | Choose venues, DJ, kitchen, valet, beach setup and overnight stay for each function. Overnight stay takes Yes, No, Unsure or no answer. Save in the same form. |
 | Budget and quote | Keep the customer budget separate. Leave the quote blank or enter one amount for the entire event. Check GST, inclusions, optional extras and prices, refundable deposit and terms. Keep the next promise and event notes here too. |
-| Each follow-up | Person to contact, responsible rep, Call / Send quote / Visit / Other, reminder date and time, optional note. |
 
 **Check for a match.** Compare every normalized number with existing contacts. Staff can correct the number, confirm an existing person or add someone else who shares it. Separately choose whether to update a specific event or create a new one. Never merge people or events on phone alone.
 
 **Quote details.** Entering the first amount opens the details. Tap the saved amount to edit it. Cancel discards that edit. A price change keeps prior terms and never sends anything. Record an external send separately to keep its exact terms and time in Progress updates. If an older event has several offers without a confirmed price, check its history before confirming the event quote.
 
-**Save.** Set the event owner and add one or more follow-ups. For example, Tejas can call the bride tomorrow while Yasmin sends the planner a quote on Friday. Choosing a recipient leaves the primary contact unchanged. Save once, return to Events and show a brief confirmation. Each item appears on its assignee’s Today list when due. Completing one leaves the others intact. If the last one is completed, schedule another or close the event.
+**Save.** Review the owner, resolve matches and save the event. A new event opens in Event details with an optional New reminder sheet. Dismiss to skip, or enter a task and choose a future date and time in India. Updates to existing events and replayed saves open without prompting. Add more reminders at the bottom of Event details. Complete each independently from here or Today. Delete from Edit or swipe left, then use Undo to restore it.
 
 ## 2. Find and manage an event
 
@@ -50,7 +49,7 @@ Each list row shows the customer, date or range, function summary, quoted amount
 
 The record has two tabs.
 
-- **Event details** shows the expanded intake information, current quote, original photos, next steps and visit history. Change the primary contact or unlink a person from this event. Number each function and show its guest count. Add or edit one function at a time. Confirm deletion in a bottom sheet and offer Undo for five seconds in a top toast.
+- **Event details** shows the expanded intake information, current quote, original photos, visit history and optional reminders. Change the primary contact or unlink a person from this event. Number each function and show its guest count. Add or edit one function at a time. Confirm deletion in a bottom sheet and offer Undo for five seconds in a top toast.
 - **Progress updates** shows dated activity and private staff notes. Record the author and time automatically. Include visits, assignments, quote decisions and stage changes. Keep the composer at the bottom. Switching tabs preserves the reader’s place.
 
 **Log a visit** records a past or current visit. **Schedule a visit** creates an upcoming appointment that can be edited. Both need only date, time and optional notes. Count a scheduled visit once, when marked complete. Keep every visit on the event.
@@ -71,7 +70,7 @@ The record has two tabs.
 
 These jobs are in Linear. The current Paper screens cover only part of each flow.
 
-- **Team review.** Rafica uses filtered Events and the existing record to agree or reassign a next step. Move only the selected follow-up to the new assignee and record who made the change.
+- **Team review.** Rafica uses filtered Events to review work and transfer event ownership. Editing a task or changing the event owner preserves the task’s assignee.
 - **Availability by function.** Follow the [mobile proposal](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa2) and [FunctionAvailability](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa3). Check each venue and time in Booking. Review the customer, guests and schedule before confirming a Preconfirmed hold. Show who holds it. Other events’ holds are read-only. Staff can open confirmed bookings in Booking. Review every affected slot before releasing this event’s hold to Inquiry. Retain notes, history and unrelated links. Keep follow-ups open for unresolved functions. Convert on full verified coverage and flag later cancellations for review.
 - **Before rollout.** Agree which paper forms are still live and pilot a small reviewed batch. Check Booking’s calendar with a second rep after placing and releasing a hold. Test a routine intake in under a minute and rescheduling in under 15 seconds with staff.
 

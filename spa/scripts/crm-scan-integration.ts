@@ -111,7 +111,7 @@ export async function scanIntegration(db: Client, a: FixtureSession, b: FixtureS
     draft.functions[0].name = "Demo reception";
     draft.channel = "walk_in";
     draft.received_on = initial.received_on;
-    draft.follow_ups = initial.follow_ups;
+
     Object.assign(draft.contacts[0], { full_name: "Scan guest", phone: "9876524024" });
     return { ...toInquiryCommand(draft), photos: reading.photos };
   }
@@ -242,7 +242,7 @@ export async function scanIntegration(db: Client, a: FixtureSession, b: FixtureS
   assert(updated);
   assert.equal(updated.owner_staff_id, restored.owner_staff_id);
   assert.deepEqual(updated.follow_ups.find((item) => item.id === open[0].id), open[0]);
-  assert.equal(updated.follow_ups.length, restored.follow_ups.length + 1);
+  assert.deepEqual(updated.follow_ups, restored.follow_ups);
   assert.equal(updated.functions.length, restored.functions.length + 1);
   const pairs = await asStaff(colleague, (tx) => listOriginals(tx, target.id));
   assert.deepEqual(pairs.map((pair) => pair.draft_id), [incoming.photos.draft_id, first.photos.draft_id]);

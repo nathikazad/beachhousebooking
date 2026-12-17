@@ -8,7 +8,8 @@ import events from "../src/pages/api/crm/events";
 import matchesApi from "../src/pages/api/crm/matches";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseEvent, parseSectionEdit, type CreateEvent } from "../src/utils/lib/crm/contracts";
-import { asStaff, createEvent, editNotes } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
+import { asStaff, editNotes } from "../src/utils/lib/crm/events.server";
 import { writeContact } from "../src/utils/lib/crm/contacts.server";
 import { checkInquiry, saveInquiry, saveMatchedInquiry } from "../src/utils/lib/crm/matching.server";
 import type { MatchDecision } from "../src/utils/lib/crm/matching";
@@ -295,6 +296,10 @@ async function verifyRetiredDrafts(a: Session, base: CreateEvent) {
   const quotes = { current_option_id: selected.option_id, options: [other, selected] };
   const legacy = {
     ...event,
+    follow_ups: [{
+      recipient_key: "a", assignee_staff_id: base.owner_staff_id, action: "call",
+      due_at: "2027-01-01T12:00+05:30", note: "Confirm number",
+    }],
     contacts: [{ ...event.contacts[0], responsibilities: "Kitchen" }],
     functions: [
       { ...event.functions[0], stays: [{ property: "Annex", arrival_time: "14:00", guest_count: 0 }] },
@@ -317,8 +322,15 @@ async function verifyRetiredDrafts(a: Session, base: CreateEvent) {
     ],
   };
   const id = await asStaff(a.token, async (db) => {
-    const { rows } = await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(legacy)]);
+    const { rows } = await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(event)]);
     const id = rows[0].saved.event_id;
+    // Reproduce original receipt bytes and structured work independently of today's writers.
+    await db.query("update crm_events set request_hash=sha256(convert_to($1::jsonb::text,'UTF8')) where id=$2",
+      [JSON.stringify(legacy), id]);
+    await db.query(
+      "select crm_private.add_follow_up(event_id,id,$2,public.crm_current_staff_id()) from crm_event_contacts where event_id=$1",
+      [id, JSON.stringify(legacy.follow_ups[0])],
+    );
     await db.query("select crm_private.save_event_pricing($1,null,$2)", [
       id,
       JSON.stringify({ quote: { ...plainQuote(12000), gst: "included" } }),
@@ -361,6 +373,7 @@ async function verifyRetiredDrafts(a: Session, base: CreateEvent) {
   for (const retry of [request, { ...request, request_id: append.request_id, match }]) {
     assert.deepEqual(await post(events, a.token, retry), success);
     for (const changed of [
+      { follow_ups: [] },
       { quotes: { ...quotes, current_option_id: other.option_id } },
       { functions: [{ name: "Dinner", stays: [] }] },
       { contacts: [{ ...person, responsibilities: "Other" }] },
@@ -373,7 +386,7 @@ async function verifyRetiredDrafts(a: Session, base: CreateEvent) {
   }
   assert.deepEqual(await getEvent(a.client, id), before);
   assert.doesNotMatch(JSON.stringify(before), /Annex|responsibilities|Kitchen|option_id/);
-  const fresh = { ...request, request_id: randomUUID(), contacts: [{ ...person, phone: "9876500169" }] };
+  const fresh = { ...request, follow_ups: undefined, request_id: randomUUID(), contacts: [{ ...person, phone: "9876500169" }] };
   assert.equal((await post(events, a.token, fresh)).status, 400);
   const competing = { ...fresh, functions: [{ name: "Dinner", stays: [] }] };
   assert.deepEqual(await post(events, a.token, competing), {
@@ -445,7 +458,7 @@ export async function verifyMatches(
     ...base,
     request_id: randomUUID(),
     contacts: [planner],
-    follow_ups: [base.follow_ups[0]],
+    follow_ups: undefined,
     notes: "Original",
     budget_paise: 250000,
     functions: [{ name: "Wedding", event_date: "2027-03-23" }],
@@ -510,12 +523,12 @@ export async function verifyMatches(
     event: { kind: "update", eventId: first.event_id, revision: target.revision },
   };
   const incoming = parseEvent({
-    ...base,
+    ...base, follow_ups: undefined,
     request_id: randomUUID(),
     contacts,
     notes: "More details",
     budget_paise: 0,
-    owner_staff_id: base.follow_ups[1].assignee_staff_id,
+    owner_staff_id: base.follow_ups![1].assignee_staff_id,
     functions: [{ name: "Sangeet" }],
   });
   await assert.rejects(
@@ -532,10 +545,10 @@ export async function verifyMatches(
   await assert.rejects(
     save(
       b.token,
-      { ...incoming, follow_ups: [{ ...base.follow_ups[0], assignee_staff_id: randomUUID() }] },
+      { ...incoming, follow_ups: [{ ...base.follow_ups![0], assignee_staff_id: randomUUID() }] },
       update,
     ),
-    { code: "CR004" },
+    { code: "invalid_input" },
   );
   assert.deepEqual(await getEvent(b.client, first.event_id), original);
   const added = await compete(subject, incoming, update);
@@ -561,12 +574,7 @@ export async function verifyMatches(
   assert.equal(result.contacts.filter((c) => c.person.phone_e164 === "+919198765432").length, 2);
   assert.deepEqual(result.functions[0], original.functions[0]);
   assert.equal(result.functions[1].name, "Sangeet");
-  assert.equal(result.follow_ups.length, 3);
-  assert(
-    result.follow_ups.some(
-      (f) => f.recipient_contact_id === result.contacts.find((c) => c.person.full_name === "Asha")?.id,
-    ),
-  );
+  assert.deepEqual(result.follow_ups,[]);
   assert.deepEqual(result.history[0], original.history[0]);
   assert.equal(result.history.length, 2);
   assert.equal(result.history[1].kind, "inquiry_added");

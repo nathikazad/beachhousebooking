@@ -22,7 +22,6 @@ export default async function notes(req: NextApiRequest, res: NextApiResponse) {
       retry: 503,
       unexpected: 500,
       changed_retry: 409,
-      needs_follow_up: 409,
     };
     return res.status(status[kind]).json({ kind });
   }

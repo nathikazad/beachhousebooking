@@ -1,9 +1,10 @@
+import { listToday } from "../src/utils/lib/crm/today";
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { changeContact } from "../src/utils/lib/crm/contacts.server";
-import { createEvent } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
 import { searchEvents } from "../src/utils/lib/crm/eventSearch";
 import { listSearchContacts } from "../src/utils/lib/crm/searchContacts";
 import { getEventWithHistory as getEvent } from "./crm-record";
@@ -174,14 +175,16 @@ export async function contactChecks(
     subject,
     sql,
     [JSON.stringify(unlink)],
-    [event_id, unrelated.id, JSON.stringify({ ...work("p", 14), recipient_contact_id: p.id })],
-    "select crm_private.complete_follow_up($1,$2,$3) as result",
+    [JSON.stringify({event_id,work_id:unrelated.id,operation:"complete",revision:5,request_id:randomUUID(),item:null})],
+    "select crm_private.change_follow_up($1) as result",
   );
-  assert.equal(badReplacement, "23503");
+  assert.equal(badReplacement, "CR003");
   const final = await load();
   assert.equal(final.revision, 6);
   assert.equal(final.contacts.length, 2);
   assert(!final.contacts.some((c) => c.id === p.id));
+  const completed = (await listToday(client, actor, new Date())).find((item) => item.id === done.id);
+  assert.equal(completed?.recipient?.person.full_name, after.contacts.find((c) => c.id === p.id)!.person.full_name);
   assert.equal(final.history.at(-1)?.kind, "contact_unlinked");
   assert.equal(final.history.at(-1)?.actor_staff_id, actor);
   assert.deepEqual(
@@ -257,25 +260,13 @@ export async function contactChecks(
     operation: "edit",
     request_id: randomUUID(),
     work_id: first.id,
-    item: {
-      recipient_contact_id: p.id,
-      assignee_staff_id: actor,
-      action: "call",
-      due_at: first.due_at,
-      note: first.note,
-    },
+    item: {task:"Call again", due_at:"2099-01-01T10:00+05:30"},
   };
   await assert.rejects(changeFollowUp(secondRep, staleTask), { code: "CR003" });
-  await assert.rejects(changeFollowUp(secondRep, { ...staleTask, revision: 11 }), { code: "23503" });
-  const reassigned = {
-    ...staleTask,
-    revision: 11,
-    item: { ...staleTask.item, recipient_contact_id: third.id },
-  };
-  await changeFollowUp(secondRep, reassigned);
+  await changeFollowUp(secondRep,{...staleTask,revision:11});
   const checked = await load();
   assert.equal(checked.contacts[0].id, b.id);
-  assert.equal(checked.follow_ups.find((f) => f.id === first.id)?.recipient_contact_id, third.id);
+  assert.equal(checked.follow_ups.find((f) => f.id === first.id)?.recipient_contact_id, b.id);
   assert.deepEqual(
     checked.follow_ups.find((f) => f.id === unrelated.id),
     unrelated,

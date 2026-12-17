@@ -2,7 +2,7 @@ import { functionDraft } from "./functions";
 import { repLabels } from "./labels";
 import { expect, it } from "vitest";
 import { PROGRESS_LIMIT } from "./contracts";
-import { defaultFollowUp, newIntake, toCreateEvent, toInquiryCommand } from "./intake";
+import { newIntake, toCreateEvent, toInquiryCommand } from "./intake";
 import { plainQuote } from "./quotes";
 
 const now = new Date("2026-12-31T18:31:00Z");
@@ -62,7 +62,6 @@ it("binds by key even when reordered and never sends edits for a linked person",
     is_primary: false,
     existing_person_id: id,
   });
-  draft.follow_ups.push({ ...defaultFollowUp(now, other, "relative"), due_time: "00:05" });
   expect(() => toInquiryCommand(draft)).toThrow("invalid_input");
   const event = toCreateEvent(draft);
   expect(event.contacts[0]).toEqual({
@@ -71,13 +70,7 @@ it("binds by key even when reordered and never sends edits for a linked person",
     is_primary: false,
     relationship: null,
   });
-  expect(event.follow_ups[0]).toMatchObject({
-    recipient_key: draft.contacts[1].key,
-    assignee_staff_id: rep,
-    due_at: "2027-01-02T10:00:00+05:30",
-  });
-  expect(event.follow_ups[1]).toMatchObject({ recipient_key: "relative", assignee_staff_id: other });
-  expect(new Date(event.follow_ups[1].due_at).toISOString()).toBe("2027-01-01T18:35:00.000Z");
+  expect(event).not.toHaveProperty("follow_ups");
   expect(toCreateEvent(draft)).toEqual(event);
   expect(call().request_id).not.toBe(event.request_id);
 });

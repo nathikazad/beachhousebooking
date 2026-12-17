@@ -17,14 +17,13 @@ type Choice = { reviewed: Candidate[]; person_id: string | null };
 type Props = {
   contacts: ContactDraft[];
   initial?: ContactDraft;
-  reminders: Reminder[];
   onBack: () => void;
 } & (
-  | { onSave: (edit: ContactEdit) => void; onReload?: never }
-  | { onSave: (edit: ContactEdit, choice?: Choice) => Promise<ContactResult>; onReload: () => void }
+  | { reminders?:never; onSave: (edit: ContactEdit) => void; onReload?: never }
+  | { reminders: Reminder[]; onSave: (edit: ContactEdit, choice?: Choice) => Promise<ContactResult>; onReload: () => void }
 );
 
-export function ContactEditor({ contacts, initial, reminders, onBack, onSave, onReload }: Props) {
+export function ContactEditor({ contacts, initial, reminders = [], onBack, onSave, onReload }: Props) {
   const [person, setPerson] = useState(initial ?? newContact);
   const [attempted, setAttempted] = useState(false);
   const [remove, setRemove] = useState(false);
@@ -132,7 +131,7 @@ export function ContactEditor({ contacts, initial, reminders, onBack, onSave, on
                   " will be primary when you save. " +
                   primary.full_name +
                   " will stay on this event."
-                : "Changing the primary keeps existing follow-up recipients."}
+                : "The current primary will stay on this event."}
             </FormHint>
             <div className={s.center}>
               <TextAction
@@ -162,7 +161,7 @@ export function ContactEditor({ contacts, initial, reminders, onBack, onSave, on
             Only this event will change.{" "}
             {reminders.length > 0
               ? "Choose a new recipient for every open follow-up. Dates and assignees stay the same."
-              : "Past follow-ups will stay in the history."}
+              : onReload ? "Past follow-ups will stay in the history." : "This contact will be removed from the draft."}
           </FormHint>
           {reminders.map(({ key, label }) => (
             <SelectField

@@ -14,7 +14,8 @@ staff tree. Never put a customer, phone, notes or a token into the URL.
   `/crm/event?id=<uuid>`. Use normal document links between Booking and CRM
   so each gets its own service worker and manifest. Inside CRM use Next links.
 - Enter details opens `/crm/new`. Intake keeps its draft inside the staff gate.
-  Submit the same command on an uncertain retry. A confirmed save returns to Events.
+  Submit the same command on an uncertain retry. A confirmed save opens Event details.
+  A fresh creation offers one optional reminder in the signed-in staff tree.
   Scanning, filters, full record and follow-up actions have separate owners.
 - Use the CRM client for RLS reads. Pass its current access token as a bearer
   to same-origin POST commands. Server operations such as `editNotes` verify

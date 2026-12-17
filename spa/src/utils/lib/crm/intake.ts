@@ -9,16 +9,6 @@ import { hasProgressText, CrmInputError, parseEvent, type CreateEvent } from "./
 import { validRole, type ContactDraft } from "./contactDraft";
 export { mobile, type ContactDraft } from "./contactDraft";
 
-export type FollowUpDraft = {
-  key: string;
-  recipient_key: string;
-  assignee_staff_id: string;
-  action: CreateEvent["follow_ups"][number]["action"];
-  due_date: string;
-  due_time: string;
-  note: string;
-};
-
 export type IntakeDraft = PricingDraft &
   SourceDraft &
   Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on"> & {
@@ -26,23 +16,10 @@ export type IntakeDraft = PricingDraft &
     contacts: ContactDraft[];
     progress_note: string;
     functions: FunctionDraft[];
-    follow_ups: FollowUpDraft[];
   };
 
 export const indiaDay = (now: Date, days = 0) =>
   moment.tz(now, "Asia/Kolkata").add(days, "days").format("YYYY-MM-DD");
-
-export function defaultFollowUp(now: Date, staffId: string, primaryKey: string): FollowUpDraft {
-  return {
-    key: crypto.randomUUID(),
-    recipient_key: primaryKey,
-    assignee_staff_id: staffId,
-    action: "call",
-    due_date: indiaDay(now, 1),
-    due_time: "10:00",
-    note: "",
-  };
-}
 
 export function newIntake(now: Date, staffId: string): IntakeDraft {
   const primaryKey = crypto.randomUUID();
@@ -59,7 +36,6 @@ export function newIntake(now: Date, staffId: string): IntakeDraft {
     budget: "",
     next_promise: "",
     notes: "",
-    follow_ups: [defaultFollowUp(now, staffId, primaryKey)],
   };
 }
 
@@ -88,15 +64,6 @@ export function toCreateEvent(draft: IntakeDraft): CreateEvent {
       },
     ),
     functions: draft.functions.map(functionInput),
-    follow_ups: draft.follow_ups.map(
-      ({ recipient_key, assignee_staff_id, action, due_date, due_time, note }) => ({
-        recipient_key,
-        assignee_staff_id,
-        action,
-        due_at: `${due_date}T${due_time}:00+05:30`,
-        note,
-      }),
-    ),
   });
 }
 

@@ -5,8 +5,8 @@ type Session = Pick<ReturnType<typeof useCrmSession>, "client" | "staff" | "rech
 type Result =
   | { revision: number }
   | "invalid"
+  | "previous"
   | "stale"
-  | "needs_follow_up"
   | "denied"
   | "unverified"
   | "retry";
@@ -45,9 +45,9 @@ async function post(
       case "denied":
         return denied(session);
       case "invalid":
-      case "needs_follow_up":
         return result.kind;
       case "changed_retry":
+        return "operation" in command ? "previous" : "stale";
       case "stale":
         return "stale";
       default:

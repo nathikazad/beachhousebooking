@@ -51,14 +51,6 @@ async function createWeddings(db: Client, checkout: string) {
         notes: "Synthetic wedding · WhatsApp demo",
         contacts,
         functions: [{ name: "Wedding", event_date: "2027-02-12" }],
-        follow_ups: [
-          {
-            recipient_key: primaryKey,
-            action: "call",
-            assignee_staff_id: staff.id,
-            due_at: "2027-01-15T12:00:00+05:30",
-          },
-        ],
       },
     ]);
     for (const contact of contacts) {

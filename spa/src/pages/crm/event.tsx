@@ -21,7 +21,8 @@ import { SavedFunctions, dismissFunctionDialog } from "../../components/crm/func
 import { OwnerEditor } from "../../components/crm/events/OwnerEditor";
 import { EventRevisionCheck } from "../../components/crm/events/EventRevisionCheck";
 import { dismissAssignment } from "../../components/crm/follow-ups/Assignment";
-import { NextSteps, type EditingState } from "../../components/crm/follow-ups";
+import { SaveHandoff } from "../../components/crm/intake/handoff";
+import { EventReminders, type EditingState } from "../../components/crm/follow-ups";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
 import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
 import { saveSection } from "../../components/crm/events/save";
@@ -51,10 +52,17 @@ function routeId(value: string | string[] | undefined) {
 export default function EventPage() {
   const router = useRouter();
   const id = routeId(router.query.id);
+  const handoff = React.useContext(SaveHandoff);
+  const [arrival,setArrival] = useState(() => handoff?.current);
+  React.useLayoutEffect(() => { if (handoff) handoff.current = undefined; }, [handoff]);
   const appointmentId = router.query.from === "today" ? routeId(router.query.appointment) : undefined;
   const { client, staff } = useCrmSession();
   const load = useCallback(() => (id ? getEvent(client, id) : Promise.resolve(null)), [client, id]);
   const { result, reload } = useRead(load);
+  React.useEffect(() => {
+    if (router.isReady && arrival && (id !== arrival.id || (result && "data" in result && result.data)))
+      setArrival(undefined);
+  }, [arrival,id,result,router.isReady]);
   const back = (mayReplace?: () => boolean) => {
     if (
       id &&
@@ -66,7 +74,7 @@ export default function EventPage() {
       void router.replace(router.query.from === "today" ? "/crm" : "/crm/events");
   };
   if (router.isReady && result && "data" in result && result.data) {
-    return <Details key={result.data.id} initial={result.data} appointmentId={appointmentId} back={back} />;
+    return <Details arrival={arrival?.id === id ? arrival : undefined} key={result.data.id} initial={result.data} appointmentId={appointmentId} back={back} />;
   }
   return (
     <MobileLayout header={<Header title="Event details" onBack={() => back()} />}>
@@ -87,10 +95,12 @@ export default function EventPage() {
 type EditableSection = Section | "pricing" | "owner";
 
 function Details({
+  arrival,
   initial,
   appointmentId,
   back,
 }: {
+  arrival?: { prompt: boolean };
   initial: EventRecord;
   appointmentId?: string;
   back: (mayReplace: () => boolean) => void;
@@ -237,11 +247,17 @@ function Details({
     const timer = setTimeout(() => setSaved(false), 2500);
     return () => clearTimeout(timer);
   }, [saved]);
-  const [assignment, setAssignment] = useState<EditingState>("closed");
+  const [ownerState, setOwnerState] = useState<EditingState>("closed");
+  const [reminderState, setReminderState] = useState<EditingState>("closed");
+  const assignment = section === "owner" ? ownerState : reminderState;
+  // An inline completion, swipe or Undo can still be writing before the
+  // record refresh starts. Keep another editor from opening on that revision.
+  const writingReminder = reminderState === "pending";
+  const editLocked = notesLocked || refresh !== "ready" || writingReminder;
   const canCheck = !offline && visible && refresh === "ready" && lastVersion === listVersion;
   const paused = refresh === "ready" && lastVersion !== listVersion && !!(contactsOpen || section || draft);
   const reservation = useReservationPanel({
-    session, event: record, data: bookings, disabled: !canCheck || notesLocked,
+    session, event: record, data: bookings, disabled: !canCheck || notesLocked || writingReminder,
     checking: visible && !offline && (refresh === "loading" ||
       (refresh === "ready" && lastVersion !== listVersion && !paused && bookings !== null)),
     onChanged(committed, revision) {
@@ -295,12 +311,12 @@ function Details({
       setLeaveAfterSave(true);
       return false;
     }
-    if (pending || progress === "posting") return false;
+    if (pending || writingReminder || progress === "posting") return false;
     if (progress === "clean") return !dirty || window.confirm("Discard unsaved notes?");
     const discard = dirty ? "Discard unsaved notes and the progress draft?" : "Discard the progress draft?";
     const warning = progress === "uncertain" ? "Your progress update may already be saved. " : "";
     return window.confirm(warning + discard);
-  }, [dirty, pending, progress, saveBeforeLeaving]);
+  }, [dirty, pending, progress, writingReminder, saveBeforeLeaving]);
   useEffect(() => {
     function warn(event: BeforeUnloadEvent) {
       if (!(dirty || pending || contactDraft || section || progress !== "clean" || unresolvedVisit ||
@@ -322,7 +338,7 @@ function Details({
       // The private document is detached during a staff check. The form
       // still owns its draft and any in-flight save while it is hidden.
       if (assignment !== "closed" || section === "owner") {
-        const question = section === "owner" ? "Discard this owner change?" : "Discard unsaved follow-up changes?";
+        const question = section === "owner" ? "Discard this owner change?" : "Discard unsaved reminder changes?";
         if (visible && assignment !== "pending" && (assignment !== "dirty" || window.confirm(question)))
           dismissAssignment();
         history.forward();
@@ -496,7 +512,7 @@ function Details({
   const edit = (key: EditableSection) => (
     <TextAction
       aria-label={key === "pricing" ? "Edit budget and quote" : "Edit " + key}
-      disabled={notesLocked || refresh !== "ready"}
+      disabled={editLocked}
       onClick={(e) => {
         trigger.current = e.currentTarget;
         setSaved(false);
@@ -515,7 +531,7 @@ function Details({
       onChanged={refreshAfterEdit}
       onUnresolved={setUnresolvedVisit}
       onEditingChange={setVisitEditorOpen}
-      disabled={notesLocked || refresh !== "ready"}
+      disabled={editLocked}
     />
   );
   const availability = {
@@ -534,7 +550,7 @@ function Details({
   return (
     <EventDetailsScreen
       titleRef={heading}
-      outcomeDisabled={notesLocked || refresh !== "ready"}
+      outcomeDisabled={editLocked}
       onOutcome={isOpenStage(record.stage) ? (e) => {
         trigger.current = e.currentTarget;
         setOutcome(null);
@@ -549,14 +565,14 @@ function Details({
         visit: visits.indicator,
         ownerPhotoUrl: null,
       }}
-      onEditQuote={draft === null && refresh === "ready" ? editQuote : undefined}
+      onEditQuote={editLocked ? undefined : editQuote}
       onOwner={isOpenStage(record.stage) ? (e) => {
         trigger.current = e.currentTarget;
         setConfirmed(false);
         setSaved(false);
         setSection("owner");
       } : undefined}
-      ownerDisabled={notesLocked || refresh !== "ready"}
+      ownerDisabled={editLocked}
       revisionCheck={<EventRevisionCheck event={record} posts={posts} readLatest={readLatest} />}
       onReturnToDetails={() => {
         visits.reload();
@@ -592,7 +608,7 @@ function Details({
           loss={record.loss}
           action={
             <TextAction
-              disabled={notesLocked || refresh !== "ready"}
+              disabled={editLocked}
               onClick={(e) => {
                 trigger.current = e.currentTarget;
                 setOutcome(null);
@@ -631,18 +647,10 @@ function Details({
       {appointmentId && siteVisits}
       <SavedEventSummary
         event={record}
-        nextSteps={
-          <NextSteps
-            event={record}
-            disabled={notesLocked || refresh !== "ready" || lastVersion !== listVersion}
-            onChanged={refreshAfterEdit}
-            onEditingChange={setAssignment}
-          />
-        }
         contacts={
           <SavedContacts
             event={record}
-            disabled={notesLocked}
+            disabled={notesLocked || writingReminder}
             stale={refresh !== "ready"}
             checkingHistory={
               refresh !== "failed" && (!visible || lastVersion !== listVersion || refresh === "loading")
@@ -664,7 +672,7 @@ function Details({
         pricing={
           <>
             <PricingSummary
-              onEditQuote={draft === null && refresh === "ready" ? editQuote : undefined}
+              onEditQuote={editLocked ? undefined : editQuote}
               value={record}
               action={edit("pricing")}
               showNotes={false}
@@ -672,7 +680,7 @@ function Details({
             <MarkQuoteSent
               onEdit={editQuote}
               event={record}
-              disabled={notesLocked || refresh !== "ready"}
+              disabled={editLocked}
               onChanged={(committed, button) => {
                 trigger.current = button;
                 refreshAfterEdit(committed);
@@ -689,7 +697,7 @@ function Details({
               authUserId={staff.auth_user_id}
               recheck={recheck}
               onChanged={onChanged}
-              disabled={refresh !== "ready" || !bookings}
+              disabled={refresh !== "ready" || writingReminder || !bookings}
               linked={bookings?.links.flatMap(link => isOpenStage(record.stage) && ended(link) ? [] : link.current)}
               availability={availability}
               removal={reservation.removal}
@@ -721,7 +729,7 @@ function Details({
       {section === "owner" && (
         <OwnerEditor
           event={record}
-          onEditingChange={setAssignment}
+          onEditingChange={setOwnerState}
           onDismiss={() => setSection(undefined)}
           onChanged={refreshAfterEdit}
         />
@@ -761,7 +769,7 @@ function Details({
             placeholder="Add notes…"
             rows={1}
             value={notesText}
-            disabled={!draft && refresh !== "ready"}
+            disabled={!draft && (refresh !== "ready" || writingReminder)}
             readOnly={pending}
             onFocus={() => setNotesFocused(true)}
             onBlur={() => {
@@ -810,6 +818,13 @@ function Details({
           </>
         )}
       </ReviewSection>
+      <EventReminders
+        arrival={arrival}
+        event={record}
+        disabled={notesLocked || refresh !== "ready" || lastVersion !== listVersion}
+        onChanged={refreshAfterEdit}
+        onEditingChange={setReminderState}
+      />
     </EventDetailsScreen>
   );
 }

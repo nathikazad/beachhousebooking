@@ -1,3 +1,4 @@
+import { SaveHandoff } from "./intake/handoff";
 import React, {
   createContext,
   FormEvent,
@@ -45,6 +46,7 @@ type Access =
 // Keep React state and the original form elements together. A native modal
 // lives in the top layer, so hiding a parent alone would leave it interactive.
 function PrivateTree({ visible, children }: { visible: boolean; children: ReactNode }) {
+  const handoff = useRef<{ id: string; prompt: boolean }>();
   const mount = useRef<HTMLDivElement>(null);
   const [host] = useState(() => document.createElement("div"));
   useLayoutEffect(() => {
@@ -62,7 +64,12 @@ function PrivateTree({ visible, children }: { visible: boolean; children: ReactN
   // A sheet can also be requested while the host is detached.
   return (
     <div ref={mount}>
-      {createPortal(<ModalVisibility.Provider value={visible}>{children}</ModalVisibility.Provider>, host)}
+      {createPortal(
+        <ModalVisibility.Provider value={visible}>
+          <SaveHandoff.Provider value={handoff}>{children}</SaveHandoff.Provider>
+        </ModalVisibility.Provider>,
+        host,
+      )}
     </div>
   );
 }

@@ -21,17 +21,44 @@ export function belongsOnToday(
   );
 }
 
-export type Reminder = Pick<CrmRows["crm_follow_ups"], "id" | "event_id" | "action" | "due_at" | "note"> & {
-  recipient: { person: { full_name: string } };
+export type Reminder = Pick<
+  CrmRows["crm_follow_ups"],
+  "id" | "event_id" | "task" | "due_at" | "completed_at" | "recipient_contact_id"
+> & {
+  recipient: { person: { full_name: string } } | null;
   event: {
     revision: number;
+    contacts: { person: { full_name: string } }[];
     functions: Pick<CrmRows["crm_functions"], "name" | "event_date" | "start_time">[];
   };
 };
 
+// The live FK is cleared by completion so a contact can later be unlinked.
+// Read only the recipient captured at completion for old structured work.
+async function restoreRecipients(client: SupabaseClient, rows: Reminder[]) {
+  const legacy = rows.filter((row) => row.recipient_contact_id);
+  for (let i = 0; i < legacy.length; i += 40) {
+    const batch = legacy.slice(i, i + 40);
+    const { data, error } = await client
+      .from("crm_event_history")
+      .select("work:details->>follow_up_id,name:details->work->>recipient_name")
+      .eq("kind", "follow_up_completed")
+      .in(
+        "details->>follow_up_id",
+        batch.map((row) => row.id),
+      )
+      .returns<{ work: string; name: string | null }[]>();
+    if (error) throw error;
+    for (const row of batch) {
+      const name = data.find((h) => h.work === row.id)?.name;
+      if (name) row.recipient = { person: { full_name: name } };
+    }
+  }
+}
+
 // Keep the exact recipient association even when the event has several people
 // sharing a phone. The open-stage join filters the parent reminder as well.
-export async function listReminders(client: SupabaseClient, staffId: string, now: Date) {
+export async function listReminders(client: SupabaseClient, staffId: string, now: Date, completed = false) {
   const rows = new Map<string, Reminder>();
   let cursor: Reminder | undefined;
   for (;;) {
@@ -39,26 +66,33 @@ export async function listReminders(client: SupabaseClient, staffId: string, now
       .from("crm_follow_ups")
       .select(
         `
-      id,event_id,due_at,action,note,
+      id,event_id,due_at,task,completed_at,recipient_contact_id,
       recipient:crm_event_contacts(person:crm_people(full_name)),
-      event:crm_events!inner(revision,functions:crm_functions(name,event_date,start_time))
+      event:crm_events!inner(revision,contacts:crm_event_contacts(person:crm_people(full_name)),functions:crm_functions(name,event_date,start_time))
     `,
         { count: "exact" },
       )
       .eq("assignee_staff_id", staffId)
-      .is("completed_at", null)
-      .in("event.stage", OPEN_STAGES)
-      .lt("due_at", new Date(dayEnd(now)).toISOString())
+      .is("deleted_at", null)
+      .eq("event.contacts.is_primary", true)
       .order("due_at")
       .order("id")
       .order("position", { referencedTable: "event.functions" })
       .limit(500);
+    const end = new Date(dayEnd(now)).toISOString();
+    if (completed) {
+      query
+        .eq("closed_by_event", false)
+        .gte("completed_at", india(now).startOf("day").toISOString())
+        .lt("completed_at", end);
+    } else query.is("completed_at", null).in("event.stage", OPEN_STAGES).lt("due_at", end);
     // Page by the stable (time, UUID) pair. Finishing a task on an earlier
     // page must not move the first unseen item behind an offset.
     if (cursor) query.or(`due_at.gt.${cursor.due_at},and(due_at.eq.${cursor.due_at},id.gt.${cursor.id})`);
     const { data, error, count } = await query.returns<Reminder[]>();
     if (error) throw error;
     if (count && !data.length) throw new Error("Incomplete Today list");
+    if (completed) await restoreRecipients(client, data);
     for (const row of data) rows.set(row.id, row);
     if (count === null ? data.length < 500 : data.length >= count) return Array.from(rows.values());
     cursor = data[data.length - 1];
@@ -66,7 +100,12 @@ export async function listReminders(client: SupabaseClient, staffId: string, now
 }
 
 export async function listToday(client: SupabaseClient, staffId: string, now: Date) {
-  const rows = await listReminders(client, staffId, now);
+  const [open, completed] = await Promise.all([
+    listReminders(client, staffId, now),
+    listReminders(client, staffId, now, true),
+  ]);
+  // A completion can commit between the two reads.
+  const rows = Array.from(new Map([...open, ...completed].map((row) => [row.id, row])).values());
   if (!rows.length && (await getCurrentStaff(client))?.id !== staffId) {
     throw Object.assign(new Error("Check CRM access"), { code: "42501" });
   }

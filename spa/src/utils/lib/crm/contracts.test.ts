@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   CrmInputError,
   normalizePhone,
-  parseCompletion,
+  parseFollowUpChange,
   parseEvent,
   parseNotes,
   parsePricingEdit,
@@ -249,40 +249,28 @@ describe("note edits", () => {
   });
 });
 
-describe("follow-up completion", () => {
-  const workId = "00000000-0000-4000-8000-000000000002";
-  const next = {
-    recipient_contact_id: id,
-    assignee_staff_id: id,
-    action: "visit",
-    due_at: "2026-12-18T09:30Z",
-  };
-  it("treats absent and null replacements alike", () => {
-    expect(parseCompletion(id, workId)).toEqual({
-      eventId: id,
-      workId,
-      next: null,
-    });
-    expect(parseCompletion(id, workId, null)).toEqual({
-      eventId: id,
-      workId,
-      next: null,
-    });
+describe("optional reminders",()=>{
+  const work_id="00000000-0000-4000-8000-000000000002";
+  const base={event_id:id,revision:1,request_id:id};
+  const item={task:"Check menus",due_at:"2099-12-18T10:30+05:30"};
+  it("accepts zero work and preserves absent and empty legacy arrays for receipts",()=>{
+    const {follow_ups,...draft}=input;
+    expect(parseEvent(draft)).not.toHaveProperty("follow_ups");
+    expect(parseEvent({...draft,follow_ups:[]})).toHaveProperty("follow_ups",[]);
+    expect(parseEvent(input).follow_ups?.[0]).toMatchObject(follow_ups[0]);
   });
-  it("normalizes the replacement note", () => {
-    expect(parseCompletion(id, workId, { ...next, note: "  " }).next).toEqual({
-      ...next,
-      note: null,
-    });
-    expect(parseCompletion(id, workId, { ...next, note: " Call " }).next?.note).toBe("Call");
+  it("accepts a simple task without a recipient, action or assignee",()=>{
+    const command={...base,operation:"add",item};
+    expect(parseFollowUpChange(command)).toEqual(command);
+    for(const extra of [{task:" \u200b "},{assignee_staff_id:id},{action:"call"},{recipient_contact_id:id},{note:"Old form"},{due_at:"2026-12-18T11:00"},{due_at:"2099-02-31T11:00Z"}]){
+      expect(()=>parseFollowUpChange({...command,item:{...item,...extra}})).toThrow(CrmInputError);
+    }
+    expect(()=>parseFollowUpChange({...command,operation:"edit"})).toThrow(CrmInputError);
   });
-  it("validates both identifiers and the nested replacement", () => {
-    expectInvalid(() => parseCompletion("", workId), "eventId");
-    expectInvalid(() => parseCompletion(id, 123), "workId");
-    expectInvalid(() => parseCompletion(id, workId, false), "next");
-    expectInvalid(() => parseCompletion(id, workId, { ...next, extra: true }), "next");
-    expectInvalid(() => parseCompletion(id, workId, { ...next, note: 0 }), "next.note");
-    expectInvalid(() => parseCompletion(id, workId, { ...next, due_at: "2026-12-18T09:30" }), "next.due_at");
+  it.each(["delete","restore","complete"])("accepts %s without creating replacement work",operation=>{
+    const command={...base,work_id,operation,item:null};
+    expect(parseFollowUpChange(command)).toEqual(command);
+    expect(()=>parseFollowUpChange({...command,item})).toThrow(CrmInputError);
   });
 });
 
