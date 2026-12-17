@@ -113,7 +113,9 @@ it("keeps a long private paste through section edits and requires correction bef
   expect(screen.getByRole("textbox", { description: /2,156 of 2,000 characters.*Remove 156/ })).toBe(
     field(privateUpdate),
   );
-  expect(screen.getByRole("textbox", { description: /Only staff.*name and the time/ })).toBe(field(privateUpdate));
+  expect(screen.getByRole("textbox", { description: /Only staff.*name and the time/ })).toBe(
+    field(privateUpdate),
+  );
   expect(screen.getByText(/over the 2,000-character limit/i).getAttribute("role")).toBe("status");
   expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
   fireEvent.submit(field(privateUpdate).form!);
@@ -126,7 +128,7 @@ it("keeps a long private paste through section edits and requires correction bef
   expect(document.activeElement).toBe(button("Edit budget"));
   expect(screen.queryByText("Cancelled")).toBeNull();
   expect(field(privateUpdate).value).toBe(draft);
-  button("Shorten private update").focus();
+  screen.getByRole("button", { name: "Shorten private update", description: /Remove 156/ }).focus();
   await user.keyboard("{Enter}");
   const input = field(privateUpdate);
   expect(document.activeElement).toBe(input);

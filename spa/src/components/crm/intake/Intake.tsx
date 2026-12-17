@@ -29,6 +29,7 @@ import { submitEvent, lookupMatches } from "./save";
 import s from "./intake.module.css";
 
 const steps = ["contact", "function", "budget", "review", "follow"] as const;
+const limitLabel = PROGRESS_LIMIT.toLocaleString("en-IN");
 type Step = (typeof steps)[number];
 const titles = {
   contact: "Primary contact",
@@ -75,6 +76,13 @@ export function Intake({
 }: Props) {
   const visible = React.useContext(ModalVisibility);
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
+  const noteField = useRef<HTMLTextAreaElement>(null);
+  const noteGroup = useRef<HTMLDivElement>(null);
+  const noteCountId = React.useId();
+  const [wasTooLong, setWasTooLong] = useState(false);
+  // Native maxLength drops the end of a paste before we can warn the rep.
+  const excess = draft.progress_note.length - PROGRESS_LIMIT;
+  const tooLong = excess > 0;
   const photos = usePhotos({ staff, client, recheck });
   const cameraBack = useRef<() => void>(null);
   const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
@@ -182,7 +190,7 @@ export function Intake({
     contact: !!(draft.contacts.every(validContact) && draft.received_on),
     function: hasFunctions,
     budget: !pricing.budget && !pricing.estimate,
-    review: hasFunctions,
+    review: hasFunctions && !tooLong,
     follow:
       !!saved ||
       !!retry ||
@@ -399,19 +407,31 @@ export function Intake({
                   {saved ? "Event saved. Open Events to view it." : error}
                 </p>
               )}
-              <Button
-                type={requiresExplicitSave ? "button" : "submit"}
-                form="intake"
-                disabled={!valid[step]}
-                pending={pending}
-                onClick={(e) => {
-                  // Enter in a picker can activate a form's default submit button.
-                  // Require explicit Save activation and keep native date/time validation.
-                  if (requiresExplicitSave && e.currentTarget.form?.reportValidity()) void advance();
-                }}
-              >
-                {action}
-              </Button>
+              {step === "review" && tooLong ? (
+                <Button
+                  aria-describedby={noteCountId}
+                  onClick={() => {
+                    noteField.current?.focus({ preventScroll: true });
+                    noteGroup.current?.scrollIntoView?.({ block: "start" });
+                  }}
+                >
+                  Shorten private update
+                </Button>
+              ) : (
+                <Button
+                  type={requiresExplicitSave ? "button" : "submit"}
+                  form="intake"
+                  disabled={!valid[step]}
+                  pending={pending}
+                  onClick={(e) => {
+                    // Enter in a picker can activate a form's default submit button.
+                    // Require explicit Save activation and keep native date/time validation.
+                    if (requiresExplicitSave && e.currentTarget.form?.reportValidity()) void advance();
+                  }}
+                >
+                  {action}
+                </Button>
+              )}
             </>
           )}
         </div>
@@ -463,14 +483,29 @@ export function Intake({
                 actions={reviewActions}
                 onFunctionsChange={updateFunctions}
               />
-              <TextAreaField
-                label="Private progress update · Optional"
-                hint="Only staff can see this. Your name and the time are added when you save the event."
-                rows={3}
-                maxLength={PROGRESS_LIMIT}
-                value={draft.progress_note}
-                onChange={(e) => setDraft({ ...draft, progress_note: e.target.value })}
-              />
+              <div ref={noteGroup} className={s.note}>
+                <span role="status" className="sr-only">
+                  {tooLong && `Over the ${limitLabel}-character limit. Shorten your update to continue.`}
+                  {wasTooLong && !tooLong && "Your update is within the character limit."}
+                </span>
+                <p id={noteCountId} className={s.count} data-invalid={tooLong}>
+                  {draft.progress_note.length.toLocaleString("en-IN")} of {limitLabel} characters
+                  {tooLong && ` · Remove ${excess.toLocaleString("en-IN")}`}
+                </p>
+                <TextAreaField
+                  ref={noteField}
+                  label="Private progress update · Optional"
+                  hint="Only staff can see this. Your name and the time are added when you save the event."
+                  rows={3}
+                  aria-describedby={noteCountId}
+                  aria-invalid={tooLong}
+                  value={draft.progress_note}
+                  onChange={(e) => {
+                    setWasTooLong(tooLong);
+                    setDraft({ ...draft, progress_note: e.target.value });
+                  }}
+                />
+              </div>
             </>
           )}
           {step === "follow" && (
