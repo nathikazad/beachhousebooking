@@ -33,11 +33,13 @@ function updateDraft(current: CreateBookingState, change: SetStateAction<CreateB
   if (form.events !== current.form.events && form.bookingType === "Event") {
     const active = form.events.filter((event) => !event.markForDeletion);
     if (active.length || form.status !== "Inquiry") {
+      const starts = active.map((event) => Date.parse(event.startDateTime));
+      const ends = active.map((event) => Date.parse(event.endDateTime));
       form = {
         ...form,
         numberOfEvents: active.length,
-        startDateTime: active.map((event) => event.startDateTime).sort()[0] ?? "",
-        endDateTime: active.map((event) => event.endDateTime).sort().pop() ?? "",
+        startDateTime: active.length ? new Date(Math.min(...starts)).toISOString() : "",
+        endDateTime: active.length ? new Date(Math.max(...ends)).toISOString() : "",
       };
     }
   }
@@ -51,14 +53,14 @@ function updateDraft(current: CreateBookingState, change: SetStateAction<CreateB
 // One editing session per route. Both responsive forms use the same draft,
 // including its original revision, even when the viewport changes mid-edit.
 export function useBookingEditor(bookingId?: number) {
-  const [draft, setDraft] = useState<CreateBookingState>(() => ({
-    form: defaultForm(), pageToShow: Page.BookingPage,
-  }));
+  const [emptyForm] = useState(defaultForm);
+  const [draft, setDraft] = useState<CreateBookingState>({
+    form: emptyForm, pageToShow: Page.BookingPage,
+  });
   const [original, setOriginal] = useState<Original>();
   const [history, setHistory] = useState<BookingDB[]>([]);
   const [olderIndex, setOlderIndex] = useState<number>();
   const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
-  const [edited, setEdited] = useState(false);
   const [showSecurityDeposit, setShowSecurityDeposit] = useState(false);
   const [showReturnDeposit, setShowReturnDeposit] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -99,7 +101,6 @@ export function useBookingEditor(bookingId?: number) {
   function setFormState(change: SetStateAction<CreateBookingState>) {
     if (!ready || viewingHistory || pending.current) return;
     setDraft((current) => updateDraft(current, change));
-    setEdited(true);
   }
 
   async function moveFormState(direction: "next" | "previous") {
@@ -164,7 +165,8 @@ export function useBookingEditor(bookingId?: number) {
     formState: older ? { form: older, pageToShow: Page.BookingPage } : draft,
     setFormState, currentVersion: older ?? original?.booking, currentIndex,
     viewingHistory, moveFormState, returnToDraft: () => setOlderIndex(undefined), loading, write,
-    selectedEvent, setSelectedEvent, edited, setEdited,
+    selectedEvent, setSelectedEvent, edited: draft.form !== (original?.booking ?? emptyForm),
+    missingHistoricalAmounts: !!older && older.encodingVersion >= 2,
     showSecurityDeposit: older ? !!older.securityDeposit?.originalSecurityAmount : showSecurityDeposit,
     showReturnDeposit: older ? !!older.securityDeposit?.amountReturned : showReturnDeposit,
     setShowSecurityDeposit, setShowReturnDeposit,

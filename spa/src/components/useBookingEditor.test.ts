@@ -15,7 +15,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../utils/serverCommunicator", () => api);
 
-const original = { ...defaultForm(), bookingId: 42, notes: "Original", paid: 4000 } as BookingDB;
+const original = { ...defaultForm(), bookingId: 42, encodingVersion: 2, notes: "Original", paid: 4000 } as BookingDB;
 const snapshot = { history: [original], historyCount: 2 };
 
 afterEach(() => {
@@ -67,6 +67,7 @@ describe("Booking editing session", () => {
     api.getBookingHistory.mockResolvedValueOnce([{ ...original, notes: "Earlier" }, original]);
     await act(() => result.current.moveFormState("previous"));
     expect(result.current.formState.form.notes).toBe("Earlier");
+    expect(result.current.missingHistoricalAmounts).toBe(true);
     await act(async () => {
       await result.current.write("delete", done);
       await result.current.write("save", done);
@@ -75,10 +76,22 @@ describe("Booking editing session", () => {
     expect(api.createBooking).not.toHaveBeenCalled();
     expect(api.deleteBooking).not.toHaveBeenCalled();
     await act(() => result.current.moveFormState("next"));
+    expect(result.current.missingHistoricalAmounts).toBe(false);
     api.createBooking.mockResolvedValueOnce(42);
     await act(() => result.current.write("save", done));
     expect(api.createBooking).toHaveBeenCalledWith({ ...original, notes: "My draft" }, 2);
     expect(done).toHaveBeenCalledWith(42);
+  });
+
+  it("keeps embedded historical amounts visible without authorizing a write", async () => {
+    const result = await edit();
+    api.getBookingHistory.mockResolvedValueOnce([{ ...original, encodingVersion: 1, paid: 2000 }, original]);
+    await act(() => result.current.moveFormState("previous"));
+    expect(result.current.viewingHistory).toBe(true);
+    expect(result.current.missingHistoricalAmounts).toBe(false);
+    expect(result.current.formState.form.paid).toBe(2000);
+    act(() => result.current.returnToDraft());
+    expect(result.current.formState.form.paid).toBe(4000);
   });
 
   it("never adopts a newer revision on history navigation, stale save or failed delete", async () => {

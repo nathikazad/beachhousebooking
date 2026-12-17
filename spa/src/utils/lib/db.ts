@@ -1,6 +1,5 @@
 import {
     BookingDB,
-    BookingForm,
     getProperties,
     convertPropertiesForDb,
 } from "./bookingType";
@@ -313,7 +312,7 @@ export async function lockCurrentBooking(
 ): Promise<BookingDB | null> {
     const { rows } = await client.query(
         `SELECT status FROM public.bookings
-         WHERE id = $1 AND array_length(json, 1) = $2
+         WHERE id = $1 AND array_length(json, 1) = $2::bigint
          FOR UPDATE`,
         [bookingId, expectedRevision]
     );
@@ -335,8 +334,9 @@ export async function lockBookingInventory(
     periods: BookingOccupancyInput[]
 ) {
     if (bookingId === undefined && !periods.length) return;
-    await client.query(
-        `SELECT pg_advisory_xact_lock(hashtext('booking.inventory'), hashtext(venue))
+    const { rows } = await client.query(
+        `SELECT pg_advisory_xact_lock(hashtext('booking.inventory'), hashtext(venue)),
+                current_setting('transaction_isolation') AS isolation
          FROM (
              SELECT unnest($1::text[]) AS venue
              UNION
@@ -345,6 +345,11 @@ export async function lockBookingInventory(
          ) AS affected`,
         [periods.map(period => period.property), bookingId ?? null]
     );
+    // A transaction-wide snapshot could miss a committed competing hold
+    // even after waiting. Never write in that case.
+    if (rows.length && rows[0].isolation !== "read committed") {
+        throw new Error("Booking inventory requires a READ COMMITTED transaction.");
+    }
 }
 
 // The caller owns the transaction, row lock and availability decision.

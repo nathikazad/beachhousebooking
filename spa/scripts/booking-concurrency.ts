@@ -100,6 +100,9 @@ async function inventory(a: Client, b: Client, one: User, two: User) {
   const retried = await mutateBookingState(paid(stay(12)), one, { executor: a });
   assert.equal((await records(b, retried.bookingId)).periods.length, 1);
   await assert.rejects(createPreconfirmedInTransaction(a, stay(13), one), { code: "25P01" });
+  await a.query("begin isolation level repeatable read");
+  await assert.rejects(createPreconfirmedInTransaction(a, stay(13), one), /READ COMMITTED/);
+  await a.query("rollback");
 
   await a.query("begin");
   await createPreconfirmedInTransaction(a, stay(23), one);
@@ -289,7 +292,7 @@ async function compatibility(a: Client, first: string, second: string) {
   assert(!("expectedRevision" in winner.history[1]));
   assert.equal(winner.history[1].createdBy.id, winner.history[0].createdBy.id);
   assert.notEqual(winner.history[1].updatedBy.id, winner.history[0].createdBy.id);
-  for (const expectedRevision of [undefined, 1, 0, "2", null, 1.5]) {
+  for (const expectedRevision of [undefined, 1, 0, "2", null, 1.5, Number.MAX_SAFE_INTEGER]) {
     for (const method of ["POST", "DELETE"] as const) {
       const stale = await request(method, JSON.stringify({ ...body, expectedRevision }), first);
       assert.equal(stale.code, 409);

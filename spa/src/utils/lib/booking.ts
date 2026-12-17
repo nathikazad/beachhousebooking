@@ -200,7 +200,7 @@ export async function mutateBookingState(
   user: User,
   options: BookingMutationOptions = {}
 ): Promise<BookingMutationResult> {
-  if (booking.bookingId === undefined && options.expectedRevision !== undefined) {
+  if ((booking.bookingId === undefined) !== (options.expectedRevision === undefined)) {
     throw new StaleBookingError();
   }
   const prepared = prepareBooking(booking, user);

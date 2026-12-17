@@ -42,7 +42,7 @@ interface formDataToValidate {
 export default function BookingFormComponent({ editor, className }: BookingFormProps) {
   const {
     bookingId, formState, setFormState, currentIndex, viewingHistory, returnToDraft,
-    loading, write, selectedEvent, setSelectedEvent, edited, setEdited,
+    loading, write, selectedEvent, setSelectedEvent, edited, missingHistoricalAmounts,
     showSecurityDeposit, setShowSecurityDeposit, showReturnDeposit, setShowReturnDeposit,
   } = editor;
   const EventStaySwitchValue = formState.form.bookingType === "Event";
@@ -115,7 +115,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
         outstanding: -prev.form.paid,
       },
     }));
-    setEdited(true);
   };
 
   const handleAddEvent = (event: Event) => {
@@ -138,7 +137,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
         },
       };
     });
-    setEdited(true);
   };
   const handleDeleteEvent = (event: Event) => {
     setFormState((prevState) => {
@@ -163,7 +161,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
       };
     });
     handlePageChange(Page.BookingPage);
-    setEdited(true);
   };
   //**********************End Events settings **********************
 
@@ -190,7 +187,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
         totalCost,
       },
     }));
-    setEdited(true);
   };
 
   const addCost = (name?: string) => {
@@ -212,7 +208,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
       },
     }));
     setOpenedDropDown(false);
-    setEdited(true);
   };
 
   const removeEventCost = (costIndex: number) => {
@@ -228,7 +223,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
         totalCost,
       },
     }));
-    setEdited(true);
   };
   //**********************End Stay settings **********************
 
@@ -245,14 +239,13 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
           prevState.form.totalCost + tax - prevState.form.paid,
       },
     }));
-    setEdited(true);
   };
 
   //**********************End tax settings **********************
 
   //********************** Payment Params and methods **********************
   const addPayment = () => {
-    let newPayments = formState.form.payments;
+    const newPayments = [...formState.form.payments];
     newPayments.push({
       paymentMethod: "Cash",
       amount: 0,
@@ -266,7 +259,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
         payments: [...newPayments],
       },
     }));
-    setEdited(true);
   };
   const removePayment = (index: Number) => {
     const updatedPayments = formState.form.payments.filter(
@@ -285,7 +277,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
         outstanding: prevState.form.afterTaxTotal - updatedPaid,
       },
     }));
-    setEdited(true);
   };
   const handlePaymentChange = (name: string, value: string, index: number) => {
     const updatedPayments = [...formState.form.payments];
@@ -316,7 +307,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
         outstanding: prevState.form.afterTaxTotal - updatedPaid,
       },
     }));
-    setEdited(true);
   };
 
   //********************** End Payment settings **********************
@@ -336,7 +326,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
         },
       },
     }));
-    setEdited(true);
   };
   //********************** End Security deposit settings **********************
   const onSecurityDepositClicked = () => {
@@ -356,7 +345,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
       setShowSecurityDeposit(false);
       setShowReturnDeposit(false);
     } else setShowSecurityDeposit(true);
-    setEdited(true);
   };
   const onReturnDepositClicked = () => {
     if (showReturnDeposit) {
@@ -373,7 +361,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
       }));
       setShowReturnDeposit(false);
     } else setShowReturnDeposit(true);
-    setEdited(true);
   };
   const handleChange = (
     e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
@@ -386,7 +373,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
         [name]: value,
       },
     }));
-    setEdited(true);
   };
 
   const handlePageChange = (showPage: Page) => {
@@ -410,7 +396,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
         },
       },
     }));
-    setEdited(true);
   };
 
   const handleDateChange = (name: string, value: string | null) => {
@@ -421,7 +406,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
         [name]: value,
       },
     }));
-    setEdited(true);
   };
   const phoneRegExp = /^\+?(?:[0-9]\s?){6,14}[0-9]$/;
   const validationSchema = yup.object().shape({
@@ -591,10 +575,11 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
                 <button type="button" className="btn btn-sm" onClick={returnToDraft}>Back to draft</button>
               </div>
             )}
-            <div
+            <fieldset
               key={currentIndex}
-              className="flex flex-col gap-y-4 mt-6"
-              ref={(node) => { node?.toggleAttribute("inert", viewingHistory || loading); }}
+              className="flex flex-col gap-y-4 mt-6 min-w-0"
+              disabled={viewingHistory || loading}
+              onClickCapture={(event) => { if (viewingHistory || loading) event.stopPropagation(); }}
             >
               <div className="flex items-center gap-10">
                 {/* Name Input */}
@@ -835,6 +820,9 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
                 </label>
               </div>
 
+              {missingHistoricalAmounts && (
+                <p>Financial details are unavailable for this earlier version.</p>
+              )}
               {formState.form.status != "Inquiry" && (
                 <div>
                   {/* Event option */}
@@ -898,16 +886,18 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
                         </button>
                       </div>
 
-                      <h3 className="title text-right flex items-center justify-between">
-                        <span>Total</span>
-                        <span>
-                          ₹{formState.form.totalCost.toLocaleString("en-IN")}
-                        </span>
-                      </h3>
+                      {!missingHistoricalAmounts && (
+                        <h3 className="title text-right flex items-center justify-between">
+                          <span>Total</span>
+                          <span>
+                            ₹{formState.form.totalCost.toLocaleString("en-IN")}
+                          </span>
+                        </h3>
+                      )}
                     </div>
                   )}
                   {/* Stay options */}
-                  {formState.form.bookingType == "Stay" && (
+                  {!missingHistoricalAmounts && formState.form.bookingType == "Stay" && (
                     <div className="flex flex-col gap-4 mb-2">
                       <p className="text-base font-medium leading-normal my-4">
                         Costs
@@ -990,17 +980,19 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
                     </div>
                   )}
                   {/* Tax part */}
-                  <BookingTaxFields
-                    totalCost={formState.form.totalCost}
-                    taxAmount={formState.form.tax ?? 0}
-                    afterTaxTotal={formState.form.afterTaxTotal}
-                    onTaxAmountChange={handleTaxAmountChange}
-                  />
+                  {!missingHistoricalAmounts && (
+                    <BookingTaxFields
+                      totalCost={formState.form.totalCost}
+                      taxAmount={formState.form.tax ?? 0}
+                      afterTaxTotal={formState.form.afterTaxTotal}
+                      onTaxAmountChange={handleTaxAmountChange}
+                    />
+                  )}
                 </div>
               )}
 
               {/*Confirmed option */}
-              {formState.form.status == "Confirmed" && (
+              {!missingHistoricalAmounts && formState.form.status == "Confirmed" && (
                 <div>
                   {/* Payments part */}
                   <div className="flex flex-col gap-4">
@@ -1245,7 +1237,7 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
                   </div>
                 </div>
               )}
-            </div>
+            </fieldset>
           </div>
         )}
         {formState.pageToShow === Page.EventPage && (
