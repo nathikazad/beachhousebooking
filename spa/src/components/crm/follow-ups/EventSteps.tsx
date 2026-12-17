@@ -53,7 +53,10 @@ function Steps({ event, session, onChanged, onEditingChange, disabled }: StepsPr
                 disabled={disabled}
                 className={s.row}
                 aria-haspopup="dialog"
-                onClick={() => setEditing({ workId: work.id, revision: event.revision })}
+                onClick={({ currentTarget }) => {
+                  currentTarget.focus({ preventScroll: true });
+                  setEditing({ workId: work.id, revision: event.revision });
+                }}
               >
                 <span className={s.summary}>
                   <strong>{actionName(work.action)}</strong>

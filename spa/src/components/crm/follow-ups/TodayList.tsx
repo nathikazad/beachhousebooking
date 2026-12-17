@@ -214,7 +214,10 @@ function Day({ session }: { session: Session }) {
                     key={row.id}
                     type="button"
                     className={s.row}
-                    onClick={() => setSelected(row)}
+                    onClick={({ currentTarget }) => {
+                      currentTarget.focus({ preventScroll: true });
+                      setSelected(row);
+                    }}
                     aria-haspopup="dialog"
                   >
                     {content}

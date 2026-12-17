@@ -21,6 +21,7 @@ import {
   type Work,
 } from "./model";
 import { saveFollowUp } from "../saveAssignment";
+import { ModalVisibility } from "../ui/feedback";
 import s from "./work.module.css";
 
 export type EditingState = "closed" | "open" | "dirty" | "pending";
@@ -203,6 +204,17 @@ function Form({
     return () => window.removeEventListener("beforeunload", warn);
   }, [fromToday, state]);
   const form = useRef<HTMLFormElement>(null);
+  const instruction = useRef<HTMLParagraphElement>(null);
+  const visible = React.useContext(ModalVisibility);
+  const focusPlan = useRef(false);
+  useLayoutEffect(() => {
+    // A server-required replacement can arrive while staff access is being rechecked.
+    if (!visible || !focusPlan.current || !instruction.current) return;
+    focusPlan.current = false;
+    const sheet = instruction.current.closest("dialog");
+    if (sheet) sheet.scrollTop = 0;
+    instruction.current.focus({ preventScroll: true });
+  }, [replacing, visible]);
 
   const validRep = team.some((member) => member.id === draft.assignee_staff_id);
   const [reviewed, setReviewed] = useState(false);
@@ -235,9 +247,9 @@ function Form({
   }
 
   function planNext() {
+    focusPlan.current = true;
     onReplace();
     setDraft({ ...initial, date: "", note: "" });
-    form.current?.closest("dialog")?.scrollTo?.(0, 0);
   }
   async function submit(command: FollowUpChange) {
     if (busy.current) return;
@@ -280,7 +292,7 @@ function Form({
       }}
     >
       {replacing && (
-        <p className={s.callout}>
+        <p ref={instruction} tabIndex={-1} data-sheet-instruction="" className={s.callout}>
           This is the last open step. Plan another before marking “{actionName(initial.action)}” complete.
         </p>
       )}
