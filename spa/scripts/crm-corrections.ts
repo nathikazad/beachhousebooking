@@ -5,6 +5,7 @@ import { bookingLinks } from "../src/utils/lib/crm/bookingLinks.server";
 import { reopenInquiry } from "../src/utils/lib/crm/reopen.server";
 import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
 import type { FixtureSession } from "./crm-integration";
+import { bookingSnapshot, bookingStatus, list, nextStep, prepare, read, release } from "./crm-reservation-fixtures";
 import { getEventWithHistory } from "./crm-record";
 import { defaultFollowUp, newIntake, toInquiryCommand } from "../src/utils/lib/crm/intake";
 import { newContact } from "../src/utils/lib/crm/contactDraft";
@@ -236,184 +237,211 @@ async function verifyLinkedCorrection(
   if (reopening) {
     original.contacts.push({ ...newContact(), full_name: "Other relative", phone: "9890102526" });
   }
-  const day = "2027-06-20";
+  const day = reopening ? "2034-05-15" : "2034-05-14";
   original.functions.push(
     ...["Reception", "Lunch"].map((name) => ({ ...functionDraft(), name, event_date: day })),
   );
   const { event_id } = await saveInquiry(a.token, toInquiryCommand(original));
-  const read = async () => {
-    const event = await getEventWithHistory(b.client, event_id);
-    assert(event);
-    return event;
-  };
-  const list = async (revision: number) => {
-    const result = await bookingLinks(b.token, { action: "list", event_id, revision });
-    assert("covered" in result);
-    return result;
-  };
-  const reservations: string[] = [];
-  async function link(functions: string[], revision: number, property: string, converts: boolean) {
-    const start = day + "T03:00:00Z";
-    const end = day + "T15:00:00Z";
-    const entry = { bookingType: "Stay", startDateTime: start, endDateTime: end, properties: [property] };
-    const {
-      rows: [row],
-    } = await db.query(
-      `insert into public.bookings(client_name,client_phone_number,status,check_in,check_out,properties,json)
-       values ('Linked family',$1,$6,$2,$3,array[$4::property],array[$5::jsonb]) returning id::text`,
-      [phone, start, end, property, entry, reopening ? "preconfirmed" : "confirmed"],
-    );
-    reservations.push(row.id);
-    const target = { event_id, revision, booking_id: row.id, functions };
-    const preview = await bookingLinks(b.token, { ...target, action: "preview" });
-    assert("proof" in preview && preview.converts === converts);
-    await bookingLinks(b.token, {
-      ...target,
-      action: "link",
-      proof: preview.proof,
-      request_id: crypto.randomUUID(),
-    });
-  }
-  try {
-    const record = await read();
-    const covered = record.functions[0].id;
-    await link([covered], record.revision, "bluehouse", false);
-    const partial = await read();
-    const coverage = await list(partial.revision);
-    assert.deepEqual(coverage.covered, [covered]);
-    const draft = newIntake(now, a.staff.id);
-    Object.assign(draft.contacts[0], { full_name: "New caller", phone: reopening ? "9890102525" : "9890102523" });
-    const family = { ...newContact(), full_name: "Linked family", phone: "" };
-    draft.contacts.push(family);
-    draft.follow_ups[0].recipient_key = family.key;
-    draft.functions.push({ ...functionDraft(), name: "Added dinner", event_date: day });
-    assert.throws(() => toInquiryCommand(draft), { code: "invalid_input" });
-    family.phone = phone;
-    const primary = record.contacts.find((c) => c.is_primary)!;
-    const decision = async (revision: number) => {
-      const matches = await checkInquiry(a.token, draft.contacts);
-      const personId = primary.person_id;
-      assert(matches.people.some((p) => p.id === personId));
-      return {
-        snapshot: matches.snapshot,
-        people: [
-          { kind: "new", key: draft.contacts[0].key },
-          { kind: "existing", key: family.key, personId },
-        ],
-        event: { kind: "update", eventId: event_id, revision },
-      } satisfies MatchDecision;
-    };
-    const command = {
-      ...toInquiryCommand(draft, await decision(partial.revision)),
-      photos: await uploadForm(a.token),
-    };
-    if (reopening) {
-      // The same open stage and phone after a loss do not revive a prior decision.
-      const loss = await markEventLost(b.token, {
-        event_id,
-        revision: partial.revision,
-        request_id: crypto.randomUUID(),
-        quote_id: null,
-        decision: "no_response",
-        reason: null,
-      });
-      const lost = await read();
-      const relative = lost.contacts.find((c) => !c.is_primary)!;
-      await reopenInquiry(b.token, {
-        event_id,
-        revision: lost.revision,
-        loss_id: loss.id,
-        request_id: crypto.randomUUID(),
-        owner_staff_id: b.staff.id,
-        item: {
-          action: "call",
-          recipient_contact_id: relative.id,
-          assignee_staff_id: b.staff.id,
-          due_at: "2027-02-01T11:30:00+05:30",
-          note: "Fresh action",
-        },
-      });
-      const reopened = await read();
-      const active = reopened.follow_ups.filter((f) => !f.completed_at);
-      assert.equal(active.length, 1);
-      assert.equal(active[0].recipient_contact_id, relative.id);
-      assert.equal(active[0].assignee_staff_id, b.staff.id);
-      assert.equal(reopened.owner_staff_id, b.staff.id);
-      await assert.rejects(saveInquiry(a.token, command), { code: "CR003" });
-      assert.deepEqual(await read(), reopened);
-      assert.deepEqual(await asStaff(b.token, (tx) => listOriginals(tx, event_id)), []);
+  const current = () => read(b, event_id);
+  const record = await current();
+  const covered = record.functions[0].id;
+  const first = await prepare(b, record, 0, {
+    start_time: "10:00",
+    end_time: "12:00",
+    venues: ["Blue House"],
+    guest_count: 40,
+  });
+  assert(!first.preview.converts);
+  await bookingLinks(b.token, first.command);
+  const partial = await current();
+  const reservation = (await list(b, partial)).links[0].id;
+  if (!reopening) await bookingStatus(b, reservation, "Confirmed");
+  const coverage = await list(b, partial);
+  assert.deepEqual(coverage.covered, [covered]);
+  assert.equal(coverage.availability?.[covered]?.["Blue House"].kind, reopening ? "held_here" : "booked");
+  const originalBooking = await bookingSnapshot(db, [reservation]);
 
-      const confirmed = { ...command, match: await decision(reopened.revision) };
-      assert.equal((await saveInquiry(a.token, confirmed)).event_id, event_id);
-      assert((await saveInquiry(a.token, confirmed)).replayed);
-      const saved = await read();
-      assert.equal(saved.owner_staff_id, b.staff.id);
-      assert.equal(saved.functions.length, 3);
-      assert.deepEqual((await list(saved.revision)).links, coverage.links);
-      assert.equal(coverage.links[0].booking?.status, "preconfirmed");
-      assert.deepEqual(saved.follow_ups.filter((f) => f.completed_at), lost.follow_ups);
-      const open = saved.follow_ups.filter((f) => !f.completed_at);
-      assert.equal(open.length, 2);
-      assert.deepEqual(open.find((f) => f.id === active[0].id), active[0]);
-      const added = open.find((f) => f.id !== active[0].id)!;
-      assert.equal(added.recipient_contact_id, primary.id);
-      assert.equal(added.assignee_staff_id, a.staff.id);
-      assert.equal(Date.parse(added.due_at), Date.parse(command.follow_ups[0].due_at));
-      assert.deepEqual(await asStaff(b.token, (tx) => listOriginals(tx, event_id)), [
-        { draft_id: command.photos.draft_id, sides: ["front", "back"] },
-      ]);
-      console.log("Reopened correction rejected stale match and preserved owner, fresh action and hold");
-      return;
-    }
-    assert.equal((await saveInquiry(a.token, command)).event_id, event_id);
-    const appended = await read();
-    assert.equal(appended.stage, "new_inquiry");
-    assert.equal(appended.functions.length, 3);
-    assert.deepEqual((await list(appended.revision)).links, coverage.links);
-    assert.equal(appended.follow_ups.length, 2);
-    assert(
-      appended.follow_ups.every((f) => !f.completed_at && f.recipient_contact_id === record.contacts[0].id),
-    );
-    const pending = {
-      ...command,
+  const draft = newIntake(now, a.staff.id);
+  Object.assign(draft.contacts[0], { full_name: "New caller", phone: reopening ? "9890102525" : "9890102523" });
+  const family = { ...newContact(), full_name: "Linked family", phone: "" };
+  draft.contacts.push(family);
+  draft.follow_ups[0].recipient_key = family.key;
+  const dinner = functionDraft();
+  dinner.name = "Added dinner";
+  dinner.event_date = day;
+  dinner.start_time = "18:00";
+  dinner.end_time = "21:00";
+  dinner.guest_count = "60";
+  dinner.choices.venues = ["Glass House"];
+  draft.functions.push(dinner);
+  assert.throws(() => toInquiryCommand(draft), { code: "invalid_input" });
+  family.phone = phone;
+  const primary = record.contacts.find((c) => c.is_primary)!;
+  const decision = async (revision: number) => {
+    const matches = await checkInquiry(a.token, draft.contacts);
+    const personId = primary.person_id;
+    assert(matches.people.some((p) => p.id === personId));
+    return {
+      snapshot: matches.snapshot,
+      people: [
+        { kind: "new", key: draft.contacts[0].key },
+        { kind: "existing", key: family.key, personId },
+      ],
+      event: { kind: "update", eventId: event_id, revision },
+    } satisfies MatchDecision;
+  };
+  const command = {
+    ...toInquiryCommand(draft, await decision(partial.revision)),
+    photos: await uploadForm(a.token),
+  };
+  if (reopening) {
+    // The same open stage and phone after a loss do not revive a prior decision.
+    const loss = await markEventLost(b.token, {
+      event_id,
+      revision: partial.revision,
       request_id: crypto.randomUUID(),
-      match: await decision(appended.revision),
-      photos: await uploadForm(a.token),
-    };
-    await link(
-      appended.functions.filter((f) => f.id !== covered).map((f) => f.id),
-      appended.revision,
-      "glasshouse",
-      true,
-    );
-    const closed = await read();
-    assert.equal(closed.stage, "converted");
-    const complete = await list(closed.revision);
-    assert.equal(complete.covered.length, 3);
-    assert(closed.follow_ups.every((f) => f.closed_by_event && f.completed_at));
-    await assert.rejects(saveInquiry(a.token, pending), { code: "CR003" });
-    const fresh = await decision(closed.revision);
-    await assert.rejects(saveInquiry(a.token, { ...pending, match: fresh }), { code: "CR003" });
-    assert((await saveInquiry(a.token, command)).replayed);
-    const separate = await saveInquiry(a.token, {
-      ...pending,
-      match: { ...fresh, event: { kind: "create" } },
+      quote_id: null,
+      decision: "no_response",
+      reason: null,
     });
-    assert.notEqual(separate.event_id, event_id);
-    assert.deepEqual(await read(), closed);
-    assert.deepEqual(await list(closed.revision), complete);
-    for (const [id, photos] of [
-      [event_id, command.photos],
-      [separate.event_id, pending.photos],
-    ] as const) {
-      assert.deepEqual(await asStaff(b.token, (tx) => listOriginals(tx, id)), [
-        { draft_id: photos.draft_id, sides: ["front", "back"] },
-      ]);
-    }
-    console.log(
-      "Corrected additional contact, partial Booking coverage, conversion, stale append and separate originals passed",
-    );
-  } finally {
-    await db.query("delete from public.bookings where id=any($1)", [reservations]);
+    const lost = await current();
+    const relative = lost.contacts.find((c) => !c.is_primary)!;
+    await reopenInquiry(b.token, {
+      event_id,
+      revision: lost.revision,
+      loss_id: loss.id,
+      request_id: crypto.randomUUID(),
+      owner_staff_id: b.staff.id,
+      item: {
+        action: "call",
+        recipient_contact_id: relative.id,
+        assignee_staff_id: b.staff.id,
+        due_at: "2027-02-01T11:30:00+05:30",
+        note: "Fresh action",
+      },
+    });
+    const reopened = await current();
+    const active = reopened.follow_ups.filter((f) => !f.completed_at);
+    assert.equal(active.length, 1);
+    assert.equal(active[0].recipient_contact_id, relative.id);
+    assert.equal(active[0].assignee_staff_id, b.staff.id);
+    assert.equal(reopened.owner_staff_id, b.staff.id);
+    await assert.rejects(saveInquiry(a.token, command), { code: "CR003" });
+    assert.deepEqual(await current(), reopened);
+    assert.deepEqual(await asStaff(b.token, (tx) => listOriginals(tx, event_id)), []);
+
+    const confirmed = { ...command, match: await decision(reopened.revision) };
+    assert.equal((await saveInquiry(a.token, confirmed)).event_id, event_id);
+    assert((await saveInquiry(a.token, confirmed)).replayed);
+    const saved = await current();
+    assert.equal(saved.owner_staff_id, b.staff.id);
+    assert.equal(saved.functions.length, 3);
+    assert.deepEqual((await list(b, saved)).links, coverage.links);
+    assert.equal(coverage.links[0].booking?.status, "preconfirmed");
+    assert.deepEqual(await bookingSnapshot(db, [reservation]), originalBooking);
+    assert.deepEqual(saved.follow_ups.filter((f) => f.completed_at), lost.follow_ups);
+    const open = saved.follow_ups.filter((f) => !f.completed_at);
+    assert.equal(open.length, 2);
+    assert.deepEqual(open.find((f) => f.id === active[0].id), active[0]);
+    const added = open.find((f) => f.id !== active[0].id)!;
+    assert.equal(added.recipient_contact_id, primary.id);
+    assert.equal(added.assignee_staff_id, a.staff.id);
+    assert.equal(Date.parse(added.due_at), Date.parse(command.follow_ups[0].due_at));
+    assert.deepEqual(await asStaff(b.token, (tx) => listOriginals(tx, event_id)), [
+      { draft_id: command.photos.draft_id, sides: ["front", "back"] },
+    ]);
+    console.log("Reopened correction rejected stale match and preserved owner, fresh action and hold");
+    return;
   }
+  assert.equal((await saveInquiry(a.token, command)).event_id, event_id);
+  const appended = await current();
+  assert.equal(appended.stage, "new_inquiry");
+  assert.equal(appended.functions.length, 3);
+  assert.deepEqual((await list(b, appended)).links, coverage.links);
+  assert.deepEqual(await bookingSnapshot(db, [reservation]), originalBooking);
+  assert.equal(appended.follow_ups.length, 2);
+  assert(
+    appended.follow_ups.every((f) => !f.completed_at && f.recipient_contact_id === record.contacts[0].id),
+  );
+  const pending = {
+    ...command,
+    request_id: crypto.randomUUID(),
+    match: await decision(appended.revision),
+    photos: await uploadForm(a.token),
+  };
+  const lunch = await prepare(b, appended, 1, {
+    start_time: "12:00",
+    end_time: "15:00",
+    venues: ["Glass House"],
+    guest_count: 50,
+  });
+  assert(!lunch.preview.converts);
+  await bookingLinks(b.token, lunch.command);
+  const remaining = await current();
+  const addedIndex = remaining.functions.findIndex((f) => f.name === dinner.name);
+  assert(addedIndex >= 0);
+  const addedId = remaining.functions[addedIndex].id;
+  const openCoverage = await list(b, remaining);
+  assert.equal(openCoverage.availability?.[addedId]?.["Glass House"].kind, "available");
+  const final = await prepare(b, remaining, addedIndex);
+  assert(final.preview.converts);
+  await bookingLinks(b.token, final.command);
+  const closed = await current();
+  assert.equal(closed.stage, "converted");
+  const complete = await list(b, closed);
+  assert.equal(complete.covered.length, 3);
+  assert(closed.follow_ups.every((f) => f.closed_by_event && f.completed_at));
+  await assert.rejects(saveInquiry(a.token, pending), { code: "CR003" });
+  const fresh = await decision(closed.revision);
+  await assert.rejects(saveInquiry(a.token, { ...pending, match: fresh }), { code: "CR003" });
+  assert((await saveInquiry(a.token, command)).replayed);
+  const separate = await saveInquiry(a.token, {
+    ...pending,
+    match: { ...fresh, event: { kind: "create" } },
+  });
+  assert.notEqual(separate.event_id, event_id);
+  assert.deepEqual(await current(), closed);
+  assert.deepEqual(await list(b, closed), complete);
+  for (const [id, photos] of [
+    [event_id, command.photos],
+    [separate.event_id, pending.photos],
+  ] as const) {
+    assert.deepEqual(await asStaff(b.token, (tx) => listOriginals(tx, id)), [
+      { draft_id: photos.draft_id, sides: ["front", "back"] },
+    ]);
+  }
+
+  // The corrected intake added this function. Releasing its hold must leave
+  // both earlier reservations intact and never revive the closed reminders.
+  const siblings = openCoverage.links.map((link) => link.id);
+  const beforeRelease = await bookingSnapshot(db, siblings);
+  const last = await release(b, closed, addedIndex);
+  assert(last.preview.reopens);
+  const reopen = nextStep(b, closed);
+  reopen.item.recipient_contact_id = primary.id;
+  reopen.item.note = "Replace dinner hold";
+  const consent = { ...last.command, reopen };
+  await bookingLinks(b.token, consent);
+  assert.deepEqual(await bookingLinks(b.token, consent), { revision: closed.revision + 1, replayed: true });
+  const opened = await current();
+  assert.equal(opened.stage, "new_inquiry");
+  assert.equal(opened.owner_staff_id, b.staff.id);
+  assert.deepEqual(opened.functions, closed.functions);
+  assert.deepEqual(opened.follow_ups.filter((f) => f.closed_by_event), closed.follow_ups);
+  const open = opened.follow_ups.filter((f) => !f.completed_at);
+  assert.equal(open.length, 1);
+  assert.equal(open[0].recipient_contact_id, primary.id);
+  assert.equal(open[0].assignee_staff_id, b.staff.id);
+  assert.equal(open[0].note, reopen.item.note);
+  const released = await list(b, opened);
+  assert.deepEqual(released.covered, openCoverage.covered);
+  assert.equal(released.links.find((link) => link.functions.includes(addedId))?.booking?.status, "inquiry");
+  assert.equal(released.availability?.[addedId]?.["Glass House"].kind, "available");
+  assert.deepEqual(await bookingSnapshot(db, siblings), beforeRelease);
+  assert((await saveInquiry(a.token, command)).replayed);
+  assert.deepEqual(await current(), opened);
+  assert.deepEqual(await asStaff(b.token, (tx) => listOriginals(tx, event_id)), [
+    { draft_id: command.photos.draft_id, sides: ["front", "back"] },
+  ]);
+  console.log("Corrected contact, partial holds, conversion, stale append, separate originals and release passed");
 }

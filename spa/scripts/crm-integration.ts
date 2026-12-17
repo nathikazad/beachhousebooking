@@ -449,12 +449,23 @@ export async function integration(db: Client) {
   await contactChecks(a.client, a.token, b.token, outsider.token, a.staff.id, a.staff.auth_user_id, race);
   await checkEventSearch(a.token, a.staff.id, b.client, b.staff.id, outsider.client, browser());
   await photoIntegration(db, input, a.token, b.token, outsider.token);
+  // Only the reservation, review and correction journeys place holds.
+  // Fence every other suite against any Booking write.
+  assert.deepEqual(await bookings(), before);
   await verifyBookingLinks(db, input, a, b, outsider);
+  const held = await bookings();
+  // 9 core and loss, 8 legacy (including one cross-venue Stay), release and removal, 9 contention fixtures.
+  assert.equal(held.length, before.length + 26, "Unexpected reservation count after hold and release tests");
+  assert.deepEqual(held.slice(0, before.length), before);
   await testSentQuotes(db, input, a, b, outsider);
   await testOutcomes(db, input, a, b, outsider);
   await testReopen(db, input, a, b, outsider);
   await verifyVisits(db, a, b, outsider, browser(), input, race);
+  assert.deepEqual(await bookings(), held);
   await verifyReview(a, b, outsider, input, race, db);
+  const reviewed = await bookings();
+  assert.equal(reviewed.length, held.length + 2);
+  assert.deepEqual(reviewed.slice(0, held.length), held);
   await verifyAppointments(db, a, b, outsider, browser(), input, race);
   await verifyManualInquiry(a, b, outsider, a.staff.id);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
@@ -593,7 +604,12 @@ export async function integration(db: Client) {
   console.log("Scoped section edits, stale writers, shared identity and timeline refresh passed");
   const sampleId = await createSampleCall(b.client, a.token, a.staff.id, b.staff.id);
   await verifyIntakeFollowUps(a, b, sampleId);
+  assert.deepEqual(await bookings(), reviewed);
+  assert.deepEqual(reviewed.slice(0, before.length), before);
+  console.log("Overlapping saves, last two completions and unchanged existing Booking rows passed");
+
   await verifyCorrections(db, a, b);
-  assert.deepEqual(await bookings(), before);
-  console.log("Overlapping saves, last two completions and unchanged Booking rows passed");
+  const corrected = await bookings();
+  assert.equal(corrected.length, reviewed.length + 4, "Expected three conversion holds and one reopening hold");
+  assert.deepEqual(corrected.slice(0, reviewed.length), reviewed);
 }

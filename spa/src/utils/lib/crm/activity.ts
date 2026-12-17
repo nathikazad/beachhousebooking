@@ -326,6 +326,12 @@ export function presentActivity(
             owner ? "Owner " + owner : "", reminder(d.follow_up_id, d.work)),
         );
       }
+      case "hold_placed":
+        return change("Hold placed", join(actor, "#" + text(d.booking_id), "Preconfirmed"));
+      case "hold_released":
+        return change("Hold released", join(actor, "#" + text(d.booking_id), "Returned to Inquiry"));
+      case "booking_coverage_ended":
+        return change("Booking coverage ended", join(actor, "#" + text(d.booking_id), bookingStatus(text(d.status))));
       case "booking_released":
         return change("Booking coverage released", join(actor, "#" + text(d.booking_id)));
       case "booking_linked":

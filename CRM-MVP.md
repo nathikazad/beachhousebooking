@@ -13,7 +13,7 @@ Tejas, Yasmin and Indhu capture inquiries and follow up. Rafica reviews open eve
 - All approved CRM staff can view and edit all events. Ownership assigns responsibility. Record who changed what and when.
 - Every saved contact needs a valid phone number. Different people can share a number. Confirm identity before reusing a person across events and keep roles and responsibilities specific to each event.
 - Each open event has one owner and at least one outstanding follow-up. Allow multiple follow-ups, each with its own assignee, recipient, action and due time.
-- One inquiry can link to multiple verified Booking records. Track which functions each covers. Preserve follow-ups for unresolved functions when only part of the event is booked.
+- One inquiry can have multiple verified Booking records. Track the functions each covers. Preserve follow-ups for unresolved functions when only part of the event is booked.
 
 ## What the team sees
 
@@ -70,12 +70,12 @@ The record has two tabs.
 These jobs are in Linear. The current Paper screens cover only part of each flow.
 
 - **Team review.** Rafica uses filtered Events and the existing record to agree or reassign a next step. Move only the selected follow-up to the new assignee and record who made the change.
-- **Booking handoff.** Open the existing booking app with a copyable summary. See the [Booking journey map](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa1). Select functions for each handoff. Link only verified Preconfirmed holds or Confirmed reservations. Show live status per booking. A reception hold leaves an unresolved wedding and its follow-ups open. Mark the event Converted once all requested functions are covered. An abandoned handoff leaves the event open. Flag a cancelled hold for review without removing other links.
-- **Before rollout.** Agree which paper forms are still live and pilot a small reviewed batch. Confirm how to read Booking references. Test a routine intake in under a minute and rescheduling in under 15 seconds with staff.
+- **Availability by function.** Follow the [mobile proposal](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa2) and [FunctionAvailability](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa3). Check each venue and time in Booking. Review the customer, guests and schedule before confirming a Preconfirmed hold. Show who holds it. Other events’ holds are read-only. Staff can open confirmed bookings in Booking. Review every affected slot before releasing this event’s hold to Inquiry. Retain notes, history and unrelated links. Keep follow-ups open for unresolved functions. Convert on full verified coverage and flag later cancellations for review.
+- **Before rollout.** Agree which paper forms are still live and pilot a small reviewed batch. Check Booking’s calendar with a second rep after placing and releasing a hold. Test a routine intake in under a minute and rescheduling in under 15 seconds with staff.
 
 ## Delivery order
 
-Start with staff access and a single-function event that staff can save and find. Expand the form and daily work in parallel. Add quote outcomes and booking handoff, then scan paper forms. Defer live WhatsApp access and sync until approved.
+Start with staff access and a single-function event that staff can save and find. Expand the form and daily work in parallel. Add quote outcomes and per-function availability, then scan paper forms. Defer live WhatsApp access and sync until approved.
 
 ## Product boundaries
 

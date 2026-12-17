@@ -28,13 +28,14 @@ const answer = mixed<Answer>()
   .oneOf(ANSWERS.map((a) => a.value))
   .nullable()
   .defined();
+export const venueChoices = array(mixed<Venue>().oneOf(VENUES).required())
+  .required()
+  .max(VENUES.length)
+  .test("unique", "Repeated venue", (items) => !items || new Set(items).size === items.length)
+  // Applied after strict validation, to give every selection a stable retry fingerprint.
+  .transform((items: Venue[]) => VENUES.filter((venue) => items.includes(venue)));
 const choices = object({
-  venues: array(mixed<Venue>().oneOf(VENUES).required())
-    .required()
-    .max(VENUES.length)
-    .test("unique", "Repeated venue", (items) => new Set(items).size === items.length)
-    // Applied after strict validation, to give every selection a stable retry fingerprint.
-    .transform((items: Venue[]) => VENUES.filter((venue) => items.includes(venue))),
+  venues: venueChoices,
   dj: answer,
   kitchen: answer,
   valet: answer,

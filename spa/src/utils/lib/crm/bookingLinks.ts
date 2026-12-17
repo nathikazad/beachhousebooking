@@ -1,96 +1,27 @@
 import moment from "moment-timezone";
-import { array, mixed, number, object, string, ValidationError } from "yup";
-import { CrmInputError, normalizePhone, replacementSchema } from "./contracts";
+import { string } from "yup";
+import { convertStringOnlyToProperty } from "../bookingType";
+import { normalizePhone } from "./contracts";
 import { VENUES } from "./functionChoices";
+import type { HoldAction } from "./holds";
 
-const id = string().uuid().lowercase().required();
-const base = { event_id: id, revision: number().integer().positive().max(2147483647).required() };
 const bookingId = string()
   .required()
   .matches(/^[1-9]\d{0,18}$/)
   .test("bigint", "Invalid Booking ID", (value) => value.length < 19 || value <= "9223372036854775807");
 
-// Only the CRM field accepts staff detail links. Compare the literal path before
-// any URL normalization and discard Booking's return filters, which can include a name or phone.
-const returnFilters = new Set([
-  "returnTo", "searchText", "dateMode", "dateFrom", "dateTo", "dateMonth", "dateYear",
-  "properties", "starred", "paymentPending", "status", "createdBy",
-]);
-export function bookingNumber(input: string, origin: string) {
-  let value = input.trim();
-  const prefix = origin + "/protected/booking/";
-  if (value.startsWith(prefix)) {
-    const detail = /^(\d+)(?:\?([^\s?#]+))?$/.exec(value.slice(prefix.length));
-    if (!detail) return null;
-    const query = new URLSearchParams(detail[2]);
-    if (Array.from(query.keys()).some((key) => !returnFilters.has(key))) return null;
-    value = detail[1];
-  }
-  return bookingId.isValidSync(value, { strict: true }) ? value : null;
+export function isBookingId(value: unknown): value is string {
+  return bookingId.isValidSync(value, { strict: true });
 }
 
-const signature = string()
-  .required()
-  .matches(/^[a-f0-9]{64}$/);
-const reviewed = { ...base, request_id: id, review: signature };
-const selection = {
-  ...base,
-  booking_id: bookingId,
-  functions: array(id)
-    .required()
-    .min(1)
-    .test("unique", "Repeated function", (ids) => new Set(ids).size === ids.length),
-};
-const commands = {
-  list: object({ ...base, action: mixed<"list">().oneOf(["list"]).required() }),
-  preview: object({ ...selection, action: mixed<"preview">().oneOf(["preview"]).required() }),
-  link: object({
-    ...selection,
-    action: mixed<"link">().oneOf(["link"]).required(),
-    proof: signature,
-    request_id: id,
-  }),
-  release: object({
-    ...reviewed,
-    action: mixed<"release">().oneOf(["release"]).required(),
-    booking_id: bookingId,
-  }),
-  convert: object({ ...reviewed, action: mixed<"convert">().oneOf(["convert"]).required() }),
-  reopen: object({
-    ...reviewed,
-    action: mixed<"reopen">().oneOf(["reopen"]).required(),
-    owner: id,
-    item: replacementSchema,
-  }),
-};
-
-export function parseBookingCommand(input: unknown) {
-  if (!input || typeof input !== "object" || !("action" in input)) throw new CrmInputError("action");
-  const { action } = input;
-  if (
-    action !== "list" &&
-    action !== "preview" &&
-    action !== "link" &&
-    action !== "reopen" &&
-    action !== "release" &&
-    action !== "convert"
-  )
-    throw new CrmInputError("action");
-  try {
-    return commands[action].noUnknown().required().validateSync(input, { strict: true });
-  } catch (error) {
-    if (error instanceof ValidationError) throw new CrmInputError(error.path || "input");
-    throw error;
-  }
-}
-
-export type BookingCommand = ReturnType<typeof parseBookingCommand>;
 export type Reservation = {
   id: string;
+  revision?: number;
+  inventory?: "verified" | "ended" | "uncertain";
   status: string | null;
   name: string;
   phone: string;
-  periods: { start: string; end: string; properties: string[]; name?: string }[];
+  periods: { start: string; end: string; properties: string[]; name?: string; guests?: number | null }[];
 };
 export type Link = {
   id: string;
@@ -102,17 +33,38 @@ export type Link = {
   names: Record<string, string>;
   retired: boolean;
 };
-export type BookingList = { review: string; links: Link[]; covered: string[] };
-export type Preview = { booking: Reservation; proof: string; converts: boolean };
+// A missing row is distinguished from denied access on the server. The
+// historical link remains until a new reservation or an actual edit.
+export function ended({ booking }: Pick<Link, "booking">) {
+  return booking === null || booking.inventory === "ended";
+}
+export type VenueAvailability =
+  | { kind: "available" | "unsupported" | "review" }
+  | { kind: "booked"; bookingId: string }
+  | { kind: "held_here" | "held_elsewhere" | "held"; holder: string | null; start: string; end: string };
+// Keyed by saved function ID, then the exact CRM venue. An absent check
+// (including an older server response) never means the time is free.
+export type Availability = Record<string, Record<string, VenueAvailability>>;
+export type LinkedPeriod = { start: string; end: string; venues: string[]; guests: number | null };
+export type BookingList = {
+  review: string;
+  links: Link[];
+  covered: string[];
+  fullyCovered?: boolean;
+  canReopen?: boolean;
+  availability?: Availability | null;
+  actions?: Record<string, HoldAction>;
+  linkedPeriods?: Record<string, LinkedPeriod>;
+  bookingGuests?: Record<string, number>;
+  removal?: { function_id: string; proof: string | null };
+};
 export const bookingProblems = {
-  invalid: "Check the Booking number and all required fields.",
+  conflict: "This time is no longer available. Check who has it in Booking.",
+  uncertain: "Couldn’t verify availability. Refresh the event to check again.",
+  scope: "Check the entire reservation in Booking. Some dates or venues aren’t covered by this event.",
+  invalid: "Check the reservation details and required fields.",
   denied: "Couldn’t verify staff access. Check your access and try again.",
-  missing: "Booking not found. Check the number and try again.",
-  duplicate: "This booking or function is already linked. Refresh the event to check its links.",
-  release_first: "Review and release the invalid coverage before linking this function again.",
-  ineligible: "Only Preconfirmed holds and Confirmed reservations can be linked.",
-  customer: "The customer’s name and phone must match the same event contact.",
-  schedule: "Check the date, times and venues for each selected function against Booking.",
+  customer: "Check the primary customer before holding this date.",
   changed: "Booking changed. Check the latest details again.",
   stale: "This event changed. Refresh the event and check the latest details.",
   retry: "Couldn’t verify the result. Try again or refresh the event.",
@@ -141,6 +93,7 @@ export type RequestedFunction = {
   start: string | null;
   end: string | null;
   venues: string[];
+  linkedPeriod?: LinkedPeriod;
 };
 type Customer = { name: string; phone: string };
 const normalized = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
@@ -148,16 +101,31 @@ const venueKey = (value: string) => normalized(value).replace(/ /g, "");
 export function propertyName(value: string) {
   return [...VENUES, "Castle"].find((name) => venueKey(name) === venueKey(value)) ?? value;
 }
+export function bookingProperty(venue: string) {
+  try {
+    return convertStringOnlyToProperty(venue);
+  } catch {
+    return undefined;
+  }
+}
 const zone = "Asia/Kolkata";
+
+// Bare timestamps would depend on the server's time zone. Require the
+// same unambiguous instants for inventory, availability and coverage.
+export function periodBounds({ start, end }: Pick<Reservation["periods"][number], "start" | "end">) {
+  if (![start, end].every((value) => typeof value === "string" && /(Z|[+-]\d\d:?\d\d)$/i.test(value))) return;
+  const from = moment.tz(start, moment.ISO_8601, true, zone);
+  const to = moment.tz(end, moment.ISO_8601, true, zone);
+  if (from.isBefore(to) && +from === Date.parse(start) && +to === Date.parse(end)) return { from, to };
+}
 
 // Test each period independently. An event spanning Friday and Sunday does
 // not reserve Saturday, or the other property's time slot.
 export function matchesPeriod(item: RequestedFunction, period: Reservation["periods"][number]) {
-  if (!item.day || !period.properties?.length || !period.start || !period.end) return false;
-  if (![period.start, period.end].every((value) => /(Z|[+-]\d\d:?\d\d)$/i.test(value))) return false;
-  const from = moment.tz(period.start, moment.ISO_8601, true, zone);
-  const to = moment.tz(period.end, moment.ISO_8601, true, zone);
-  if (!from.isBefore(to)) return false;
+  if (!item.day || !period.properties?.length) return false;
+  const bounds = periodBounds(period);
+  if (!bounds) return false;
+  const { from, to } = bounds;
   const day = moment.tz(item.day, "YYYY-MM-DD", true, zone);
   const at = (time: string) => moment.tz(item.day + "T" + time, moment.ISO_8601, true, zone);
   const start = item.start ? at(item.start) : day;

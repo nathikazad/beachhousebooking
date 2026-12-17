@@ -5,10 +5,21 @@ import { Modal, ModalVisibility } from "../ui/feedback";
 import { restoreFocus } from "../ui/layout";
 import React, { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FiTrash2 } from "react-icons/fi";
-import { BottomSheet, Button, Header, MobileLayout, TextAction, DateTimeRow, TextAreaField, TextField } from "../ui";
+import {
+  BottomSheet,
+  Button,
+  Header,
+  MobileLayout,
+  TextAction,
+  Toast,
+  DateTimeRow,
+  TextAreaField,
+  TextField,
+} from "../ui";
 import { functionInput, scheduleLabel } from "../../../utils/lib/crm/functions";
 import { CrmInputError } from "../../../utils/lib/crm/contracts";
 import type { FunctionItem } from "./FunctionList";
+import type { useFinalRemoval } from "./useFinalRemoval";
 import s from "./functions.module.css";
 
 export type Origin = "saved" | "intake" | "review";
@@ -20,6 +31,7 @@ type Props = {
   onBack: () => void;
   onSave: () => void;
   onDelete?: () => void;
+  removal?: Pick<ReturnType<typeof useFinalRemoval>, "step" | "cancel" | "clear"> & { proof: string | null };
   scheduleLocked?: boolean;
   blocked?: string;
   pending: boolean;
@@ -33,30 +45,41 @@ function DeleteFunctionSheet({
   item,
   onDismiss,
   onDelete,
+  removal,
   pending,
   error,
 }: {
   item: FunctionItem;
   onDismiss: () => void;
   onDelete: () => void;
+  removal?: Props["removal"];
   pending: boolean;
   error?: string;
 }) {
+  const waiting = removal?.step === "waiting";
+  const undo = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (waiting) undo.current?.focus({ preventScroll: true });
+  }, [waiting]);
   return (
     <BottomSheet
       open
       title={`Delete ${item.name}?`}
       onDismiss={onDismiss}
-      pending={pending}
+      pending={pending && !waiting}
       footer={
-        <div className={s.confirm}>
-          <Button tone="secondary" disabled={pending} onClick={onDismiss}>
-            Cancel
-          </Button>
-          <Button tone="danger" pending={pending} onClick={onDelete}>
-            Delete
-          </Button>
-        </div>
+        waiting ? (
+          <Toast pending message={error ?? null} action={{ ref: undo, label: "Undo", onClick: onDismiss }} />
+        ) : (
+          <div className={s.confirm}>
+            <Button tone="secondary" disabled={pending} onClick={onDismiss}>
+              Cancel
+            </Button>
+            <Button tone="danger" pending={pending} disabled={removal?.proof === null} onClick={onDelete}>
+              Delete
+            </Button>
+          </div>
+        )
       }
     >
       <p>{scheduleLabel(item)}</p>
@@ -64,7 +87,17 @@ function DeleteFunctionSheet({
       <p className={s.context}>
         This removes the function and its services. Other functions and contacts won’t change.
       </p>
-      {error && (
+      {removal &&
+        (removal.proof === null ? (
+          <p role="alert">Check the latest Booking details before deleting this function.</p>
+        ) : (
+          <p>
+            All other functions have holds or bookings. Deleting this one will convert the inquiry and close
+            open follow-ups and visits. You’ll have five seconds to undo before anything changes.
+          </p>
+        ))}
+      {waiting && <p>Undo or close this sheet to keep the function.</p>}
+      {error && !waiting && (
         <p role="alert" className={s.error}>
           {error}
         </p>
@@ -90,6 +123,7 @@ export function FunctionEditor({
   onSave,
   onBack,
   onDelete,
+  removal,
   scheduleLocked,
   blocked,
   pending,
@@ -98,13 +132,14 @@ export function FunctionEditor({
   progress,
   children,
 }: Props) {
-  const [deleteRequested, setDeleteRequested] = useState(false);
+  const [deleteRequested, setDeleteRequested] = useState<{ proof?: string | null }>();
   const canDelete = !!original && !!onDelete && !recovery && !blocked;
   const disableSchedule = scheduleLocked || !!blocked;
-  const confirming = deleteRequested && canDelete;
+  const confirming = !!deleteRequested && canDelete && deleteRequested.proof === removal?.proof;
   useEffect(() => {
-    if (!canDelete) setDeleteRequested(false);
-  }, [canDelete]);
+    if (!canDelete || deleteRequested?.proof !== removal?.proof || (removal?.step && !pending))
+      setDeleteRequested(undefined);
+  }, [canDelete, deleteRequested, removal?.proof, removal?.step, pending]);
   const [invalid, setInvalid] = useState<string>();
   const visible = React.useContext(ModalVisibility);
   const form = useRef<HTMLFormElement>(null);
@@ -117,7 +152,7 @@ export function FunctionEditor({
   const formId = useId();
   const names = useId();
   useEffect(() => {
-    if (!visible) setDeleteRequested(false);
+    if (!visible) setDeleteRequested(undefined);
   }, [visible]);
   useEffect(() => {
     if (!visible || !focusStayAnswer.current) return;
@@ -171,7 +206,14 @@ export function FunctionEditor({
             actions={
               original &&
               onDelete && (
-                <TextAction danger disabled={pending || !canDelete} onClick={() => setDeleteRequested(true)}>
+                <TextAction
+                  danger
+                  disabled={pending || !canDelete}
+                  onClick={() => {
+                    removal?.clear();
+                    setDeleteRequested({ proof: removal?.proof });
+                  }}
+                >
                   <FiTrash2 aria-hidden /> Delete
                 </TextAction>
               )
@@ -314,7 +356,11 @@ export function FunctionEditor({
       {confirming && original && onDelete && (
         <DeleteFunctionSheet
           item={original}
-          onDismiss={() => setDeleteRequested(false)}
+          onDismiss={() => {
+            removal?.cancel();
+            setDeleteRequested(undefined);
+          }}
+          removal={removal}
           onDelete={onDelete}
           pending={pending}
           error={error}

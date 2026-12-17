@@ -13,12 +13,6 @@
 .stack input[type="checkbox"] {
   flex: none;
 }
-.heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--crm-md);
-}
 .card {
   padding: var(--crm-md);
   border-radius: var(--crm-field-radius);
@@ -30,14 +24,20 @@
 .stack [role="alert"] {
   color: #914b34;
 }
-.heading button {
-  flex: none;
-  white-space: nowrap;
-}
-.card h4 {
-  font-weight: 600;
-}
 .stack :is(select, input, textarea) {
   min-width: 0;
   max-width: 100%;
+}
+.stack fieldset.stack {
+  padding: 0;
+  border: none;
+}
+.stack legend {
+  margin-bottom: var(--crm-md);
+  font-weight: 600;
+}
+.venues {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+  gap: var(--crm-md);
 }

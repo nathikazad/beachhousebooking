@@ -9,6 +9,7 @@ import { confirmSave } from "./intake/SaveConfirmation";
 import { EventsView } from "./events/EventsView";
 import { Workspace } from "./Workspace";
 import type { BookingList } from "../../utils/lib/crm/bookingLinks";
+import { functionChoices } from "../../utils/lib/crm/functionChoices";
 import { getEvent, listActiveStaff, type EventRecord } from "../../utils/lib/crm/reads";
 import { listSearchContacts } from "../../utils/lib/crm/searchContacts";
 import { readProgress } from "../../utils/lib/crm/progress";
@@ -17,7 +18,7 @@ import { readAppointments } from "../../utils/lib/crm/appointments";
 import { listTimeline } from "../../utils/lib/crm/timeline";
 import { rememberPosition, rememberTodayVisit, takeTimelinePosition, takeTodayVisit } from "./events/returnPosition";
 import { requestPhotos } from "./photos/requests";
-import { readLinks, request as bookingRequest } from "./bookings/request";
+import { readLinks, request as bookingRequest, RequestProblem } from "./bookings/request";
 import { ModalVisibility } from "./ui/feedback";
 import { stubDialog } from "./ui/stubDialog";
 const { router, session } = vi.hoisted(() => ({
@@ -48,7 +49,8 @@ vi.mock("../../utils/lib/crm/appointments", () => ({ readAppointments:vi.fn(asyn
 vi.mock("../../utils/lib/crm/progress", () => ({ readProgress: vi.fn() }));
 vi.mock("../../utils/lib/crm/searchContacts", () => ({ listSearchContacts: vi.fn() }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
-vi.mock("./bookings/request", () => ({
+vi.mock("./bookings/request", async (original) => ({
+  ...(await original<typeof import("./bookings/request")>()),
   readLinks: vi.fn(async () => ({ links: [], covered: [], review: "fixture" })),
   request: vi.fn(),
 }));
@@ -188,8 +190,167 @@ it("reads the saved owner and assigned reminder with its recipient and India dat
   await screen.findByText("Tejas");
   expect(screen.getByText(/Sample · Demo One/).textContent).toContain("18 Dec 2026 · 12:05 am IST");
   expect(screen.getByRole("link", { name: "Call Sample" }).getAttribute("href")).toBe("tel:+919876543210");
-  for (const label of [/Date pending · From 6 pm IST/, "0 guests", "₹0"])
+  for (const label of ["Date pending", "From 6 pm IST", "0 guests", "₹0"])
     expect(screen.getByText(label)).toBeTruthy();
+});
+
+const scheduled: EventRecord = {
+  ...record,
+  functions: [{
+    ...record.functions[0],
+    event_date: "2027-02-12",
+    end_time: "20:00:00",
+    choices: { ...functionChoices(), function_id: "f", venues: ["Blue House"] },
+  }],
+};
+const free: BookingList = {
+  covered: [], links: [], review: "fixture", availability: { f: { "Blue House": { kind: "available" } } },
+};
+const holdable: BookingList = { ...free, actions: { f: "hold" } };
+const reservedPeriod = { start: "2027-02-12T12:30:00Z", end: "2027-02-12T14:30:00Z" };
+const reviewedHold = {
+  action: "hold" as const, proof: "verified", customer: "Sample", converts: true, reopens: false,
+  periods: [{ ...reservedPeriod, venues: ["Blue House"], functions: [{ id: "f", name: "Reception", guests: 0 }] }],
+};
+const heldHere: BookingList = {
+  covered: ["f"], links: [], review: "fresh", actions: { f: "release_hold" },
+  availability: { f: { "Blue House": { kind: "held_here", holder: "Tejas", ...reservedPeriod } } },
+};
+
+it.each(["held", "confirmed"])("keeps an earlier fully covered open inquiry editable without silent conversion (%s)", async (status) => {
+  const confirmed = status === "confirmed";
+  vi.mocked(getEvent).mockResolvedValue(scheduled);
+  vi.mocked(readLinks).mockResolvedValue(confirmed ? { ...heldHere, fullyCovered: true, actions: {},
+    availability: { f: { "Blue House": { kind: "booked", bookingId: "35" } } },
+  } : { ...heldHere, fullyCovered: true });
+  render(<EventPage />);
+  await screen.findByText(/This inquiry and its follow-ups are still open/);
+  screen.getByText("Add function");
+  screen.getByText(/Sample · Demo One/);
+  expect(screen.queryByText(/Review conversion|Confirm conversion/)).toBeNull();
+  if (confirmed) {
+    expect(screen.queryByText("Release hold")).toBeNull();
+    expect(screen.getByRole("link", { name: /View booking/ }).getAttribute("href")).toBe("/protected/booking/35");
+  } else screen.getByText("Release hold");
+});
+
+it("connects the saved function to its own reviewed hold and updates the card on success", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValueOnce(scheduled).mockResolvedValue({ ...scheduled, revision: 2, stage: "converted" });
+  vi.mocked(readLinks).mockResolvedValueOnce(holdable).mockResolvedValue(heldHere);
+  vi.mocked(bookingRequest).mockResolvedValueOnce(reviewedHold).mockResolvedValueOnce({ revision: 2 });
+  render(<EventPage />);
+  await userEvent.click(await screen.findByText("Hold date"));
+  await screen.findByText("Reception · Blue House");
+  expect(bookingRequest).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(bookingRequest).mock.calls[0][1]).toEqual({
+    action: "review_hold", event_id: scheduled.id, revision: 1, function_id: "f", fill: {},
+  });
+  await userEvent.click(screen.getByText("Confirm hold"));
+  await screen.findByText("Held for this event by Tejas");
+  screen.getByText("Release hold");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(vi.mocked(bookingRequest).mock.calls[1][1]).toMatchObject({
+    action: "hold", event_id: scheduled.id, revision: 1, function_id: "f", proof: reviewedHold.proof,
+  });
+});
+
+it("withdraws an open release on return when another rep confirmed in Booking", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValue(scheduled);
+  vi.mocked(readLinks).mockResolvedValueOnce(heldHere).mockResolvedValue({
+    ...free, actions: {}, review: "confirmed", availability: { f: { "Blue House": { kind: "booked", bookingId: "35" } } },
+  });
+  vi.mocked(bookingRequest).mockResolvedValueOnce({ ...reviewedHold, action: "release_hold", converts: false });
+  const { rerender } = render(<EventPage />);
+  await userEvent.click(await screen.findByText("Release hold"));
+  await screen.findByText("Reception · Blue House");
+  session.listVersion++;
+  rerender(<EventPage />);
+  await screen.findByText("Booked");
+  const modal = within(screen.getByRole("dialog"));
+  expect(modal.queryByText("Release hold")).toBeNull();
+  expect(modal.queryByText("Keep hold")).toBeNull();
+  await userEvent.click(modal.getByText("Back to event"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await screen.findByText("Booked");
+  expect(bookingRequest).toHaveBeenCalledTimes(1);
+});
+
+it("withdraws availability offline, then rechecks on reconnect without disturbing an open draft", async () => {
+  vi.mocked(getEvent).mockResolvedValue(scheduled);
+  const pending = Promise.withResolvers<BookingList>();
+  vi.mocked(readLinks).mockResolvedValueOnce(free).mockReturnValueOnce(pending.promise);
+  render(<EventPage />);
+  await screen.findByText("Available");
+  await userEvent.click(screen.getByText("Edit notes"));
+  await userEvent.type(screen.getByRole("textbox"), "Unsaved note");
+  act(() => { window.dispatchEvent(new Event("offline")); });
+  expect(screen.queryByText("Available")).toBeNull();
+  screen.getByText(/Reconnect to check availability/);
+  act(() => { window.dispatchEvent(new Event("online")); });
+  screen.getByText("Checking availability…");
+  expect(screen.queryByText("Available")).toBeNull();
+  await act(async () => pending.resolve({
+    ...free, availability: { f: { "Blue House": { kind: "booked", bookingId: "8" } } },
+  }));
+  screen.getByText("Booked");
+  screen.getByDisplayValue("Unsaved note");
+  expect(bookingRequest).not.toHaveBeenCalled();
+  expect(getEvent).toHaveBeenCalledOnce();
+});
+
+it("rechecks live availability on return and drops a late response on the same event revision", async () => {
+  vi.mocked(getEvent).mockResolvedValue(scheduled);
+  const pending = Promise.withResolvers<BookingList>();
+  const latest = Promise.withResolvers<BookingList>();
+  vi.mocked(readLinks).mockResolvedValueOnce(free).mockReturnValueOnce(pending.promise)
+    .mockReturnValueOnce(latest.promise);
+  const { rerender } = render(<EventPage />);
+  await screen.findByText("Available");
+  await userEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  await userEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  await screen.findByText("Checking availability…");
+  expect(screen.queryByText("Available")).toBeNull();
+  session.listVersion++;
+  rerender(<EventPage />);
+  await waitFor(() => expect(readLinks).toHaveBeenCalledTimes(3));
+  expect(vi.mocked(readLinks).mock.calls[1][3].aborted).toBe(true);
+  await act(async () => latest.resolve({
+    ...free, availability: { f: { "Blue House": { kind: "booked", bookingId: "7" } } },
+  }));
+  await act(async () => pending.resolve(free));
+  expect(screen.queryByText("Available")).toBeNull();
+  expect(screen.getByRole("link", { name: /View booking/ }).getAttribute("href")).toBe("/protected/booking/7");
+  expect(bookingRequest).not.toHaveBeenCalled();
+});
+
+it("fails closed on a failed staff return and offers an independent availability retry without a write", async () => {
+  vi.mocked(getEvent).mockResolvedValue(scheduled);
+  const pending = Promise.withResolvers<BookingList>();
+  vi.mocked(readLinks).mockResolvedValueOnce(free).mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(free).mockRejectedValueOnce(Error("offline"));
+  const page = (visible: boolean) => <ModalVisibility.Provider value={visible}><EventPage /></ModalVisibility.Provider>;
+  const { rerender } = render(page(true));
+  await screen.findByText("Available");
+  rerender(page(false));
+  expect(screen.queryByText("Available")).toBeNull();
+  rerender(page(true));
+  await waitFor(() => expect(readLinks).toHaveBeenCalledTimes(2));
+  await act(async () => pending.resolve({ ...free, availability: null }));
+  screen.getByText("Couldn’t check availability.");
+  expect(screen.queryByText(/Hold date|Release hold/)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Refresh availability" }));
+  await screen.findByText("Available");
+  await userEvent.click(screen.getByRole("button", { name: "Refresh availability" }));
+  await screen.findByText("Couldn’t check Booking.");
+  expect(screen.queryByText("Available")).toBeNull();
+  expect(screen.queryByText(/Hold date|Release hold/)).toBeNull();
+  vi.mocked(readLinks).mockResolvedValueOnce(free);
+  await userEvent.click(screen.getByRole("button", { name: "Refresh availability" }));
+  await screen.findByText("Available");
+  expect(getEvent).toHaveBeenCalledTimes(3);
+  expect(bookingRequest).not.toHaveBeenCalled();
 });
 
 const morningVisit = {
@@ -349,21 +510,23 @@ it("confirms completion of the selected visit without announcing it as missing",
 it.each(["lost", "converted"])("does not announce a missing visit after locally closing the event as %s", async (stage) => {
   stubDialog();
   router.query.appointment = eveningVisit.id;
-  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValue({ ...record, revision: 2, stage });
+  const initial = stage === "converted" ? scheduled : record;
+  vi.mocked(getEvent).mockResolvedValueOnce(initial).mockResolvedValue({ ...initial, revision: 2, stage });
   vi.mocked(readAppointments).mockResolvedValueOnce([eveningVisit]).mockResolvedValue([]);
   if (stage === "converted") {
-    vi.mocked(readLinks).mockResolvedValue({ links: [], covered: [record.functions[0].id], review: "proof" });
-    vi.mocked(bookingRequest).mockResolvedValue({ revision: 2 });
+    vi.mocked(readLinks).mockResolvedValueOnce(holdable).mockResolvedValue(heldHere);
+    vi.mocked(bookingRequest).mockResolvedValueOnce(reviewedHold).mockResolvedValue({ revision: 2 });
   } else {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ id: "saved" })));
   }
   render(<EventPage />);
   await screen.findByText(eveningVisit.note);
   if (stage === "converted") {
-    await userEvent.click(await screen.findByText("Review conversion"));
+    await userEvent.click(await screen.findByText("Hold date"));
     const form = within(screen.getByRole("dialog"));
-    await userEvent.click(form.getByRole("checkbox"));
-    await userEvent.click(form.getByText("Confirm conversion"));
+    await form.findByText("Reception · Blue House");
+    form.getByText(/will convert the event and close/);
+    await userEvent.click(form.getByText("Confirm hold"));
   } else {
     await userEvent.click(screen.getByRole("button", { name: "New" }));
     await userEvent.click(screen.getByText("No response"));
@@ -1239,196 +1402,347 @@ it("protects pending Back, keeps uncertain retries and locks editors through fai
   expect(post.mock.calls[0][1].body).toBe(post.mock.calls[1][1].body);
 });
 
-it("prepares a hold without a quote or write, retries reads and handles Back on the event", async () => {
+it("reviews a hold without a quote or write, retries reads and handles Back on the event", async () => {
   stubDialog();
-  const fetch = vi.fn();
-  vi.stubGlobal("fetch", fetch);
-  vi.mocked(getEvent).mockResolvedValueOnce(record).mockRejectedValueOnce(Error()).mockResolvedValue(record);
+  vi.mocked(getEvent).mockResolvedValue(scheduled);
+  vi.mocked(readLinks).mockResolvedValue(holdable);
+  vi.mocked(bookingRequest).mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(reviewedHold);
   const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
   render(<EventPage />);
-  const trigger = await screen.findByText("Prepare a hold in Booking");
+  const trigger = await screen.findByText("Hold date");
   await userEvent.click(trigger);
-  await screen.findByText(/Couldn’t check the latest/);
-  expect(screen.queryByRole("link", { name: /Open Booking/ })).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-  const link = await screen.findByRole("link", { name: /Open Booking/ });
-  expect(link.getAttribute("href")).toBe("/protected/booking/create");
-  expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-  expect(link.getAttribute("target")).toBe("_blank");
-  expect(screen.getByText(/Customer: Sample/).textContent).toContain(
-    "Agreed quote for selected functions: Unknown",
-  );
+  const sheet = within(screen.getByRole("dialog"));
+  await sheet.findByText(/Couldn’t check Booking/);
+  expect(sheet.queryByText("Confirm hold")).toBeNull();
+  await userEvent.click(sheet.getByRole("button", { name: "Check again" }));
+  await sheet.findByText("Reception · Blue House");
+  sheet.getByText("Sample");
+  expect(sheet.queryByRole("link")).toBeNull();
   act(() => {
     expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
   });
   expect(forward).toHaveBeenCalledOnce();
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(document.activeElement).toBe(trigger);
-  expect(fetch).not.toHaveBeenCalled();
-  expect(getEvent).toHaveBeenCalledTimes(3);
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(vi.mocked(bookingRequest).mock.calls.map(([, c]) => c.action)).toEqual([
+    "review_hold",
+    "review_hold",
+  ]);
 });
 
-it("waits for an explicit retry after each Booking denial and restores the verified draft", async () => {
+it.each([
+  { action: "hold", submit: false, via: "Close" },
+  { action: "release_hold", submit: false, via: "Back" },
+  { action: "hold", submit: true, via: "Back" },
+  { action: "release_hold", submit: true, via: "Close" },
+] as const)("withdraws the old $action card after a failed check and $via (submit $submit)", async ({ action, submit, via }) => {
+  stubDialog();
+  const hold = action === "hold";
+  const trigger = hold ? "Hold date" : "Release hold";
+  const current = hold ? holdable : heldHere;
+  const event = Promise.withResolvers<EventRecord>();
+  const list = Promise.withResolvers<BookingList>();
+  vi.mocked(getEvent).mockResolvedValueOnce(scheduled).mockReturnValueOnce(event.promise).mockResolvedValue(scheduled);
+  vi.mocked(readLinks).mockResolvedValueOnce(current).mockReturnValueOnce(list.promise).mockResolvedValue(current);
+  if (submit) vi.mocked(bookingRequest).mockResolvedValueOnce({ ...reviewedHold, action, converts: hold });
+  vi.mocked(bookingRequest).mockRejectedValueOnce(hold || submit ? new RequestProblem("uncertain") : Error("offline"));
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  render(<EventPage />);
+  await userEvent.click(await screen.findByText(trigger));
+  const sheet = within(screen.getByRole("dialog"));
+  if (submit) {
+    await sheet.findByText("Reception · Blue House");
+    await userEvent.click(sheet.getByText(hold ? "Confirm hold" : "Release hold"));
+  }
+  await sheet.findByText("Check again");
+  if (via === "Close") await userEvent.click(sheet.getByRole("button", { name: "Close" }));
+  else {
+    act(() => {
+      expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+    });
+    expect(forward).toHaveBeenCalledOnce();
+  }
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const withdrawn = () => expect(screen.queryByText(/Available|Hold date|Held for this event|Release hold/)).toBeNull();
+  screen.getByText("Refreshing event…");
+  withdrawn();
+  if (submit) {
+    await act(async () => event.reject(Error("offline")));
+    await screen.findByText(/Couldn’t refresh/);
+    withdrawn();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  } else await act(async () => event.resolve(scheduled));
+  await waitFor(() => expect(readLinks).toHaveBeenCalledTimes(2));
+  withdrawn();
+  await act(async () => list.reject(Error("offline")));
+  await screen.findByText("Couldn’t check Booking.");
+  withdrawn();
+  await userEvent.click(screen.getByRole("button", { name: "Refresh availability" }));
+  await screen.findByText(trigger);
+  expect(bookingRequest).toHaveBeenCalledTimes(submit ? 2 : 1);
+});
+
+const visibleEvent = (visible: boolean) => (
+  <ModalVisibility.Provider value={visible}>
+    <EventPage />
+  </ModalVisibility.Provider>
+);
+const missingGuests = { ...scheduled, functions: [{ ...scheduled.functions[0], guest_count: null }] };
+
+it("explains a paused availability check while retaining unsaved notes on verified return", async () => {
+  vi.mocked(getEvent).mockResolvedValue(scheduled);
+  vi.mocked(readLinks).mockResolvedValueOnce(holdable).mockResolvedValue(heldHere);
+  const { rerender } = render(visibleEvent(true));
+  await userEvent.click(await screen.findByText("Edit notes"));
+  await userEvent.type(screen.getByLabelText("Your notes"), "Unsaved note");
+  rerender(visibleEvent(false));
+  session.listVersion++;
+  rerender(visibleEvent(true));
+  screen.getByDisplayValue("Unsaved note");
+  screen.getByText("Finish editing to refresh availability.");
+  expect(screen.queryByText(/Available|Hold date|Checking availability/)).toBeNull();
+  expect(getEvent).toHaveBeenCalledOnce();
+  await userEvent.click(screen.getByText("Cancel"));
+  await screen.findByText("Held for this event by Tejas");
+  expect(bookingRequest).not.toHaveBeenCalled();
+});
+
+it("keeps the draft editable without offering consent while rechecking the event and Booking", async () => {
+  stubDialog();
+  const event = Promise.withResolvers<EventRecord>();
+  const list = Promise.withResolvers<BookingList>();
+  vi.mocked(getEvent).mockResolvedValueOnce(missingGuests).mockReturnValueOnce(event.promise);
+  vi.mocked(readLinks).mockResolvedValueOnce(holdable).mockReturnValueOnce(list.promise);
+  vi.mocked(bookingRequest).mockResolvedValue(reviewedHold);
+  const { rerender } = render(<EventPage />);
+  await userEvent.click(await screen.findByText("Hold date"));
+  const sheet = within(screen.getByRole("dialog"));
+  const guests = sheet.getByLabelText(/Guests/);
+  fireEvent.change(guests, { target: { value: "100" } });
+  await sheet.findByText("Reception · Blue House");
+  session.listVersion++;
+  rerender(<EventPage />);
+  function editWhileChecking(value: string) {
+    sheet.getByText("Checking Booking…");
+    expect(sheet.queryByText(/This event changed|Refresh event|Confirm hold|Reception · Blue House/)).toBeNull();
+    expect(guests.matches(":disabled")).toBe(false);
+    fireEvent.change(guests, { target: { value } });
+    expect(bookingRequest).toHaveBeenCalledOnce();
+  }
+  editWhileChecking("125");
+  await act(async () => event.resolve(missingGuests));
+  await waitFor(() => expect(readLinks).toHaveBeenCalledTimes(2));
+  editWhileChecking("150");
+  await act(async () => list.resolve(holdable));
+  await sheet.findByText("Reception · Blue House");
+  sheet.getByDisplayValue("150");
+  expect(vi.mocked(bookingRequest).mock.calls[1][1]).toMatchObject({ action: "review_hold", fill: { guest_count: 150 } });
+  expect(sheet.getByRole("button", { name: "Confirm hold" })).toHaveProperty("disabled", false);
+});
+
+it("withdraws a retry while rechecking and rejects a changed review on the same event revision", async () => {
+  stubDialog();
+  const review = Promise.withResolvers<typeof reviewedHold>();
+  vi.mocked(getEvent).mockResolvedValue(scheduled);
+  vi.mocked(readLinks).mockResolvedValue(holdable);
+  vi.mocked(bookingRequest)
+    .mockResolvedValueOnce(reviewedHold)
+    .mockRejectedValueOnce(Error("timeout"))
+    .mockResolvedValueOnce({ committed: false })
+    .mockReturnValueOnce(review.promise);
+  const { rerender } = render(<EventPage />);
+  await userEvent.click(await screen.findByText("Hold date"));
+  const sheet = within(screen.getByRole("dialog"));
+  await sheet.findByText("Reception · Blue House");
+  await userEvent.click(sheet.getByText("Confirm hold"));
+  await sheet.findByText("Retry hold");
+  session.listVersion++;
+  rerender(<EventPage />);
+  expect(sheet.queryByText("Retry hold")).toBeNull();
+  await waitFor(() => expect(bookingRequest).toHaveBeenCalledTimes(4));
+  expect(sheet.queryByText("Retry hold")).toBeNull();
+  await act(async () => review.resolve({ ...reviewedHold, proof: "different", converts: false }));
+  await sheet.findByText(/Booking changed/);
+  expect(sheet.queryByText(/Retry hold|Confirm hold/)).toBeNull();
+  expect(vi.mocked(bookingRequest).mock.calls.map(([, c]) => c.action)).toEqual([
+    "review_hold", "hold", "reconcile", "review_hold",
+  ]);
+});
+
+it("protects the losing rep’s draft and ends the refresh loop once a competing hold is verified", async () => {
+  stubDialog();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.mocked(getEvent).mockResolvedValueOnce(missingGuests).mockResolvedValue({
+    ...scheduled, revision: 2, functions: [{ ...scheduled.functions[0], guest_count: 125 }],
+  });
+  vi.mocked(readLinks).mockResolvedValueOnce(holdable).mockResolvedValue(heldHere);
+  vi.mocked(bookingRequest).mockResolvedValueOnce(reviewedHold).mockRejectedValueOnce(new RequestProblem("stale"));
+  render(<EventPage />);
+  await userEvent.click(await screen.findByText("Hold date"));
+  const sheet = within(screen.getByRole("dialog"));
+  fireEvent.change(sheet.getByLabelText(/Guests/), { target: { value: "175" } });
+  await sheet.findByText("Reception · Blue House");
+  await userEvent.click(sheet.getByText("Confirm hold"));
+  await userEvent.click(await sheet.findByText("Refresh event"));
+  const back = await sheet.findByText("Back to event");
+  sheet.getByText(/no longer hold this date/);
+  expect(sheet.queryByText(/Refresh event|Confirm hold/)).toBeNull();
+  await userEvent.click(back);
+  expect(confirm).toHaveBeenCalledWith("Discard your unsaved changes?");
+  expect(sheet.getByDisplayValue("175").matches(":disabled")).toBe(true);
+  await userEvent.click(back);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await screen.findByText("Held for this event by Tejas");
+  screen.getByText("125 guests");
+  expect(bookingRequest).toHaveBeenCalledTimes(2);
+});
+
+it("retries each denied Booking list only on request and retains the unsaved answer", async () => {
   stubDialog();
   session.recheck.mockResolvedValue(true);
-  vi.mocked(getEvent).mockResolvedValue(record);
-  const page = (visible: boolean) => (
-    <ModalVisibility.Provider value={visible}>
-      <EventPage />
-    </ModalVisibility.Provider>
-  );
-  const { rerender } = render(page(true));
-  await userEvent.click(await screen.findByText("Prepare a hold in Booking"));
+  vi.mocked(getEvent).mockResolvedValue(missingGuests);
+  vi.mocked(readLinks).mockResolvedValue(holdable);
+  vi.mocked(bookingRequest).mockResolvedValue(reviewedHold);
+  const { rerender } = render(visibleEvent(true));
+  await userEvent.click(await screen.findByText("Hold date"));
   const sheet = within(screen.getByRole("dialog"));
-  fireEvent.change(await sheet.findByRole("textbox"), { target: { value: "400" } });
+  fireEvent.change(sheet.getByLabelText(/Guests/), { target: { value: "400" } });
+  await sheet.findByText("Reception · Blue House");
   vi.mocked(readLinks).mockRejectedValueOnce({ code: "42501" }).mockRejectedValueOnce({ code: "42501" });
   session.listVersion++;
-  rerender(page(true));
-
+  rerender(visibleEvent(true));
   for (const attempt of [1, 2]) {
     await waitFor(() => expect(session.recheck).toHaveBeenCalledTimes(attempt));
-    rerender(page(false));
-    // An app return can also refresh lists during the access check.
+    rerender(visibleEvent(false));
     if (attempt === 2) session.listVersion++;
-    await act(async () => rerender(page(true)));
-    const retry = sheet.getByRole("button", { name: "Try again" });
-    expect(sheet.queryByText(/^Customer:/)).toBeNull();
-    expect(sheet.queryByText("Copy summary")).toBeNull();
-    expect(sheet.queryByRole("link")).toBeNull();
-    expect(getEvent).toHaveBeenCalledTimes(2 + attempt);
-    expect(readLinks).toHaveBeenCalledTimes(2 + attempt);
-    await userEvent.click(retry);
+    await act(async () => rerender(visibleEvent(true)));
+    expect(sheet.getByDisplayValue("400").matches(":disabled")).toBe(true);
+    expect(sheet.queryByText("Confirm hold")).toBeNull();
+    expect(sheet.queryByText("Reception · Blue House")).toBeNull();
+    expect(readLinks).toHaveBeenCalledTimes(1 + attempt);
+    await userEvent.click(sheet.getByRole("button", { name: "Refresh event" }));
   }
-  await sheet.findByRole("link", { name: /Open Booking/ });
-  expect(sheet.getByText(/^Customer:/).textContent).toContain("₹400");
+  await sheet.findByText("Reception · Blue House");
+  sheet.getByDisplayValue("400");
   expect(session.recheck).toHaveBeenCalledTimes(2);
-  expect(getEvent).toHaveBeenCalledTimes(5);
-  expect(readLinks).toHaveBeenCalledTimes(5);
+  expect(readLinks).toHaveBeenCalledTimes(4);
+  expect(vi.mocked(bookingRequest).mock.calls.map(([, c]) => c.action)).toEqual([
+    "review_hold",
+    "review_hold",
+  ]);
 });
 
-function preconfirmedReview(current: string[]): BookingList {
+it("does not restart a denied hold review when staff verification restores the tree", async () => {
+  stubDialog();
+  session.recheck.mockResolvedValue(true);
+  vi.mocked(getEvent).mockResolvedValue(scheduled);
+  vi.mocked(readLinks).mockResolvedValue(holdable);
+  vi.mocked(bookingRequest)
+    .mockRejectedValueOnce(new RequestProblem("denied"))
+    .mockRejectedValueOnce(new RequestProblem("denied"))
+    .mockResolvedValue(reviewedHold);
+  const { rerender } = render(visibleEvent(true));
+  await userEvent.click(await screen.findByText("Hold date"));
+  const sheet = within(screen.getByRole("dialog"));
+  for (const attempt of [1, 2]) {
+    await waitFor(() => expect(session.recheck).toHaveBeenCalledTimes(attempt));
+    rerender(visibleEvent(false));
+    if (attempt === 2) session.listVersion++;
+    await act(async () => rerender(visibleEvent(true)));
+    const retry = await sheet.findByText("Check again");
+    expect(bookingRequest).toHaveBeenCalledTimes(attempt);
+    expect(sheet.queryByText("Confirm hold")).toBeNull();
+    await userEvent.click(retry);
+  }
+  await sheet.findByText("Reception · Blue House");
+  expect(bookingRequest).toHaveBeenCalledTimes(3);
+});
+
+function unverifiedLink(): BookingList {
   return {
     covered: [],
+    actions: {},
     review: "private-proof",
-    links: [{
-      id: "4",
-      booking: { id: "4", status: "preconfirmed", name: "Previous name", phone: "9000000103", periods: [] },
-      verified_status: "preconfirmed",
-      names: {},
-      functions: current,
-      current,
-      covered: [],
-      retired: false,
-    }],
+    availability: { f: { "Blue House": { kind: "review" } } },
+    links: [
+      {
+        id: "4",
+        booking: { id: "4", status: "preconfirmed", name: "Previous name", phone: "9000000103", periods: [] },
+        verified_status: "preconfirmed",
+        names: { f: "Reception" },
+        functions: ["f"],
+        current: ["f"],
+        covered: [],
+        retired: false,
+      },
+    ],
   };
 }
 
-it("withdraws the summary and quote when a fresh Booking read puts the selected function under review", async () => {
+it("withdraws consent as soon as a review starts and protects an uncertain hold through failed reads", async () => {
   stubDialog();
-  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(getEvent).mockResolvedValue(scheduled);
+  vi.mocked(readLinks).mockResolvedValueOnce(holdable).mockResolvedValue(unverifiedLink());
+  vi.mocked(bookingRequest).mockResolvedValue(reviewedHold);
   const { rerender } = render(<EventPage />);
-  await userEvent.click(await screen.findByText("Prepare a hold in Booking"));
+  await userEvent.click(await screen.findByText("Hold date"));
   const sheet = within(screen.getByRole("dialog"));
-  fireEvent.change(await sheet.findByRole("textbox"), { target: { value: "400" } });
-  expect(sheet.getByText(/^Customer:/).textContent).toContain("₹400");
-
-  // Booking can change without an event revision.
+  await sheet.findByText("Reception · Blue House");
   const pending = Promise.withResolvers<BookingList>();
   vi.mocked(readLinks).mockReturnValueOnce(pending.promise);
   session.listVersion++;
   rerender(<EventPage />);
-  await waitFor(() => expect(readLinks).toHaveBeenCalledTimes(3));
-  expect(sheet.queryByText(/^Customer:/)).toBeNull();
-  expect(sheet.queryByRole("link")).toBeNull();
-  await act(async () => pending.resolve(preconfirmedReview([record.functions[0].id])));
-  const row = sheet.getByRole<HTMLInputElement>("checkbox", { name: /Reception.*Needs review.*Preconfirmed/ });
-  expect(row.disabled).toBe(true);
-  expect(row.checked).toBe(false);
-  expect(sheet.getByRole("alert").textContent).toContain("changed");
-  expect(sheet.queryByRole("textbox")).toBeNull();
-  expect(sheet.queryByText(/^Customer:/)).toBeNull();
-  expect(sheet.queryByText("Copy summary")).toBeNull();
-  expect(sheet.queryByRole("link")).toBeNull();
-});
-
-it("keeps a Preconfirmed hold under review out of a new handoff, including after a failed status read", async () => {
-  stubDialog();
-  const reception = record.functions[0];
-  vi.mocked(getEvent).mockResolvedValue({
-    ...record,
-    functions: [
-      { ...reception, id: "dinner", name: "Welcome dinner" },
-      { ...reception, id: "lunch", name: "Family lunch" },
-      reception,
-    ],
-  });
-  vi.mocked(readLinks).mockResolvedValue(preconfirmedReview(["lunch", reception.id]));
-  render(<EventPage />);
-  await screen.findByText("Bookings · 0 of 3 functions covered");
-  expect(screen.getByText("Needs review").parentElement?.textContent).toMatch(/Family lunch.*Reception/);
-  expect(screen.queryByText("Review conversion")).toBeNull();
+  await waitFor(() => expect(readLinks).toHaveBeenCalledTimes(2));
+  expect(sheet.queryByText("Confirm hold")).toBeNull();
+  expect(sheet.queryByText("Reception · Blue House")).toBeNull();
+  await act(async () => pending.resolve(unverifiedLink()));
+  await userEvent.click(sheet.getByRole("button", { name: "Close" }));
+  await screen.findByText("Check coverage for Reception.");
+  expect(document.body.textContent).not.toMatch(/private-proof|Previous name|9000000103/);
+  expect(screen.queryByText(/Hold date|Release hold/)).toBeNull();
   vi.mocked(readLinks).mockRejectedValueOnce(Error("offline"));
-  await userEvent.click(screen.getByText("Prepare a hold in Booking"));
-  const sheet = within(screen.getByRole("dialog"));
-  const retry = await sheet.findByRole("button", { name: "Try again" });
-  expect(sheet.queryByRole("checkbox")).toBeNull();
-  expect(sheet.queryByRole("link")).toBeNull();
-  expect(sheet.queryByText("Copy summary")).toBeNull();
-  await userEvent.click(retry);
-  await sheet.findByRole("checkbox", { name: /Welcome dinner/ });
-  const review = sheet.getAllByRole<HTMLInputElement>("checkbox", { name: /Needs review.*Preconfirmed/ });
-  expect(review).toHaveLength(2);
-  expect(review.every((box) => box.disabled && !box.checked)).toBe(true);
-  const summary = sheet.getByText(/^Customer:/).textContent;
-  expect(summary).toContain("Welcome dinner");
-  expect(summary).not.toMatch(/Family lunch|Reception|Preconfirmed|#4|private-proof|Previous name|9000000103/);
-  expect(sheet.getByRole("link").getAttribute("href")).toBe("/protected/booking/create");
+  await userEvent.click(screen.getByRole("button", { name: "Refresh availability" }));
+  await screen.findByText("Couldn’t check Booking.");
+  expect(screen.queryByText(/Hold date|Release hold|Available/)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Refresh availability" }));
+  await screen.findByText("Check coverage for Reception.");
+  expect(screen.queryByText(/Hold date|Release hold/)).toBeNull();
+  expect(bookingRequest).toHaveBeenCalledOnce();
 });
 
-it.each(["lost", "converted"])("withdraws the handoff when an event becomes %s on return", async (stage) => {
-  stubDialog();
-  vi.mocked(getEvent)
-    .mockResolvedValueOnce(record)
-    .mockResolvedValueOnce(record)
-    .mockResolvedValue({ ...record, revision: 2, stage });
-  const { rerender } = render(<EventPage />);
-  await userEvent.click(await screen.findByText("Prepare a hold in Booking"));
-  await screen.findByRole("link", { name: /Open Booking/ });
-  session.listVersion++;
-  rerender(<EventPage />);
-  await screen.findByText(/no longer open/);
-  expect(screen.queryByRole("link", { name: /Open Booking/ })).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "Close" }));
-  expect(screen.queryByText("Prepare a hold in Booking")).toBeNull();
-  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
-});
+it.each(["lost", "converted"])(
+  "withdraws the hold review on verified return to a %s inquiry",
+  async (stage) => {
+    stubDialog();
+    const pending = Promise.withResolvers<EventRecord>();
+    vi.mocked(getEvent)
+      .mockResolvedValueOnce(scheduled)
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue({ ...scheduled, revision: 2, stage });
+    vi.mocked(readLinks)
+      .mockResolvedValueOnce(holdable)
+      .mockResolvedValue({ ...free, actions: {}, review: "changed" });
+    vi.mocked(bookingRequest).mockResolvedValueOnce(reviewedHold);
+    const { rerender } = render(visibleEvent(true));
+    await userEvent.click(await screen.findByText("Hold date"));
+    const sheet = within(screen.getByRole("dialog"));
+    await sheet.findByText("Reception · Blue House");
+    rerender(visibleEvent(false));
+    if (stage === "converted") session.listVersion++;
+    rerender(visibleEvent(true));
+    expect(sheet.queryByText("Confirm hold")).toBeNull();
+    expect(sheet.queryByText("Reception · Blue House")).toBeNull();
+    await act(async () => pending.resolve({ ...scheduled, revision: 2, stage }));
+    await sheet.findByText(/This event changed/);
+    await userEvent.click(sheet.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("Hold date")).toBeNull();
+    expect(bookingRequest).toHaveBeenCalledOnce();
+    await waitFor(() => expect(document.activeElement?.tagName).toBe("H3"));
+  },
+);
 
-it("waits for a fresh event after access retry even when the list version is unchanged", async () => {
-  stubDialog();
-  const pending = Promise.withResolvers<EventRecord>();
-  vi.mocked(getEvent)
-    .mockResolvedValueOnce(record)
-    .mockResolvedValueOnce(record)
-    .mockReturnValueOnce(pending.promise);
-  const page = (visible: boolean) => (
-    <ModalVisibility.Provider value={visible}>
-      <EventPage />
-    </ModalVisibility.Provider>
-  );
-  const { rerender } = render(page(true));
-  await userEvent.click(await screen.findByText("Prepare a hold in Booking"));
-  await screen.findByRole("link", { name: /Open Booking/ });
-  rerender(page(false));
-  expect(getEvent).toHaveBeenCalledTimes(2);
-  rerender(page(true));
-  expect(screen.queryByRole("link", { name: /Open Booking/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Copy summary" })).toBeNull();
-  await act(async () => pending.resolve({ ...record, revision: 2, stage: "lost" }));
-  await screen.findByText(/no longer open/);
-  expect(getEvent).toHaveBeenCalledTimes(3);
-});
-
-it("keeps both originals separate from a handoff and never copies a draft reference", async () => {
+it("keeps both originals and private scan references out of the hold review", async () => {
   stubDialog();
   vi.stubGlobal("URL", { createObjectURL: () => "blob:private-photo", revokeObjectURL: vi.fn() });
   vi.mocked(requestPhotos).mockImplementation(async (_, params) =>
@@ -1436,7 +1750,9 @@ it("keeps both originals separate from a handoff and never copies a draft refere
       ? Response.json([{ draft_id: "private-scan", sides: ["front", "back"] }])
       : new Response("private photo"),
   );
-  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(getEvent).mockResolvedValue(scheduled);
+  vi.mocked(readLinks).mockResolvedValue(holdable);
+  vi.mocked(bookingRequest).mockResolvedValueOnce(reviewedHold);
   render(<EventPage />);
   await userEvent.click(await screen.findByText("View both"));
   fireEvent.load(await screen.findByAltText("Front of form"));
@@ -1446,9 +1762,10 @@ it("keeps both originals separate from a handoff and never copies a draft refere
   await screen.findByRole("img", { name: "Back of form" });
   await userEvent.click(screen.getByRole("button", { name: "Close" }));
   const before = vi.mocked(requestPhotos).mock.calls.length;
-  await userEvent.click(screen.getByText("Prepare a hold in Booking"));
-  await screen.findByRole("link", { name: /Open Booking/ });
-  expect(screen.getByText(/Customer: Sample/).textContent).not.toMatch(/private|scan|blob:|photo/i);
+  await userEvent.click(await screen.findByText("Hold date"));
+  await screen.findByText("Reception · Blue House");
+  expect(screen.getByRole("dialog").textContent).not.toMatch(/private|scan|blob:|photo/i);
+  expect(JSON.stringify(vi.mocked(bookingRequest).mock.calls[0][1])).not.toMatch(/private|scan|blob:|photo/i);
   expect(requestPhotos).toHaveBeenCalledTimes(before);
   await userEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.getByText("View both")).toBeTruthy();
@@ -1576,7 +1893,7 @@ it("does not restore a late row behind a newly opened filter sheet", async () =>
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Filters" }));
 });
 
-it("returns from a Booking handoff to the filtered search and its selected event", async () => {
+it("returns from a hold review to the filtered search and its selected event", async () => {
   stubDialog();
   const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
   vi.mocked(listTimeline).mockResolvedValue([event, { ...event, id: "other", stage: "lost" }]);
@@ -1588,7 +1905,9 @@ it("returns from a Booking handoff to the filtered search and its selected event
       person: record.contacts[0].person,
     })),
   );
-  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(getEvent).mockResolvedValue(scheduled);
+  vi.mocked(readLinks).mockResolvedValue(holdable);
+  vi.mocked(bookingRequest).mockResolvedValueOnce(reviewedHold);
   const list = <Workspace tab="events" />;
   const view = render(list, { wrapper: EventsView });
   await userEvent.type(screen.getByRole("searchbox"), "Sam");
@@ -1601,8 +1920,8 @@ it("returns from a Booking handoff to the filtered search and its selected event
   await userEvent.click(row);
   router.query.from = "events";
   view.rerender(<EventPage />);
-  await userEvent.click(await screen.findByText("Prepare a hold in Booking"));
-  await screen.findByRole("link", { name: /Open Booking/ });
+  await userEvent.click(await screen.findByText("Hold date"));
+  await screen.findByText("Reception · Blue House");
   await userEvent.click(screen.getByRole("button", { name: "Close" }));
   view.rerender(list);
   expect(await screen.findByRole("link")).toBe(document.activeElement);
