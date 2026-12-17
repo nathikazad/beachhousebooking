@@ -233,6 +233,19 @@ it("reveals the new follow-up and puts its fields before Save in keyboard order"
   expect(post).not.toHaveBeenCalled();
 });
 
+// Some touch browsers deliver two single clicks, even when the target moves.
+function tap(target: HTMLElement, time: number, y: number) {
+  const event = new MouseEvent("click", {
+    bubbles: true,
+    cancelable: true,
+    detail: 1,
+    clientX: 195,
+    clientY: y,
+  });
+  Object.defineProperties(event, { pointerType: { value: "touch" }, timeStamp: { value: time } });
+  fireEvent(target, event);
+}
+
 it("does not apply a double-click to another reminder after the list moves", async () => {
   const { click, user, post } = start();
   await toReview(click);
@@ -248,21 +261,56 @@ it("does not apply a double-click to another reminder after the list moves", asy
   expect(field("Note · Optional", 1).value).toBe("Keep this assignment");
   expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
 
-  // Touch can deliver two clicks with detail 1 to different buttons at the same spot.
-  function tap(target: HTMLElement, time: number, y: number) {
-    const event = new MouseEvent("click", { bubbles: true, detail: 1, clientX: 195, clientY: y });
-    Object.defineProperties(event, { pointerType: { value: "touch" }, timeStamp: { value: time } });
-    fireEvent(target, event);
-  }
   tap(add, 1000, 697);
   tap(add, 1100, 700);
   expect(screen.getAllByRole("region", { name: /^Follow-up / })).toHaveLength(3);
   tap(button("Remove follow-up 3"), 1200, 642);
   tap(button("Remove follow-up 2"), 1300, 642);
   expect(field("Note · Optional", 1).value).toBe("Keep this assignment");
-  tap(button("Remove follow-up 2"), 2000, 642);
+  tap(button("Remove follow-up 2"), 1650, 642);
   expect(screen.queryByText(/Remove follow-up/)).toBeNull();
   expect(post).not.toHaveBeenCalled();
+});
+
+it("blocks a second press on Save when the footer moves over Add, but allows keyboard save", async () => {
+  const { click, post, user } = start();
+  await toReview(click);
+  await click("Continue");
+  const save = button("Save event") as HTMLButtonElement;
+  const submit = vi.fn();
+  save.form!.addEventListener("submit", submit);
+  field("Note · Optional").focus();
+  const point = { clientX: 195, clientY: 813 };
+  fireEvent.click(button("+ Add another follow-up"), { ...point, detail: 1 });
+  expect(fireEvent.mouseDown(save, { ...point, detail: 2 })).toBe(false);
+  fireEvent.click(save, { ...point, detail: 2 });
+  expect(submit).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
+
+  post.mockResolvedValue(Response.json({ event_id: id, replayed: false }));
+  save.focus();
+  await user.keyboard("{Enter}");
+  expect(submit).toHaveBeenCalledOnce();
+  expect(post).toHaveBeenCalledOnce();
+});
+
+it("protects the survivor’s date from a repeat tap without delaying intentional edits", async () => {
+  const { click } = start();
+  await toReview(click);
+  await click("Continue");
+  await click("+ Add another follow-up");
+  await click("+ Add another follow-up");
+  fireEvent.click(field("Today", 2));
+  const chosen = field("Reminder date", 2).value;
+  tap(button("Remove follow-up 2"), 1000, 436);
+  tap(field("Tomorrow", 1), 1300, 439);
+  expect(field("Reminder date", 1).value).toBe(chosen);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
+
+  tap(field("Send quote", 1), 1350, 350);
+  expect(field("Send quote", 1).checked).toBe(true);
+  tap(field("Tomorrow", 1), 1600, 436);
+  expect(field("Reminder date", 1).value).not.toBe(chosen);
 });
 
 it("keeps the next or previous reminder and its explicit assignment through removal and review", async () => {
