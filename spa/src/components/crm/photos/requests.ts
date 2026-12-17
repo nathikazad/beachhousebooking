@@ -6,8 +6,8 @@ export type PhotoSession = {
   recheck: () => void;
 };
 
-export class PhotoError extends Error {}
-export class DraftRejected extends PhotoError {}
+export class ImageRejected extends Error {}
+export class DraftRejected extends Error {}
 
 export async function requestPhotos(
   { client, staff, recheck }: PhotoSession,
@@ -32,12 +32,15 @@ export async function requestPhotos(
   });
   if (result.status === 401 || result.status === 403) recheck();
   if (!result.ok) {
-    if (result.status === 400) {
+    if (method === "PUT" && result.status === 413) {
+      throw new ImageRejected("This photo is too large. Choose one up to 4 MB.");
+    }
+    if (method === "PUT" && result.status === 400) {
       const failure = await result.json();
-      if (failure?.path === "image") {
-        throw new PhotoError("This image couldn’t be read. Choose another photo.");
+      if (failure?.kind === "invalid" && failure.path === "image") {
+        throw new ImageRejected("This photo couldn’t be read.");
       }
-      if (method === "PUT" && failure?.kind === "invalid" && failure.path === "photos.draft") {
+      if (failure?.kind === "invalid" && failure.path === "photos.draft") {
         throw new DraftRejected("This draft is no longer available. Retry to upload your photos again.");
       }
     }

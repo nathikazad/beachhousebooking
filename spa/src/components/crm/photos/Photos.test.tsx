@@ -29,6 +29,7 @@ const put = (file: File) =>
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const success = () => new Response(null, { status: 204 });
 const allocation = () => Response.json({ draft_id: "form" }, { status: 201 });
+const invalidImage = () => Response.json({ kind: "invalid", path: "image" }, { status: 400 });
 const revoke = vi.fn();
 beforeEach(() => {
   stubDialog();
@@ -257,6 +258,63 @@ it("can finish manually with just the good page after an ambiguous second upload
 
 const rejectedDraft = () => Response.json({ kind: "invalid", path: "photos.draft" }, { status: 400 });
 
+it("never retries rejected bytes, even when a different page needs a fresh draft", async () => {
+  mockFetch
+    .mockResolvedValueOnce(allocation())
+    .mockResolvedValueOnce(invalidImage())
+    .mockResolvedValueOnce(rejectedDraft())
+    .mockRejectedValueOnce(Error("lost DELETE"))
+    .mockResolvedValueOnce(success())
+    .mockResolvedValueOnce(Response.json({ draft_id: "fresh" }))
+    .mockResolvedValueOnce(success())
+    .mockResolvedValueOnce(success());
+  const { result } = renderHook(() => usePhotos(session));
+  const corrupt = page("corrupt");
+  const back = page("back");
+  await act(async () => {
+    result.current.choose("front", corrupt);
+  });
+  expect(result.current.pages.front?.state).toBe("invalid");
+  await act(async () => result.current.retry("front"));
+  expect(mockFetch).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    result.current.choose("back", back);
+  });
+  await act(async () => result.current.retry("back"));
+  expect(result.current.pages.front?.state).toBe("invalid");
+  expect(result.current.pages.back?.state).toBe("failed");
+  await act(async () => result.current.retry("back"));
+  expect(result.current.pages.front?.state).toBe("invalid");
+  expect(result.current.pages.back?.state).toBe("ready");
+  expect(result.current.selection).toBeUndefined();
+  const replacement = page("replacement");
+  await act(async () => {
+    result.current.choose("front", replacement);
+  });
+  expect(result.current.selection).toEqual({ draft_id: "fresh", front: 4, back: 3 });
+  const uploads = mockFetch.mock.calls.filter(([, req]) => req?.method === "PUT");
+  expect(uploads.map(([, req]) => (req?.body as File).name)).toEqual([
+    "corrupt.png", "back.png", "back.png", "replacement.png",
+  ]);
+});
+
+it("ignores a late image rejection after the rep has replaced that side", async () => {
+  let finish!: (response: Response) => void;
+  mockFetch
+    .mockResolvedValueOnce(allocation())
+    .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    .mockResolvedValueOnce(success());
+  const { result } = renderHook(() => usePhotos(session));
+  await act(async () => {
+    result.current.choose("front", page("corrupt"));
+  });
+  await act(async () => {
+    result.current.choose("front", page("replacement"));
+  });
+  await act(async () => finish(invalidImage()));
+  expect(result.current.selection).toEqual({ draft_id: "form", front: 2 });
+});
+
 it("retires a rejected draft once and retries both latest photos together", async () => {
   let deleted!: (response: Response) => void;
   let uploaded!: (response: Response) => void;
@@ -348,8 +406,8 @@ it.each(["discard", "restart"] as const)("never reuses an ID after a lost %s DEL
     else result.current.restart();
   });
   expect(result.current.selection).toBeUndefined();
-  expect(result.current.pages.front?.state).toBe("failed");
-  expect(result.current.pages.front?.image).toBe(original);
+  const failed = result.current.pages.front;
+  expect(failed?.state === "failed" && failed.image).toBe(original);
   await act(async () => result.current.retry("front"));
   expect(mockFetch.mock.calls.slice(2).map(([, init]) => init?.method)).toEqual([
     "DELETE",

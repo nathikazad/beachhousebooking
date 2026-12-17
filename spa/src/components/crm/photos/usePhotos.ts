@@ -6,15 +6,19 @@ import {
   type PhotoSelection,
   type Side,
 } from "../../../utils/lib/crm/photos";
-import { DraftRejected, PhotoError, requestPhotos, type PhotoSession } from "./requests";
+import { DraftRejected, ImageRejected, requestPhotos, type PhotoSession } from "./requests";
 
-type Page = {
+type PhotoFile = {
   image: Blob;
   version: number;
-  state: "uploading" | "ready" | "failed";
-  message?: string;
   previous?: Blob;
 };
+type Upload = PhotoFile & { state: "uploading" };
+type Page =
+  | Upload
+  | (PhotoFile & { state: "ready" })
+  | (PhotoFile & { state: "failed"; message: string })
+  | { state: "invalid"; previous?: Blob; message: string };
 type Pages = Partial<Record<Side, Page>>;
 
 // Owned by the editing session, so changing steps never tears down uploads.
@@ -55,7 +59,7 @@ export function usePhotos(session: PhotoSession) {
     return draft.current;
   }
 
-  async function upload(side: Side, page: Page) {
+  async function upload(side: Side, page: Upload) {
     const current = () => !retiring() && latest.current[side] === page;
     update({ ...latest.current, [side]: page });
     try {
@@ -65,18 +69,29 @@ export function usePhotos(session: PhotoSession) {
       if (current()) {
         update({
           ...latest.current,
-          [side]: { ...page, state: "ready", previous: undefined },
+          [side]: { state: "ready", image: page.image, version: page.version },
         });
       }
     } catch (error) {
       if (!current()) return;
-      if (error instanceof DraftRejected) phase.current = "rejected";
+      if (error instanceof ImageRejected) {
+        // Keep the decision and any earlier good photo, never the rejected bytes.
+        update({
+          ...latest.current,
+          [side]: { state: "invalid", message: error.message, previous: page.previous },
+        });
+        return;
+      }
+      if (error instanceof DraftRejected) {
+        phase.current = "rejected";
+        setDraftId(undefined);
+      }
       update({
         ...latest.current,
         [side]: {
           ...page,
           state: "failed",
-          message: error instanceof PhotoError ? error.message : "Upload failed. Your photo is still here.",
+          message: error instanceof DraftRejected ? error.message : "Upload failed. Your photo is still here.",
         },
       });
     }
@@ -88,7 +103,7 @@ export function usePhotos(session: PhotoSession) {
     if (image.size > maxPhotoBytes) return "Choose a photo up to 4 MB or use the camera.";
     const current = latest.current[side];
     const previous = current?.state === "ready" ? current.image : current?.previous;
-    const page: Page = {
+    const page: Upload = {
       image,
       version: ++sequence.current,
       state: "uploading",
@@ -106,7 +121,7 @@ export function usePhotos(session: PhotoSession) {
     const page = latest.current[side];
     if (retiring() || page?.state !== "failed") return;
     if (phase.current === "rejected") restart();
-    else void upload(side, { ...page, state: "uploading", message: undefined });
+    else void upload(side, { ...page, state: "uploading" });
   }
 
   // Only restart after a definitive rejection. An uncertain save must replay
@@ -127,7 +142,7 @@ export function usePhotos(session: PhotoSession) {
         if (page?.state === "failed") {
           update({
             ...latest.current,
-            [side]: { ...page, state: "uploading", message: undefined },
+            [side]: { ...page, state: "uploading" },
           });
         }
       }
@@ -148,7 +163,7 @@ export function usePhotos(session: PhotoSession) {
         if (!page) continue;
         // Keep the option to discard just the other page on a second attempt.
         failed[side] =
-          side === keep && page.state === "ready"
+          page.state === "invalid" || (side === keep && page.state === "ready")
             ? page
             : {
                 ...page,
@@ -164,10 +179,11 @@ export function usePhotos(session: PhotoSession) {
     draft.current = undefined;
     phase.current = "active";
     const local = latest.current;
-    update({});
+    // A restart for the other side must leave a rejected page awaiting a choice.
+    if (keep !== "all") update({});
     for (const side of sides) {
       const page = local[side];
-      if (page && (keep === "all" || keep === side)) {
+      if (page && page.state !== "invalid" && (keep === "all" || keep === side)) {
         void upload(side, {
           image: page.image,
           previous: page.previous,
@@ -185,12 +201,16 @@ export function usePhotos(session: PhotoSession) {
 
   const present = sides.filter((side) => pages[side]);
   const ready = present.filter((side) => pages[side]?.state === "ready");
+  const problem = present.find((side) => {
+    const state = pages[side]?.state;
+    return state === "failed" || state === "invalid";
+  });
   const selection: PhotoSelection | undefined =
     draftId && ready.length && ready.length === present.length
       ? {
           draft_id: draftId,
-          front: pages.front?.version,
-          back: pages.back?.version,
+          front: pages.front?.state === "ready" ? pages.front.version : undefined,
+          back: pages.back?.state === "ready" ? pages.back.version : undefined,
         }
       : undefined;
   return {
@@ -203,7 +223,9 @@ export function usePhotos(session: PhotoSession) {
     discardError,
     selection,
     present,
-    ready,
+    problem,
+    keepOnly: problem && ready.length === 1 ? ready[0] : undefined,
+    uploaded: draftId ? ready : [],
   };
 }
 

@@ -509,7 +509,7 @@ export function Intake({
         pending={photos.discarding}
         onDismiss={() => setDiscard(false)}
       >
-        {photos.present.length > 0 && <p>Your uploaded photos will also be discarded.</p>}
+        {photos.present.length > 0 && <p>Your form photos will also be discarded.</p>}
         {photos.discardError && (
           <p role="alert">Couldn’t confirm deletion. Check your connection and retry.</p>
         )}
