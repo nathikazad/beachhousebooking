@@ -111,3 +111,6 @@
 .row[data-history="true"] > button:disabled {
   background: transparent;
 }
+.row[data-history="true"] > button:active:enabled {
+  background: #5057c910;
+}

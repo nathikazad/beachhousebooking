@@ -162,6 +162,69 @@ it("saves changed notes on blur only once, then leaves after a pending save", as
   await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/crm"));
 });
 
+it("opens the tapped editor after the notes save it started is confirmed", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValueOnce(record);
+  const result = Promise.withResolvers<Response>();
+  const post = vi.fn().mockReturnValue(result.promise);
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  const field = await screen.findByLabelText("Notes");
+  await userEvent.type(field, "Garden gate");
+  const editInquiry = screen.getByRole("button", { name: "Edit inquiry" });
+  expect(editInquiry).toHaveProperty("disabled", false);
+  await userEvent.click(editInquiry);
+  expect(post).toHaveBeenCalledOnce();
+  expect(screen.queryByText("Edit inquiry details")).toBeNull();
+  await act(async () => result.resolve(Response.json({ revision: 2 })));
+  await screen.findByText("Edit inquiry details");
+});
+
+it("saves notes first when a control is activated without moving focus", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValueOnce(record);
+  const result = Promise.withResolvers<Response>();
+  const post = vi.fn().mockReturnValue(result.promise);
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  const field = await screen.findByLabelText("Notes");
+  await userEvent.type(field, "Garden gate");
+  expect(document.activeElement).toBe(field);
+  fireEvent.click(screen.getByRole("button", { name: "Edit inquiry" }));
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  expect(screen.queryByText("Edit inquiry details")).toBeNull();
+  await act(async () => result.resolve(Response.json({ revision: 2 })));
+  await screen.findByText("Edit inquiry details");
+});
+
+it("drops a held tap when the rep switches tabs before the notes save returns", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValueOnce(record);
+  const result = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", vi.fn().mockReturnValue(result.promise));
+  render(<EventPage />);
+  await userEvent.type(await screen.findByLabelText("Notes"), "Garden gate");
+  await userEvent.click(screen.getByRole("button", { name: "Edit inquiry" }));
+  await userEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  await act(async () => result.resolve(Response.json({ revision: 2 })));
+  await userEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  await screen.findByLabelText("Notes");
+  expect(screen.queryByText("Edit inquiry details")).toBeNull();
+});
+
+it("drops a tap held behind a failed notes save and keeps the draft in charge", async () => {
+  vi.mocked(getEvent).mockResolvedValueOnce(record);
+  const post = vi.fn().mockRejectedValueOnce(Error("offline"));
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  await userEvent.type(await screen.findByLabelText("Notes"), "Garden gate");
+  await userEvent.click(screen.getByRole("button", { name: "Edit inquiry" }));
+  await screen.findByText("Not saved");
+  expect(screen.queryByText("Edit inquiry details")).toBeNull();
+  expect(screen.getByRole("button", { name: "Edit inquiry" })).toHaveProperty("disabled", true);
+  expect(screen.getByDisplayValue("Garden gate")).toBeTruthy();
+});
+
 it("keeps a failed autosave editable and retries only on request", async () => {
   vi.mocked(getEvent).mockResolvedValueOnce(record);
   const post = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(Response.json({ revision: 2 }));

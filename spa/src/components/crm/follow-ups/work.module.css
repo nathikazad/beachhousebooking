@@ -39,6 +39,9 @@
   line-height: 22px;
   font-weight: 520;
 }
+.step.step:enabled:active {
+  background-image: linear-gradient(#20213c0d, #20213c0d);
+}
 .step.step:disabled {
   background: transparent;
 }

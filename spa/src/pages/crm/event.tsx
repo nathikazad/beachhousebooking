@@ -227,6 +227,11 @@ function Details({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [notesFocused, setNotesFocused] = useState(false);
+  // While someone is typing, other actions stay available. Leaving the field
+  // starts the save, and the tap that left it waits for that save below.
+  // An unsaved draft that isn't being edited or saved needs attention first.
+  const notesLocked = draft !== null && !pending && !notesFocused;
   useEffect(() => {
     if (!saved) return;
     const timer = setTimeout(() => setSaved(false), 2500);
@@ -236,7 +241,7 @@ function Details({
   const canCheck = !offline && visible && refresh === "ready" && lastVersion === listVersion;
   const paused = refresh === "ready" && lastVersion !== listVersion && !!(contactsOpen || section || draft);
   const reservation = useReservationPanel({
-    session, event: record, data: bookings, disabled: !canCheck || draft !== null,
+    session, event: record, data: bookings, disabled: !canCheck || notesLocked,
     checking: visible && !offline && (refresh === "loading" ||
       (refresh === "ready" && lastVersion !== listVersion && !paused && bookings !== null)),
     onChanged(committed, revision) {
@@ -351,6 +356,48 @@ function Details({
   // same write and navigate only after React has cleared the draft.
   const latestSave = useRef(save);
   latestSave.current = save;
+  // Editors start from the revision they open on. A tap that ends a notes
+  // edit is held until the save settles, then replayed on the new revision.
+  // It is dropped if the control is locked, hidden or the record is reloading.
+  const notesSaving = useRef(false);
+  const hasDraft = useRef(false);
+  hasDraft.current = draft !== null;
+  const [heldTap, setHeldTap] = useState<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    function hold(event: MouseEvent) {
+      const field = notesField.current;
+      if (!field || !(event.target instanceof Element)) return;
+      const button = event.target.closest("button");
+      if (!button || !field.closest('[role="tabpanel"]')?.contains(button) || field.closest("section")?.contains(button))
+        return;
+      let held = notesSaving.current;
+      // Some assistive technology clicks without moving focus. End the edit first.
+      if (!held && hasDraft.current && document.activeElement === field) {
+        field.blur();
+        held = true;
+      }
+      if (!held) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setHeldTap(button);
+    }
+    document.addEventListener("click", hold, true);
+    return () => document.removeEventListener("click", hold, true);
+  }, []);
+  useEffect(() => {
+    // Keep holding taps until React has committed the save's result.
+    if (!pending) notesSaving.current = false;
+  }, [pending]);
+  useEffect(() => {
+    if (pending || !heldTap) return;
+    setHeldTap(null);
+    if (leaveAfterSave || !visible || refresh !== "ready" || lastVersion !== listVersion) return;
+    if (heldTap.isConnected && !heldTap.disabled && !heldTap.closest("[hidden], [inert]")) heldTap.click();
+  }, [pending, heldTap, leaveAfterSave, visible, refresh, lastVersion, listVersion]);
+  // A staff check can detach the page without a blur event.
+  useEffect(() => {
+    if (!visible) setNotesFocused(false);
+  }, [visible]);
   useEffect(() => {
     if (!leaveAfterSave || pending) return;
     if (!error && draft && visible) {
@@ -378,6 +425,7 @@ function Details({
       return;
     }
     setPending(true);
+    notesSaving.current = true;
     setError("");
     try {
       const {
@@ -441,7 +489,7 @@ function Details({
   const edit = (key: EditableSection) => (
     <TextAction
       aria-label={key === "pricing" ? "Edit budget and quote" : "Edit " + key}
-      disabled={draft !== null || refresh !== "ready"}
+      disabled={notesLocked || refresh !== "ready"}
       onClick={(e) => {
         trigger.current = e.currentTarget;
         setSaved(false);
@@ -460,7 +508,7 @@ function Details({
       onChanged={refreshAfterEdit}
       onUnresolved={setUnresolvedVisit}
       onEditingChange={setVisitEditorOpen}
-      disabled={draft !== null || refresh !== "ready"}
+      disabled={notesLocked || refresh !== "ready"}
     />
   );
   const availability = {
@@ -479,7 +527,7 @@ function Details({
   return (
     <EventDetailsScreen
       titleRef={heading}
-      outcomeDisabled={draft !== null || refresh !== "ready"}
+      outcomeDisabled={notesLocked || refresh !== "ready"}
       onOutcome={isOpenStage(record.stage) ? (e) => {
         trigger.current = e.currentTarget;
         setOutcome(null);
@@ -501,7 +549,7 @@ function Details({
         setSaved(false);
         setSection("owner");
       } : undefined}
-      ownerDisabled={draft !== null || refresh !== "ready"}
+      ownerDisabled={notesLocked || refresh !== "ready"}
       revisionCheck={<EventRevisionCheck event={record} posts={posts} readLatest={readLatest} />}
       onReturnToDetails={() => {
         visits.reload();
@@ -537,7 +585,7 @@ function Details({
           loss={record.loss}
           action={
             <TextAction
-              disabled={draft !== null || refresh !== "ready"}
+              disabled={notesLocked || refresh !== "ready"}
               onClick={(e) => {
                 trigger.current = e.currentTarget;
                 setOutcome(null);
@@ -579,7 +627,7 @@ function Details({
         nextSteps={
           <NextSteps
             event={record}
-            disabled={draft !== null || refresh !== "ready" || lastVersion !== listVersion}
+            disabled={notesLocked || refresh !== "ready" || lastVersion !== listVersion}
             onChanged={refreshAfterEdit}
             onEditingChange={setAssignment}
           />
@@ -587,7 +635,7 @@ function Details({
         contacts={
           <SavedContacts
             event={record}
-            disabled={draft !== null}
+            disabled={notesLocked}
             stale={refresh !== "ready"}
             checkingHistory={
               refresh !== "failed" && (!visible || lastVersion !== listVersion || refresh === "loading")
@@ -617,7 +665,7 @@ function Details({
             <MarkQuoteSent
               onEdit={editQuote}
               event={record}
-              disabled={draft !== null || refresh !== "ready"}
+              disabled={notesLocked || refresh !== "ready"}
               onChanged={(committed, button) => {
                 trigger.current = button;
                 refreshAfterEdit(committed);
@@ -708,7 +756,9 @@ function Details({
             value={notesText}
             disabled={!draft && refresh !== "ready"}
             readOnly={pending}
+            onFocus={() => setNotesFocused(true)}
             onBlur={() => {
+              setNotesFocused(false);
               if (!error) void save();
             }}
             onChange={(e) => {
