@@ -71,7 +71,7 @@ function fixture(rows: object[], visible: object[], fail?: string) {
 it("checks complete India-local slots by persistent function and venue, without default dates", async () => {
   const db = fixture([], []);
   const result = await db.read([
-    { ...slot, venues: ["Blue House", "Annex", "Villa Armati"] },
+    { ...slot, venues: ["Blue House", "Annex", "Villa Armati", "Daffodil"] },
     { ...slot, id: "midnight", start: "00:00", end: "00:30" },
     { ...slot, id: "missing-start", start: null },
     { ...slot, id: "missing-end", end: null },
@@ -85,6 +85,7 @@ it("checks complete India-local slots by persistent function and venue, without 
     wedding: {
       "Blue House": { kind: "available" },
       Annex: { kind: "unsupported" },
+      Daffodil: { kind: "unsupported" },
       "Villa Armati": { kind: "available" },
     },
     midnight: { "Blue House": { kind: "available" } },

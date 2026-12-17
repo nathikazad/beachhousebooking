@@ -41,7 +41,16 @@ it("keeps notes and sibling selections intact through checkbox, touch and keyboa
     );
   }
   render(<Editor />);
-  expect(screen.getAllByRole("checkbox")).toHaveLength(6);
+  expect(screen.getAllByRole("checkbox").map((input) => input.parentElement?.textContent)).toEqual([
+    "Blue House",
+    "Glass House",
+    "Meadow Lane",
+    "Villa Armati",
+    "Annex",
+    "Le Chalet",
+    "Daffodil",
+  ]);
+  await user.click(screen.getByLabelText("Daffodil"));
   expect(screen.getAllByRole("radio", { checked: false })).toHaveLength(15);
   await user.click(screen.getByLabelText("Annex"));
   await user.click(screen.getByLabelText("Blue House"));
@@ -61,7 +70,7 @@ it("keeps notes and sibling selections intact through checkbox, touch and keyboa
   await user.click(screen.getByText("Save"));
   expect(save).toHaveBeenCalledWith({
     ...blank,
-    venues: ["Blue House", "Annex"],
+    venues: ["Blue House", "Annex", "Daffodil"],
     service_notes: "Stage left",
     dj: "yes",
     kitchen: "unsure",

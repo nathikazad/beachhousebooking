@@ -63,8 +63,8 @@ their own activity.
 
 ### Function choices
 
-BH-8 uses the CRM names Blue House, Glass House, Annex, Meadow Lane, Le Chalet
-and Villa Armati. They describe a request. Booking availability and holds are
+CRM functions use Blue House, Glass House, Annex, Meadow Lane, Le Chalet,
+Villa Armati and Daffodil. They describe a request. Booking availability and holds are
 independent. Each function has its own DJ, kitchen, valet, beach setup and
 overnight stay answers. Each answer is `yes`, `no`, `unsure` or null for an
 unanswered question. Overnight details and verified booking coverage belong
@@ -77,6 +77,12 @@ save adds the choices after inserting the functions in the same transaction.
 Replays skip this step. Matching uses the same ordered names. Schedule notes
 stay on the function. Service notes belong to its choices and survive changes
 to individual answers.
+
+**Daffodil rollout (BH-96).** Have staff finish open drafts first. Apply the
+venue migration, deploy the updated CRM, then reload existing tabs before
+allowing new writes. Older readers reject choices containing Daffodil. Once
+staff have saved that venue, keep reader support in place during any rollback.
+Rolling back the app alone would make those events unreadable.
 
 ### Overnight requirements
 
@@ -101,9 +107,9 @@ and checks each function ID and venue against `find_booking_conflicts`.
 India-local times include the start and exclude the end. A reservation
 ending at 4 pm leaves a 4 pm start free. A guest count never changes
 occupancy. A missing date, venue or time, an uncertain end day and an
-unmapped venue such as Annex cannot establish availability.
-Keep Annex in the inquiry editor. The hold form explains why it is
-unavailable and offers only properties recognized by Booking.
+unmapped venue such as Annex or Daffodil cannot establish availability.
+Keep both in the inquiry editor. A function that includes either venue
+cannot be held, even when the other requested venues are available.
 
 Compare the conflict results with the actual Event or Stay periods staff
 can see in Booking. Missing backfill, mismatching periods, competing
