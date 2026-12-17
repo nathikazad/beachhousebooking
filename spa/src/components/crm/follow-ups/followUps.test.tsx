@@ -833,7 +833,9 @@ it("links each Today visit to its own appointment and keeps Visit reminders sepa
 });
 
 it("restores the exact visit once after a failed Today read, even when rows move", async () => {
-  const morning = appointment(new Date().toISOString());
+  // Keep both rows in one section while exercising a reorder. At exactly
+  // "now" the due timer can move them to Overdue during the click.
+  const morning = appointment(india(new Date()).startOf("day").toISOString());
   const evening = { ...morning, id: crypto.randomUUID(), note: "Private plan" };
   vi.mocked(listOwnerAppointments)
     .mockResolvedValueOnce([morning, evening])
@@ -862,8 +864,26 @@ it("restores the exact visit once after a failed Today read, even when rows move
   expect(document.activeElement).toBe(other);
 });
 
+it("keeps the exact row focused when a stored Today offset is invalid", async () => {
+  const plan = appointment(india(new Date()).startOf("day").toISOString());
+  vi.mocked(listOwnerAppointments).mockResolvedValueOnce([plan]);
+  sessionStorage.setItem("crm-today-position", JSON.stringify({
+    staffId: staff.id,
+    eventId: plan.event_id,
+    appointmentId: plan.id,
+    entry: history.state?.key,
+    offset: "invalid",
+  }));
+  const scroll = React.createRef<HTMLDivElement>();
+  render(<div ref={scroll}><TodayList session={session} scroll={scroll} /></div>);
+  scroll.current!.scrollTop = 81;
+  const link = await screen.findByRole("link");
+  await waitFor(() => expect(document.activeElement).toBe(link));
+  expect(scroll.current!.scrollTop).toBe(81);
+});
+
 it("uses the date instead of a sibling when a visit no longer belongs to this rep", async () => {
-  const plan = appointment(new Date().toISOString());
+  const plan = appointment(india(new Date()).startOf("day").toISOString());
   vi.mocked(listOwnerAppointments).mockResolvedValueOnce([plan]);
   rememberTodayVisit({ staffId: staff.id, eventId: plan.event_id, appointmentId: "gone", offset: 100 });
   const scroll = React.createRef<HTMLDivElement>();
@@ -877,7 +897,7 @@ it("captures the current Today position again on browser Forward", async () => {
   try {
     history.replaceState({ key: "day" }, "", "/crm");
     vi.stubGlobal("navigation", { currentEntry: { key: "day-browser", index: 0 }, entries: () => [] });
-    const plan = appointment(new Date().toISOString());
+    const plan = appointment(india(new Date()).startOf("day").toISOString());
     vi.mocked(listOwnerAppointments).mockResolvedValue([plan]);
     const scroll = React.createRef<HTMLDivElement>();
     const list = <div ref={scroll}><TodayList session={session} scroll={scroll} /></div>;
@@ -888,7 +908,8 @@ it("captures the current Today position again on browser Forward", async () => {
     view.rerender(<div>Event</div>);
     history.replaceState({ key: "day" }, "", "/crm");
     view.rerender(list);
-    expect(await screen.findByRole("link")).toBe(document.activeElement);
+    const restored = await screen.findByRole("link");
+    await waitFor(() => expect(document.activeElement).toBe(restored));
   } finally {
     history.replaceState(previous.state, "", previous.url);
   }

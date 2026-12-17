@@ -33,6 +33,8 @@ export function useVisitReturn(
   // Today, and only remember a link that is actually in this staff list.
   useLayoutEffect(() => {
     const entry = timelineEntry();
+    // A popstate may also be Back to a copied detail. Without browser
+    // entry keys we can only trust a live click from Today.
     if (!entry.browserKey) return;
     function onPop() {
       const page = scroll?.current;
@@ -52,7 +54,7 @@ export function useVisitReturn(
     const link = links(page).find(
       (item) => item.dataset.appointment === saved.appointmentId && item.dataset.event === saved.eventId,
     );
-    if (link) {
+    if (link && Number.isFinite(saved.offset)) {
       page.scrollTop += link.getBoundingClientRect().top - page.getBoundingClientRect().top - saved.offset;
     }
     restoreFocus(link ?? fallback.current);

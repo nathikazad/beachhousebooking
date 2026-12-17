@@ -76,7 +76,8 @@ it("keeps Today and Events independent and verifies the exact preceding Today en
   const source = await import("./returnPosition");
   const visit = { staffId: "rep", eventId: "event", appointmentId: "evening", offset: 140 };
   source.rememberTodayVisit(visit);
-  source.rememberPosition(position, { browserKey: "origin" });
+  // Match the entry key so it is the list path alone that rules out Events.
+  source.rememberPosition(position, { browserKey: today.key });
   navigation.currentEntry = { ...detail, index: 1 };
   vi.resetModules();
   const { openedFromToday, openedFromEvents, takeTodayVisit, takeTimelinePosition } = await import("./returnPosition");
