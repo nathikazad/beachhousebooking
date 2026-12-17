@@ -79,7 +79,7 @@ function useReview(session: Session, input: Check | undefined, attempt: number) 
       controller.abort();
     };
   }, [input, client, auth_user_id, recheck, denied, attempt]);
-  if (input && denied === attempt) return { input, error: "denied" as const };
+  if (input && denied === attempt) return { input, attempt, error: "denied" as const };
   return state?.input === input && state?.attempt === attempt ? state : undefined;
 }
 
