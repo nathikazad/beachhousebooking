@@ -1,4 +1,49 @@
 import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+function readPackage(file) {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    // An interrupted install can leave a missing or truncated package.json.
+    return null;
+  }
+}
+
+export function checkDevInstall(spa) {
+  const recovery = "Run Setup (node scripts/worktree.mjs setup), then retry Dev.";
+  if (!existsSync(join(spa, "node_modules/next/dist/bin/next"))) {
+    throw Error(`Next.js is missing in this worktree. ${recovery}`);
+  }
+
+  // npm's hidden lockfile can outlive an installed package. Check the direct
+  // dependencies on disk against the exact versions selected for this branch.
+  const packages = readPackage(join(spa, "package-lock.json"))?.packages;
+  const root = packages?.[""];
+  if (!root?.dependencies) throw Error("Restore spa/package-lock.json before running Setup.");
+  const direct = { ...root.dependencies, ...root.devDependencies };
+  for (const name of Object.keys(direct)) {
+    const path = `node_modules/${name}`;
+    const expected = packages[path]?.version;
+    if (!expected) {
+      throw Error(`Missing ${name} in spa/package-lock.json. Restore the lockfile before running Setup.`);
+    }
+    if (readPackage(join(spa, path, "package.json"))?.version !== expected) {
+      throw Error(`This worktree needs ${name}@${expected}. ${recovery}`);
+    }
+  }
+
+  // The right sharp version can still lack its platform-specific native binary.
+  if (direct.sharp) {
+    const probe = spawnSync(process.execPath, ["-e", "require('./node_modules/sharp')"], {
+      cwd: spa, env: { HOME: process.env.HOME, PATH: process.env.PATH }, stdio: "ignore", timeout: 10000,
+    });
+    if (probe.status !== 0) {
+      throw Error(`Cannot load sharp in this worktree. ${recovery} If this persists, see README.md troubleshooting.`);
+    }
+  }
+}
 
 export function devOptions(flags) {
   if (flags.some(flag => !["--offline", "--pwa", "--whatsapp"].includes(flag))) {

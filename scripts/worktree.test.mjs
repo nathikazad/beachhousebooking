@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { checkoutId, monitor } from "./worktree-archive.mjs";
 import { withLifecycleLock } from "./worktree-db.mjs";
-import { demoOutput, devOptions } from "./worktree-dev.mjs";
+import { checkDevInstall, demoOutput, devOptions } from "./worktree-dev.mjs";
 
 test("Dev treats WhatsApp and PWA as independent flags in either order", () => {
   const both = { offline: false, preview: true, whatsapp: true };
@@ -36,6 +36,55 @@ function scratch(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
+
+function installedSpa(t) {
+  const spa = scratch(t);
+  const packages = {
+    "": { dependencies: { next: "latest", sharp: "0.34.5" }, devDependencies: { "@test/tool": "^1" } },
+    "node_modules/next": { version: "14.2.4" },
+    "node_modules/sharp": { version: "0.34.5" },
+    "node_modules/@test/tool": { version: "1.2.0" },
+  };
+  function write(path, contents) {
+    const file = join(spa, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, contents);
+  }
+  write("package-lock.json", JSON.stringify({ packages }));
+  write("node_modules/.package-lock.json", JSON.stringify({ packages }));
+  for (const [path, pkg] of Object.entries(packages)) {
+    if (path) write(path + "/package.json", JSON.stringify(pkg));
+  }
+  write("node_modules/next/dist/bin/next", "");
+  write("node_modules/sharp/index.js", "module.exports = {}");
+  return { spa, write };
+}
+
+test("Dev checks this checkout even when Next and npm's install record look current", t => {
+  const { spa, write } = installedSpa(t);
+  const other = installedSpa(t);
+  rmSync(join(spa, "node_modules/sharp"), { recursive: true });
+  assert.throws(() => checkDevInstall(spa), /sharp@0\.34\.5.*Setup.*node scripts\/worktree\.mjs setup.*Dev/);
+  checkDevInstall(other.spa);
+
+  write("node_modules/sharp/package.json", '{"version":"0.34.5"}');
+  write("node_modules/sharp/index.js", 'throw Error("missing native binary")');
+  assert.throws(() => checkDevInstall(spa), /load sharp.*Setup/);
+  write("node_modules/sharp/index.js", "module.exports = {}");
+  checkDevInstall(spa);
+});
+
+test("Dev requires the Next executable and exact locked direct versions, including dev tools", t => {
+  const { spa, write } = installedSpa(t);
+  for (const metadata of ['{"version":"1.1.0"}', "incomplete"]) {
+    write("node_modules/@test/tool/package.json", metadata);
+    assert.throws(() => checkDevInstall(spa), /@test\/tool@1\.2\.0.*Setup/);
+  }
+  write("node_modules/@test/tool/package.json", '{"version":"1.2.0"}');
+  checkDevInstall(spa);
+  unlinkSync(join(spa, "node_modules/next/dist/bin/next"));
+  assert.throws(() => checkDevInstall(spa), /Next.*Setup/);
+});
 
 test("a busy worktree blocks cleanup only for itself and releases the lock on failure", async t => {
   const dir = scratch(t);
