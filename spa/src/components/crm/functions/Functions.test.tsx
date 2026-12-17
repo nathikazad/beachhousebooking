@@ -95,7 +95,7 @@ it("shows schedule and zeroes, edits one stable key and returns to the reordered
   render(<Draft onChange={changed} />);
   expect(cards()[0]).toContain("0 guests");
   expect(cards()[1]).toContain("6 pm – 10 pm IST");
-  expect(cards()[1]).toContain(sangeet.notes);
+  expect(cards()[1]).not.toContain(sangeet.notes);
   edit();
   change("Guests", "110");
   change("Date", "2027-03-01");
@@ -428,7 +428,7 @@ it("keeps linked schedule fields locked on a converted event while saving the ot
   }
   for (const venue of screen.getAllByRole("checkbox")) expect(venue.matches(":disabled")).toBe(true);
   change("Guests", "125");
-  change("Schedule notes · Optional", "Terrace entrance");
+  expect(screen.queryByLabelText(/Schedule notes/)).toBeNull();
   click("Clear DJ answer");
   change("Service notes · Optional", "Check sound");
   fireEvent.click(within(screen.getByRole("group", { name: "Overnight stay" })).getByRole("radio", { name: "No" }));
@@ -442,7 +442,7 @@ it("keeps linked schedule fields locked on a converted event while saving the ot
       start_time: sangeet.start_time,
       end_time: sangeet.end_time,
       guest_count: 125,
-      notes: "Terrace entrance",
+      notes: sangeet.notes,
       choices: { venues: ["Meadow Lane"], dj: null, service_notes: "Check sound", stay_requested: "no" },
     },
   });
@@ -528,7 +528,6 @@ it("closes a normalized no-op without posting or refreshing", async () => {
   edit();
   change("Function", "  Sangeet ");
   change("Guests", " 0100 ");
-  change("Schedule notes · Optional", "  " + sangeet.notes + " ");
   await submitEdit();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
@@ -567,7 +566,7 @@ it("keeps both fieldsets editable after a non-JSON 413 and retries the corrected
   change("Guests", "130");
   change("Service notes · Optional", "Long notes");
   await submitEdit();
-  expect(screen.getByRole("alert").textContent).toContain("too large");
+  expect(screen.getByRole("alert").textContent).toContain("Shorten service notes");
   expect(screen.queryByText("Reload event")).toBeNull();
   expect(refresh).not.toHaveBeenCalled();
   expect(screen.getByDisplayValue("130").matches(":enabled")).toBe(true);
@@ -576,7 +575,7 @@ it("keeps both fieldsets editable after a non-JSON 413 and retries the corrected
   await submitEdit();
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
     revision: 6,
-    value: { guest_count: 130, choices: { service_notes: "Short", stay_requested: "yes" } },
+    value: { guest_count: 130, notes: sangeet.notes, choices: { service_notes: "Short", stay_requested: "yes" } },
   });
   expect(refresh).toHaveBeenCalledOnce();
 });
@@ -616,7 +615,7 @@ it("posts complete replacements including clears, and adds without a client-gene
   vi.stubGlobal("fetch", fetch);
   const { rerender } = render(saved());
   edit();
-  for (const field of ["Guests", "Date", "Start time (IST)", "End time (IST)", "Schedule notes · Optional"]) {
+  for (const field of ["Guests", "Date", "Start time (IST)", "End time (IST)"]) {
     change(field, "");
   }
   await submitEdit();
@@ -626,7 +625,7 @@ it("posts complete replacements including clears, and adds without a client-gene
     revision: 6,
     eventId: event.id,
     functionId: sangeet.key,
-    value: { name: "Sangeet", ...cleared, choices: sangeet.choices },
+    value: { name: "Sangeet", ...cleared, notes: sangeet.notes, choices: sangeet.choices },
   });
   rerender(saved({ ...event, revision: 7 }));
   click("Add function");

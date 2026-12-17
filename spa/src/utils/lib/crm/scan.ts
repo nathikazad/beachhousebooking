@@ -210,7 +210,6 @@ export function parseReading(input: unknown, photos: ScanSelection): ScanDraftV1
   if (!form.isValidSync(input, { strict: true })) throw Error("Invalid reading");
   const value = structuredClone(input);
   let count = 0;
-  let hasReading = false;
   function normalize(group: Record<string, Reading | undefined>) {
     for (const [key, field] of Object.entries(group)) {
       if (!field || value.pages[field.side] !== "read" || ++count > 300) throw Error("Invalid reading");
@@ -219,7 +218,6 @@ export function parseReading(input: unknown, photos: ScanSelection): ScanDraftV1
         delete group[key];
         continue;
       }
-      hasReading = true;
       if (!validReading(key, field.raw)) field.uncertain = true;
     }
     return Object.keys(group).length > 0;
@@ -232,9 +230,19 @@ export function parseReading(input: unknown, photos: ScanSelection): ScanDraftV1
   value.functions = value.functions.flatMap(({ stays, ...fn }) => {
     const kept = stays.filter(normalize);
     kept.forEach(checkStayOrder);
-    return normalize(fn) || kept.length ? [{ ...fn, stays: kept }] : [];
+    normalize(fn);
+    // Validate legacy v1 schedule notes, but never import a value staff can't review.
+    delete fn.notes;
+    return Object.keys(fn).length || kept.length ? [{ ...fn, stays: kept }] : [];
   });
-  if (!hasReading) throw Error("Unreadable form");
+  if (
+    !Object.keys(value.inquiry).length &&
+    !value.contacts.length &&
+    !value.functions.length &&
+    !value.quotes.length &&
+    !value.next_steps.length &&
+    !value.progress.length
+  ) throw Error("Unreadable form");
   return { ...value, version: 1, photos };
 }
 

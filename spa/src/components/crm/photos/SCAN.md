@@ -54,13 +54,13 @@ functions by their array index across two reads.
 | --- | --- | --- |
 | Inquiry date, channel, referral, bride | inquiry.received_on, channel, referral_source, bride_name | Prepares inquiry fields. The source picker preserves explicit channel and referral pairs. A confident referral alone uses the neutral other channel. Staff supplies any missing date or source. |
 | Each person, mobile, role | contacts[].full_name, phone, relationship | Creates local keys. Staff chooses the primary when multiple people appear. Shared phones require the normal match decision. |
-| Each function, schedule and guests | functions[].name, event_date, start_time, end_time, guest_count, notes | One keyed function per row. Zero guests stays zero. Times are local IST. |
+| Each function, schedule and guests | functions[].name, event_date, start_time, end_time, guest_count | One keyed function per row. Legacy v1 functions[].notes are validated and ignored. Zero guests stays zero. Times are local IST. |
 | Venues, tick boxes and notes | functions[].venues, dj, kitchen, valet, beach_setup, stay_requested, service_notes | Imports exact comma-separated venue labels and explicit yes, no or unsure. Unknown labels and doubtful marks stay visible in review and leave the editor unset. |
 | Each overnight property | functions[].stays[].property, guest_count, arrival_date, arrival_time, departure_date, departure_time, notes | One editable row per stay with clear details under that function. Keep zero and partial rows. Only an explicit Yes requests a stay. No, Unsure or unanswered keeps details inactive. |
 | General budget (reverse), estimate | inquiry.budget, estimate | INR strings through the shared currency parser. No quote stage changes. |
 | Options, charges, deposits and revisions | quotes[].name, amount, gst, inclusions, extras, deposit, deposit_terms, revision, notes | Offers each original option in the quote editor. Done adds a checked option. An existing estimate remains a separate current option. Only exact GST labels, legible amounts, inclusions and deposit fields prefill. A revision leaves price blank. Free-text extras, notes and revisions stay in comparison. No sent status or history is inferred. |
 | What are next steps? (reverse) | inquiry.next_promise and next_steps[].action, recipient, assignee, due_date, due_time, note | Imports a clear promise. Written actions remain for comparison. Set the actual reminder date, time and recipient in intake. |
-| Handwriting and progress rows (reverse Date, Sales Associate Name, Notes) | inquiry.notes and progress[].date, author, notes | General notes enter the editor. Historical progress remains for comparison. No impersonation or backdating. |
+| Handwriting and progress rows (reverse Date, Sales Associate Name, Notes) | inquiry.notes and progress[].date, author, notes | General handwriting, including schedule annotations, goes into event notes for review. Historical progress remains for comparison. No impersonation or backdating. |
 
 `needsCheck` flags sensitive answers even when legible. Invalid digits, dates,
 amounts, counts and ticks keep their original text with uncertainty set.

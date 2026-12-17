@@ -11,7 +11,6 @@ import {
   TextAction,
   Toast,
   DateTimeRow,
-  TextAreaField,
   TextField,
 } from "../ui";
 import { functionInput, scheduleLabel } from "../../../utils/lib/crm/functions";
@@ -148,7 +147,7 @@ export function FunctionEditor({
   useEffect(() => {
     if (!visible) setDeleteRequested(undefined);
   }, [visible]);
-  function field(key: "name" | "guest_count" | "start_time" | "end_time" | "event_date" | "notes") {
+  function field(key: "name" | "guest_count" | "start_time" | "end_time" | "event_date") {
     return {
       value: value[key],
       onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -296,7 +295,6 @@ export function FunctionEditor({
                 />
               </DateTimeRow>
             </DateTimeRow>
-            <TextAreaField label="Schedule notes · Optional" rows={2} {...field("notes")} />
           </fieldset>
         </form>
         <fieldset className={s.fields} disabled={pending || !!recovery}>

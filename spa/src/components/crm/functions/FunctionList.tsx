@@ -103,7 +103,6 @@ function FunctionRow({
         <p className={s.note}>{serviceLine(item.choices)}</p>
       )}
       {item.choices.service_notes && <p className={s.note}>Service notes · {item.choices.service_notes}</p>}
-      {item.notes && <p className={s.note}>{item.notes}</p>}
     </li>
   );
 }
