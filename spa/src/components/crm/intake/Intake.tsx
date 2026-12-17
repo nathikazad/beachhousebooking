@@ -139,7 +139,7 @@ export function Intake({
   const cameraBack = useRef<() => void>(null);
   const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
   const [step, setStep] = useState<Step>("contact");
-  const [beforeEdit, setBeforeEdit] = useState<IntakeDraft>();
+  const [beforeEdit, setBeforeEdit] = useState<{ draft: IntakeDraft; openQuote?: boolean }>();
   const [team, setTeam] = useState<Staff[]>([staff]);
   const [teamError, setTeamError] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -290,17 +290,24 @@ export function Intake({
     setStep(next);
     setError("");
   }
-  function edit(section: Section) {
+  function edit(target: Section | "quote") {
+    const section = target === "quote" ? "budget" : target;
     returnTo.current = section;
-    setBeforeEdit(draft);
+    setBeforeEdit({ draft, openQuote: target === "quote" });
     go(section);
+  }
+  function reviewPhotos() {
+    // The amount shortcut opens Quote details only on entry from Review.
+    // Returning from the camera remounts the budget form.
+    if (beforeEdit?.openQuote) setBeforeEdit({ draft: beforeEdit.draft });
+    setCamera("review");
   }
   function back() {
     if (locked || busy.current) return;
     if (camera) return cameraBack.current?.();
     if (review) return go("review");
     if (beforeEdit) {
-      setDraft(beforeEdit);
+      setDraft(beforeEdit.draft);
       setBeforeEdit(undefined);
       go("review");
     } else if (index === 0 || (source && step === "review")) setDiscard(true);
@@ -464,7 +471,7 @@ export function Intake({
         hasInquiryDetails={!!inquiryDetails(draft)}
         onBack={back}
         onCorrect={(key) => {
-          setBeforeEdit(draft);
+          setBeforeEdit({ draft });
           go("contact");
           setCorrection(key);
         }}
@@ -581,13 +588,13 @@ export function Intake({
         }}
       >
         <fieldset disabled={locked} className={s.stack}>
-          <PhotoStatus draft={photos} onReview={() => setCamera("review")} />
+          <PhotoStatus draft={photos} onReview={reviewPhotos} />
           <ViewOriginals />
           {step === "contact" && !beforeEdit && !photos.present.length && (
-            <TextAction onClick={() => setCamera("review")}>Scan a paper form</TextAction>
+            <TextAction onClick={reviewPhotos}>Scan a paper form</TextAction>
           )}
           {step === "review" && source && !photos.present.length && (
-            <TextAction onClick={() => setCamera("review")}>Add photos</TextAction>
+            <TextAction onClick={reviewPhotos}>Add photos</TextAction>
           )}
           {step === "contact" && draft.contacts.length > 1 && !contactsValid && (
             <FormHint>Edit each incomplete contact to add a name and valid mobile.</FormHint>
@@ -624,6 +631,7 @@ export function Intake({
           {step === "budget" && (
             <>
               <PricingFields
+                openQuote={beforeEdit?.openQuote}
                 suggestion={imported?.suggestion}
                 value={draft}
                 onChange={(next) => setDraft({ ...draft, ...next })}

@@ -1809,6 +1809,13 @@ it("discards unsaved quote edits in step 3 and replays the confirmed terms with 
   expect(document.activeElement).toBe(row);
   expect(screen.queryByText(/₹999/)).toBeNull();
   await click("Review");
+  await click("₹105.05 · GST unknown");
+  expect(quoteEditor().getByDisplayValue("Family lunch")).toBeTruthy();
+  await click("Cancel");
+  await click("Review photos");
+  await click("Enter details instead");
+  expect(screen.queryByRole("dialog", { name: "Quote details" })).toBeNull();
+  await click("Done");
   await click("Continue");
   await click("Save event");
   await click("Retry save");
@@ -1827,6 +1834,40 @@ it("discards unsaved quote edits in step 3 and replays the confirmed terms with 
     photos: { draft_id: form, front: 1 },
   });
   expect(command).not.toHaveProperty("quotes");
+});
+
+it("opens the same quote from Review and keeps both cancellation boundaries", async () => {
+  const { click, post, user } = start();
+  await toBudget(click);
+  change("Customer budget (₹)", "24000");
+  change("Quoted amount (₹)", "0");
+  change("What’s included", "Reception");
+  await click("Save");
+  await click("Review");
+
+  await click("₹0 · GST unknown");
+  expect(quoteEditor().getByDisplayValue("Reception")).toBeTruthy();
+  changePrice("500");
+  await click("Cancel");
+  expect(document.activeElement).toBe(button("Quoted amount ₹0 · GST unknown Reception"));
+  await click("Done");
+  expect(document.activeElement).toBe(button("Edit budget"));
+
+  await click("₹0 · GST unknown");
+  changePrice("600");
+  await user.click(quoteEditor().getByRole("button", { name: "Done" }));
+  await click("Back");
+  expect(button("₹0 · GST unknown")).toBeTruthy();
+
+  await click("₹0 · GST unknown");
+  changePrice("700.05");
+  await user.click(quoteEditor().getByRole("button", { name: "Done" }));
+  await click("Done");
+  expect(button("₹700.05 · GST unknown")).toBeTruthy();
+  expect(screen.getByText("₹24,000")).toBeTruthy();
+  expect(screen.getByText("Reception")).toBeTruthy();
+  expect(screen.queryByText("₹0 · GST unknown")).toBeNull();
+  expect(post).not.toHaveBeenCalled();
 });
 
 it("clears a draft quote explicitly and accepts a new zero without bringing back old terms", async () => {

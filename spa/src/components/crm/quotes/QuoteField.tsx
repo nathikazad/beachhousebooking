@@ -24,11 +24,12 @@ export function QuoteField({ quote, saved, suggestion, onChange, disabled, openI
   const [editor, setEditor] = useState<Editor | null>(() => (openInitially && quote ? { quote } : null));
   const button = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const changedControl = useRef(false);
+  const focusAmount = useRef(!!openInitially && !!quote);
   useEffect(() => {
-    // On first entry the input has been replaced by the saved amount row.
-    if (!editor && changedControl.current) {
-      changedControl.current = false;
+    // A shortcut has no trigger on the newly mounted budget form. The
+    // first save or Clear also replaces the control that opened the editor.
+    if (!editor && focusAmount.current) {
+      focusAmount.current = false;
       restoreFocus(button.current ?? input.current);
     }
   }, [editor]);
@@ -39,7 +40,7 @@ export function QuoteField({ quote, saved, suggestion, onChange, disabled, openI
   }
 
   function commit(next?: Quote) {
-    changedControl.current = !!next !== !!quote;
+    focusAmount.current ||= !!next !== !!quote;
     onChange(next);
     setEditor(null);
   }
