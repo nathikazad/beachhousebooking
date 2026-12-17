@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { listActiveStaff, findSubmission } from "../../../utils/lib/crm/reads";
+import { ModalVisibility } from "../ui/feedback";
 import { stubDialog } from "../ui/stubDialog";
 import { Intake } from "./Intake";
 
@@ -55,14 +56,19 @@ function start() {
     url === "/api/crm/matches" ? lookup(url, request) : post(url, request),
   );
   const user = userEvent.setup();
-  const view = render(<Intake {...props} />);
+  const page = (visible: boolean) => (
+    <ModalVisibility.Provider value={visible}>
+      <Intake {...props} />
+    </ModalVisibility.Provider>
+  );
+  const view = render(page(true));
   return {
     ...props,
     user,
     session,
     post,
     lookup,
-    view,
+    setVisible: (visible: boolean) => view.rerender(page(visible)),
     click: async (name: string) => {
       await user.click(button(name));
       if (
@@ -969,6 +975,46 @@ it("requires an explicit, valid Save after choosing follow-up details", async ()
     owner_staff_id: staff.id,
     follow_ups: [{ assignee_staff_id: other.id }],
   });
+});
+
+it("preserves the quote and budget drafts on browser Back during a staff access check", async () => {
+  const { click, router, setVisible, user } = start();
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  const back = () =>
+    act(() => {
+      expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+    });
+  await toReview(click);
+  await click("Edit budget");
+  change("Customer budget (₹)", "90000");
+  await click("+ Add option");
+  const dialog = screen.getByRole<HTMLDialogElement>("dialog", { name: "Quote option" });
+  const editor = within(dialog);
+  change("Option name", "Garden");
+  fireEvent.change(editor.getByLabelText("Quoted amount (₹)"), { target: { value: "70000" } });
+  await user.selectOptions(editor.getByLabelText("GST"), "included");
+
+  setVisible(false);
+  expect(dialog.open).toBe(false);
+  back();
+  expect(router.beforePopState.mock.calls.at(-1)![0]({ as: router.asPath })).toBe(true);
+  expect(forward).toHaveBeenCalledOnce();
+  expect(dialog.open).toBe(false);
+
+  setVisible(true);
+  expect(screen.getByRole("dialog", { name: "Quote option" })).toBe(dialog);
+  expect(dialog.open).toBe(true);
+  expect(editor.getByDisplayValue("Garden")).toBeTruthy();
+  expect(editor.getByDisplayValue("70000")).toBeTruthy();
+  expect(editor.getByLabelText<HTMLSelectElement>("GST").value).toBe("included");
+  expect(field("Customer budget (₹)").value).toBe("90000");
+
+  back();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(field("Customer budget (₹)").value).toBe("90000");
+  back();
+  expect(screen.getByText("Budget unknown")).toBeTruthy();
+  expect(forward).toHaveBeenCalledTimes(3);
 });
 
 it("keeps the budget on phone Back from quote details and submits the selected package", async () => {

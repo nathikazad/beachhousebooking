@@ -13,6 +13,7 @@ import {
 import { listActiveStaff } from "../../../utils/lib/crm/reads";
 import { dismissQuoteDialog } from "../quotes/QuoteOptionForm";
 import { Button, BottomSheet, Header, MobileLayout, StepProgress, TextAreaField, FormHint, TextAction } from "../ui";
+import { ModalVisibility } from "../ui/feedback";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
 import { validContact } from "../../../utils/lib/crm/contactDraft";
@@ -72,6 +73,7 @@ export function Intake({
   onCancel,
   onOpen,
 }: Props) {
+  const visible = React.useContext(ModalVisibility);
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
   const photos = usePhotos({ staff, client, recheck });
   const cameraBack = useRef<() => void>(null);
@@ -227,6 +229,8 @@ export function Intake({
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       history.forward();
+      // Staff checks temporarily close dialogs and detach the private form.
+      if (!visible) return false;
       if (!dismissContactScreen() && !dismissQuoteDialog() && !dismissFunctionDialog()) back();
       return false;
     });
