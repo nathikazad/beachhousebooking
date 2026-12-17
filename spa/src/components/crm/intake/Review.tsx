@@ -8,7 +8,7 @@ import { pricingAnswers } from "../../../utils/lib/crm/pricing";
 import { inquiryDetails, mobile, type IntakeDraft } from "../../../utils/lib/crm/intake";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { ReviewRow, ReviewSection, TextAction } from "../ui";
-import { contactLabels, channelLabels, actionLabel, repLabels } from "../../../utils/lib/crm/labels";
+import { contactLabels, actionLabel, repLabels } from "../../../utils/lib/crm/labels";
 
 export type Section = "contact" | "inquiry" | "budget" | "reminders" | "progress";
 
@@ -81,7 +81,6 @@ export function EventReview({
         ...value,
         bride_name: details?.bride_name,
         form_number: details?.form_number,
-        channel: value.channel ? channelLabels[value.channel] : "Channel required",
         ...pricingAnswers(value),
         contacts: value.contacts.map((c) => ({
           ...c,
@@ -126,7 +125,6 @@ export function SavedEventSummary({ event, ...sections }: SavedProps) {
       value={{
         ...event,
         notes: null,
-        channel: channelLabels[event.channel as keyof typeof channelLabels] ?? event.channel,
         contacts: event.contacts.map((c) => ({
           ...c,
           key: c.id,

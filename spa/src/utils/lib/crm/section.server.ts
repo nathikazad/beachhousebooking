@@ -1,8 +1,11 @@
+import { splitLegacyContact } from "./legacyContact.server";
 import { parseSectionEdit } from "./contracts";
 import { writeContact } from "./contacts.server";
 import { asStaff } from "./events.server";
 
 export async function editSection(token: string, input: unknown): Promise<number> {
+  if (input && typeof input === "object" && "section" in input && input.section === "contact")
+    input = splitLegacyContact(input).contact;
   const { eventId, revision, ...section } = parseSectionEdit(input);
   return asStaff(token, async (db) => {
     // Older clients can correct only the primary. Check that condition
@@ -16,7 +19,6 @@ export async function editSection(token: string, input: unknown): Promise<number
         full_name: section.full_name,
         phone: section.phone,
         relationship: section.relationship,
-        responsibilities: section.responsibilities,
         make_primary: false,
         primary_only: true,
       });

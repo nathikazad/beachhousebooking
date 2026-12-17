@@ -9,6 +9,7 @@ const now = new Date("2026-12-31T18:31:00Z");
 const rep = crypto.randomUUID();
 function call() {
   const draft = newIntake(now, rep);
+  draft.channel = "call";
   Object.assign(draft.contacts[0], { full_name: " Demo ", phone: "09876543210" });
   draft.functions.push({ ...functionDraft(), name: "Wedding" });
   return draft;

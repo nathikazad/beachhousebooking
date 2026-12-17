@@ -20,8 +20,7 @@ function matches(record: EventRecord, edit: SectionEdit) {
         contact.id === edit.child_id &&
         contact.person.full_name === edit.full_name &&
         contact.person.phone_e164 === edit.phone &&
-        contact.relationship === edit.relationship &&
-        contact.responsibilities === edit.responsibilities
+        contact.relationship === edit.relationship
       );
     }
     case "function": {

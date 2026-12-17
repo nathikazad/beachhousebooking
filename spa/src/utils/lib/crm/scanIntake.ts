@@ -69,15 +69,16 @@ function staysFromPaper(functionKey: string, rows: PaperStay[]) {
 
 export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV1, primary: number): IntakeDraft {
   const { inquiry, contacts, functions } = reading;
+  const referral = answer(inquiry.referral_source).trim();
   const primaryKey = initial.contacts[0].key;
   if (contacts.length && !contacts[primary]) throw Error("Choose a primary contact");
   return {
     ...initial,
-    channel: CHANNELS.find((channel) => channel === answer(inquiry.channel)) ?? null,
+    channel: CHANNELS.find((channel) => channel === answer(inquiry.channel)) ?? (referral ? "other" : null),
     received_on: answer(inquiry.received_on),
     form_number: answer(inquiry.form_number),
     bride_name: answer(inquiry.bride_name),
-    referral_source: answer(inquiry.referral_source),
+    referral_source: referral || null,
     budget: answer(inquiry.budget),
     estimate: answer(inquiry.estimate),
     next_promise: answer(inquiry.next_promise),
@@ -88,7 +89,6 @@ export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV1, p
           is_primary: i === primary,
           full_name: answer(c.full_name),
           relationship: answer(c.relationship),
-          responsibilities: answer(c.responsibilities),
           phone: answer(c.phone),
         }))
       : initial.contacts,

@@ -1,3 +1,4 @@
+import { dismissDropdown } from "../ui/Dropdown";
 import { dismissContactScreen } from "../contacts/controls";
 import React, { useEffect, useRef, useState } from "react";
 import type { NextRouter } from "next/router";
@@ -27,6 +28,7 @@ import { ModalVisibility } from "../ui/feedback";
 import { restoreFocus } from "../ui/layout";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
+import { validSource } from "../../../utils/lib/crm/inquirySource";
 import { validContact } from "../../../utils/lib/crm/contactDraft";
 import { ScanCamera } from "../photos/ScanCamera";
 import { sameSelection, type ScanDraftV1 } from "../../../utils/lib/crm/scan";
@@ -175,7 +177,7 @@ export function Intake({
   const active = useRef(true);
   const title = useRef<HTMLHeadingElement>(null);
   const returnTo = useRef<Section>();
-  const inquiry = useRef<HTMLInputElement>(null);
+  const inquiry = useRef<HTMLButtonElement>(null);
   const [reviewActions] = useState(() => ({
     contact: React.createRef<HTMLButtonElement>(),
     inquiry: React.createRef<HTMLButtonElement>(),
@@ -241,7 +243,7 @@ export function Intake({
   const hasFunctions = draft.functions.length > 0 && draft.functions.every((f) => f.name.trim());
   const contactsValid =
     draft.contacts.every(validContact) && draft.contacts.filter((c) => c.is_primary).length === 1;
-  const inquiryValid = !!(draft.received_on && draft.channel);
+  const inquiryValid = !!(draft.received_on && validSource(draft));
   function updateFunctions(functions: IntakeDraft["functions"]) {
     setDraft((current) => ({ ...current, functions }));
   }
@@ -326,7 +328,7 @@ export function Intake({
       // Staff checks temporarily close dialogs and detach the private form.
       if (!visible) return false;
       if (original) setOriginal(undefined);
-      else if (!dismissContactScreen() && !dismissQuoteDialog() && !dismissFunctionDialog()) back();
+      else if (!dismissDropdown() && !dismissContactScreen() && !dismissQuoteDialog() && !dismissFunctionDialog()) back();
       return false;
     });
     return () => {
@@ -694,7 +696,7 @@ export function Intake({
               {!!draft.functions.length && !hasFunctions && (
                 <FormHint>Edit each unnamed function to enter its name.</FormHint>
               )}
-              {!inquiryValid && <p className={s.error}>Choose an inquiry date and channel.</p>}
+              {!inquiryValid && <p className={s.error}>Choose the date received and an inquiry source.</p>}
             </>
           )}
           {step === "progress" && progressEditor}

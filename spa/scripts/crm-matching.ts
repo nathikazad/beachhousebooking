@@ -7,7 +7,7 @@ import events from "../src/pages/api/crm/events";
 import matchesApi from "../src/pages/api/crm/matches";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseEvent, parseSectionEdit, type CreateEvent } from "../src/utils/lib/crm/contracts";
-import { createEvent, editNotes } from "../src/utils/lib/crm/events.server";
+import { asStaff, createEvent, editNotes } from "../src/utils/lib/crm/events.server";
 import { writeContact } from "../src/utils/lib/crm/contacts.server";
 import { checkInquiry, saveInquiry, saveMatchedInquiry } from "../src/utils/lib/crm/matching.server";
 import type { MatchDecision } from "../src/utils/lib/crm/matching";
@@ -136,7 +136,6 @@ async function verifyCorrections(a: Session, subject: string, event: CreateEvent
       full_name: "Updated by rep",
       phone,
       relationship: null,
-      responsibilities: null,
     });
     assert.equal(edit.section, "contact");
     const { other } = await contend(
@@ -151,7 +150,6 @@ async function verifyCorrections(a: Session, subject: string, event: CreateEvent
           full_name: edit.full_name,
           phone: edit.phone,
           relationship: edit.relationship,
-          responsibilities: edit.responsibilities,
         }),
       { ...input, contacts, request_id: randomUUID() },
       { snapshot: review.snapshot, people: [choice, { key: "b", kind: "new" }], event: { kind: "create" } },
@@ -186,6 +184,92 @@ async function verifyCorrections(a: Session, subject: string, event: CreateEvent
   });
   assert.deepEqual(replay, { ...linked, replayed: true });
   assert.deepEqual((await getEvent(a.client, linked.event_id))?.contacts[0].person_id, personId);
+}
+
+// Seed receipts independently of the new parser to simulate a lost response
+// across deployment, including the original create-only request hash.
+async function verifyLegacyReceipts(a: Session, base: CreateEvent) {
+  const person = {
+    key: "a",
+    is_primary: true,
+    phone: "9876500139",
+    full_name: "Old tab",
+    relationship: "Planner",
+  };
+  const event = parseEvent({ ...base, request_id: randomUUID(), contacts: [person] });
+  const legacy = { ...event, contacts: [{ ...event.contacts[0], responsibilities: "Music" }] };
+  const request = { ...event, contacts: [{ ...person, responsibilities: " Music " }] };
+  const id = await asStaff(a.token, async (db) => {
+    const { rows } = await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(legacy)]);
+    return rows[0].saved.event_id;
+  });
+  const replay = { status: 200, body: { event_id: id, replayed: true } };
+  assert.deepEqual(await post(events, a.token, request), replay);
+  const review = await checkInquiry(a.token, [person]);
+  const personId = review.people[0].id;
+  const match = {
+    snapshot: review.snapshot,
+    people: [{ key: "a", kind: "existing", personId }],
+    event: { kind: "update", eventId: id, revision: 1 },
+  };
+  const append = { ...legacy, request_id: randomUUID(), notes: "Second inquiry" };
+  await asStaff(a.token, async (db) => {
+    await db.query("select crm_private.add_inquiry($1,1,$2)", [
+      id,
+      JSON.stringify({ ...append, contacts: [{ key: "a", existing_person_id: personId }] }),
+    ]);
+    for (const receipt of [{ event: legacy }, { event: append, match }]) {
+      await db.query(
+        `insert into crm_private.inquiry_submissions(actor_id,request_id,fingerprint,event_id)
+         values(public.crm_current_staff_id(),$1,sha256(convert_to($2::jsonb::text,'UTF8')),$3)`,
+        [receipt.event.request_id, JSON.stringify(receipt), id],
+      );
+    }
+  });
+  const before = await getEvent(a.client, id);
+  assert.equal(before?.revision, 2);
+  for (const retry of [request, { ...append, contacts: request.contacts, match }]) {
+    assert.deepEqual(await post(events, a.token, retry), replay);
+    for (const patch of [{ notes: "Different" }, { contacts: [{ ...person, responsibilities: null }] }]) {
+      assert.deepEqual(await post(events, a.token, { ...retry, ...patch }), {
+        status: 409,
+        body: { kind: "changed_retry", event_id: id },
+      });
+    }
+  }
+  assert.deepEqual(await getEvent(a.client, id), before);
+
+  const latest = await checkInquiry(a.token, [person]);
+  const next = {
+    ...request,
+    request_id: randomUUID(),
+    contacts: [{ ...request.contacts[0], relationship: "Sibling" }],
+    match: { ...match, snapshot: latest.snapshot, event: { ...match.event, revision: 2 } },
+  };
+  assert.deepEqual(await saveInquiry(a.token, next), { event_id: id, replayed: false });
+  assert.deepEqual(await post(events, a.token, next), replay);
+  const updated = await getEvent(a.client, id);
+  assert.equal(updated?.revision, 3);
+  assert.doesNotMatch(JSON.stringify(updated?.history), /responsibilities|Music/);
+
+  const fresh = { ...request, request_id: randomUUID() };
+  const contact = { ...person, phone: "9876500149", responsibilities: "  " };
+  for (const extra of [{ responsibilities: false }, { unknown: "private" }]) {
+    const invalid = { ...fresh, contacts: [{ ...contact, ...extra }] };
+    assert.equal((await post(events, a.token, invalid)).status, 400);
+  }
+  const saved = await saveInquiry(a.token, { ...fresh, contacts: [contact] });
+  assert.equal(saved.replayed, false);
+  assert.deepEqual(
+    await saveInquiry(a.token, { ...fresh, contacts: [{ ...contact, responsibilities: null }] }),
+    { ...saved, replayed: true },
+  );
+  const record = await getEvent(a.client, saved.event_id);
+  assert.equal(record?.contacts[0].relationship, "Planner");
+  assert.doesNotMatch(JSON.stringify(record), /responsibilities/);
+  console.log(
+    "Old-tab intake, create and append receipts, normalized retries and changed submissions passed",
+  );
 }
 
 export async function verifyMatches(
@@ -255,7 +339,7 @@ export async function verifyMatches(
   await assert.rejects(save(b.token, { ...another, request_id: randomUUID() }, separate), { code: "CR003" });
 
   const contacts = [
-    { ...planner, relationship: "Mother", responsibilities: "Decor" },
+    { ...planner, relationship: "Mother" },
     sister,
     { ...sister, key: "c", full_name: "Ravi", relationship: "Brother" },
   ];
@@ -340,7 +424,7 @@ export async function verifyMatches(
   assert.equal(result.history[1].kind, "inquiry_added");
   assert.equal(result.history[1].actor_staff_id, original.created_by);
   assert.deepEqual((result.history[1].details as { reported_roles: unknown }).reported_roles, [
-    { contact_id: original.contacts[0].id, relationship: "Mother", responsibilities: "Decor" },
+    { contact_id: original.contacts[0].id, relationship: "Mother" },
   ]);
   assert.equal((result.history[1].details as { inquiry: { notes: string } }).inquiry.notes, "More details");
   assert.equal("budget_paise" in (result.history[1].details as { inquiry: object }).inquiry, false);
@@ -387,6 +471,7 @@ export async function verifyMatches(
     ["Wedding", "Sangeet", "Dinner"],
   );
   await verifyCorrections(a, subject, event);
+  await verifyLegacyReceipts(a, event);
   console.log(
     "Returning planner, shared family number, separate events, atomic append, replays, handler contracts and racing identity corrections passed",
   );

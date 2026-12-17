@@ -3,6 +3,7 @@ import React, { useId, useRef, useState } from "react";
 import {
   type ContactDraft,
   type ContactEdit,
+  mobile,
   newContact,
   validContact,
 } from "../../../utils/lib/crm/contactDraft";
@@ -47,7 +48,11 @@ export function ContactEditor({ contacts, initial, reminders, onBack, onSave, on
       setAttempted(true);
       fields.current
         ?.querySelector<HTMLInputElement>(
-          edit.person.full_name.trim() ? 'input[name="phone"]' : 'input[name="full_name"]',
+          !edit.person.full_name.trim()
+            ? 'input[name="full_name"]'
+            : !mobile(edit.person.phone)
+              ? 'input[name="phone"]'
+              : 'input[name="relationship"]',
         )
         ?.focus();
       return;

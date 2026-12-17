@@ -12,7 +12,6 @@ afterEach(cleanup);
 
 it("shows every incomplete contact, missing inquiry and unnamed function before lookup", () => {
   const draft = newIntake(new Date(), crypto.randomUUID());
-  draft.channel = null;
   draft.received_on = "";
   draft.contacts.push({ ...newContact(), full_name: "Planner", phone: "123" }, newContact());
   draft.functions.push(functionDraft());
@@ -21,7 +20,7 @@ it("shows every incomplete contact, missing inquiry and unnamed function before 
   expect(screen.getByText("Invalid mobile number")).toBeTruthy();
   expect(screen.getByText("Function name required")).toBeTruthy();
   expect(screen.getByText("Date required")).toBeTruthy();
-  expect(screen.getByText("Channel required")).toBeTruthy();
+  expect(screen.getByText("Inquiry source required")).toBeTruthy();
 });
 
 it("checks individual paper fields by source row through edits, reordering, removal, Undo and retakes", () => {

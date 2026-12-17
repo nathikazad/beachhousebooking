@@ -554,7 +554,6 @@ async function verifyChangedContact(
       full_name,
       phone: "9876543210",
       relationship: "Bride",
-      responsibilities: null,
     });
 
   await rename(2, "Demo Renamed");

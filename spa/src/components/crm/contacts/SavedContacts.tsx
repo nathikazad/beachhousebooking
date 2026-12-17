@@ -92,7 +92,6 @@ export function ContactSection({
       full_name: c.person.full_name,
       phone: c.person.phone_e164,
       relationship: c.relationship ?? "",
-      responsibilities: c.responsibilities ?? "",
       is_primary: c.is_primary,
     }),
   );
@@ -175,13 +174,12 @@ export function ContactSection({
                     moves: reminders.map(({ key }) => ({ work_id: key, recipient_id: edit.recipients[key] })),
                   };
                 } else {
-                  const { full_name, phone, relationship, responsibilities } = edit.person;
+                  const { full_name, phone, relationship } = edit.person;
                   const fields = {
                     ...target,
                     full_name,
                     phone,
                     relationship,
-                    responsibilities: responsibilities ?? null,
                   };
                   command =
                     person === "add"

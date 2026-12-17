@@ -1,3 +1,4 @@
+import { sourceLabel } from "./inquirySource";
 import { bookingStatus } from "./bookingLinks";
 import { LOSS_TITLES } from "./outcomes";
 import { GST_LABELS, gstLabel, type Gst } from "./quotes";
@@ -28,7 +29,7 @@ export type Activity = {
 };
 export type InquiryReport = {
   notes: string;
-  roles: { name: string; relationship: string; responsibilities: string }[];
+  roles: { name: string; relationship: string }[];
 };
 export type ProgressEntry = Activity & { inquiry?: InquiryReport };
 
@@ -90,10 +91,9 @@ function inquiryReport(
       const reported = fields(value);
       const id = text(reported.contact_id);
       const relationship = text(reported.relationship);
-      const responsibilities = text(reported.responsibilities);
-      if (!id || (!relationship && !responsibilities)) continue;
+      if (!id || !relationship) continue;
       const name = contacts.get(id);
-      const role = { name: name || "Contact name unavailable", relationship, responsibilities };
+      const role = { name: name || "Contact name unavailable", relationship };
       if (name) namedRoles.push({ id, name, role, contactsAtCall });
       roles.push(role);
     }
@@ -225,11 +225,18 @@ export function presentActivity(
         return change("Original photos", actor + " attached a paper form.");
       case "inquiry_added": {
         const inquiry = fields(d.inquiry);
+        const channel = text(inquiry.channel);
+        const source = channel && sourceLabel({ channel, referral_source: text(inquiry.referral_source) });
         const bride = text(inquiry.bride_name);
         const form = text(inquiry.form_number);
         return change(
           "Inquiry added",
-          join(actor + " added another inquiry.", bride && "Bride · " + bride, form && "Form number · " + form),
+          join(
+            actor + " added another inquiry.",
+            source && "Inquiry source · " + source,
+            bride && "Bride · " + bride,
+            form && "Form number · " + form,
+          ),
         );
       }
       case "function_added":

@@ -107,7 +107,7 @@ it("keeps the original role name through a delayed, failed correction read and r
     revision,
     contacts: [{
       id: "planner", event_id: "event", person_id: "person", is_primary: true,
-      relationship: null, responsibilities: null,
+      relationship: null,
       person: { id: "person", full_name, phone_e164: "+919876543210", created_by: "a", created_at: "2026-12-17" },
     }],
   });

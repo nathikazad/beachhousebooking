@@ -37,6 +37,11 @@ const form = {
   progress: [{ notes: back("Asked for a call") }],
 };
 
+it("rejects retired contact fields before creating a scanned draft", () => {
+  const contacts = [{ ...form.contacts[0], responsibilities: front("Menu") }];
+  expect(() => parseReading({ ...form, contacts }, photos)).toThrow("Invalid reading");
+});
+
 it("retains two pages, ordered rows, provenance, zero, No, blanks and ambiguous fragments", () => {
   const result = parseReading(form, photos);
   expect(result.functions.map((f) => f.name?.raw)).toEqual(["Lunch", "Dinner"]);
@@ -270,4 +275,20 @@ it("keeps stays with their own function without inferring a request or choosing 
   for (const fn of inactive) {
     expect(fn.stays).toMatchObject([{ property: "Second", arrival_time: "23:00", departure_time: "06:05" }]);
   }
+});
+
+it("preserves explicit channel and referral evidence and never guesses a call from discovery", () => {
+  const initial = newIntake(new Date(), "staff");
+  const source = front("Google");
+  const seed = (inquiry: object) =>
+    startScannedIntake(initial, parseReading({ ...form, inquiry }, photos), 0);
+  expect(seed({ referral_source: source })).toMatchObject({ channel: "other", referral_source: "Google" });
+  expect(seed({ channel: front("whatsapp"), referral_source: source })).toMatchObject({
+    channel: "whatsapp",
+    referral_source: "Google",
+  });
+  expect(seed({ referral_source: { ...source, uncertain: true } })).toMatchObject({
+    channel: null,
+    referral_source: null,
+  });
 });

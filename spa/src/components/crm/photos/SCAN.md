@@ -52,8 +52,8 @@ functions by their array index across two reads.
 
 | Form question or intended field | Draft path | What Continue does |
 | --- | --- | --- |
-| Number, inquiry date, channel, referral, bride | inquiry.form_number, received_on, channel, referral_source, bride_name | Prepares inquiry fields. Staff supplies a missing date and channel. |
-| Each person, mobile, role, duties | contacts[].full_name, phone, relationship, responsibilities | Creates local keys. Staff chooses the primary when multiple people appear. Shared phones require the normal match decision. |
+| Number, inquiry date, channel, referral, bride | inquiry.form_number, received_on, channel, referral_source, bride_name | Prepares inquiry fields. The source picker preserves explicit channel and referral pairs. A confident referral alone uses the neutral other channel. Staff supplies any missing date or source. |
+| Each person, mobile, role | contacts[].full_name, phone, relationship | Creates local keys. Staff chooses the primary when multiple people appear. Shared phones require the normal match decision. |
 | Each function, schedule and guests | functions[].name, event_date, start_time, end_time, guest_count, notes | One keyed function per row. Zero guests stays zero. Times are local IST. |
 | Venues, tick boxes and notes | functions[].venues, dj, kitchen, valet, beach_setup, stay_requested, service_notes | Imports exact comma-separated venue labels and explicit yes, no or unsure. Unknown labels and doubtful marks stay visible in review and leave the editor unset. |
 | Each overnight property | functions[].stays[].property, guest_count, arrival_date, arrival_time, departure_date, departure_time, notes | One editable row per stay with clear details under that function. Keep zero and partial rows. Only an explicit Yes requests a stay. No, Unsure or unanswered keeps details inactive. |

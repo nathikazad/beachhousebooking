@@ -293,7 +293,8 @@ it("keeps a returning caller’s notes and roles on their own full history entry
   expect(within(inquiry).getByText("Inquiry added")).toBeTruthy();
   expect(inquiry.textContent).toContain("Lee added another inquiry. · Form number · 0054-B");
   expect(inquiry.textContent).toContain("Garden entrance\nKeep the path clear");
-  expect(inquiry.textContent).toMatch(/Sample[\s\S]*Planner[\s\S]*Book rehearsal/);
+  expect(inquiry.textContent).toMatch(/Sample[\s\S]*Planner/);
+  expect(inquiry.textContent).not.toContain("Book rehearsal");
   expect(inquiry.textContent).not.toMatch(/Call tomorrow|987654|919876/);
   expect(progress.textContent).toContain("Call tomorrow");
   expect(progress.textContent).not.toMatch(/Garden entrance|Book rehearsal/);
