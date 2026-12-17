@@ -3,11 +3,9 @@
 import * as yup from "yup";
 import moment from "moment-timezone";
 import {
-  Event,
   printInIndianTime,
-  Property,
   getProperties,
-} from "@/utils/lib/bookingType";
+} from "../utils/lib/bookingType";
 import React, {
   useState,
   useEffect,
@@ -15,9 +13,9 @@ import React, {
   FormEvent,
   useRef,
 } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/router";
+import { useSearchParams } from "next/navigation";
 import CreateEventComponent from "./CreateEventForm";
-import StayFormComponent from "./StayForm";
 import { EventStaySwitch } from "./EventStaySwitch";
 import DateTimePickerInput from "./DateTimePickerInput/DateTimePickerInput";
 import Properties from "./Properties";
@@ -28,8 +26,8 @@ import BookingVersionNavigation from "./BookingVersionNavigation";
 import BaseModalComponent from "./ui/BaseModal";
 import FinancialItemFields from "./FinancialItemFields";
 import BookingTaxFields from "./BookingTaxFields";
-import { setSingleBookingTaxAmount } from "@/utils/lib/gst";
-import { normalizeSecurityDepositInput } from "@/utils/lib/financials";
+import { setSingleBookingTaxAmount } from "../utils/lib/gst";
+import { normalizeSecurityDepositInput } from "../utils/lib/financials";
 
 
 interface formDataToValidate {
@@ -41,7 +39,7 @@ interface formDataToValidate {
 export default function BookingFormComponent({ editor, className }: BookingFormProps) {
   const {
     bookingId, formState, setFormState, currentIndex, viewingHistory, returnToDraft,
-    loading, write, selectedEvent, setSelectedEvent, edited, missingHistoricalAmounts,
+    loading, write, handleDateChange, openEvent, eventForm, edited, missingHistoricalAmounts,
     showSecurityDeposit, setShowSecurityDeposit, showReturnDeposit, setShowReturnDeposit,
   } = editor;
   const EventStaySwitchValue = formState.form.bookingType === "Event";
@@ -115,53 +113,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
       },
     }));
   };
-
-  const handleAddEvent = (event: Event) => {
-    setFormState((prevState) => {
-      let events = [...prevState.form.events];
-      if (event.eventId == null) {
-        event.eventId = Math.floor(Math.random() * 1000000);
-        events.push(event);
-      } else {
-        events = events.map((e) => (e.eventId === event.eventId ? event : e));
-      }
-      let totalCost = events.reduce((acc, event) => acc + event.finalCost, 0);
-      return {
-        ...prevState,
-        form: {
-          ...prevState.form,
-          events: events,
-          totalCost: totalCost,
-          outstanding: totalCost - prevState.form.paid,
-        },
-      };
-    });
-  };
-  const handleDeleteEvent = (event: Event) => {
-    setFormState((prevState) => {
-      let events: Event[] = [...prevState.form.events];
-      events = events.map((e: Event): Event => {
-        if (e.eventId === event.eventId) {
-          return { ...e, markForDeletion: true };
-        } else return e;
-      });
-      let totalCost = events.reduce(
-        (acc, event) => acc + (event.markForDeletion ? 0 : event.finalCost),
-        0
-      );
-      return {
-        ...prevState,
-        form: {
-          ...prevState.form,
-          events: events,
-          totalCost: totalCost,
-          outstanding: totalCost - prevState.form.paid,
-        },
-      };
-    });
-    handlePageChange(Page.BookingPage);
-  };
-  //**********************End Events settings **********************
 
   //********************** Stay Params and methods **********************
   const [openedDropDown, setOpenedDropDown] = useState<Boolean>(false);
@@ -374,13 +325,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
     }));
   };
 
-  const handlePageChange = (showPage: Page) => {
-    setFormState((prevState) => ({
-      ...prevState,
-      pageToShow: showPage,
-    }));
-  };
-
   const handleClientChange = (e: ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
 
@@ -396,15 +340,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
     }));
   };
 
-  const handleDateChange = (name: string, value: string | null) => {
-    setFormState((prevState) => ({
-      ...prevState,
-      form: {
-        ...prevState.form,
-        [name]: value,
-      },
-    }));
-  };
   const phoneRegExp = /^\+?(?:[0-9]\s?){6,14}[0-9]$/;
   const validationSchema = yup.object().shape({
     name: yup
@@ -449,7 +384,7 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
     setExitModal(false);
     await write("save", (id) => {
       const path = `/protected/booking/${id}`;
-      router.push(returnTo ? `${path}?returnTo=${returnTo}` : path);
+      return router.push(returnTo ? `${path}?returnTo=${returnTo}` : path);
     }, validateForm);
   };
 
@@ -459,38 +394,6 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
   //Show start end date inputs
   const isEvent =
     formState.form.bookingType == "Event";
-
-  //Start and end date fetchAvailabilities
-  const startDateRef = useRef<any>(null);
-  const endDateRef = useRef<any>(null);
-  useEffect(() => {
-    if (viewingHistory) return;
-    let startDate = formState.form.startDateTime ? new Date(formState.form.startDateTime) : null;
-    let endDate = formState.form.endDateTime ? new Date(formState.form.endDateTime) : null;
-    let endIsAfterStart = moment(endDate).isAfter(startDate);
-
-    if (startDate && !endIsAfterStart) {
-      let StartPlusOne = new Date();
-      StartPlusOne.setDate(startDate.getDate() + 1);
-      handleDateChange('endDateTime', null)
-      const timer = setTimeout(() => {
-        handleDateChange('endDateTime', StartPlusOne.toISOString())
-        endDateRef.current?.setDate(StartPlusOne)
-      }, 500);
-      return () => clearTimeout(timer);
-    }
-
-  }, [formState.form.startDateTime, viewingHistory]);
-  // useEffect(() => {
-  //   startDateRef.current?.fetchAvailabilities();
-  //   endDateRef.current?.fetchAvailabilities();
-  // }, [formState.form.properties]);
-
-  // ***********************************************************************************////////////////////***********************************************************************************
-  // ***********************************************************************************////////////////////***********************************************************************************
-  // *************************************************************************////////////Html template///////********************************************************************************
-  // ***********************************************************************************////////////////////***********************************************************************************
-  // ***********************************************************************************////////////////////***********************************************************************************
 
   return (
     <div className={`w-full ${className}`}>
@@ -653,7 +556,7 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
                   <div className="flex gap-x-2 w-full">
                     <div className="w-1/2">
                       <DateTimePickerInput
-                        ref={startDateRef}
+                        readOnly={viewingHistory || loading}
                         properties={formState.form.properties.toString()}
                         checkAvailability={formState.form.status !== "Inquiry" ? 'start' : undefined}
                         label={"Start Date"}
@@ -675,7 +578,7 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
                     </div>
                     <div className="w-1/2">
                       <DateTimePickerInput
-                        ref={endDateRef}
+                        readOnly={viewingHistory || loading}
                         properties={formState.form.properties.toString()}
                         checkAvailability={formState.form.status !== "Inquiry" ? 'end' : undefined}
                         label={"End Date"}
@@ -795,10 +698,7 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
                             <div
                               key={`event-${index}`}
                               className="flex items-center justify-between rounded-xl bg-typo_light-100 p-4 cursor-pointer"
-                              onClick={() => {
-                                setSelectedEvent(event);
-                                handlePageChange(Page.EventPage);
-                              }}
+                              onClick={() => openEvent(index)}
                             >
                               <div className="flex flex-col gap-2">
                                 <label className="label_text p-0">{`${event.eventName}  (${event.numberOfGuests})`}</label>
@@ -816,10 +716,7 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
                       })}
                       <div
                         className="flex items-center justify-center w-full my-5"
-                        onClick={() => {
-                          setSelectedEvent(null);
-                          handlePageChange(Page.EventPage);
-                        }}
+                        onClick={() => openEvent()}
                       >
                         <button
                           type="button"
@@ -947,12 +844,13 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
                         >
                           <div className="flex flex-wrap items-center gap-2">
                             <DateTimePickerInput
+                              readOnly={viewingHistory || loading}
                               label="Date"
                               name="dateTime"
                               value={payment.dateTime}
                               showTime={false}
                               onChange={(name, newDateTime) => {
-                                handlePaymentChange(name, newDateTime!, index);
+                                handlePaymentChange(name, newDateTime ?? "", index);
                               }}
                             />
                             <div className="flex items-center gap-2 w-full">
@@ -1123,6 +1021,7 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
                           formState.form?.securityDeposit?.dateReturned) && (
                             <div className="flex flex-wrap items-center ">
                               <DateTimePickerInput
+                                readOnly={viewingHistory || loading}
                                 label="Date returned"
                                 name="dateReturned"
                                 value={
@@ -1132,7 +1031,7 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
                                 onChange={(name, newDateTime) => {
                                   handleSecurityDepositChange(
                                     "dateReturned",
-                                    newDateTime!
+                                    newDateTime ?? ""
                                   );
                                 }}
                                 className="w-1/2"
@@ -1175,15 +1074,7 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
             </fieldset>
           </div>
         )}
-        {formState.pageToShow === Page.EventPage && (
-          <CreateEventComponent
-            deleteEvent={handleDeleteEvent}
-            onAddEvent={handleAddEvent}
-            cancelAddEvent={() => handlePageChange(Page.BookingPage)}
-            status={formState.form.status}
-            selectedEvent={selectedEvent}
-          />
-        )}
+        {eventForm && <CreateEventComponent {...eventForm} />}
         {bookingId && formState.pageToShow === Page.BookingPage && (
           <BookingVersionNavigation editor={editor} />
         )}
@@ -1195,6 +1086,7 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
             </p>
             <DateTimePickerInput
               bottomEnd
+              readOnly={viewingHistory || loading}
               label={"Created date time"}
               onChange={handleDateChange}
               name="createdDateTime"

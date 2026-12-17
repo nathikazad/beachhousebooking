@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   deleteBooking: vi.fn(),
   refreshLatestBookingHistory: vi.fn(),
   getBookingHistory: vi.fn(),
+  BookingNotFoundError: class extends Error {},
   BookingWriteError: class extends Error {
     constructor(message: string, readonly code: string) { super(message); }
   },
@@ -45,9 +46,19 @@ describe("Booking editing session", () => {
       reject(new Error("offline"));
     });
     expect(result.current.loadFailed).toBe(true);
+    expect(result.current.missing).toBe(false);
     expect(result.current.ready).toBe(false);
     expect(api.createBooking).not.toHaveBeenCalled();
     expect(api.deleteBooking).not.toHaveBeenCalled();
+  });
+
+  it("explains an already deleted booking on reload and prevents writes", async () => {
+    api.refreshLatestBookingHistory.mockRejectedValueOnce(new api.BookingNotFoundError("Booking not found"));
+    const { result } = renderHook(() => useBookingEditor(42));
+    await waitFor(() => expect(result.current.missing).toBe(true));
+    expect(result.current.ready).toBe(false);
+    await act(() => result.current.write("save", vi.fn()));
+    expect(api.createBooking).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -125,5 +136,71 @@ describe("Booking editing session", () => {
     expect(api.createBooking).toHaveBeenCalledTimes(1);
     expect(api.createBooking).toHaveBeenCalledWith(expect.objectContaining({ bookingId: undefined }), undefined);
     expect(done).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a confirmed create locked while navigating and after a cancelled transition", async () => {
+    const { result } = renderHook(() => useBookingEditor());
+    api.createBooking.mockResolvedValueOnce(43);
+    let finish!: (success: boolean) => void;
+    const navigate = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    let first!: Promise<void>;
+    await act(async () => { first = result.current.write("save", navigate); });
+    expect(navigate).toHaveBeenCalledWith(43);
+    expect(result.current.loading).toBe(true);
+    await act(async () => {
+      await result.current.write("save", vi.fn());
+      finish(false);
+      await first;
+    });
+    expect(result.current.navigationFailed).toEqual({ action: "save", id: 43 });
+    expect(result.current.error).toBeUndefined();
+    await act(() => result.current.write("save", vi.fn()));
+    expect(api.createBooking).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a new Event separate until apply and ignores a late apply after cancellation", () => {
+    const { result } = renderHook(() => useBookingEditor());
+    act(() => result.current.setFormState(state => ({
+      ...state,
+      form: { ...state.form, bookingType: "Event", status: "Quotation" },
+    })));
+    act(() => result.current.openEvent());
+    act(() => result.current.eventForm!.handleDateChange("startDateTime", "2031-12-31T06:00:00.000Z"));
+    expect(result.current.eventForm!.event.endDateTime).toBe("2032-01-01T06:00:00.000Z");
+    const previous = result.current.eventForm!;
+    act(() => previous.cancelAddEvent());
+    act(() => result.current.openEvent());
+    act(() => previous.onAddEvent());
+    expect(result.current.formState.form.events).toEqual([]);
+    expect(result.current.eventForm!.edited).toBe(false);
+    expect(result.current.eventForm!.event.startDateTime).toBe("");
+    act(() => result.current.eventForm!.handleDateChange("startDateTime", "2032-01-12T06:00:00.000Z"));
+    act(() => result.current.eventForm!.handleDateChange("endDateTime", "2032-01-12T14:00:00.000Z"));
+    const draft = result.current.eventForm!.event;
+    act(() => result.current.eventForm!.onAddEvent());
+    expect(draft.eventId).toBeUndefined();
+    expect(result.current.formState.form.events).toEqual([{ ...draft, eventId: expect.any(Number) }]);
+    expect(result.current.formState.form.endDateTime).toBe("2032-01-12T14:00:00.000Z");
+  });
+
+  it("updates an existing Event without an ID in place and keeps its costs exactly once", () => {
+    const { result } = renderHook(() => useBookingEditor());
+    act(() => result.current.openEvent());
+    const legacy = {
+      ...result.current.eventForm!.event,
+      startDateTime: "2032-01-12T06:00:00.000Z", endDateTime: "2032-01-12T14:00:00.000Z",
+      eventName: "Before", finalCost: 1000, costs: [{ name: "Venue", amount: 1000 }],
+    };
+    act(() => result.current.eventForm!.cancelAddEvent());
+    act(() => result.current.setFormState(state => ({
+      ...state, form: { ...state.form, bookingType: "Event", events: [legacy], totalCost: 1000 },
+    })));
+    act(() => result.current.openEvent(0));
+    act(() => result.current.eventForm!.setEvent(event => ({ ...event, eventName: "After" })));
+    act(() => result.current.eventForm!.onAddEvent());
+    expect(result.current.formState.form.events).toEqual([
+      { ...legacy, eventName: "After", eventId: expect.any(Number) },
+    ]);
+    expect(result.current.formState.form.totalCost).toBe(1000);
   });
 });

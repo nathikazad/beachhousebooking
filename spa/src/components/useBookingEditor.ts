@@ -1,7 +1,8 @@
 import { SetStateAction, useEffect, useRef, useState } from "react";
 import { BookingDB, BookingForm, defaultForm, Event } from "../utils/lib/bookingType";
+import { omitsHistoricalAmounts } from "../utils/lib/bookingRead";
 import {
-  BookingWriteError, createBooking, deleteBooking, getBookingHistory, refreshLatestBookingHistory,
+  BookingNotFoundError, BookingWriteError, createBooking, deleteBooking, getBookingHistory, refreshLatestBookingHistory,
 } from "../utils/serverCommunicator";
 
 export enum Page {
@@ -9,10 +10,10 @@ export enum Page {
   EventPage,
 }
 
-export interface CreateBookingState {
-  form: BookingForm;
-  pageToShow: Page;
-}
+export type CreateBookingState = { form: BookingForm } & (
+  | { pageToShow: Page.BookingPage }
+  | { pageToShow: Page.EventPage; initialEvent: Event; event: Event; eventIndex?: number }
+);
 
 interface Original {
   bookingId: number;
@@ -25,10 +26,33 @@ export interface BookingFormProps {
   className: string;
 }
 
+export type CreateEventFormProps = NonNullable<BookingFormProps["editor"]["eventForm"]>;
+
+function emptyEvent(): Event {
+  return {
+    eventName: "", calendarIds: {}, notes: "", startDateTime: "", endDateTime: "",
+    numberOfGuests: 0, properties: [], valetService: false, djService: false,
+    kitchenService: false, overNightStay: false, overNightGuests: 0,
+    costs: [], finalCost: 0, markForDeletion: false,
+  };
+}
+
+// Only suggest a new end when the user picks a start. Loading a version or
+// explicitly choosing an end must never trigger another date change.
+function dateFields(name: string, value: string | null, previousEnd?: string) {
+  if (name === "startDateTime" && value && (!previousEnd || Date.parse(previousEnd) <= Date.parse(value))) {
+    const end = new Date(value);
+    end.setDate(end.getDate() + 1);
+    return { startDateTime: value, endDateTime: end.toISOString() };
+  }
+  return { [name]: value ?? "" };
+}
+
 // Keep the same derived fields in both layouts. Viewing an older version
 // must never run these calculations against the live draft.
 function updateDraft(current: CreateBookingState, change: SetStateAction<CreateBookingState>) {
   const next = typeof change === "function" ? change(current) : change;
+  if (next === current) return current;
   let form = next.form;
   if (form.events !== current.form.events && form.bookingType === "Event") {
     const active = form.events.filter((event) => !event.markForDeletion);
@@ -60,12 +84,12 @@ export function useBookingEditor(bookingId?: number) {
   const [original, setOriginal] = useState<Original>();
   const [history, setHistory] = useState<BookingDB[]>([]);
   const [olderIndex, setOlderIndex] = useState<number>();
-  const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
   const [showSecurityDeposit, setShowSecurityDeposit] = useState(false);
   const [showReturnDeposit, setShowReturnDeposit] = useState(false);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadFailure, setLoadFailure] = useState<"missing" | "unavailable">();
   const [error, setError] = useState<BookingWriteError>();
   const [loading, setLoading] = useState(false);
+  const [navigationFailed, setNavigationFailed] = useState<{ action: "save" | "delete"; id: number }>();
   const pending = useRef(false);
   const mounted = useRef(true);
 
@@ -80,14 +104,16 @@ export function useBookingEditor(bookingId?: number) {
         const booking = history[history.length - 1];
         if (!booking || (booking.bookingId !== undefined && booking.bookingId !== bookingId) ||
             !Number.isSafeInteger(historyCount) || historyCount < 1) {
-          setLoadFailed(true);
+          setLoadFailure("unavailable");
           return;
         }
         setOriginal({ bookingId, revision: historyCount, booking });
         setDraft({ form: booking, pageToShow: Page.BookingPage });
         setShowSecurityDeposit(!!booking.securityDeposit?.originalSecurityAmount);
         setShowReturnDeposit(!!booking.securityDeposit?.amountReturned);
-      }).catch(() => { if (active) setLoadFailed(true); });
+      }).catch((reason) => {
+        if (active) setLoadFailure(reason instanceof BookingNotFoundError ? "missing" : "unavailable");
+      });
     }
     return () => { active = false; mounted.current = false; };
   }, [bookingId]);
@@ -103,8 +129,63 @@ export function useBookingEditor(bookingId?: number) {
     setDraft((current) => updateDraft(current, change));
   }
 
+  function handleDateChange(name: string, value: string | null) {
+    setFormState((state) => ({
+      ...state,
+      form: { ...state.form, ...dateFields(name, value, state.form.endDateTime) },
+    }));
+  }
+
+  function openEvent(eventIndex?: number) {
+    const event = eventIndex === undefined ? emptyEvent() : structuredClone(draft.form.events[eventIndex]);
+    setFormState(({ form }) => ({
+      form, pageToShow: Page.EventPage, initialEvent: event, event, eventIndex,
+    }));
+  }
+
+  function setEvent(change: SetStateAction<Event>) {
+    setFormState((state) => {
+      if (state.pageToShow !== Page.EventPage) return state;
+      const event = typeof change === "function" ? change(state.event) : change;
+      return { ...state, event };
+    });
+  }
+
+  function finishEvent(action: "apply" | "delete" | "cancel") {
+    if (draft.pageToShow !== Page.EventPage) return;
+    const { form, event, initialEvent, eventIndex } = draft;
+    const id = event.eventId ?? Math.floor(Math.random() * 1000000);
+    setFormState((current) => {
+      // A previous validation may finish after Cancel or a later edit.
+      if (current !== draft) return current;
+      if (action === "cancel") return { form, pageToShow: Page.BookingPage };
+      const replacement = action === "delete"
+        ? { ...initialEvent, markForDeletion: true }
+        : { ...event, eventId: id };
+      // A legacy event may not yet have an ID. Replace the selected entry
+      // in this draft instead of appending its costs and dates a second time.
+      const events = eventIndex === undefined
+        ? [...form.events, replacement]
+        : form.events.map((item, index) => index === eventIndex ? replacement : item);
+      const totalCost = events.reduce((sum, item) => sum + (item.markForDeletion ? 0 : item.finalCost), 0);
+      return { form: { ...form, events, totalCost }, pageToShow: Page.BookingPage };
+    });
+  }
+
+  const eventForm = !viewingHistory && draft.pageToShow === Page.EventPage ? {
+    event: draft.event,
+    selectedEvent: draft.initialEvent,
+    edited: draft.event !== draft.initialEvent,
+    setEvent,
+    handleDateChange: (name: string, value: string | null) =>
+      setEvent((event) => ({ ...event, ...dateFields(name, value, event.endDateTime) })),
+    onAddEvent: () => finishEvent("apply"),
+    deleteEvent: () => finishEvent("delete"),
+    cancelAddEvent: () => finishEvent("cancel"),
+  } : undefined;
+
   async function moveFormState(direction: "next" | "previous") {
-    if (!original || pending.current) return;
+    if (!original || pending.current || eventForm) return;
     const index = currentIndex + (direction === "next" ? 1 : -1);
     if (index < 0 || index > latestIndex) return;
     if (index === latestIndex) {
@@ -134,39 +215,52 @@ export function useBookingEditor(bookingId?: number) {
 
   async function write(
     action: "save" | "delete",
-    onSuccess: (id: number) => void,
+    onSuccess: (id: number) => void | boolean | Promise<boolean | void>,
     validate?: () => Promise<boolean>
   ) {
-    if (!ready || viewingHistory || pending.current || (action === "delete" && !original)) return;
+    if (!ready || viewingHistory || eventForm || pending.current || (action === "delete" && !original)) return;
     pending.current = true;
     setLoading(true);
+    let confirmedId: number | undefined;
     try {
       if (validate && !await validate()) return;
       if (!mounted.current) return;
       if (action === "delete" && original) {
         await deleteBooking(original.bookingId, original.revision);
-        if (mounted.current) onSuccess(original.bookingId);
+        confirmedId = original.bookingId;
       } else {
-        const id = await createBooking({ ...draft.form, bookingId }, original?.revision);
-        if (mounted.current) onSuccess(id);
+        confirmedId = await createBooking({ ...draft.form, bookingId }, original?.revision);
       }
     } catch (reason) {
       setError(reason instanceof BookingWriteError ? reason : new BookingWriteError(
         "We couldn’t confirm this change. Check the booking before trying again.", "UNKNOWN"
       ));
+      return;
     } finally {
-      pending.current = false;
-      setLoading(false);
+      if (confirmedId === undefined) {
+        pending.current = false;
+        setLoading(false);
+      }
     }
+    // Once confirmed, the only safe retry is navigation. Keep both forms
+    // locked even if the router cancels the transition or rejects it.
+    if (!mounted.current) return;
+    try {
+      if (await onSuccess(confirmedId) !== false) return;
+    } catch {
+      // Offer a direct link to the saved booking below.
+    }
+    if (mounted.current) setNavigationFailed({ action, id: confirmedId });
   }
 
+  const formState: CreateBookingState = older ? { form: older, pageToShow: Page.BookingPage } : draft;
   return {
-    bookingId, ready, loadFailed, error, clearError: () => setError(undefined),
-    formState: older ? { form: older, pageToShow: Page.BookingPage } : draft,
-    setFormState, currentVersion: older ?? original?.booking, currentIndex,
+    bookingId, ready, loadFailed: !!loadFailure, missing: loadFailure === "missing",
+    error, clearError: () => setError(undefined), navigationFailed,
+    formState, setFormState, handleDateChange, currentVersion: older ?? original?.booking, currentIndex,
     viewingHistory, moveFormState, returnToDraft: () => setOlderIndex(undefined), loading, write,
-    selectedEvent, setSelectedEvent, edited: draft.form !== (original?.booking ?? emptyForm),
-    missingHistoricalAmounts: !!older && older.encodingVersion >= 2,
+    openEvent, eventForm, edited: draft.form !== (original?.booking ?? emptyForm),
+    missingHistoricalAmounts: !!older && omitsHistoricalAmounts(older),
     showSecurityDeposit: older ? !!older.securityDeposit?.originalSecurityAmount : showSecurityDeposit,
     showReturnDeposit: older ? !!older.securityDeposit?.amountReturned : showReturnDeposit,
     setShowSecurityDeposit, setShowReturnDeposit,
