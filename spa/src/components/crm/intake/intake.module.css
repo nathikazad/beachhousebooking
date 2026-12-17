@@ -8,6 +8,10 @@
 .group {
   border-top: 1px solid var(--crm-border);
   padding-top: var(--crm-md);
+  scroll-margin-block-start: var(--crm-safe-top);
+}
+.group > h2 {
+  font-weight: 700;
 }
 .error,
 .notice {

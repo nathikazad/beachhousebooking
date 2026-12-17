@@ -354,6 +354,62 @@ async function editFollowUp() {
   return post;
 }
 
+async function completeFollowUp() {
+  stubDialog();
+  const first = { ...record.follow_ups[0], id: "first", note: "Send confirmation" };
+  const event = { ...record, follow_ups: [first, ...afterFollowUp.follow_ups] };
+  const refresh = Promise.withResolvers<EventRecord>();
+  vi.mocked(getEvent)
+    .mockResolvedValueOnce(event)
+    .mockResolvedValueOnce(event)
+    .mockReturnValueOnce(refresh.promise);
+  vi.mocked(listActiveStaff).mockResolvedValueOnce([
+    { id: "second", display_name: "Demo One", active: true, auth_user_id: "other" },
+  ]);
+  const post = vi.fn().mockResolvedValueOnce(Response.json({ revision: 3 }));
+  vi.stubGlobal("fetch", post);
+  const page = (visible: boolean) => (
+    <ModalVisibility.Provider value={visible}><EventPage /></ModalVisibility.Provider>
+  );
+  const view = render(page(true));
+  await userEvent.click(await screen.findByText("Send confirmation"));
+  await userEvent.click(await screen.findByText("Mark complete"));
+  await screen.findByText("Refreshing event…");
+  const remaining = screen.getByRole("button", { name: /Call after lunch/ });
+  expect(remaining).toHaveProperty("disabled", true);
+  return { post, refresh, remaining, show: (visible: boolean) => view.rerender(page(visible)) };
+}
+
+it.each([false, true])("waits for both event reads after completion and a staff check (moved focus: %s)", async (moved) => {
+  const { post, refresh, remaining, show } = await completeFollowUp();
+  const verified = Promise.withResolvers<EventRecord>();
+  vi.mocked(getEvent).mockReturnValueOnce(verified.promise);
+  show(false);
+  await act(async () => refresh.resolve(afterFollowUp));
+  const focus = vi.spyOn(remaining, "focus");
+  session.listVersion++;
+  show(true);
+  await screen.findByText("Refreshing event…");
+  // Browsers blur a button when it is disabled again. jsdom keeps it focused.
+  expect(focus).not.toHaveBeenCalled();
+  const back = screen.getByRole("button", { name: "Back" });
+  if (moved) back.focus();
+  await act(async () => verified.resolve(afterFollowUp));
+  expect(remaining).toHaveProperty("disabled", false);
+  expect(document.activeElement).toBe(moved ? back : remaining);
+  expect(post).toHaveBeenCalledOnce();
+});
+
+it("focuses a failed event read, then the surviving reminder after retry without another write", async () => {
+  const { post, refresh, remaining } = await completeFollowUp();
+  vi.mocked(getEvent).mockResolvedValueOnce(afterFollowUp);
+  await act(async () => refresh.reject(Error("offline")));
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(document.activeElement).toBe(remaining));
+  expect(post).toHaveBeenCalledOnce();
+});
+
 it("waits for the follow-up refresh before editing notes and saves against the latest revision", async () => {
   const post = await editFollowUp();
   const refresh = Promise.withResolvers<EventRecord>();
