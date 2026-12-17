@@ -1,6 +1,7 @@
 import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import { FiCheck, FiChevronDown } from "react-icons/fi";
 import { ModalVisibility } from "./feedback";
+import { restoreFocus } from "./layout";
 import ui from "./ui.module.css";
 import s from "./dropdown.module.css";
 
@@ -131,7 +132,7 @@ export function Dropdown<T extends string>({
   // form returns, an open picker must own Back and Escape again.
   React.useEffect(() => {
     if (!visible || !trigger.current || !menu.current) return;
-    trigger.current.focus({ preventScroll: true });
+    restoreFocus(trigger.current);
     place(trigger.current, menu.current);
     revealActive(menu.current);
   }, [visible, trigger]);
