@@ -3,13 +3,13 @@ import { LOSS_TITLES } from "./outcomes";
 import { GST_LABELS, gstLabel, type Gst } from "./quotes";
 import { formatRupees } from "./pricing";
 import moment from "moment-timezone";
-import { actionLabel, stageLabel } from "./labels";
+import { actionLabel, personLabel, stageLabel } from "./labels";
 import type { EventRecord } from "./reads";
 import type { CrmRows } from "./database.types";
 
 type History = CrmRows["crm_event_history"];
 type Context = {
-  contacts: Pick<EventRecord["contacts"][number], "id" | "person">[];
+  contacts: { id: string; person: { full_name: string } }[];
   follow_ups: Pick<
     EventRecord["follow_ups"][number],
     "id" | "action" | "recipient_contact_id" | "assignee_staff_id" | "due_at"
@@ -26,6 +26,11 @@ export type Activity = {
     | { type: "note"; body: string }
     | { type: "change"; title: string; description: string; visit: boolean };
 };
+export type InquiryReport = {
+  notes: string;
+  roles: { name: string; relationship: string; responsibilities: string }[];
+};
+export type ProgressEntry = Activity & { inquiry?: InquiryReport };
 
 const local = (time: string) => moment.parseZone(time, moment.ISO_8601, true).tz("Asia/Kolkata");
 const fields = (input: unknown): Detail =>
@@ -48,6 +53,65 @@ const when = (value: unknown) => {
   const date = local(text(value));
   return date.isValid() ? date.format("D MMM YYYY, h:mm a") : "";
 };
+
+function inquiryReport(details: Detail, contacts: ReadonlyMap<string, string>): InquiryReport | undefined {
+  // Early snapshots could also contain pricing and promises. Read only the
+  // incoming event note and the roles explicitly reported on this call.
+  const notes = text(fields(details.inquiry).notes);
+  const roles: InquiryReport["roles"] = [];
+  if (Array.isArray(details.reported_roles) && details.reported_roles.length) {
+    const people = Array.from(contacts, ([id, name]) => ({ id, name }));
+    for (const value of details.reported_roles) {
+      const role = fields(value);
+      const id = text(role.contact_id);
+      const relationship = text(role.relationship);
+      const responsibilities = text(role.responsibilities);
+      if (!id || (!relationship && !responsibilities)) continue;
+      const name = contacts.get(id);
+      roles.push({
+        name: name ? personLabel({ id, name }, people) : "Contact name unavailable",
+        relationship,
+        responsibilities,
+      });
+    }
+  }
+  if (notes || roles.length) return { notes, roles };
+}
+
+// Only the full staff timeline gets inquiry reports. Latest updates uses
+// presentActivity directly and never receives these fields in its summary.
+export function presentProgress(
+  event: Context & { id: string },
+  history: History[],
+  names: ReadonlyMap<string, string>,
+): ProgressEntry[] {
+  const rows = history.filter((row) => row.event_id === event.id);
+  const entries: ProgressEntry[] = presentActivity(event, rows, names);
+  const contacts = new Map(event.contacts.map(({ id, person }) => [id, person.full_name]));
+  // A colleague can correct a name after the event loaded but before we read history.
+  for (const row of rows) {
+    if (row.kind !== "contact_edited" && row.kind !== "contact_added") continue;
+    const d = fields(row.details);
+    if (text(d.full_name)) contacts.set(text(d.contact_id), text(d.full_name));
+  }
+  // Reported roles reference event memberships, which survive corrections.
+  // Walk back through the recorded pre-change names without reordering the entries.
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const { kind, details } = rows[i];
+    const d = fields(details);
+    if (kind === "contact_edited" || kind === "contact_unlinked") {
+      contacts.set(text(d.contact_id), text(d.name));
+    } else if (kind === "contact_added") {
+      contacts.delete(text(d.contact_id));
+    } else if (kind === "inquiry_added") {
+      const report = inquiryReport(d, contacts);
+      if (report) entries[i].inquiry = report;
+      if (Array.isArray(d.contact_ids)) d.contact_ids.forEach((id) => contacts.delete(text(id)));
+    }
+  }
+  return entries;
+}
+
 // Rows arrive in database order (occurred_at, id). Keep microsecond precision
 // by using that order directly, even if displayed times share a minute.
 export function presentActivity(
