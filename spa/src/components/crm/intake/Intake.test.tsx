@@ -73,7 +73,12 @@ function start() {
     session,
     post,
     lookup,
-    setVisible: (visible: boolean) => view.rerender(page(visible)),
+    setVisible: (visible: boolean) => {
+      // PrivateTree detaches the form during verification, losing focus without firing blur.
+      if (visible) document.body.append(view.container);
+      else view.container.remove();
+      view.rerender(page(visible));
+    },
     click: async (name: string) => {
       await user.click(button(name));
       if (
@@ -2239,6 +2244,71 @@ it("requires an explicit source, clears roles and drops custom text on replaceme
   await user.keyboard("{End}{Enter}");
   expect(role.textContent).toContain("optional");
   expect(nextDisabled()).toBe(false);
+});
+
+it("keeps initial selections and Review corrections when a picker survives staff checks", async () => {
+  const { click, router, user, setVisible, post } = start();
+  vi.spyOn(history, "forward").mockImplementation(() => {});
+  const back = () => act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+  });
+  function recheck() {
+    const trigger = screen.getByRole("combobox", { expanded: true });
+    const highlight = trigger.getAttribute("aria-activedescendant");
+    setVisible(false);
+    expect(trigger.isConnected).toBe(false);
+    setVisible(true);
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute("aria-activedescendant")).toBe(highlight);
+  }
+
+  change("Full name", "Demo Caller");
+  await user.click(field("Relationship or role"));
+  await user.click(screen.getByRole("option", { name: "Bride" }));
+  await user.click(field("Relationship or role"));
+  await user.keyboard("{End}");
+  recheck();
+  back();
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(field("Relationship or role"));
+  expect(field("Relationship or role").textContent).toContain("Bride");
+  await user.click(field("Inquiry source"));
+  await user.keyboard("{End}");
+  recheck();
+  await user.keyboard("{Enter}");
+  change("Other source", "Expo");
+  await user.click(field("Inquiry source"));
+  await user.keyboard("{Home}");
+  recheck();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(field("Other source").value).toBe("Expo");
+  expect(field("Full name").value).toBe("Demo Caller");
+
+  await toReview(click);
+  await click("Edit inquiry");
+  change(bride, "Meera");
+  source("Other");
+  change("Other source", "Fair stand");
+  await user.click(field("Inquiry source"));
+  await user.keyboard("{Home}");
+  recheck();
+  recheck();
+  back();
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(document.activeElement).toBe(field("Inquiry source"));
+  expect(field("Other source").value).toBe("Fair stand");
+  expect(field(bride).value).toBe("Meera");
+  await user.click(field("Inquiry source"));
+  await user.tab();
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(document.activeElement).toBe(field("Other source"));
+  await click("Back");
+  await click("Edit inquiry");
+  expect(field("Inquiry source").textContent).toContain("Phone call");
+  expect(field(bride).value).toBe("");
+  expect(post).not.toHaveBeenCalled();
 });
 
 it("closes only the picker on phone Back in intake and the nested contact editor", async () => {
