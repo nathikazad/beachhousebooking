@@ -104,6 +104,7 @@ export function useReservationPanel({ event, session, data, disabled, onChanged 
       selection={selection}
       session={session}
       stale={stale}
+      unavailable={!!active && !!data?.availability && !eligible(selection)}
       close={close}
       refresh={() => onChanged(false)}
       latest={

@@ -20,6 +20,7 @@ type Props = {
   selection: Selection;
   session: Session;
   stale: boolean;
+  unavailable?: boolean;
   close: (saved?: boolean, conflict?: boolean) => void;
   refresh: () => void;
   latest?: () => void;
@@ -27,6 +28,12 @@ type Props = {
 const title = { hold: "Hold this date?", release_hold: "Release this hold?", reopen: "Reopen event" };
 const confirm = { hold: "Confirm hold", release_hold: "Release hold", reopen: "Reopen with follow-up" };
 const retry = { hold: "Retry hold", release_hold: "Retry release", reopen: "Retry reopening" };
+const withdrawn = {
+  hold: "This event changed. You can no longer hold this date here. Check availability on the event.",
+  release_hold:
+    "This event changed. You can no longer release this hold here. Check the reservation on the event.",
+  reopen: "This event changed. You can no longer reopen it from this review.",
+};
 
 type Check = Extract<ReservationCommand, { action: "review_hold" | "review_release" }>;
 function useReview(session: Session, input: Check | undefined, attempt: number) {
@@ -98,7 +105,7 @@ export function CoverageChanges({ data }: { data: BookingList }) {
   );
 }
 
-export function HoldSheet({ selection, session, stale, close, refresh, latest }: Props) {
+export function HoldSheet({ selection, session, stale, unavailable, close, refresh, latest }: Props) {
   const { event, mode, data } = selection;
   const item =
     selection.mode !== "reopen" ? event.functions.find((f) => f.id === selection.functionId) : undefined;
@@ -265,6 +272,15 @@ export function HoldSheet({ selection, session, stale, close, refresh, latest }:
               {recovery.step === "check" ? "Check result" : retry[mode]}
             </Button>
           </>
+        ) : unavailable ? (
+          <>
+            <p role="alert" ref={alert} tabIndex={-1}>
+              {withdrawn[mode]}
+            </p>
+            <Button tone="secondary" disabled={!!busy} onClick={() => dismiss()}>
+              Back to event
+            </Button>
+          </>
         ) : needsRefresh || needsCheck || review?.error ? (
           <>
             <p role="alert" ref={alert} tabIndex={-1}>
@@ -294,7 +310,7 @@ export function HoldSheet({ selection, session, stale, close, refresh, latest }:
             </Button>
           </>
         )}
-        {mode === "release_hold" && recovery?.step !== "check" && (
+        {mode === "release_hold" && !needsRefresh && !needsCheck && recovery?.step !== "check" && (
           <Button tone="secondary" disabled={!!busy} onClick={() => dismiss()}>
             Keep hold
           </Button>

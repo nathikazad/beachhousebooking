@@ -270,7 +270,8 @@ it("withdraws an open release on return when another rep confirmed in Booking", 
   await screen.findByText("Booked");
   const modal = within(screen.getByRole("dialog"));
   expect(modal.queryByText("Release hold")).toBeNull();
-  await userEvent.click(modal.getByText("Refresh event"));
+  expect(modal.queryByText("Keep hold")).toBeNull();
+  await userEvent.click(modal.getByText("Back to event"));
   expect(screen.queryByRole("dialog")).toBeNull();
   await screen.findByText("Booked");
   expect(bookingRequest).toHaveBeenCalledTimes(1);
@@ -1435,6 +1436,34 @@ const visibleEvent = (visible: boolean) => (
   </ModalVisibility.Provider>
 );
 const missingGuests = { ...scheduled, functions: [{ ...scheduled.functions[0], guest_count: null }] };
+
+it("protects the losing rep’s draft and ends the refresh loop once a competing hold is verified", async () => {
+  stubDialog();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.mocked(getEvent).mockResolvedValueOnce(missingGuests).mockResolvedValue({
+    ...scheduled, revision: 2, functions: [{ ...scheduled.functions[0], guest_count: 125 }],
+  });
+  vi.mocked(readLinks).mockResolvedValueOnce(holdable).mockResolvedValue(heldHere);
+  vi.mocked(bookingRequest).mockResolvedValueOnce(reviewedHold).mockRejectedValueOnce(new RequestProblem("stale"));
+  render(<EventPage />);
+  await userEvent.click(await screen.findByText("Hold date"));
+  const sheet = within(screen.getByRole("dialog"));
+  fireEvent.change(sheet.getByLabelText(/Guests/), { target: { value: "175" } });
+  await sheet.findByText("Reception · Blue House");
+  await userEvent.click(sheet.getByText("Confirm hold"));
+  await userEvent.click(await sheet.findByText("Refresh event"));
+  const back = await sheet.findByText("Back to event");
+  sheet.getByText(/no longer hold this date/);
+  expect(sheet.queryByText(/Refresh event|Confirm hold/)).toBeNull();
+  await userEvent.click(back);
+  expect(confirm).toHaveBeenCalledWith("Discard your unsaved changes?");
+  expect(sheet.getByDisplayValue("175").matches(":disabled")).toBe(true);
+  await userEvent.click(back);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await screen.findByText("Held for this event by Tejas");
+  screen.getByText("125 guests");
+  expect(bookingRequest).toHaveBeenCalledTimes(2);
+});
 
 it("retries each denied Booking list only on request and retains the unsaved answer", async () => {
   stubDialog();
