@@ -124,10 +124,11 @@
   max-width: 45%;
   text-wrap: balance;
 }
-/* Fit the saved original below the sheet header without shrinking the camera. */
+/* The saved viewer needs no space for the camera controls, even on short screens. */
 .frame.original {
   flex-shrink: 1;
   min-height: 144px;
+  max-height: 56dvh;
   overflow-y: auto;
 }
 
