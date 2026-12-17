@@ -175,11 +175,13 @@ async function observe(root, version, cleanup, pause, inspect) {
           continue;
         }
         try {
-          await cleanup(record, () => current() && unused(inspect(project)));
+          await cleanup(record, () => unused(inspect(project)) && current());
         } catch (error) {
-          missing.delete(generation);
           console.error(new Date().toISOString(), record.id, error.message.split("\n")[0]);
         } finally {
+          // A late reopening vetoes this attempt. Require two new observations
+          // before retrying, just as we do after a failed backup.
+          missing.delete(generation);
           process.chdir(root);
         }
       }

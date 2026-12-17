@@ -380,6 +380,25 @@ test("a shared checkout, missing CLI, or one absent snapshot cannot trigger clea
   assert.equal(errors.mock.callCount(), 1);
 });
 
+test("reopening at the final archive check requires two fresh absent snapshots", async t => {
+  const { run, active, absent, state } = fixture(t);
+  let tick;
+  let reopened = false;
+  const attempts = [];
+  await run(i => {
+    tick = i;
+    return !i || reopened ? active : absent;
+  }, (_, canRemove) => {
+    attempts.push(tick);
+    reopened = attempts.length === 1;
+    const allowed = canRemove();
+    reopened = false;
+    if (allowed) unlinkSync(state);
+    return allowed;
+  });
+  assert.deepEqual(attempts, [2, 4]);
+});
+
 test("a failed backup retries and a new registration vetoes removal", async t => {
   const { root, run, active, absent, record, register, state } = fixture(t);
   const errors = t.mock.method(console, "error", () => {});
