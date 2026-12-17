@@ -45,7 +45,7 @@ export function EventReview({
   const sections = (
     <RecordSections
       actions={{ contact: edit("contact"), inquiry: edit("inquiry"), budget: edit("budget") }}
-      draftSteps={
+      nextSteps={
         <ReviewSection title="Next steps" action={edit("reminders", "next steps")}>
           {value.follow_ups.map((f) => (
             <ReviewRow
@@ -101,7 +101,7 @@ export function EventReview({
 
 type SavedProps = { event: EventRecord } & Omit<
   React.ComponentProps<typeof RecordSections>,
-  "value" | "functions" | "draftSteps"
+  "value" | "functions"
 > & { functions?: React.ReactNode };
 
 export function eventStaff(event: EventRecord, team: { id: string; display_name: string }[] = []) {

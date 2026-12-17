@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { stubDialog } from "../ui/stubDialog";
 import EventPage from "../../../pages/crm/event";
 import { PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
-import { getEvent, type EventRecord } from "../../../utils/lib/crm/reads";
+import { getEvent, readEventRevision, type EventRecord } from "../../../utils/lib/crm/reads";
 import { readProgress, sendProgress } from "../../../utils/lib/crm/progress";
 
 const { router, session } = vi.hoisted(() => ({
@@ -36,6 +36,7 @@ vi.mock("../photos/requests", () => ({ requestPhotos: async () => Response.json(
 vi.mock("../session", () => ({ useCrmSession: () => session }));
 vi.mock("../../../utils/lib/crm/reads", () => ({
   getEvent: vi.fn(),
+  readEventRevision: vi.fn(async () => 1),
   listActiveStaff: vi.fn(),
   assertCurrentStaff: vi.fn(),
 }));
@@ -92,8 +93,7 @@ afterEach(() => {
 it("guards both drafts with one prompt even when progress is hidden", () => {
   expect(reloadBlocked()).toBe(true);
   fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
-  fireEvent.click(screen.getByText("Edit notes"));
-  fireEvent.change(screen.getByLabelText("Your notes"), { target: { value: "New notes" } });
+  fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "New notes" } });
   headerBack();
   expect(confirm).toHaveBeenCalledOnce();
   expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/notes.*progress/));
@@ -283,8 +283,7 @@ it("keeps a returning caller’s notes and roles on their own full history entry
   };
   vi.mocked(readProgress).mockResolvedValue({ names, history: [added, note] });
   fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
-  const preview = await screen.findByText("Inquiry added");
-  expect(preview.parentElement?.textContent).toContain("Lee added another inquiry. · Form number · 0054-B");
+  expect(screen.queryByText("Inquiry added")).toBeNull();
   expect(screen.queryByText(/Garden entrance|Book rehearsal|Planner/)).toBeNull();
 
   fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
@@ -366,37 +365,25 @@ it("retries an outdated contact read and cancels the retry when Progress is hidd
   expect(screen.getByDisplayValue("Call tomorrow")).toBe(draft);
 });
 
-it("refreshes recent activity when a post finishes after leaving Progress", async () => {
+it("shows a post completed from Details only when returning to Progress", async () => {
   const pending = Promise.withResolvers<"saved">();
   send.mockReturnValueOnce(pending.promise);
   fireEvent.click(screen.getByRole("button", { name: "Post update" }));
   fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
-  await screen.findByText("No updates yet.");
-  vi.mocked(readProgress).mockResolvedValue({ names, history: [note] });
+  vi.mocked(readProgress).mockClear().mockResolvedValue({ names, history: [note] });
   await act(async () => pending.resolve("saved"));
-  expect(await screen.findByText(/· Call tomorrow/)).toBeTruthy();
-  expect(vi.mocked(readProgress).mock.calls.at(-1)?.[4]).toBe("recent");
+  expect(readProgress).not.toHaveBeenCalled();
+  expect(screen.queryByText("Latest updates")).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  expect((await screen.findByRole("listitem")).textContent).toContain("Call tomorrow");
 });
 
-it("retries the preview, reconciles newer ownership and shows the newest update first", async () => {
-  const newer = {
-    names,
-    revision: 2,
-    history: [
-      note,
-      { ...note, id: "transfer", occurred_at: "2026-12-17T11:00:00Z", kind: "owner_changed",
-        details: { owner_staff_id: "second", revision: 2 } },
-    ],
-  };
-  vi.mocked(readProgress).mockRejectedValueOnce(Error("offline")).mockResolvedValue(newer);
+it("retries the revision check and reconciles newer ownership without showing activity", async () => {
+  vi.mocked(readEventRevision).mockRejectedValueOnce(Error("offline")).mockResolvedValue(2);
   vi.mocked(getEvent).mockResolvedValue({ ...event, revision: 2, owner_staff_id: "second", owner: { display_name: "Lee" } });
   fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
-  fireEvent.click(await screen.findByText("Retry updates"));
+  fireEvent.click(await screen.findByText("Retry check"));
   await screen.findByRole("button", { name: "Change event owner, currently Lee" });
-  const transfer = await screen.findByText("Owner changed");
-  expect(transfer.parentElement?.textContent).toContain("Rep assigned this event to Lee.");
-  expect(transfer.closest("div")?.querySelector("time")?.textContent).toContain("IST");
-  expect(transfer.compareDocumentPosition(screen.getByText(/· Call tomorrow/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
   expect(screen.getByDisplayValue("Call tomorrow")).toBe(field());
 });

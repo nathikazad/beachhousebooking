@@ -1,3 +1,4 @@
+import { readEventRevision } from "./reads";
 import type { AppointmentCommand } from "./appointments";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import moment from "moment-timezone";
@@ -98,15 +99,8 @@ export async function changedVisitRevision(
   expected: number,
   signal: AbortSignal,
 ) {
-  const { data, error } = await client
-    .from("crm_events")
-    .select("revision")
-    .eq("id", eventId)
-    .abortSignal(signal)
-    .maybeSingle<{ revision: number }>();
-  if (error) throw error;
-  if (!data) throw Object.assign(new Error("Event unavailable"), { code: "42501" });
-  return data.revision === expected ? null : data.revision;
+  const revision = await readEventRevision(client, eventId, signal);
+  return revision === expected ? null : revision;
 }
 
 export function openAppointments<

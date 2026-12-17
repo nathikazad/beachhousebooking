@@ -2,68 +2,45 @@
   --login-edge: 24px;
   min-height: 100vh;
   min-height: 100svh;
-  padding-top: max(86px, var(--crm-safe-top) + 24px);
-  padding-bottom: calc(24px + var(--crm-safe-bottom));
-  padding-inline: max(env(safe-area-inset-left), env(safe-area-inset-right));
-  background: linear-gradient(var(--crm-tint), var(--crm-paper) 232px);
-  color: #20212a;
+  padding: calc(var(--crm-safe-top) + clamp(24px, 18svh, 180px))
+    max(var(--login-edge), env(safe-area-inset-left), env(safe-area-inset-right))
+    calc(24px + var(--crm-safe-bottom));
+  background: linear-gradient(#f7f8ff, var(--crm-paper) 42%);
   font-weight: 400;
 }
-.login header,
 .login form {
-  max-width: 440px;
+  max-width: 352px;
   margin-inline: auto;
-}
-.login form,
-.brand {
-  padding-inline: var(--login-edge);
-}
-.login form {
   container-type: inline-size;
   font-size: 1rem;
 }
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  font-size: 1.125rem;
-  font-weight: 630;
-  letter-spacing: -0.03em;
-  line-height: 1.22;
-}
 .login .brand svg {
-  width: 40px;
-  height: 40px;
-}
-.login .coast {
   display: block;
-  width: 100%;
-  height: auto;
-  margin: 9px 0 18px;
+  margin: 0 auto 18px;
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  box-shadow: 0 3px 8px #343a9f20;
 }
 .login h1 {
-  font-size: 1.9375rem;
-  font-weight: 640;
-  line-height: 1.2258;
-  letter-spacing: -0.035em;
-}
-.intro {
-  margin: 8px 0 35px;
-  color: #656978;
-  font-size: 1rem;
+  margin-bottom: 30px;
+  text-align: center;
+  font-size: clamp(1.25rem, 6vw, 1.5rem);
+  font-weight: 630;
   line-height: 1.25;
+  letter-spacing: -0.04em;
 }
 .login label {
   display: block;
   font-size: 0.875rem;
   line-height: 1.286;
   font-weight: 550;
-  margin-bottom: 10px;
+  margin-bottom: 7px;
 }
 .loginField {
   display: flex;
   align-items: center;
-  min-height: 54px;
+  min-height: 48px;
   padding-inline: 15px;
   border: 1px solid #dadce6;
   border-radius: var(--crm-button-radius);
@@ -82,7 +59,7 @@
 }
 .loginField + label,
 .loginError + label {
-  margin-top: 22px;
+  margin-top: 18px;
 }
 .prefix {
   flex: none;
@@ -92,7 +69,7 @@
 }
 .login .loginField input {
   flex: 1;
-  min-height: 52px;
+  min-height: 46px;
   padding: 8px 0;
   background: transparent;
   color: #22242d;
@@ -151,26 +128,14 @@
     margin-right: -6px;
   }
 }
-@media (min-width: 441px) {
-  .login .coast {
-    mask-image: linear-gradient(to right, transparent, black 12% 88%, transparent);
-  }
-}
 @media (max-width: 359px) {
   .login {
     --login-edge: 16px;
   }
 }
-@media (max-height: 680px) {
+@media (max-height: 600px) {
   .login {
-    padding-top: calc(20px + var(--crm-safe-top));
-    background: linear-gradient(var(--crm-tint), var(--crm-paper) 160px);
-  }
-  .login .coast {
-    margin-block: 4px 10px;
-  }
-  .intro {
-    margin-bottom: 20px;
+    padding-top: calc(32px + var(--crm-safe-top));
   }
 }
 .empty {
@@ -226,6 +191,87 @@
   font-size: 20px;
   font-weight: 600;
 }
-.notes {
+/* A hidden copy sizes the field even when its tab was initially hidden. */
+.notesText {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 4px -4px var(--crm-safe-bottom);
+  border-radius: var(--crm-field-radius);
+}
+.notesText::after,
+.notesText textarea {
+  grid-area: 1 / 1;
+  min-height: var(--crm-target);
+  padding: 8px 32px 8px 4px;
+  font: inherit;
+  font-size: max(16px, 1rem);
+  line-height: 1.5;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.notesText::after {
+  content: attr(data-value) " ";
+  visibility: hidden;
+}
+.notesText textarea {
+  width: 100%;
+  scroll-margin-block: 56px;
+  resize: none;
+  background: transparent;
+  border: none;
+  overflow: hidden;
+}
+.notesText textarea::placeholder {
+  color: var(--crm-muted);
+  opacity: 1;
+}
+.notesText > svg {
+  position: absolute;
+  top: 12px;
+  right: 5px;
+  width: 16px;
+  height: 16px;
+  color: var(--crm-muted);
+  pointer-events: none;
+}
+.notesText:focus-within {
+  background: var(--crm-subtle);
+  box-shadow: inset 0 0 0 1px var(--crm-border);
+}
+.notesText:focus-within svg {
+  color: var(--crm-primary);
+}
+.notesActions {
+  margin-top: var(--crm-sm);
+  flex-wrap: wrap;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--crm-md);
+}
+.notesActions button:last-child {
+  width: auto;
+  min-width: 64px;
+  min-height: var(--crm-target);
+}
+.saved,
+.comparison,
+.notesError {
+  font-size: 14px;
+  color: var(--crm-muted);
+}
+.notesError {
+  margin-top: var(--crm-sm);
+  color: var(--crm-danger);
+}
+.comparison {
+  padding: var(--crm-md);
+  margin-top: var(--crm-sm);
+  border-radius: var(--crm-field-radius);
+  background: var(--crm-subtle);
+  white-space: pre-wrap;
+}
+.comparison strong {
+  display: block;
 }

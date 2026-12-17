@@ -24,7 +24,7 @@ type Props = {
   owner: string;
   onOwner?: React.MouseEventHandler<HTMLButtonElement>;
   ownerDisabled?: boolean;
-  review?: (active: boolean) => ReactNode;
+  revisionCheck?: ReactNode;
   indicators: EventIndicators;
   titleRef?: React.Ref<HTMLHeadingElement>;
   onBack: () => void;
@@ -40,7 +40,7 @@ export function EventDetailsScreen({
   owner,
   onOwner,
   ownerDisabled,
-  review,
+  revisionCheck,
   indicators,
   onBack,
   children,
@@ -91,8 +91,8 @@ export function EventDetailsScreen({
           value={indicators.estimatePaise === null ? "No quote yet" : formatRupees(indicators.estimatePaise)}
         />
       </div>
-      {review?.(tab === "details")}
       {children}
+      {tab === "details" && revisionCheck}
     </>
   );
   return (
