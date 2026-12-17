@@ -2,26 +2,20 @@ import { dismissContactScreen } from "../contacts/controls";
 import React, { useEffect, useRef, useState } from "react";
 import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CrmInputError, PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
+import { CrmInputError, progressExcess } from "../../../utils/lib/crm/contracts";
 import {
   inquiryDetails,
   newIntake,
+  removeIntakeOption,
   toInquiryCommand,
   type InquiryCommand,
   type IntakeDraft,
 } from "../../../utils/lib/crm/intake";
 import { listActiveStaff } from "../../../utils/lib/crm/reads";
 import { dismissQuoteDialog } from "../quotes/QuoteOptionForm";
-import {
-  Button,
-  BottomSheet,
-  Header,
-  MobileLayout,
-  StepProgress,
-  TextAreaField,
-  FormHint,
-  TextAction,
-} from "../ui";
+import { Button, BottomSheet, Header, MobileLayout, StepProgress, TextAreaField, FormHint, TextAction } from "../ui";
+import { ModalVisibility } from "../ui/feedback";
+import { restoreFocus } from "../ui/layout";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
 import type { PhotoSelection } from "../../../utils/lib/crm/photos";
@@ -34,7 +28,10 @@ import { usePhotos } from "../photos/usePhotos";
 import { ContactEditor } from "./ContactEditor";
 import { DraftFunctions, dismissFunctionDialog } from "../functions";
 import { FollowUpForm, type Staff } from "./FollowUpForm";
+import { REPEAT_TAP_MS, useRepeatGuard } from "./useRepeatGuard";
 import { EventReview, type Section } from "./Review";
+import { ProgressCount } from "../progress/ProgressCount";
+import { RemoveOptionSheet } from "./RemoveOptionSheet";
 import { MatchReview } from "../match/MatchReview";
 import type { Matches, MatchDecision } from "../../../utils/lib/crm/matching";
 import { submitEvent, lookupMatches } from "./save";
@@ -85,6 +82,7 @@ export function Intake({
   onCancel,
   onOpen,
 }: Props) {
+  const visible = React.useContext(ModalVisibility);
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
   const initial = useRef(draft);
   const [quoteSeeds, setQuoteSeeds] = useState<{
@@ -92,6 +90,11 @@ export function Intake({
     options: ReturnType<typeof paperQuotes>;
   }>();
   const [reading, setReading] = useState<ScanDraftV1>();
+  const noteField = useRef<HTMLTextAreaElement>(null);
+  const noteGroup = useRef<HTMLDivElement>(null);
+  const noteCountId = React.useId();
+  const [wasTooLong, setWasTooLong] = useState(false);
+  const tooLong = progressExcess(draft.progress_note) > 0;
   const photos = usePhotos({ staff, client, recheck });
   // Undefined is manual intake. Null means staff reviewed removal of every photo.
   const [checkedPhotos, setCheckedPhotos] = useState<PhotoSelection | null>();
@@ -106,11 +109,13 @@ export function Intake({
   const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
   const [step, setStep] = useState<Step>("contact");
   const [beforeEdit, setBeforeEdit] = useState<IntakeDraft>();
+  const [removingOption, setRemovingOption] = useState<string>();
+  const focusOffer = useRef(false);
   const [team, setTeam] = useState<Staff[]>([staff]);
   const [teamError, setTeamError] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | { message: string; action: string }>("");
   const [discard, setDiscard] = useState(false);
   const [review, setReview] = useState<Matches>();
   const [confirmed, setConfirmed] = useState<{
@@ -131,7 +136,7 @@ export function Intake({
       setSaveReady(false);
       return;
     }
-    const timer = setTimeout(() => setSaveReady(true), 400);
+    const timer = setTimeout(() => setSaveReady(true), REPEAT_TAP_MS);
     return () => clearTimeout(timer);
   }, [step, camera]);
   const busy = useRef(false);
@@ -145,6 +150,7 @@ export function Intake({
     budget: React.createRef<HTMLButtonElement>(),
   }));
   const layout = useRef<HTMLDivElement>(null);
+  const guardQuoteTap = useRepeatGuard(layout, step === "budget" && !camera);
   useEffect(() => {
     active.current = true;
     return () => {
@@ -190,6 +196,7 @@ export function Intake({
   }, [step, review, correction, camera, reviewActions]);
 
   const index = steps.indexOf(step);
+  const requiresExplicitSave = step === "follow";
   const progress = step !== "follow" && <StepProgress current={index + 1} total={steps.indexOf("follow")} />;
   let action = beforeEdit ? "Done" : nextLabels[step];
   if (retry) action = "Retry save";
@@ -217,7 +224,7 @@ export function Intake({
     contact: !!(draft.contacts.every(validContact) && draft.received_on && draft.channel),
     function: hasFunctions && draft.functions.every((f) => f.name.trim()),
     budget: !pricing.budget && !pricing.estimate,
-    review: hasFunctions && !changedPhotos,
+    review: hasFunctions && !changedPhotos && !tooLong,
     follow:
       !!saved ||
       !!retry ||
@@ -245,6 +252,7 @@ export function Intake({
   }
   function back() {
     if (locked || busy.current) return;
+    if (removingOption) return setRemovingOption(undefined);
     if (camera) return cameraBack.current?.();
     if (review) return go("review");
     if (beforeEdit) {
@@ -266,6 +274,8 @@ export function Intake({
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       history.forward();
+      // Staff checks temporarily close dialogs and detach the private form.
+      if (!visible) return false;
       if (!dismissContactScreen() && !dismissQuoteDialog() && !dismissFunctionDialog()) back();
       return false;
     });
@@ -333,9 +343,10 @@ export function Intake({
         case "stale":
           setSubmission({ kind: "editing" });
           go("review");
-          setError(
-            "The matching contacts or events changed. Continue to check again. Your draft is still here.",
-          );
+          setError({
+            message: "The matching contacts or events changed. Your draft is still here.",
+            action: "Continue to check again.",
+          });
           break;
         case "invalid":
           setSubmission({ kind: "editing" });
@@ -356,7 +367,10 @@ export function Intake({
       }
       setError(
         step === "review"
-          ? "Couldn’t check these numbers. Your draft is still here. Select Continue to try again."
+          ? {
+              message: "Couldn’t check these numbers. Your draft is still here.",
+              action: "Select Continue to try again.",
+            }
           : "Couldn’t confirm the save. Check your connection and try again.",
       );
     } finally {
@@ -413,6 +427,7 @@ export function Intake({
       />
     );
 
+  const alertText = typeof error === "string" ? error : tooLong ? error.message : `${error.message} ${error.action}`;
   return (
     <MobileLayout
       ref={layout}
@@ -449,12 +464,34 @@ export function Intake({
             <>
               {error && (
                 <p role="alert" className={s.error}>
-                  {saved ? "Event saved. Open Events to view it." : error}
+                  {saved ? "Event saved. Open Events to view it." : alertText}
                 </p>
               )}
-              <Button type="submit" form="intake" disabled={!valid[step]} pending={pending}>
-                {action}
-              </Button>
+              {step === "review" && tooLong ? (
+                <Button
+                  aria-describedby={noteCountId}
+                  onClick={() => {
+                    noteField.current?.focus({ preventScroll: true });
+                    noteGroup.current?.scrollIntoView?.({ block: "start" });
+                  }}
+                >
+                  Shorten private update
+                </Button>
+              ) : (
+                <Button
+                  type={requiresExplicitSave ? "button" : "submit"}
+                  form="intake"
+                  disabled={!valid[step]}
+                  pending={pending}
+                  onClick={(e) => {
+                    // Enter in a picker can activate a form's default submit button.
+                    // Require explicit Save activation and keep native date/time validation.
+                    if (requiresExplicitSave && e.currentTarget.form?.reportValidity()) void advance();
+                  }}
+                >
+                  {action}
+                </Button>
+              )}
             </>
           )}
         </div>
@@ -465,7 +502,7 @@ export function Intake({
         id="intake"
         onSubmit={(e) => {
           e.preventDefault();
-          void advance();
+          if (!requiresExplicitSave) void advance();
         }}
       >
         <fieldset disabled={locked} className={s.stack}>
@@ -509,6 +546,17 @@ export function Intake({
                     : undefined
                 }
                 onChange={(next) => setDraft({ ...draft, ...next })}
+                draftActions={{
+                  requestRemoval: (id, event) => {
+                    guardQuoteTap(event);
+                    setRemovingOption(id);
+                  },
+                  offerRef: (target) => {
+                    if (!target || !focusOffer.current) return;
+                    focusOffer.current = false;
+                    restoreFocus(target);
+                  },
+                }}
               />
               <FormHint>You’ll set the reminder after reviewing the event.</FormHint>
             </>
@@ -535,14 +583,28 @@ export function Intake({
                 actions={reviewActions}
                 onFunctionsChange={updateFunctions}
               />
-              <TextAreaField
-                label="Private progress update · Optional"
-                hint="Only staff can see this. Your name and the time are added when you save the event."
-                rows={3}
-                maxLength={PROGRESS_LIMIT}
-                value={draft.progress_note}
-                onChange={(e) => setDraft({ ...draft, progress_note: e.target.value })}
-              />
+              <div ref={noteGroup} className={s.note}>
+                <ProgressCount
+                  id={noteCountId}
+                  value={draft.progress_note}
+                  action="continue"
+                  corrected={wasTooLong && !tooLong}
+                />
+                <TextAreaField
+                  ref={noteField}
+                  label="Private progress update · Optional"
+                  hint="Only staff can see this. Your name and the time are added when you save the event."
+                  rows={3}
+                  aria-describedby={noteCountId}
+                  aria-invalid={tooLong}
+                  value={draft.progress_note}
+                  onBlur={() => setWasTooLong(false)}
+                  onChange={(e) => {
+                    setWasTooLong(tooLong);
+                    setDraft({ ...draft, progress_note: e.target.value });
+                  }}
+                />
+              </div>
             </>
           )}
           {step === "follow" && (
@@ -561,6 +623,7 @@ export function Intake({
                 </p>
               )}
               <FollowUpForm
+                layout={layout}
                 confirmed={confirmed}
                 value={draft}
                 onChange={(next) => {
@@ -574,7 +637,7 @@ export function Intake({
                       }))
                   ) {
                     go("review");
-                    setError("Contact added. Continue to check all numbers again.");
+                    setError({ message: "Contact added.", action: "Continue to check all numbers again." });
                   }
                 }}
                 staff={staff}
@@ -584,6 +647,30 @@ export function Intake({
           )}
         </fieldset>
       </form>
+      {removingOption && draft.quotes && (
+        // Dismissing the sheet can put Done or a different option under the same finger.
+        <div
+          style={{ display: "contents" }}
+          onClick={(event) => {
+            // Only a button or the backdrop closes this sheet. A label tap
+            // can forward a second click at the same spot to its radio.
+            const target = event.target;
+            if (target instanceof Element && (target.matches("dialog") || target.closest("button")))
+              guardQuoteTap(event);
+          }}
+        >
+          <RemoveOptionSheet
+            book={draft.quotes}
+            optionId={removingOption}
+            onCancel={() => setRemovingOption(undefined)}
+            onConfirm={(replacement) => {
+              focusOffer.current = true;
+              setDraft((current) => removeIntakeOption(current, removingOption, replacement));
+              setRemovingOption(undefined);
+            }}
+          />
+        </div>
+      )}
       {conflict && (
         <>
           <EventReview value={draft} />
@@ -598,7 +685,7 @@ export function Intake({
         pending={photos.discarding}
         onDismiss={() => setDiscard(false)}
       >
-        {photos.present.length > 0 && <p>Your uploaded photos will also be discarded.</p>}
+        {photos.present.length > 0 && <p>Your form photos will also be discarded.</p>}
         {photos.discardError && (
           <p role="alert">Couldn’t confirm deletion. Check your connection and retry.</p>
         )}

@@ -1,4 +1,4 @@
-import { QuoteOptions } from "../quotes/QuoteOptions";
+import { QuoteOptions, type DraftOptionActions } from "../quotes/QuoteOptions";
 import { QuoteSummary } from "../quotes/QuoteSummary";
 import type { QuoteBook, QuoteSeed } from "../../../utils/lib/crm/quotes";
 import React, { type ReactNode } from "react";
@@ -16,6 +16,7 @@ type Props = {
   value: PricingDraft;
   savedQuotes?: QuoteBook;
   suggestions?: QuoteSeed[];
+  draftActions?: DraftOptionActions;
   onChange: (value: PricingDraft) => void;
   disabled?: boolean;
   showNotes?: boolean;
@@ -25,6 +26,7 @@ export function PricingFields({
   value,
   savedQuotes,
   suggestions,
+  draftActions,
   onChange,
   disabled,
   showNotes = true,
@@ -51,6 +53,7 @@ export function PricingFields({
       />
       {!value.quotes && (
         <TextField
+          ref={draftActions?.offerRef}
           label="Quoted amount (₹)"
           placeholder="Not quoted yet"
           inputMode="decimal"
@@ -61,6 +64,7 @@ export function PricingFields({
       <QuoteOptions
         suggestions={suggestions}
         book={value.quotes}
+        draftActions={draftActions}
         saved={savedQuotes}
         disabled={disabled || !!errors.estimate}
         estimate={errors.estimate ? null : parseRupees(value.estimate, "estimate_paise")}

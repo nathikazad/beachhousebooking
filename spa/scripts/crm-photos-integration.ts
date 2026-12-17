@@ -9,6 +9,7 @@ import sharp from "sharp";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
 import { asStaff, createEvent } from "../src/utils/lib/crm/events.server";
+import { maxPhotoBytes } from "../src/utils/lib/crm/photos";
 import {
   beginPhotos,
   discardPhotos,
@@ -82,6 +83,20 @@ export async function photoIntegration(
   await assert.rejects(put(2, back), invalid);
   await assert.rejects(put(3, Buffer.from([255, 216, 0, 1])), invalid);
   assert.equal((await request(token, "PUT", { draft, side: "back", version: "1" }, back)).status, 204);
+  const corrupt = Buffer.from("plain text instead of PNG bytes");
+  const badRetake = await request(token, "PUT", { draft, side: "front", version: "3" }, corrupt);
+  assert.equal(badRetake.status, 400);
+  assert.deepEqual(badRetake.body, { kind: "invalid", path: "image" });
+  const oversized = await request(
+    token,
+    "PUT",
+    { draft, side: "front", version: "4" },
+    Buffer.alloc(maxPhotoBytes + 1),
+  );
+  assert.equal(oversized.status, 413);
+  assert.deepEqual(oversized.body, { kind: "invalid", path: "image" });
+  assert.equal((await read(token)).version, 2);
+  assert.deepEqual((await request(token, "GET", { draft, side: "back" })).body, back);
   await assert.rejects(read(colleague), invalid);
   await assert.rejects(
     asStaff(colleague, (tx) => putPage(tx, draft, "front", 4, backPage)),
@@ -210,6 +225,24 @@ export async function photoIntegration(
   assert.equal(await pending, "invalid_input");
   await assert.rejects(read(token, race), invalid);
   assert.equal(Number(await count()), Number(before) + 2);
+
+  // A rejected first page leaves no attachment. A Back-only selection is exact.
+  const backOnly = await asStaff(token, beginPhotos);
+  const badFront = await request(token, "PUT", { draft: backOnly, side: "front", version: "1" }, corrupt);
+  assert.equal(badFront.status, 400);
+  assert.deepEqual(badFront.body, { kind: "invalid", path: "image" });
+  const goodBack = await request(token, "PUT", { draft: backOnly, side: "back", version: "2" }, back);
+  assert.equal(goodBack.status, 204);
+  const onePage = await createEvent(token, {
+    ...input,
+    request_id: randomUUID(),
+    photos: { draft_id: backOnly, back: 2 },
+  });
+  assert.deepEqual((await request(colleague, "GET", { event: onePage.event_id })).body, [
+    { draft_id: backOnly, sides: ["back"] },
+  ]);
+  assert.deepEqual((await request(colleague, "GET", { draft: backOnly, side: "back" })).body, back);
+
   // Both intake paths must include the selection in the receipt. A failed
   // attach must roll back the entire inquiry, including its revision.
   const contacts = [{ key: "a", full_name: "Paper caller", phone: "9876523023", is_primary: true }];

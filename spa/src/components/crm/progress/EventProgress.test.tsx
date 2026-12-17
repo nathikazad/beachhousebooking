@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { stubDialog } from "../ui/stubDialog";
 import EventPage from "../../../pages/crm/event";
+import { PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import { getEvent, type EventRecord } from "../../../utils/lib/crm/reads";
 import { readProgress, sendProgress } from "../../../utils/lib/crm/progress";
 
@@ -98,15 +99,35 @@ it("guards both drafts with one prompt even when progress is hidden", () => {
   expect(router.replace).toHaveBeenCalledWith("/crm");
 });
 
+it("protects an over-limit draft when leaving the event or switching tabs", () => {
+  const draft = "x".repeat(PROGRESS_LIMIT) + "💬";
+  fireEvent.change(field(), { target: { value: draft } });
+  fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  expect(reloadBlocked()).toBe(true);
+  headerBack();
+  expect(confirm).toHaveBeenCalledWith("Discard the progress draft?");
+  expect(router.replace).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  expect(screen.getByDisplayValue(draft)).toBe(field());
+  expect(screen.getByRole("button", { name: "Post update" }).hasAttribute("disabled")).toBe(true);
+});
+
 it("keeps the same request after cancelling Back and releases both guards on confirmation", async () => {
   const pending = Promise.withResolvers<"saved">();
   send.mockResolvedValueOnce("uncertain").mockReturnValueOnce(pending.promise);
   fireEvent.click(screen.getByRole("button", { name: "Post update" }));
   await screen.findByText(/Couldn’t confirm the update/);
+  expect(screen.getByDisplayValue("Call tomorrow")).toBe(field());
+  const tooLong = "x".repeat(PROGRESS_LIMIT + 1);
+  fireEvent.change(field(), { target: { value: tooLong } });
+  expect(screen.getByRole("button", { name: "Retry update" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.submit(field().closest("form")!);
+  expect(send).toHaveBeenCalledOnce();
+  expect(screen.getByText(/Couldn’t confirm the update/)).toBeTruthy();
   expect(back()).toBe(false);
   expect(history.forward).toHaveBeenCalledOnce();
   expect(confirm).toHaveBeenCalledWith(expect.stringContaining("may already be saved"));
-  expect(screen.getByDisplayValue("Call tomorrow")).toBe(field());
+  expect(screen.getByDisplayValue(tooLong)).toBe(field());
   fireEvent.change(field(), { target: { value: "" } });
   expect(reloadBlocked()).toBe(true);
   expect(back()).toBe(false);
@@ -244,6 +265,101 @@ const note = {
   details: { body: "Call tomorrow" },
 };
 const names = new Map([[session.staff.id, "Rep"], ["second", "Lee"]]);
+
+it("keeps a returning caller’s notes and roles on their own full history entry", async () => {
+  const added = {
+    ...note,
+    id: "inquiry",
+    kind: "inquiry_added",
+    actor_staff_id: "second",
+    details: {
+      inquiry: { form_number: "0054-B", notes: "Garden entrance\nKeep the path clear", budget_paise: 987654 },
+      reported_roles: [{ contact_id: "contact", relationship: "Planner", responsibilities: "Book rehearsal" }],
+    },
+  };
+  vi.mocked(readProgress).mockResolvedValue({ names, history: [added, note] });
+  fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  const preview = await screen.findByText("Inquiry added");
+  expect(preview.parentElement?.textContent).toContain("Lee added another inquiry. · Form number · 0054-B");
+  expect(screen.queryByText(/Garden entrance|Book rehearsal|Planner/)).toBeNull();
+
+  fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  const timeline = within(screen.getByRole("region", { name: "Event history in India time" }));
+  const [inquiry, progress] = await timeline.findAllByRole("listitem");
+  expect(within(inquiry).getByText("Inquiry added")).toBeTruthy();
+  expect(inquiry.textContent).toContain("Lee added another inquiry. · Form number · 0054-B");
+  expect(inquiry.textContent).toContain("Garden entrance\nKeep the path clear");
+  expect(inquiry.textContent).toMatch(/Sample[\s\S]*Planner[\s\S]*Book rehearsal/);
+  expect(inquiry.textContent).not.toMatch(/Call tomorrow|987654|919876/);
+  expect(progress.textContent).toContain("Call tomorrow");
+  expect(progress.textContent).not.toMatch(/Garden entrance|Book rehearsal/);
+  expect(screen.getByDisplayValue("Call tomorrow")).toBe(field());
+  expect(getEvent).toHaveBeenCalledOnce();
+});
+
+const linked = {
+  ...note, id: "link", kind: "inquiry_added",
+  details: { revision: 2, contact_ids: ["new-contact"] },
+};
+
+it.each([3, 4])("resolves a newly linked contact’s role at event revision %i", async (revision) => {
+  const reported = {
+    ...note, id: "report", kind: "inquiry_added", occurred_at: "2026-12-17T11:00:00Z",
+    details: {
+      revision: 3, contact_ids: [],
+      reported_roles: [{ contact_id: "new-contact", relationship: "Planner" }],
+    },
+  };
+  const correction = {
+    ...note, id: "correction", kind: "contact_edited", occurred_at: "2026-12-17T12:00:00Z",
+    details: { revision: 4, contact_id: "new-contact", name: "Maya", full_name: "Maya Shah" },
+  };
+  const draft = field();
+  fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  const fresh = Promise.withResolvers<Awaited<ReturnType<typeof readProgress>>>();
+  vi.mocked(readProgress)
+    .mockResolvedValueOnce({ names, history: [linked, reported] })
+    .mockReturnValueOnce(fresh.promise);
+  const refresh = Promise.withResolvers<EventRecord>();
+  vi.mocked(getEvent).mockReturnValueOnce(refresh.promise);
+  fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  const timeline = within(screen.getByRole("region", { name: "Event history in India time" }));
+  await waitFor(() => expect(getEvent).toHaveBeenCalledTimes(2));
+  expect(timeline.getByText("No updates yet.")).toBeTruthy();
+  const contact = {
+    ...event.contacts[0], id: "new-contact", is_primary: false,
+    person: { ...event.contacts[0].person, full_name: revision === 3 ? "Maya" : "Maya Shah", phone_e164: "+919876543211" },
+  };
+  await act(async () => refresh.resolve({ ...event, revision, contacts: [...event.contacts, contact] }));
+  // The correction may have committed after the first history read.
+  expect(timeline.getByText("No updates yet.")).toBeTruthy();
+  await act(async () => fresh.resolve({
+    names, history: revision === 3 ? [linked, reported] : [linked, reported, correction],
+  }));
+  expect(timeline.getByText("Maya").closest("dd")?.textContent).toContain("Planner");
+  expect(timeline.queryByText(/Contact name unavailable|Maya Shah/)).toBeNull();
+  expect(screen.getByDisplayValue("Call tomorrow")).toBe(draft);
+  expect(getEvent).toHaveBeenCalledTimes(2);
+});
+
+it("retries an outdated contact read and cancels the retry when Progress is hidden", async () => {
+  const draft = field();
+  fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  vi.mocked(readProgress).mockResolvedValue({ names, history: [linked] });
+  const retry = Promise.withResolvers<EventRecord>();
+  vi.mocked(getEvent).mockResolvedValueOnce(event).mockReturnValueOnce(retry.promise);
+  fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  const button = await screen.findByText("Retry loading");
+  expect(screen.getByText("No updates yet.")).toBeTruthy();
+  fireEvent.click(button);
+  await waitFor(() => expect(getEvent).toHaveBeenCalledTimes(3));
+  const signal = vi.mocked(getEvent).mock.calls[2][2]!;
+  fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
+  expect(signal.aborted).toBe(true);
+  await act(async () => retry.reject(Error("offline")));
+  expect(screen.queryByText("Retry loading")).toBeNull();
+  expect(screen.getByDisplayValue("Call tomorrow")).toBe(draft);
+});
 
 it("refreshes recent activity when a post finishes after leaving Progress", async () => {
   const pending = Promise.withResolvers<"saved">();

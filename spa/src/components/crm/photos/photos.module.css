@@ -34,6 +34,10 @@
 .frame:has(.fallback) {
   background: var(--crm-subtle);
   color: var(--crm-ink);
+  /* Let permission and preview help grow when the phone enlarges text. */
+  aspect-ratio: auto;
+  min-height: 200px;
+  max-height: none;
 }
 .fallback {
   display: grid;
@@ -43,6 +47,27 @@
   padding: var(--crm-edge);
 }
 .fallback strong {
+  font-size: var(--crm-heading);
+}
+.replacement {
+  display: grid;
+  gap: var(--crm-md);
+}
+.replacement > div {
+  display: grid;
+  justify-items: center;
+  gap: var(--crm-sm);
+  padding: var(--crm-edge) var(--crm-md);
+  border-radius: 18px;
+  background: var(--crm-subtle);
+  color: var(--crm-muted);
+  text-align: center;
+}
+.replacement svg {
+  color: var(--crm-danger);
+}
+.replacement strong {
+  color: var(--crm-ink);
   font-size: var(--crm-heading);
 }
 .controls {
@@ -118,6 +143,24 @@
   height: 54px;
   object-fit: cover;
   border-radius: 5px;
+}
+
+.pageSwitch {
+  max-width: 45%;
+  text-wrap: balance;
+}
+/* Sheets with a header action cap their flex column. Let only the saved
+   preview scroll when large text leaves too little room for a whole page. */
+.frame.original {
+  flex-shrink: 1;
+  /* Keep the switch in place when a fallback replaces the photo. */
+  aspect-ratio: 350/432;
+  min-height: calc(var(--crm-target) + 2 * var(--crm-sm));
+  max-height: 56dvh;
+  overflow-y: auto;
+}
+.original img {
+  min-height: 144px;
 }
 
 @media (max-height: 680px) {

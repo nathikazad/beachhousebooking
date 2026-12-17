@@ -108,6 +108,14 @@ to its functions. A current mapping has a restrictive same-event foreign key.
 It protects the schedule and venues while allowing service or stay edits.
 Retiring a mapping preserves the function ID and name even after removal.
 
+Prepare a hold and Link existing booking use
+[`handoffFunctions`](../../spa/src/utils/lib/crm/handoff.ts) to decide which
+functions staff can select. Booking number checks still apply when linking.
+After a successful read, only a function without a current mapping can be
+selected. A current mapping outside verified coverage needs review, even if
+the reservation is unavailable. Its dates may still be reserved. Releasing
+the CRM link or reopening the event leaves the reservation in Booking unchanged.
+
 On confirmation, lock the event and relevant Booking rows, then compare
 the signed review with current facts. Recheck all links, including their
 customers. A partial link leaves work open. Full coverage converts the event
@@ -196,7 +204,7 @@ Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
   `inquiry_reopened` history row doubles as a receipt scoped to the event,
   actor and request UUID, even after another loss. The database enforces
   receipt uniqueness and immutability and snapshots the new reminder.
-  Any partial Booking coverage stays linked. Reopening a cancelled conversion
+  Any partial Booking coverage stays linked. Reopening a converted event
   is a separate operation with its own coverage review.
 - Map failures with `classifyCrmError`. Return only its safe category and
   optional field path. Distinguish invalid input, denied access, changed retry,
@@ -376,7 +384,7 @@ presenter and its tests alongside new writers. Unknown fields stay private.
 | Kind | Details used in Progress updates |
 |---|---|
 | created, notes_edited, inquiry_edited, contact_edited | Actor and time are on the history row. |
-| inquiry_added | Show only the additional inquiry’s bride_name and form_number when supplied. The original event fields stay unchanged. |
+| inquiry_added | Summarize the incoming bride_name and form_number when supplied. Full Progress updates also shows inquiry.notes and the relationship and responsibilities in each reported_roles entry. |
 | quote_edited | Changed version IDs, current and prior selections, amounts, changed pricing keys and event revision. Matched additions identify the incoming version IDs without private terms. |
 | contact_added, contact_unlinked, primary change | Name at the time of the change and count of moved follow-ups when applicable. Never display raw phone snapshots or transfer IDs. |
 | pricing_edited | Changed field names only. Keep amounts, promises and notes in their own sections. |
@@ -397,6 +405,21 @@ The history insert trigger captures the action, recipient name, assignee ID
 and due time in `work` and `next` before a later edit can change them. Earlier
 ID-only rows label any live reminder details as current. The paged
 `readHistory` query runs separately from ordinary event details.
+
+An additional inquiry leaves the original event notes and existing roles
+unchanged. A newly linked contact gets its role on the event. For a contact
+already linked, the writer records the supplied role fields when at least
+one differs. Resolve each report by its event contact ID, never by phone,
+primary status or reminder recipient. Every writer that changes or removes
+a membership's identity must record the previous name in `details.name`.
+Use that evidence for the name at the time of the inquiry. If it is missing,
+keep the report without guessing a name. Use a short contact reference when
+names match on the event at the time of the call or across roles reported
+on separate calls. Keep each successful history read paired with its event
+context during a refresh. Load newer event details before using a newer
+inquiry to identify a contact.
+Older inquiries may have no role reports or contain extra private fields.
+Keep incoming notes and roles out of Latest updates, lists and handoffs.
 
 `POST /api/crm/progress` accepts only event_id, request_id and body. The staff
 member's request UUID identifies one attempt across retries. Reusing it with

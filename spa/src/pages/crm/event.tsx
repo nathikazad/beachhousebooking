@@ -23,7 +23,7 @@ import { NextSteps, type EditingState } from "../../components/crm/follow-ups";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
 import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
 import { saveSection } from "../../components/crm/events/save";
-import { openedFromEvents } from "../../components/crm/events/returnPosition";
+import { openedFromEvents, openedFromToday } from "../../components/crm/events/returnPosition";
 import { useRouter } from "next/router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { unknownIndicators } from "../../utils/lib/crm/timeline";
@@ -41,26 +41,31 @@ import {
 } from "../../components/crm/ui";
 import s from "../../components/crm/workspace.module.css";
 
+function routeId(value: string | string[] | undefined) {
+  return typeof value === "string" && /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value)
+    ? value.toLowerCase()
+    : undefined;
+}
+
 export default function EventPage() {
   const router = useRouter();
-  const id = router.query.id;
+  const id = routeId(router.query.id);
+  const appointmentId = router.query.from === "today" ? routeId(router.query.appointment) : undefined;
   const { client, staff } = useCrmSession();
-  const load = useCallback(
-    () =>
-      typeof id === "string" && /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id)
-        ? getEvent(client, id)
-        : Promise.resolve(null),
-    [client, id],
-  );
+  const load = useCallback(() => (id ? getEvent(client, id) : Promise.resolve(null)), [client, id]);
   const { result, reload } = useRead(load);
   const back = (mayReplace?: () => boolean) => {
-    if (router.query.from === "events" && typeof id === "string" && openedFromEvents(staff.id, id))
+    if (
+      id &&
+      ((router.query.from === "events" && openedFromEvents(staff.id, id)) ||
+        (appointmentId && openedFromToday(staff.id, id, appointmentId)))
+    )
       router.back();
     else if (!mayReplace || mayReplace())
       void router.replace(router.query.from === "today" ? "/crm" : "/crm/events");
   };
   if (router.isReady && result && "data" in result && result.data) {
-    return <Details key={result.data.id} initial={result.data} back={back} />;
+    return <Details key={result.data.id} initial={result.data} appointmentId={appointmentId} back={back} />;
   }
   return (
     <MobileLayout header={<Header title="Event details" onBack={() => back()} />}>
@@ -80,7 +85,15 @@ export default function EventPage() {
 
 type EditableSection = Section | "pricing" | "owner";
 
-function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: () => boolean) => void }) {
+function Details({
+  initial,
+  appointmentId,
+  back,
+}: {
+  initial: EventRecord;
+  appointmentId?: string;
+  back: (mayReplace: () => boolean) => void;
+}) {
   const router = useRouter();
   const session = useCrmSession();
   const { client, staff, recheck, listVersion } = session;
@@ -89,6 +102,9 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
   const bookings = useBookingLinks(session, record, bookingVersion);
   const visits = useVisitHistory(record);
   const [unresolvedVisit, setUnresolvedVisit] = useState(false);
+  const [visitEditorOpen, setVisitEditorOpen] = useState(false);
+  const [closedVisit, setClosedVisit] = useState<string>();
+  const bookingChange = useRef<{ appointmentId: string; revision: number }>();
   const [draft, setDraft] = useState<{ text: string; baseline: string | null } | null>(null);
   const conflictMessage =
     "This event changed. Compare the latest notes below with your draft before saving again.";
@@ -131,13 +147,20 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
 
   // Keep all sections mounted during a refresh so their local state survives.
   const readLatest = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, minimumRevision = 0) => {
       try {
         const latest = await getEvent(client, record.id, signal);
         signal?.throwIfAborted();
-        if (!latest) {
-          void recheck();
-          throw Error("Missing event");
+        // RLS can hide the row instead of returning a permission error.
+        if (!latest) throw Object.assign(Error("Missing event"), { code: "42501" });
+        if (latest.revision < minimumRevision) throw Error("Event still out of date");
+        // A Booking save may only link a function. Suppress the visit warning
+        // only if the revision confirmed by that save also closed the event.
+        const change = bookingChange.current;
+        if (change && latest.revision >= change.revision) {
+          if (latest.revision === change.revision && latest.stage === "converted")
+            setClosedVisit(change.appointmentId);
+          bookingChange.current = undefined;
         }
         setBookingVersion(version => version + 1);
         setRecord((current) => (latest.revision >= current.revision ? latest : current));
@@ -197,11 +220,15 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       setHandoff("suspended");
       return;
     }
+    // Either read can trigger staff verification. Resume a failed handoff
+    // at Try again, even if verification also advanced the list version.
+    if (handoff && (refresh === "failed" || bookings === null)) {
+      if (handoff === "suspended") setHandoff("open");
+      return;
+    }
     if (handoff === "suspended") {
       setHandoff("open");
-      // A denied event read can itself trigger verification. Keep the explicit
-      // retry in that case instead of repeating a failing read in a loop.
-      if (refresh !== "failed") reloadSection();
+      reloadSection();
       return;
     }
     // A retry can resume the same list version. Keep sample transcripts
@@ -221,7 +248,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       return;
     setConfirmed(false);
     reloadSection();
-  }, [contactsOpen, section, draft, refresh, listVersion, lastVersion, reloadSection, handoff, visible]);
+  }, [contactsOpen, section, draft, refresh, listVersion, lastVersion, reloadSection, handoff, visible, bookings]);
   const dirty = draft !== null && draft.text !== (record.notes ?? "");
   const mayLeave = useCallback(() => {
     if (pending || progress === "posting") return false;
@@ -263,7 +290,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         history.forward();
         return false;
       }
-      if ((!visible && (section === "loss" || section === "reopen")) ||
+      if ((!visible && (visitEditorOpen || section === "loss" || section === "reopen")) ||
           dismissBookingDialog() || dismissOutcome() || dismissSentQuote() || dismissContactScreen()) {
         history.forward();
         return false;
@@ -285,7 +312,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       router.beforePopState(() => true);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection, handoff, unresolvedVisit, assignment, visible]);
+  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection, handoff, unresolvedVisit, visitEditorOpen, assignment, visible]);
   async function save() {
     if (pending || draft === null) return;
     // A function refresh can advance the record while a notes draft is open.
@@ -342,6 +369,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
     reloadSection();
   }
   function refreshDecision(change: DecisionChange) {
+    if (section === "loss" && change !== "refresh" && appointmentId) setClosedVisit(appointmentId);
     const saved = section === "reopen" ? "Inquiry reopened" : "Marked as lost";
     setOutcome(change === "refresh" ? null : change === "replayed" ? "Earlier save confirmed" : saved);
     refreshAfterEdit(change !== "refresh");
@@ -359,6 +387,17 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
     >
       Edit
     </TextAction>
+  );
+  const siteVisits = (
+    <SiteVisits
+      event={record}
+      history={visits}
+      appointmentId={appointmentId === closedVisit ? undefined : appointmentId}
+      onChanged={refreshAfterEdit}
+      onUnresolved={setUnresolvedVisit}
+      onEditingChange={setVisitEditorOpen}
+      disabled={draft !== null || refresh !== "ready"}
+    />
   );
   return (
     <EventDetailsScreen
@@ -387,9 +426,12 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       ownerDisabled={draft !== null || refresh !== "ready"}
       review={(active) => (
         <>
+          {/* Keep this placement for the entire targeted visit. Moving the
+              section on tab changes would remount the form and shift focus. */}
+          {appointmentId && siteVisits}
           <NextSteps
             event={record}
-            disabled={draft !== null || refresh !== "ready"}
+            disabled={draft !== null || refresh !== "ready" || lastVersion !== listVersion}
             onChanged={refreshAfterEdit}
             onEditingChange={setAssignment}
           />
@@ -404,6 +446,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           staff={staff}
           client={client}
           recheck={recheck}
+          readLatest={readLatest}
           onPosted={onPosted}
           onLeaveStateChange={setProgress}
         />
@@ -440,6 +483,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       {section === "reopen" && (
         <ReopenSheet
           event={record}
+          readLatest={readLatest}
           onPending={(value) => {
             editing.current = value;
           }}
@@ -530,7 +574,12 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
               session={session}
               data={bookings}
               disabled={draft !== null || refresh !== "ready"}
-              onChanged={refreshAfterEdit}
+              onChanged={(committed) => {
+                // bookings/request accepts a save only at the submitted revision + 1.
+                if (committed && appointmentId && isOpenStage(record.stage))
+                  bookingChange.current = { appointmentId, revision: record.revision + 1 };
+                refreshAfterEdit(committed);
+              }}
             />
           </>
         }
@@ -538,23 +587,16 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       {handoff && (
         <BookingHandoff
           event={record}
-          coveredFunctionIds={bookings?.covered ?? []}
-          refresh={
-            handoff === "suspended" || refresh === "loading" ? "loading" :
-              refresh === "failed" || bookings === null ? "failed" : bookings ? "ready" : "loading"
+          bookings={
+            handoff === "suspended" || refresh === "loading" ? undefined :
+              refresh === "failed" ? null : bookings
           }
           onRetry={reloadSection}
           onDismiss={() => setHandoff(undefined)}
         />
       )}
       <OriginalPhotos eventId={record.id} revision={record.revision} session={session} />
-      <SiteVisits
-        event={record}
-        history={visits}
-        onChanged={refreshAfterEdit}
-        onUnresolved={setUnresolvedVisit}
-        disabled={draft !== null || refresh !== "ready"}
-      />
+      {!appointmentId && siteVisits}
       {section === "pricing" && (
         <SavedPricing
           event={record}

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  bookingNumber,
   bookingProblems,
   type BookingCommand,
   type BookingList,
@@ -7,10 +8,12 @@ import {
   type Preview,
 } from "../../../utils/lib/crm/bookingLinks";
 import { listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
+import { handoffFunctions } from "../../../utils/lib/crm/handoff";
 import { initialDraft, reminder, type Session } from "../follow-ups/model";
 import { BottomSheet, Button, CheckboxTile, FormHint, TextAction, TextField } from "../ui";
+import ui from "../ui/ui.module.css";
 import { useRead } from "../useRead";
-import { BookingCard, bookingRows, Details, functionLabel, invalidFunctions } from "./BookingCard";
+import { BookingCard, Details, functionLabel, invalidFunctions } from "./BookingCard";
 import { ReopenFields } from "../follow-ups/FollowUpFields";
 import { request, RequestProblem, type Problem } from "./request";
 import s from "./bookings.module.css";
@@ -35,6 +38,14 @@ const titles = {
   convert: "Convert event",
 };
 const conversion = "All functions will be covered. Confirming will convert this event and close open work.";
+const numberHint =
+  "Enter the digits after /booking/ or paste the page address. No address bar? Open Booking in a browser and tap the hold in Logs. The copy icon gives a client link.";
+
+function referenceError(input: string) {
+  if (input.includes("/")) return "Use the full address of a Booking details page on this site.";
+  if (/^[1-9]\d*$/.test(input.trim())) return "This Booking number is too large. Check the digits in the address.";
+  return "Enter a positive number without spaces or leading zeros.";
+}
 
 function message(problem: Problem, mode: Review["mode"]) {
   if (problem === "session") return "Couldn’t check your session. This request wasn’t sent. Try again.";
@@ -48,10 +59,11 @@ function message(problem: Problem, mode: Review["mode"]) {
 
 export function BookingSheet({ review, session, stale, latest, refresh, close }: Props) {
   const { event, data, mode } = review;
-  const rows = bookingRows(event, data);
-  const available = rows.filter((row) => row.available);
+  const rows = handoffFunctions(event.functions, data);
+  const available = rows.filter((row) => row.state === "unlinked");
   const [selected, setSelected] = useState(available.length === 1 ? [available[0].id] : []);
-  const [number, setNumber] = useState("");
+  const guideId = React.useId();
+  const [reference, setReference] = useState({ text: "", number: "", error: "" });
   const [preview, setPreview] = useState<Preview>();
   const [problem, setProblem] = useState<Problem>();
   const [pending, setPending] = useState(false);
@@ -84,7 +96,9 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
     team.some((m) => m.id === owner) &&
     team.some((m) => m.id === draft.assignee_staff_id) &&
     event.contacts.some((c) => c.id === draft.recipient_contact_id);
-  const ready = checking ? !!number.trim() && !!selected.length : acknowledged && (!reopen || canAssign);
+  const ready = checking
+    ? !!reference.number && !!selected.length
+    : acknowledged && (!reopen || canAssign);
 
   useEffect(() => {
     if (!pending) form.current?.querySelector<HTMLElement>("[role=alert], [data-review]")?.focus();
@@ -106,11 +120,25 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
     close(refreshEvent || retry || needsRefresh ? false : undefined);
   }
 
+  function editNumber(value: string, inserted?: string | null) {
+    if (frozen) return;
+    // A keyboard can insert a whole address without firing a paste event.
+    const input = inserted && inserted.length > 1 && inserted.includes("/") ? inserted : value;
+    const id = bookingNumber(input, window.location.origin);
+    const replaceAddress = input.includes("/") && inserted?.length !== 1;
+    if (problem !== "unexpected") setProblem(undefined);
+    setReference({
+      text: replaceAddress ? id ?? "" : value,
+      number: id ?? "",
+      error: !input || id ? "" : referenceError(input),
+    });
+  }
+
   function command(): BookingCommand {
     if (retry) return retry;
     const base = { event_id: event.id, revision: event.revision };
     if (review.mode === "link") {
-      const selection = { ...base, booking_id: number.trim(), functions: selected };
+      const selection = { ...base, booking_id: reference.number, functions: selected };
       return preview
         ? { ...selection, action: "link", proof: preview.proof, request_id: crypto.randomUUID() }
         : { ...selection, action: "preview" };
@@ -200,7 +228,7 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
               <FormHint>
                 {preview.converts
                   ? conversion
-                  : "Other functions still need a booking. Follow-ups will stay open."}
+                  : "Some functions still need a verified link. Follow-ups will stay open."}
               </FormHint>
               <TextAction
                 disabled={frozen}
@@ -214,15 +242,30 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
             </>
           ) : (
             <>
-              <TextField
-                label="Booking number"
-                inputMode="numeric"
-                required
-                autoComplete="off"
-                value={number}
-                disabled={frozen}
-                onChange={(e) => setNumber(e.target.value)}
-              />
+              <div>
+                <div aria-live="polite">
+                  <TextField
+                    label="Booking number"
+                    aria-describedby={guideId}
+                    error={reference.error}
+                    inputMode="numeric"
+                    required
+                    autoComplete="off"
+                    value={reference.text}
+                    disabled={frozen}
+                    onChange={(e) => editNumber(e.target.value, (e.nativeEvent as InputEvent).data)}
+                    onBlur={(e) => {
+                      if (e.target.value.includes("/")) editNumber(e.target.value);
+                    }}
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      const text = e.clipboardData.getData("text/plain");
+                      if (text) editNumber(text);
+                    }}
+                  />
+                </div>
+                <p className={ui.hint} id={guideId}>{numberHint}</p>
+              </div>
               <h3>Which functions does it cover?</h3>
               {available.map((row) => (
                 <CheckboxTile
@@ -243,11 +286,11 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
           <>
             <BookingCard link={review.link} rows={rows} />
             <FormHint>
-              Release only the functions marked “Needs review” so their dates can change.
+              Release only the CRM links marked “Needs review” so you can edit those dates.
               {review.link.covered.length
                 ? " Covered functions stay linked."
                 : " You can then link this number again."}{" "}
-              This won’t cancel the booking.
+              This won’t change or cancel the reservation in Booking.
             </FormHint>
           </>
         )}
@@ -275,8 +318,8 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
               <p key={row.id}>Uncovered · {functionLabel(row)}</p>
             ))}
             <FormHint>
-              Reopening releases the functions marked “Needs review” and creates a follow-up. Covered
-              functions stay linked.
+              Reopening releases only the CRM links marked “Needs review” and creates a follow-up.
+              Covered functions stay linked. Reservations in Booking won’t change.
             </FormHint>
             {!!team.length && !canAssign && (
               <p role="alert">An owner, contact or assignee is unavailable. Choose a replacement.</p>

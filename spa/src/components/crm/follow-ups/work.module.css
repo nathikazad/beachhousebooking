@@ -104,6 +104,10 @@
   border-radius: var(--crm-field-radius);
   padding: var(--crm-md);
 }
+.form > .callout:focus {
+  outline: 2px solid var(--crm-active);
+  outline-offset: 1px;
+}
 .footer [role="alert"] {
   color: var(--crm-danger);
 }

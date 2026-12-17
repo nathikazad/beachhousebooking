@@ -1,5 +1,6 @@
 // T3 has no archive hook. Keep the registrations outside the checkouts and
-// run one watcher per repository. Any later action can restart it after reboot.
+// run one watcher per registration format during upgrades. A later action
+// can restart either watcher after reboot.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -8,6 +9,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { withLifecycleLock } from "./worktree-db.mjs";
 
 const cli = process.env.T3CODE_CLI_PATH || join(homedir(), ".t3/bin/t3");
 const checkout = resolve(import.meta.dirname, "..");
@@ -30,9 +32,7 @@ export function watchArchive(db, origin) {
     checkout, origin, project, generation: randomUUID(),
     instance: JSON.parse(read(db.state)).instance,
   };
-  const file = join(db.dir, "watch");
-  writeFileSync(file + ".tmp", JSON.stringify(record), { mode: 0o600 });
-  renameSync(file + ".tmp", file);
+  saveRegistration(db.dir, record);
   try {
     const view = snapshot(project);
     if (view.active.has(checkout)) remember(record, db.dir, view.projectId);
@@ -41,6 +41,27 @@ export function watchArchive(db, origin) {
     console.warn("T3 unavailable. Automatic cleanup will retry when the CLI reconnects.");
   }
   resumeWatcher(root);
+}
+
+function saveRegistration(dir, record) {
+  // A running legacy watcher only accepts records starting with "{". It
+  // needs a subnet for backup, which may be unavailable after release.
+  const file = join(dir, "watch");
+  writeFileSync(file + ".tmp", JSON.stringify([2, record]), { mode: 0o600 });
+  renameSync(file + ".tmp", file);
+}
+
+// Stop can be the first action after updating an old checkout. Keep its
+// generation and T3 proof, without registering a previously unseen checkout.
+export function upgradeRegistration(db) {
+  const file = join(db.dir, "watch");
+  if (!existsSync(file) || !existsSync(db.state)) return false;
+  const raw = read(file);
+  if (!raw.startsWith("{")) return false;
+  const record = JSON.parse(raw);
+  if (record.checkout !== checkout || record.instance !== JSON.parse(read(db.state)).instance) return false;
+  saveRegistration(db.dir, record);
+  return true;
 }
 
 function remember({ generation }, dir, projectId) {
@@ -63,12 +84,14 @@ function registrations(root) {
     if (!existsSync(file) || !existsSync(state)) continue;
     try {
       const raw = read(file);
-      if (!raw.startsWith("{")) continue; // Legacy watcher token
-      const record = JSON.parse(raw);
+      if (!raw.startsWith("{") && !raw.startsWith("[")) continue; // Legacy watcher token
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed[0] !== 2) continue;
+      const [version, record] = Array.isArray(parsed) ? parsed : [1, parsed];
       if (checkoutId(record.checkout) !== id || !/^http:\/\/127\.0\.0\.1:\d+$/.test(record.origin)) continue;
       const current = () => existsSync(state) && read(file) === raw &&
         JSON.parse(read(state)).instance === record.instance;
-      if (current()) records.push({ ...record, id, dir, current });
+      if (current()) records.push({ ...record, id, dir, current, version });
     } catch (error) {
       if (error.code !== "ENOENT") console.warn("Skipping unreadable worktree registration", id);
     }
@@ -77,14 +100,18 @@ function registrations(root) {
 }
 
 export function resumeWatcher(root) {
-  if (!existsSync(root) || !registrations(root).length) return;
+  if (!existsSync(root)) return;
+  const versions = new Set(registrations(root).map(record => record.version));
+  if (!versions.size) return;
   const log = openSync(join(root, "archive.log"), "a", 0o600);
   try {
-    const child = spawn(process.execPath, [join(import.meta.dirname, "worktree.mjs"), "watch-archive"], {
-      detached: true, stdio: ["ignore", log, log],
-      env: { HOME: homedir(), PATH: process.env.PATH, T3CODE_CLI_PATH: cli, T3CODE_HOME: process.env.T3CODE_HOME },
-    });
-    child.unref();
+    for (const version of versions) {
+      const args = [join(import.meta.dirname, "worktree.mjs"), "watch-archive", String(version)];
+      spawn(process.execPath, args, {
+        detached: true, stdio: ["ignore", log, log],
+        env: { HOME: homedir(), PATH: process.env.PATH, T3CODE_CLI_PATH: cli, T3CODE_HOME: process.env.T3CODE_HOME },
+      }).unref();
+    }
   } finally {
     closeSync(log);
   }
@@ -108,12 +135,19 @@ function snapshot(project) {
   return { active, projectId };
 }
 
-export async function monitor(root, cleanup, pause = sleep, inspect = snapshot) {
+export function monitor(root, cleanup, { version = 2, pause = sleep, inspect = snapshot } = {}) {
+  // A running v1 process can hold the original lock for days. Leave it and
+  // its checkouts alone while the v2 process handles new registrations.
+  const lock = version === 2 ? join(root, "watcher-v2") : root;
+  return withLifecycleLock(lock, () => observe(root, version, cleanup, pause, inspect), { skipBusy: true });
+}
+
+async function observe(root, version, cleanup, pause, inspect) {
   const missing = new Set();
   process.chdir(root);
   for (;;) {
     try {
-      const records = registrations(root);
+      const records = registrations(root).filter(record => record.version === version);
       if (!records.length) return;
       const projects = new Map();
       for (const record of records) {
@@ -141,11 +175,13 @@ export async function monitor(root, cleanup, pause = sleep, inspect = snapshot) 
           continue;
         }
         try {
-          await cleanup(record, () => current() && unused(inspect(project)));
+          await cleanup(record, () => unused(inspect(project)) && current());
         } catch (error) {
-          missing.delete(generation);
           console.error(new Date().toISOString(), record.id, error.message.split("\n")[0]);
         } finally {
+          // A late reopening vetoes this attempt. Require two new observations
+          // before retrying, just as we do after a failed backup.
+          missing.delete(generation);
           process.chdir(root);
         }
       }

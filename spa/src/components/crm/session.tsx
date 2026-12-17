@@ -14,7 +14,7 @@ import { crmBrowser, signInCrm, signOutCrm, storageKey, storedCrmSession } from 
 import { getCurrentStaff } from "../../utils/lib/crm/reads";
 import type { CrmRows } from "../../utils/lib/crm/database.types";
 import { toIndianAuthPhone } from "../../utils/lib/indianPhone";
-import { Button, CrmRoot, Header, MobileLayout, TextField } from "./ui";
+import { Button, CrmRoot, Header, MobileLayout } from "./ui";
 import { ModalVisibility } from "./ui/feedback";
 import s from "./workspace.module.css";
 
@@ -226,10 +226,10 @@ export default function CrmApp({ children }: { children: ReactNode }) {
           <Context.Provider value={session}>{children}</Context.Provider>
         </PrivateTree>
       )}
-      {access.kind !== "ready" && (
+      {access.kind === "login" && <Login client={access.client} />}
+      {access.kind !== "ready" && access.kind !== "login" && (
         <MobileLayout header={<Header title="Blue House CRM" />}>
           {access.kind === "checking" && <p role="status">Checking staff access…</p>}
-          {access.kind === "login" && <Login client={access.client} />}
           {access.kind === "unavailable" && (
             <>
               <p role="alert">Can’t open CRM. Check your connection and reload.</p>
@@ -255,44 +255,179 @@ export default function CrmApp({ children }: { children: ReactNode }) {
   );
 }
 
+function LoginHeader() {
+  return (
+    <header>
+      <div className={s.brand}>
+        <svg aria-hidden="true" viewBox="0 0 40 40">
+          <rect width="40" height="40" rx="11" fill="var(--crm-primary)" />
+          <path d="M11 19a9 9 0 0 1 18 0c-3 1.4-5.4 1.4-9 0s-6-1.4-9 0Z" fill="white" />
+          <path
+            d="M7.5 24Q14 20.6 20 23.5T32.5 23M9 29Q14.5 26 20 28.5T31 28.5"
+            fill="none" stroke="white" strokeWidth="2.4" strokeLinecap="round"
+          />
+        </svg>
+        Blue House CRM
+      </div>
+      <svg aria-hidden="true" className={s.coast} viewBox="0 0 390 96" fill="none" strokeLinecap="round">
+        <circle cx="309" cy="39" r="22" fill="#E1E4FF" />
+        <path d="M0 59 Q98 52 168 60 T390 57L390 86Q268 76 165 84T0 80Z" fill="#F0F2FF" />
+        <path
+          d="M0 58Q80 54 170 60T390 57 M0 68 Q60 63 136 69 T246 69 M263 70h42m10 0h18m-55 7h34M22 79h72"
+          stroke="#C2C8F8" strokeWidth="1.4"
+        />
+        <path
+          d="M159 59V42l34-16 34 16v18M151 45l42-20 42 20M177 60V45h32v15M193 45v15M227 44h27v16M225 38h28l9 7h-32M128 57Q127 34 112 22M112 22Q125 11 139 23M112 22Q126 19 132 32M112 22Q95 19 89 34M112 22Q92 10 82 22M112 22Q107 6 94 7M112 22Q114 6 126 5M112 22Q99 25 102 39M271 20q5-4 10 1 5-6 10-4"
+          stroke="#8D97E3" strokeLinejoin="round" strokeWidth="1.6"
+        />
+      </svg>
+    </header>
+  );
+}
+
+const loginErrors = {
+  mobile: "Enter a valid 10-digit Indian mobile number.",
+  password: "Enter your password.",
+  credentials: "Check your mobile number and password.",
+  connection: "Couldn’t sign in. Check your connection and try again.",
+};
+
+// Autofill may set the full number without an input event. Format again on submit.
+function formatMobile(input: HTMLInputElement) {
+  const national = input.value.replace(/^\s*\+91[\s-]*/, "");
+  const digits = national.replace(/[\s-]/g, "");
+  const phone = toIndianAuthPhone(digits);
+  input.value = phone ? digits.slice(0, 5) + " " + digits.slice(5) : national;
+  return phone;
+}
+
 function Login({ client }: { client: SupabaseClient }) {
+  const mobile = useRef<HTMLInputElement>(null);
+  const password = useRef<HTMLInputElement>(null);
+  const signInButton = useRef<HTMLButtonElement>(null);
+  const [visible, setVisible] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<keyof typeof loginErrors>();
+  const mobileError = error === "mobile" || error === "credentials";
+  const passwordError = error === "password" || error === "credentials";
+  const requestFailed = error === "credentials" || error === "connection";
+  const feedback = error && (
+    <p id="crm-login-error" role="alert" className={s.loginError}>
+      {loginErrors[error]}
+    </p>
+  );
+
+  // Disabling the submit button can drop focus. Keep any field the user already chose.
+  useEffect(() => {
+    if (requestFailed && document.activeElement === document.body) signInButton.current?.focus();
+  }, [requestFailed]);
+
+  function clearFeedback(field: "mobile" | "password") {
+    if (error === field || requestFailed) setError(undefined);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
-    const form = new FormData(event.currentTarget);
-    const phone = toIndianAuthPhone(String(form.get("phone")));
-    if (!phone) return setError("Enter a valid 10-digit Indian mobile number.");
-    setPending(true);
-    setError("");
+    if (pending || !mobile.current || !password.current) return;
+    const phone = formatMobile(mobile.current);
+    if (!phone) {
+      setError("mobile");
+      return mobile.current.focus();
+    }
+    if (!password.current.value) {
+      setError("password");
+      return password.current.focus();
+    }
+    // A second submit in the same turn must see the pending form.
+    flushSync(() => {
+      setVisible(false);
+      setPending(true);
+      setError(undefined);
+    });
     try {
-      const error = await signInCrm(client, phone, String(form.get("password")));
-      if (!error) return;
-      if (error.status === 400) setError("Check your mobile number and password.");
-      else throw error;
+      const failure = await signInCrm(client, phone, password.current.value);
+      if (!failure) return;
+      setError(failure.status === 400 ? "credentials" : "connection");
     } catch {
-      setError("Couldn’t sign in. Check your connection and try again.");
+      setError("connection");
     }
     setPending(false);
   }
+
   return (
-    <form className={s.form} onSubmit={submit}>
-      <p className={s.muted}>Sign in with your staff account.</p>
-      <TextField
-        label="Mobile number"
-        type="tel"
-        name="phone"
-        inputMode="numeric"
-        placeholder="10-digit number"
-        autoComplete="tel-national"
-        required
-      />
-      <TextField label="Password" type="password" name="password" autoComplete="current-password" required />
-      {error && <p role="alert">{error}</p>}
-      <Button type="submit" pending={pending}>
-        Sign in
-      </Button>
-    </form>
+    <main className={s.login}>
+      <LoginHeader />
+      <form method="post" noValidate onSubmit={submit}>
+        <h1>Welcome back</h1>
+        <p className={s.intro}>Sign in with your staff account.</p>
+        <label htmlFor="crm-mobile">Mobile number</label>
+        <div className={s.loginField}>
+          <span id="crm-prefix" className={s.prefix}>
+            +91
+          </span>
+          <input
+            ref={mobile}
+            id="crm-mobile"
+            type="tel"
+            name="phone"
+            inputMode="numeric"
+            placeholder="10-digit number"
+            autoComplete="tel-national"
+            required
+            readOnly={pending}
+            aria-invalid={mobileError}
+            aria-describedby={mobileError ? "crm-prefix crm-login-error" : "crm-prefix"}
+            onChange={({ currentTarget }) => {
+              if (currentTarget.value.includes("+")) formatMobile(currentTarget);
+              clearFeedback("mobile");
+            }}
+            onBlur={({ currentTarget }) => formatMobile(currentTarget)}
+          />
+        </div>
+        {error === "mobile" && feedback}
+        <label htmlFor="crm-password">Password</label>
+        <div className={s.loginField}>
+          <input
+            ref={password}
+            id="crm-password"
+            type={visible ? "text" : "password"}
+            name="password"
+            placeholder="Enter password"
+            autoComplete="current-password"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            required
+            readOnly={pending}
+            aria-invalid={passwordError}
+            aria-describedby={passwordError ? "crm-login-error" : undefined}
+            onChange={() => clearFeedback("password")}
+          />
+          <button
+            className={s.reveal}
+            type="button"
+            aria-label={visible ? "Hide password" : "Show password"}
+            aria-controls="crm-password"
+            onClick={() => setVisible(!visible)}
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.7" fill="none">
+              <path d="M2 12Q12-4 22 12Q12 28 2 12Z" />
+              <circle cx="12" cy="12" r="3" />
+              {visible && <path d="M3 3l18 18" strokeLinecap="round" />}
+            </svg>
+          </button>
+        </div>
+        {error !== "mobile" && feedback}
+        <Button
+          ref={signInButton}
+          type="submit"
+          pending={pending}
+          aria-describedby={requestFailed ? "crm-login-error" : undefined}
+          className={s.signIn}
+        >
+          Sign in
+        </Button>
+      </form>
+    </main>
   );
 }

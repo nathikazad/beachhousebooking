@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import { listActiveStaff, findSubmission } from "../../../utils/lib/crm/reads";
+import { ModalVisibility } from "../ui/feedback";
 import { stubDialog } from "../ui/stubDialog";
 import { Intake } from "./Intake";
 
@@ -55,13 +57,19 @@ function start() {
     url === "/api/crm/matches" ? lookup(url, request) : post(url, request),
   );
   const user = userEvent.setup();
-  const view = render(<Intake {...props} />);
+  const page = (visible: boolean) => (
+    <ModalVisibility.Provider value={visible}>
+      <Intake {...props} />
+    </ModalVisibility.Provider>
+  );
+  const view = render(page(true));
   return {
     ...props,
+    user,
     session,
     post,
     lookup,
-    view,
+    setVisible: (visible: boolean) => view.rerender(page(visible)),
     click: async (name: string) => {
       await user.click(button(name));
       if (
@@ -73,7 +81,7 @@ function start() {
     },
   };
 }
-async function toReview(click: (name: string) => Promise<void>) {
+async function toBudget(click: (name: string) => Promise<void>) {
   change("Full name", "Demo Caller");
   change("Mobile number", "98765 43210");
   await click("Next");
@@ -82,10 +90,109 @@ async function toReview(click: (name: string) => Promise<void>) {
   change("Guests", "0");
   await click("Save function");
   await click("Next");
+}
+async function toReview(click: (name: string) => Promise<void>) {
+  await toBudget(click);
   await click("Review");
 }
 const bride = "Bride’s name · If different";
 const paper = "Paper form number · Optional";
+const privateUpdate = "Private progress update · Optional";
+const ending = "\nFINAL LINE: DO NOT INCLUDE ALCOHOL.";
+const fullUpdate = "a".repeat(PROGRESS_LIMIT - ending.length) + ending;
+
+it("keeps a long private paste through section edits and requires correction before matching", async () => {
+  const { click, user, lookup, post, onSaved } = start();
+  await toReview(click);
+  const extra = "Check timing\n".repeat(12);
+  const draft = extra + fullUpdate;
+  await user.click(field(privateUpdate));
+  await user.paste(draft);
+  expect(field(privateUpdate).value).toBe(draft);
+  expect(field(privateUpdate).getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByRole("textbox", { description: /2,156 of 2,000 characters.*Remove 156/ })).toBe(
+    field(privateUpdate),
+  );
+  expect(screen.getByRole("textbox", { description: /Only staff.*name and the time/ })).toBe(
+    field(privateUpdate),
+  );
+  expect(screen.getByText(/over the 2,000-character limit/i).getAttribute("role")).toBe("status");
+  expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+  fireEvent.submit(field(privateUpdate).form!);
+  await click("Back");
+  await click("Review");
+  expect(field(privateUpdate).value).toBe(draft);
+  await click("Edit inquiry");
+  change(paper, "Cancelled");
+  await click("Back");
+  await click("Edit budget");
+  change("Event notes · Optional", "Separate event notes");
+  await click("Done");
+  expect(document.activeElement).toBe(button("Edit budget"));
+  expect(screen.queryByText("Cancelled")).toBeNull();
+  expect(field(privateUpdate).value).toBe(draft);
+  const scroll = vi.fn();
+  HTMLElement.prototype.scrollIntoView = scroll;
+  onTestFinished(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  });
+  screen.getByRole("button", { name: "Shorten private update", description: /Remove 156/ }).focus();
+  await user.keyboard("{Enter}");
+  const input = field(privateUpdate);
+  expect(document.activeElement).toBe(input);
+  const group = scroll.mock.contexts.at(-1) as HTMLElement;
+  expect(group.contains(input)).toBe(true);
+  expect(group.textContent).toContain("Remove 156");
+  expect(scroll).toHaveBeenCalledWith({ block: "start" });
+  expect(lookup).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+
+  input.setSelectionRange(0, extra.length);
+  await user.keyboard("{Backspace}");
+  expect(input.value).toBe(fullUpdate);
+  expect(input.getAttribute("aria-invalid")).not.toBe("true");
+  expect(screen.getByRole("textbox", { description: /2,000 of 2,000 characters/ })).toBe(input);
+  expect(screen.getByText(/within the character limit/i).getAttribute("role")).toBe("status");
+  await user.tab();
+  expect(document.activeElement).toBe(button("Continue"));
+  expect(screen.queryByText(/within the character limit/i)).toBeNull();
+  await click("Continue");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  expect(lookup).toHaveBeenCalledOnce();
+  expect(post).toHaveBeenCalledOnce();
+  expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
+    progress_note: fullUpdate,
+    notes: "Separate event notes",
+  });
+  expect(onSaved).toHaveBeenCalledWith(id);
+});
+
+it("counts typed line breaks and emoji at the boundary and lets staff clear an optional update", async () => {
+  const { click, user, lookup, post } = start();
+  await toReview(click);
+  const input = field(privateUpdate);
+  expect(screen.getByRole("textbox", { description: /0 of 2,000 characters/ })).toBe(input);
+  const prefix = "a".repeat(PROGRESS_LIMIT - 3);
+  await user.click(input);
+  await user.paste(prefix + "💬");
+  await user.keyboard("{Enter}");
+  expect(input.value).toBe(prefix + "💬\n");
+  expect(button("Continue").hasAttribute("disabled")).toBe(false);
+  await user.keyboard("!");
+  expect(input.value).toBe(prefix + "💬\n!");
+  expect(screen.getByRole("textbox", { description: /2,001 of 2,000 characters.*Remove 1/ })).toBe(input);
+  await user.keyboard("{Backspace}{Enter}");
+  expect(input.value).toBe(prefix + "💬\n\n");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  await user.clear(input);
+  await user.paste(" \n\t");
+  await click("Continue");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  expect(lookup).toHaveBeenCalledOnce();
+  expect(JSON.parse(post.mock.calls[0][1].body)).not.toHaveProperty("progress_note");
+});
 
 it("reviews inquiry text in saved sections, cancels and clears it independently", async () => {
   const { click, post, router } = start();
@@ -155,6 +262,11 @@ it("checks matches, handles failure and cancellation, and saves only as a new pe
   );
   await click("Continue");
   expect(screen.getByRole("alert").textContent).toContain("Couldn’t check");
+  change(privateUpdate, fullUpdate + "!");
+  expect(screen.getByRole("alert").textContent).toContain("Couldn’t check");
+  expect(screen.getByRole("alert").textContent).not.toContain("Continue");
+  change(privateUpdate, "");
+  expect(screen.getByRole("alert").textContent).toContain("Continue to try again");
   await click("Continue");
   await click("Cancel");
   expect(screen.getByRole("heading", { name: "Reception" })).toBeTruthy();
@@ -187,6 +299,194 @@ it("opens inquiry fields directly from review and keeps notes with budget", asyn
   change("Event notes · Optional", "Call after four");
   await click("Done");
   expect(screen.getByText("Call after four").closest("section")?.textContent).toContain("Budget and quotes");
+});
+
+it("reveals the new follow-up and puts its fields before Save in keyboard order", async () => {
+  const { click, user, post } = start();
+  await toReview(click);
+  await click("Continue");
+  const scroll = vi.fn();
+  HTMLElement.prototype.scrollIntoView = scroll;
+  onTestFinished(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  });
+
+  const add = button("+ Add another follow-up");
+  add.focus();
+  await user.keyboard("{Enter}");
+  const second = screen.getByRole("region", { name: "Follow-up 2" });
+  const recipient = within(second).getByRole("button", { name: /^Who should we contact/ });
+  expect(document.activeElement).toBe(within(second).getByRole("heading", { name: "Follow-up 2" }));
+  expect(scroll.mock.contexts).toEqual([second]);
+  expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: "start" }));
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.tab();
+  expect(document.activeElement).toBe(recipient);
+  await user.tab();
+  expect(document.activeElement).toBe(field("Who will follow up?", 1));
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(recipient);
+
+  // A tap doesn't necessarily focus the button before the picker opens.
+  add.focus();
+  fireEvent.click(recipient);
+  await click("Back");
+  expect(document.activeElement).toBe(recipient);
+  await click("Remove follow-up 2");
+  expect(document.activeElement).toBe(button("Who should we contact? Demo Caller · Primary"));
+  await click("+ Add another follow-up");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
+  const kept = screen.getAllByRole("button", { name: /^Who should we contact/ })[1];
+  await click("Remove follow-up 1");
+  expect(document.activeElement).toBe(kept);
+  expect(screen.queryByText(/Remove follow-up/)).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+// Some touch browsers deliver two single clicks, even when the target moves.
+function tap(target: HTMLElement, time: number, y: number) {
+  const event = new MouseEvent("click", {
+    bubbles: true,
+    cancelable: true,
+    detail: 1,
+    clientX: 195,
+    clientY: y,
+  });
+  Object.defineProperties(event, { pointerType: { value: "touch" }, timeStamp: { value: time } });
+  fireEvent(target, event);
+}
+
+it("does not apply a double-click to another reminder after the list moves", async () => {
+  const { click, user, post } = start();
+  await toReview(click);
+  await click("Continue");
+  const add = button("+ Add another follow-up");
+  await user.dblClick(add);
+  expect(screen.getAllByRole("region", { name: /^Follow-up / })).toHaveLength(2);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
+  change("Note · Optional", "Keep this assignment", 1);
+  await click("+ Add another follow-up");
+  fireEvent.click(button("Remove follow-up 3"), { detail: 1 });
+  fireEvent.click(button("Remove follow-up 2"), { detail: 2 });
+  expect(field("Note · Optional", 1).value).toBe("Keep this assignment");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
+
+  tap(add, 1000, 697);
+  tap(add, 1100, 700);
+  expect(screen.getAllByRole("region", { name: /^Follow-up / })).toHaveLength(3);
+  tap(button("Remove follow-up 3"), 1200, 642);
+  tap(button("Remove follow-up 2"), 1300, 642);
+  expect(field("Note · Optional", 1).value).toBe("Keep this assignment");
+  tap(button("Remove follow-up 2"), 1650, 642);
+  expect(screen.queryByText(/Remove follow-up/)).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("blocks a second press on Save when the footer moves over Add, but allows keyboard save", async () => {
+  const { click, post, user } = start();
+  await toReview(click);
+  await click("Continue");
+  const save = button("Save event");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  field("Note · Optional").focus();
+  const point = { clientX: 195, clientY: 813 };
+  fireEvent.click(button("+ Add another follow-up"), { ...point, detail: 1 });
+  expect(fireEvent.mouseDown(save, { ...point, detail: 2 })).toBe(false);
+  await act(async () => {
+    fireEvent.click(save, { ...point, detail: 2 });
+  });
+  expect(post).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
+
+  save.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+});
+
+it("protects the survivor’s date from a repeat tap without delaying intentional edits", async () => {
+  const { click } = start();
+  await toReview(click);
+  await click("Continue");
+  await click("+ Add another follow-up");
+  await click("+ Add another follow-up");
+  fireEvent.click(field("Today", 2));
+  const chosen = field("Reminder date", 2).value;
+  tap(button("Remove follow-up 2"), 1000, 436);
+  tap(field("Tomorrow", 1), 1300, 439);
+  expect(field("Reminder date", 1).value).toBe(chosen);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
+
+  tap(field("Send quote", 1), 1350, 350);
+  expect(field("Send quote", 1).checked).toBe(true);
+  tap(field("Tomorrow", 1), 1600, 436);
+  expect(field("Reminder date", 1).value).not.toBe(chosen);
+});
+
+it("keeps the next or previous reminder and its explicit assignment through removal and review", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-17T08:00:00Z"));
+  const { click, post } = start();
+  await toReview(click);
+  await click("Edit contact");
+  await click("+ Add contact");
+  change("Full name", "Planner", 1);
+  change("Mobile number", "9888811111", 1);
+  await click("Save");
+  await click("Done");
+  await click("Continue");
+  await click("Who should we contact? Demo Caller · Primary");
+  await click("Choose Planner");
+  await click("Done");
+  change("Who will follow up?", other.id);
+  fireEvent.click(field("Send quote"));
+  fireEvent.click(field("Today"));
+  change("Time (IST)", "14:20");
+  change("Note · Optional", "Menu");
+  await click("+ Add another follow-up");
+  change("Note · Optional", "Remove me", 1);
+  await click("+ Add another follow-up");
+  const third = screen.getByRole("region", { name: "Follow-up 3" });
+  expect(field("Who will follow up?", 2).value).toBe(staff.id);
+  expect(field("Reminder date", 2).value).toBe("2026-12-18");
+  expect(field("Time (IST)", 2).value).toBe("10:00");
+  change("Note · Optional", "Confirm time", 2);
+  await click("Remove follow-up 2");
+  expect(document.activeElement).toBe(within(third).getByRole("heading", { name: "Follow-up 2" }));
+  await click("+ Add another follow-up");
+  await click("Remove follow-up 3");
+  expect(document.activeElement).toBe(within(third).getByRole("heading", { name: "Follow-up 2" }));
+  await click("Back");
+  await click("Edit contact");
+  await click("Edit Planner");
+  await click("Make primary");
+  await click("Save");
+  await click("Done");
+  await click("Continue");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Plan follow-up" }));
+  expect(post).not.toHaveBeenCalled();
+  post.mockResolvedValue(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  expect(post).toHaveBeenCalledOnce();
+  const { contacts, follow_ups } = JSON.parse(post.mock.calls[0][1].body);
+  expect(contacts[0]).toMatchObject({ full_name: "Planner", is_primary: true });
+  expect(contacts[1].full_name).toBe("Demo Caller");
+  expect(follow_ups).toEqual([
+    {
+      recipient_key: contacts[0].key,
+      assignee_staff_id: other.id,
+      action: "send_quote",
+      due_at: "2026-12-17T14:20:00+05:30",
+      note: "Menu",
+    },
+    {
+      recipient_key: contacts[1].key,
+      assignee_staff_id: staff.id,
+      action: "call",
+      due_at: "2026-12-18T10:00:00+05:30",
+      note: "Confirm time",
+    },
+  ]);
 });
 
 it("discards one edit, applies the next, appends reminders and replays identical bytes after a lost response", async () => {
@@ -298,12 +598,30 @@ it("requires new decisions on a late match and retains the follow-up through an 
   const { click, post, lookup, onSaved } = start();
   change(bride, "Ira");
   change(paper, "0003-X");
-  await toReview(click);
+  await toBudget(click);
+  change("Quoted amount (₹)", "945");
+  await click("₹945 · Quote details");
+  await click("Done");
+  await click("Review");
   await click("Continue");
   change("Note · Optional", "Call tomorrow");
   post.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }));
   await click("Save event");
   expect(screen.getByRole("alert").textContent).toContain("changed");
+  change(privateUpdate, fullUpdate + "!");
+  expect(screen.getByRole("alert").textContent).toContain("changed");
+  expect(screen.getByRole("alert").textContent).not.toContain("Continue");
+  fireEvent.submit(field(privateUpdate).form!);
+  await click("Shorten private update");
+  expect(lookup).toHaveBeenCalledOnce();
+  expect(JSON.parse(post.mock.calls[0][1].body).quotes.options[0].amount_paise).toBe(94500);
+  await click("Edit budget");
+  await click("Remove option, row 1, Original estimate, ₹945");
+  await click("Confirm removal");
+  await click("Done");
+  expect(field(privateUpdate).value).toBe(fullUpdate + "!");
+  await click("Shorten private update");
+  change(privateUpdate, fullUpdate);
   const personId = crypto.randomUUID();
   const snapshot = "c".repeat(64);
   lookup.mockResolvedValueOnce(
@@ -346,7 +664,13 @@ it("requires new decisions on a late match and retains the follow-up through an 
     event: { kind: "update", eventId: id, revision: 3 },
   });
   expect(payload.contacts[0].phone).toBe("+919876543210");
-  expect(payload).toMatchObject({ bride_name: "Ira", form_number: "0003-X" });
+  expect(payload).toMatchObject({
+    bride_name: "Ira",
+    form_number: "0003-X",
+    estimate_paise: null,
+    progress_note: fullUpdate,
+  });
+  expect(payload).not.toHaveProperty("quotes");
   expect(lookup).toHaveBeenCalledTimes(2);
   expect(onSaved).toHaveBeenCalledWith(id);
 });
@@ -622,7 +946,7 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
     expect(screen.getByText("Incoming functions")).toBeTruthy();
     expect(screen.getByText("Wedding · Date unknown")).toBeTruthy();
     expect(screen.getByText(/owner, primary contact, existing roles and original notes stay/)).toBeTruthy();
-    expect(screen.getByText(/Incoming roles and notes go into history/)).toBeTruthy();
+    expect(screen.getByText(/incoming event notes under “Inquiry added” in Progress updates/)).toBeTruthy();
     expect(
       screen.getByText(/Budget \(₹0\), estimate \(₹100\.05\) and next step only fill empty fields/),
     ).toBeTruthy();
@@ -725,6 +1049,9 @@ it("keeps keyed roles, a shared phone and independent recipients through review 
   await click("Save");
   await click("Done");
   expect(screen.getByText(/check all numbers again/)).toBeTruthy();
+  change(privateUpdate, fullUpdate + "!");
+  expect(screen.getByRole("alert").textContent).not.toContain("Continue");
+  change(privateUpdate, "");
   await click("Continue");
   expect(lookup).toHaveBeenCalledTimes(2);
   expect(screen.getAllByRole("button", { name: /^Who should we contact/ })[0].textContent).toBe("Brother");
@@ -748,6 +1075,70 @@ it("keeps keyed roles, a shared phone and independent recipients through review 
     phone: "+919876543210",
   });
   expect(command.follow_ups[0].recipient_key).toBe(command.contacts[1].key);
+});
+
+it("saves only the confirmed Back with manual details after an unreadable Front", async () => {
+  vi.stubGlobal("URL", { createObjectURL: () => "blob:test", revokeObjectURL: vi.fn() });
+  const { click, post, onSaved } = start();
+  const fresh = crypto.randomUUID();
+  const back = new File(["back"], "back.png", { type: "image/png" });
+  let finishDelete!: () => void;
+  const deleting = new Promise<Response>((resolve) => {
+    finishDelete = () => resolve(new Response(null, { status: 204 }));
+  });
+  post
+    .mockResolvedValueOnce(Response.json({ draft_id: crypto.randomUUID() }))
+    .mockResolvedValueOnce(Response.json({ kind: "invalid", path: "image" }, { status: 400 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockReturnValueOnce(deleting)
+    .mockResolvedValueOnce(Response.json({ draft_id: fresh }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  change(paper, "043/B");
+  await click("Scan a paper form");
+  fireEvent.change(screen.getByLabelText("Choose photo"), {
+    target: { files: [new File(["text"], "corrupt.png", { type: "image/png" })] },
+  });
+  await screen.findByText("Front needs replacing");
+  await click("Add back page");
+  fireEvent.change(screen.getByLabelText("Choose photo"), { target: { files: [back] } });
+  await screen.findByText("Front needs replacing · Back uploaded");
+  await click("Enter details instead");
+  expect(field(paper).value).toBe("043/B");
+  await toReview(click);
+  expect(screen.getByText("Front needs replacing · Back uploaded")).toBeTruthy();
+  // Move past the temporary double-tap guard so only unresolved photos block Save.
+  vi.useFakeTimers();
+  await act(async () => {
+    fireEvent.click(button("Continue"));
+  });
+  act(() => {
+    vi.advanceTimersByTime(500);
+  });
+  vi.useRealTimers();
+  change("Note · Optional", "Keep the back");
+  expect((button("Save event") as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText("Check your photos before saving.")).toBeTruthy();
+  await click("Review photos");
+  expect(screen.queryByText("Retry upload")).toBeNull();
+  await click("Keep only the back photo…");
+  await click("Keep back only");
+  expect(button("Keep back only").getAttribute("aria-busy")).toBe("true");
+  expect(button("Discard photos").getAttribute("aria-busy")).not.toBe("true");
+  expect((button("Discard photos") as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => finishDelete());
+  await screen.findByText("Back uploaded");
+  expect(field("Note · Optional").value).toBe("Keep the back");
+  await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
+  await click("Save event");
+  expect(onSaved).toHaveBeenCalledWith(id);
+  expect(post.mock.calls[3][1].method).toBe("DELETE");
+  expect(post.mock.calls[5][1].body).toBe(back);
+  const submits = post.mock.calls.filter(([url]) => url === "/api/crm/events");
+  expect(submits).toHaveLength(1);
+  const command = JSON.parse(submits[0][1].body);
+  expect(command.form_number).toBe("043/B");
+  expect(command.photos).toEqual({ draft_id: fresh, back: 3 });
 });
 
 it("keeps manual edits, retries just the missing page and freezes the selection for save replay", async () => {
@@ -798,7 +1189,8 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   change("Quoted amount (₹)", "130000.05");
   change("Next step", "Share menu");
   await click("Review");
-  change("Private progress update · Optional", "Check paper notes");
+  const longUpdate = "x".repeat(PROGRESS_LIMIT) + "Check paper notes";
+  change(privateUpdate, longUpdate);
   await click("Review photos");
   await click("Retry upload");
   await screen.findByText("Continue to details");
@@ -811,6 +1203,9 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   await click("Edit inquiry");
   change(paper, "002/A");
   await click("Done");
+  expect(field(privateUpdate).value).toBe(longUpdate);
+  await click("Shorten private update");
+  change(privateUpdate, "Check paper notes");
   await click("Continue");
   await click("Save event");
   expect((button("Review photos").closest("fieldset") as HTMLFieldSetElement).disabled).toBe(true);
@@ -1120,6 +1515,30 @@ async function scannedForm() {
   return { ...ctx, cell, result, photos, choose, put };
 }
 
+it("withholds reading after a rejected retake and reads only the reconfirmed versions", async () => {
+  const { post, click, result, photos, choose, put } = await scannedForm();
+  post.mockResolvedValueOnce(Response.json(result));
+  await click("Read both pages");
+  await click("Continue");
+  change(paper, "001/C");
+  await click("Review photos");
+  await click("Retake");
+  post.mockResolvedValueOnce(Response.json({ kind: "invalid", path: "image" }, { status: 400 }));
+  choose();
+  await screen.findByText("Use previous photo");
+  expect(screen.queryByText("Read both pages")).toBeNull();
+  expect(screen.queryByText("View reading")).toBeNull();
+  const accepted = { ...photos, front: 4 };
+  post.mockImplementationOnce(put).mockResolvedValueOnce(Response.json({ ...result, photos: accepted }));
+  await click("Use previous photo");
+  await screen.findByText("Read both pages");
+  await click("Read both pages");
+  await screen.findByText(/For comparison only/);
+  expect(JSON.parse(post.mock.calls.at(-1)![1].body)).toEqual(accepted);
+  await click("Return to details");
+  expect(field(paper).value).toBe("001/C");
+});
+
 it("requires a new comparison and match decision when staff replace imported originals", async () => {
   const { post, click, lookup, result, photos, choose, put } = await scannedForm();
   post.mockResolvedValueOnce(Response.json(result));
@@ -1237,6 +1656,308 @@ it("identifies incomplete contacts and functions and distinguishes paper order f
   change("Function", "Breakfast");
   await click("Save changes");
   expect((button("Next") as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("removes only a mistaken alternate in step 3 and replays the corrected inquiry with its photo", async () => {
+  vi.stubGlobal("URL", { createObjectURL: () => "blob:test", revokeObjectURL: vi.fn() });
+  const { click, post, onSaved } = start();
+  const form = crypto.randomUUID();
+  post
+    .mockResolvedValueOnce(Response.json({ draft_id: form }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockRejectedValueOnce(Error("lost response"))
+    .mockResolvedValueOnce(Response.json({ event_id: id, replayed: true }));
+  await click("Scan a paper form");
+  fireEvent.change(screen.getByLabelText("Choose photo"), {
+    target: { files: [new File(["front"], "front.png", { type: "image/png" })] },
+  });
+  await screen.findByText("Front uploaded");
+  await click("Enter details instead");
+  await toBudget(click);
+  change("Customer budget (₹)", "120000");
+  change("Quoted amount (₹)", "105.05");
+  change("Next step", "Call after four");
+  change("Event notes · Optional", "Family dinner");
+  await click("₹105.05 · Quote details");
+  change("What’s included", "Family lunch");
+  change("Revision note · Staff only", "Keep terms");
+  await click("Done");
+  await click("+ Add option");
+  change("Option name", "Original estimate");
+  change("Quoted amount (₹)", "999");
+  change("What’s included", "Extra snacks");
+  change("Revision note · Staff only", "Discard terms");
+  await click("Done");
+  const remove = "Remove option, row 2, Original estimate, ₹999";
+  await click(remove);
+  const sheet = within(screen.getByRole("dialog", { name: "Remove this option?" }));
+  expect(sheet.getByText(/current offer stays the same/).textContent).toContain("Row 1 · Original estimate · ₹105.05");
+  expect(sheet.getByText("Family lunch")).toBeTruthy();
+  expect(sheet.getByText("Extra snacks")).toBeTruthy();
+  await click("Cancel");
+  expect(document.activeElement).toBe(button(remove));
+  await click(remove);
+  await click("Confirm removal");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /Original estimate · ₹105.05/ }));
+  expect(screen.queryByText(/₹999/)).toBeNull();
+  await click("Review");
+  await click("Continue");
+  await click("Save event");
+  await click("Retry save");
+  expect(onSaved).toHaveBeenCalledWith(id);
+  const requests = post.mock.calls.filter(([path]) => path === "/api/crm/events");
+  expect(requests).toHaveLength(2);
+  const body = requests[0][1].body;
+  expect(requests[1][1].body).toBe(body);
+  expect(body).not.toContain("Discard terms");
+  const command = JSON.parse(body);
+  expect(command).toMatchObject({
+    budget_paise: 12000000,
+    estimate_paise: 10505,
+    next_promise: "Call after four",
+    notes: "Family dinner",
+    photos: { draft_id: form, front: 1 },
+    quotes: {
+      current_option_id: command.quotes.options[0].option_id,
+      options: [{ amount_paise: 10505, inclusions: "Family lunch", revision_note: "Keep terms" }],
+    },
+  });
+});
+
+it("requires a deliberate replacement in Edit budget and lets Back restore the original offer", async () => {
+  const { click, router, user, post, setVisible } = start();
+  await toBudget(click);
+  change("Quoted amount (₹)", "200");
+  for (const terms of ["Rooms", "Dinner"]) {
+    await click("+ Add option");
+    const editor = within(screen.getByRole("dialog", { name: "Quote option" }));
+    change("Option name", "Package");
+    fireEvent.change(editor.getByLabelText("Quoted amount (₹)"), { target: { value: "0" } });
+    change("What’s included", terms);
+    await click("Done");
+  }
+  await click("Review");
+  change("Private progress update · Optional", "Keep this update");
+  await click("Continue");
+  change("Note · Optional", "Keep this reminder");
+  await click("Back");
+  await click("Edit budget");
+  const remove = "Remove option, row 1, Original estimate, ₹200";
+  const confirm = "Remove and change current offer";
+  const choose = () => user.click(screen.getByRole("radio", { name: /Dinner/ }));
+  await click(remove);
+  expect(screen.queryByRole("radio", { checked: true })).toBeNull();
+  expect((button(confirm) as HTMLButtonElement).disabled).toBe(true);
+  // Model a browser forwarding a label press to its radio with the original
+  // coordinates and click count, instead of jsdom's positionless click.
+  const radio = screen.getByRole("radio", { name: /Dinner/ });
+  const label = radio.closest("label")!;
+  label.addEventListener("click", (event) => event.preventDefault(), { once: true });
+  tap(label, 500, 365);
+  tap(radio, 501, 365);
+  expect(screen.getByRole<HTMLInputElement>("radio", { checked: true }).form).toBeNull();
+  const back = () => act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+  });
+  setVisible(false);
+  back();
+  setVisible(true);
+  expect(screen.getByRole("dialog", { name: "Remove this option?" })).toBeTruthy();
+  back();
+  expect(document.activeElement).toBe(button(remove));
+  await click(remove);
+  expect((button(confirm) as HTMLButtonElement).disabled).toBe(true);
+  await choose();
+  tap(button(confirm), 1000, 810);
+  tap(button("Done"), 1100, 812);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /Package · ₹0 Dinner/ }));
+  await click("Back");
+  expect(screen.getByText("₹200 · GST unknown")).toBeTruthy();
+  await click("Edit budget");
+  await click(remove);
+  await choose();
+  await click(confirm);
+  await click("Done");
+  expect(screen.queryByText(/₹200/)).toBeNull();
+  expect(screen.getByText("₹0 · GST unknown")).toBeTruthy();
+  expect(post).not.toHaveBeenCalled();
+  await click("Continue");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  const command = JSON.parse(post.mock.calls[0][1].body);
+  expect(command.quotes.options.map((row: { inclusions: string }) => row.inclusions)).toEqual(["Rooms", "Dinner"]);
+  expect(command.quotes.current_option_id).toBe(command.quotes.options[1].option_id);
+  expect(command.estimate_paise).toBe(0);
+  expect(command.progress_note).toBe("Keep this update");
+  expect(command.follow_ups[0].note).toBe("Keep this reminder");
+});
+
+it("keeps the surviving default name and skips it when adding another option", async () => {
+  const { click, user } = start();
+  await toBudget(click);
+  const add = async (amount: string) => {
+    await click("+ Add option");
+    const editor = within(screen.getByRole("dialog", { name: "Quote option" }));
+    fireEvent.change(editor.getByLabelText("Quoted amount (₹)"), { target: { value: amount } });
+    await click("Done");
+  };
+  await add("100");
+  await add("200");
+  await user.click(screen.getAllByRole("button", { name: /^Remove option/ })[0]);
+  await user.click(screen.getByText(/Option 2 · ₹200 · GST unknown/));
+  await click("Remove and change current offer");
+  await add("300");
+  expect(screen.getByRole("button", { name: /Option 3 · ₹300/ })).toBeTruthy();
+  await user.click(screen.getAllByRole("button", { name: /^Remove option/ })[0]);
+  const sheet = within(screen.getByRole("dialog", { name: "Remove this option?" }));
+  expect(sheet.getByText(/Row 1 · Option 2 · ₹200/)).toBeTruthy();
+  expect(sheet.getByRole("radio", { name: /Row 2 · Option 3 · ₹300/ })).toBeTruthy();
+});
+
+it("returns a converted quote to a blank field, then accepts an explicit zero without reviving any option", async () => {
+  const { click, post } = start();
+  await toBudget(click);
+  change("Quoted amount (₹)", "100");
+  await click("₹100 · Quote details");
+  await click("Done");
+  const remove = button("Remove option, row 1, Original estimate, ₹100");
+  tap(remove, 1000, 490);
+  expect(screen.getByText(/clears the quoted amount/)).toBeTruthy();
+  tap(button("Confirm removal"), 1100, 490);
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  expect(document.activeElement).toBe(remove);
+  fireEvent.click(remove);
+  await click("Confirm removal");
+  expect(document.activeElement).toBe(field("Quoted amount (₹)"));
+  expect(field("Quoted amount (₹)").value).toBe("");
+  await click("Review");
+  expect(screen.getByText("Not quoted yet")).toBeTruthy();
+  await click("Edit budget");
+  change("Quoted amount (₹)", "0");
+  await click("Done");
+  await click("Continue");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  const command = JSON.parse(post.mock.calls[0][1].body);
+  expect(command.estimate_paise).toBe(0);
+  expect(command).not.toHaveProperty("quotes");
+});
+
+it.each(["Step 3", "Edit budget"])("keeps Enter on GST inside the quote editor from %s", async (entry) => {
+  const { click, user, lookup, post } = start();
+  await toBudget(click);
+  change("Quoted amount (₹)", "370000.55");
+  change("Next step", "Send both options");
+  if (entry === "Edit budget") {
+    await click("Review");
+    await click("Edit budget");
+  }
+
+  await click("+ Add option");
+  const dialog = screen.getByRole("dialog", { name: "Quote option" });
+  const editor = within(dialog);
+  await user.type(editor.getByLabelText("Option name"), "Garden");
+  await user.type(editor.getByLabelText("Quoted amount (₹)"), "70000");
+  await user.tab();
+  const gst = editor.getByLabelText<HTMLSelectElement>("GST");
+  expect(document.activeElement).toBe(gst);
+  // jsdom does not implicitly submit a native select's form on Enter.
+  expect(gst.form).toBeNull();
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(gst);
+  expect(editor.getByDisplayValue("Garden")).toBeTruthy();
+  expect(editor.getByDisplayValue("70000")).toBeTruthy();
+  await user.selectOptions(gst, "included");
+  await user.click(editor.getByText("+ Add extra"));
+  dialog
+    .querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea")
+    .forEach((control) => expect(control.form).toBeNull());
+  dialog.querySelectorAll("button").forEach((control) => expect(control.type).toBe("button"));
+  await user.type(editor.getByLabelText("Extra 1"), "Rooms");
+  editor.getByText("Done").focus();
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(field("Next step").value).toBe("Send both options");
+  expect(button("Make Garden current")).toBeTruthy();
+  await click(entry === "Step 3" ? "Review" : "Done");
+  expect(screen.getByText("₹3,70,000.55 · GST unknown")).toBeTruthy();
+  expect(screen.getByText("Garden · ₹70,000 · GST included")).toBeTruthy();
+  expect(lookup).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("requires an explicit, valid Save after choosing follow-up details", async () => {
+  const { click, user, post } = start();
+  await toReview(click);
+  await click("Continue");
+  const owner = screen.getByLabelText<HTMLSelectElement>("Event owner");
+  const assignee = screen.getByLabelText<HTMLSelectElement>("Who will follow up?");
+  const save = button("Save event") as HTMLButtonElement;
+  await user.selectOptions(assignee, other.id);
+  await user.keyboard("{Enter}");
+  // A default submit button would be clicked by Enter on either native select.
+  expect(save.type).toBe("button");
+  expect(post).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.submit(owner.form!);
+  });
+  expect(post).not.toHaveBeenCalled();
+  const date = field("Reminder date");
+  date.setCustomValidity("Check date");
+  await user.click(save);
+  expect(post).not.toHaveBeenCalled();
+  expect(button("Save event")).toBe(save);
+  expect(save.disabled).toBe(false);
+  date.setCustomValidity("");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  save.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
+    owner_staff_id: staff.id,
+    follow_ups: [{ assignee_staff_id: other.id }],
+  });
+});
+
+it("preserves the quote and budget drafts on browser Back during a staff access check", async () => {
+  const { click, router, setVisible, user } = start();
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  const back = () =>
+    act(() => {
+      expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+    });
+  await toReview(click);
+  await click("Edit budget");
+  change("Customer budget (₹)", "90000");
+  await click("+ Add option");
+  const dialog = screen.getByRole<HTMLDialogElement>("dialog", { name: "Quote option" });
+  const editor = within(dialog);
+  change("Option name", "Garden");
+  fireEvent.change(editor.getByLabelText("Quoted amount (₹)"), { target: { value: "70000" } });
+  await user.selectOptions(editor.getByLabelText("GST"), "included");
+
+  setVisible(false);
+  expect(dialog.open).toBe(false);
+  back();
+  expect(router.beforePopState.mock.calls.at(-1)![0]({ as: router.asPath })).toBe(true);
+  expect(forward).toHaveBeenCalledOnce();
+  expect(dialog.open).toBe(false);
+
+  setVisible(true);
+  expect(screen.getByRole("dialog", { name: "Quote option" })).toBe(dialog);
+  expect(dialog.open).toBe(true);
+  expect(editor.getByDisplayValue("Garden")).toBeTruthy();
+  expect(editor.getByDisplayValue("70000")).toBeTruthy();
+  expect(editor.getByLabelText<HTMLSelectElement>("GST").value).toBe("included");
+  expect(field("Customer budget (₹)").value).toBe("90000");
+
+  back();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(field("Customer budget (₹)").value).toBe("90000");
+  back();
+  expect(screen.getByText("Budget unknown")).toBeTruthy();
+  expect(forward).toHaveBeenCalledTimes(3);
 });
 
 it("keeps the budget on phone Back from quote details and submits the selected package", async () => {

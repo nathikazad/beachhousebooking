@@ -85,6 +85,55 @@ it("prioritizes the native select when the contact label is taller than the shee
   expectVisible(select);
 });
 
+it("keeps the visit note and its counter visible as the sheet shrinks or the error wraps", () => {
+  const { sheet, content, viewport, resized, expectVisible } = setup();
+  const field = document.createElement("div");
+  field.dataset.sheetField = "";
+  field.innerHTML = "<label>Notes<textarea></textarea></label><p>2,000 of 2,000 characters</p>";
+  content.append(field);
+  const input = field.querySelector("textarea")!;
+  const message = field.querySelector("p")!;
+  let height = 110;
+  const box = (top: number, size: number) => new DOMRect(24, top - sheet.scrollTop, 272, size);
+  field.getBoundingClientRect = () => box(140, height);
+  field.querySelector("label")!.getBoundingClientRect = () => box(140, 85);
+  input.getBoundingClientRect = () => box(180, 40);
+  message.getBoundingClientRect = () => box(230, height - 90);
+  input.focus();
+  viewport(230);
+  expectVisible(field);
+  height = 150;
+  resized(field);
+  expectVisible(field);
+  // The label no longer fits, but the note and wrapped correction still do.
+  viewport(130);
+  expectVisible(input);
+  expectVisible(message);
+  viewport(70);
+  expectVisible(input);
+  expect(document.activeElement).toBe(input);
+});
+
+it("keeps a focused step instruction clear of sticky actions when enlarged text wraps", async () => {
+  const { sheet, content, actions, resized, expectVisible } = setup();
+  const requirement = document.createElement("p");
+  requirement.tabIndex = -1;
+  requirement.dataset.sheetInstruction = "";
+  let height = 150;
+  requirement.getBoundingClientRect = () => new DOMRect(24, 90 - sheet.scrollTop, 272, height);
+  Object.defineProperty(actions, "offsetHeight", { value: 80 });
+  const style = document.createElement("style");
+  style.textContent = "[data-sheet-actions]:not([data-in-flow]) { position: sticky }";
+  content.append(style, requirement, actions);
+  await Promise.resolve();
+  requirement.focus();
+  expect(requirement.getBoundingClientRect().bottom).toBeLessThanOrEqual(270 - 80);
+  height = 220;
+  resized(requirement);
+  expect(actions.hasAttribute("data-in-flow")).toBe(true);
+  expectVisible(requirement);
+});
+
 it("reveals a new footer error once without moving focus or following later scrolls", async () => {
   const { sheet, content, heading, actions, resized, expectVisible } = setup();
   heading.focus();

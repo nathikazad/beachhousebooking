@@ -10,8 +10,12 @@ type Position = {
   top: number;
   offset: number;
 };
-const key = "crm-events-position";
-let memory: (Position & TimelineEntry) | undefined;
+type TodayPosition = {
+  staffId: string;
+  eventId: string;
+  appointmentId: string;
+  offset: number;
+};
 
 // Next's key restores the row. The browser's key survives a detail reload
 // and lets us check where a single Back would actually land.
@@ -30,46 +34,67 @@ export function timelineEntry(): TimelineEntry {
   return { entry: history.state?.key, browserKey: browserNavigation()?.currentEntry?.key };
 }
 
-export function rememberPosition(position: Position, entry = timelineEntry()) {
-  memory = { ...position, ...entry };
-  try {
-    sessionStorage.setItem(key, JSON.stringify(memory));
-  } catch {
-    // Storage may be disabled. The in-memory position still works across routes.
+// The two lists have different anchors but must agree on when Back is safe.
+function listReturn<T extends { staffId: string }>(key: string, path: string) {
+  let memory: (T & TimelineEntry) | undefined;
+
+  function remember(position: T, entry = timelineEntry()) {
+    memory = { ...position, ...entry };
+    try {
+      sessionStorage.setItem(key, JSON.stringify(memory));
+    } catch {
+      // Storage may be disabled. The in-memory position still works across routes.
+    }
   }
+
+  function bookmark(staffId: string) {
+    let saved = memory;
+    try {
+      // A failed write can leave an older visit readable in storage.
+      saved ??= JSON.parse(sessionStorage.getItem(key) ?? "null");
+    } catch {
+      // An unreadable bookmark should never prevent opening the event.
+    }
+    return saved?.staffId === staffId ? saved : undefined;
+  }
+
+  function preceding(staffId: string) {
+    const navigation = browserNavigation();
+    // A stored bookmark alone must never authorize a history traversal.
+    if (!navigation) return memory?.staffId === staffId ? memory : undefined;
+    const saved = bookmark(staffId);
+    if (!saved?.browserKey || !navigation.currentEntry) return;
+    const previous = navigation.entries()[navigation.currentEntry.index - 1];
+    if (previous?.key !== saved.browserKey || !previous.url) return;
+    if (new URL(previous.url).pathname === path) return saved;
+  }
+
+  function take(staffId: string) {
+    const saved = bookmark(staffId);
+    if (!saved || saved.entry !== history.state?.key) return;
+    memory = undefined;
+    try {
+      sessionStorage.removeItem(key);
+    } catch {
+      // In-memory navigation also works when browser storage is disabled.
+    }
+    return saved;
+  }
+
+  return { remember, preceding, take };
 }
 
-function bookmark(staffId: string) {
-  let saved = memory;
-  try {
-    // A failed write can leave an older visit readable in storage.
-    saved ??= JSON.parse(sessionStorage.getItem(key) ?? "null");
-  } catch {
-    // An unreadable bookmark should never prevent opening the event.
-  }
-  return saved?.staffId === staffId ? saved : undefined;
-}
-
+const events = listReturn<Position>("crm-events-position", "/crm/events");
+export const rememberPosition = events.remember;
+export const takeTimelinePosition = events.take;
 export function openedFromEvents(staffId: string, id: string) {
-  const navigation = browserNavigation();
-  // Older browsers can only vouch for a handoff in this document. A
-  // sessionStorage bookmark alone must never authorize a history traversal.
-  if (!navigation) return memory?.staffId === staffId && memory.id === id;
-  const saved = bookmark(staffId);
-  if (saved?.id !== id || !saved.browserKey || !navigation.currentEntry) return false;
-  const previous = navigation.entries()[navigation.currentEntry.index - 1];
-  if (previous?.key !== saved.browserKey || !previous.url) return false;
-  return new URL(previous.url).pathname === "/crm/events";
+  return events.preceding(staffId)?.id === id;
 }
 
-export function takeTimelinePosition(staffId: string) {
-  const saved = bookmark(staffId);
-  if (!saved || saved.entry !== history.state?.key) return;
-  memory = undefined;
-  try {
-    sessionStorage.removeItem(key);
-  } catch {
-    // In-memory navigation also works when browser storage is disabled.
-  }
-  return saved;
+const today = listReturn<TodayPosition>("crm-today-position", "/crm");
+export const rememberTodayVisit = today.remember;
+export const takeTodayVisit = today.take;
+export function openedFromToday(staffId: string, eventId: string, appointmentId: string) {
+  const position = today.preceding(staffId);
+  return position?.eventId === eventId && position.appointmentId === appointmentId;
 }

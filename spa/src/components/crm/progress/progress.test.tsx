@@ -2,8 +2,10 @@
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createClient } from "@supabase/supabase-js";
 import { ProgressUpdates } from ".";
+import { PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import { readProgress } from "../../../utils/lib/crm/progress";
 
 vi.mock("../../../utils/lib/crm/progress", async (load) => ({
@@ -19,6 +21,7 @@ const props = {
   client,
   staff: { id: "a", display_name: "A", auth_user_id: "user", active: true },
   recheck: vi.fn(),
+  readLatest: vi.fn(),
 };
 const read = vi.mocked(readProgress);
 const send = vi.fn();
@@ -69,6 +72,99 @@ it("groups staff changes and posts by the date in India across midnight", async 
   expect(within(edit).getByText("Asha edited the event notes.")).toBeTruthy();
 });
 
+it("keeps long inquiry notes readable on demand without losing the open note or composer across tabs", async () => {
+  const notes = "மாலை\n" + "x".repeat(10000) + "\nLast line <b>here</b>";
+  read.mockResolvedValue({
+    names: new Map([["a", "Asha"]]),
+    history: [{
+      id: "returning",
+      event_id: "event",
+      actor_staff_id: "a",
+      occurred_at: "2026-12-17T18:31:00Z",
+      kind: "inquiry_added",
+      details: { inquiry: { notes } },
+    }],
+  });
+  const { rerender } = render(<ProgressUpdates {...props} />);
+  const disclosure = await screen.findByText("Event notes from this inquiry");
+  const details = disclosure.closest("details")!;
+  expect(details.open).toBe(false);
+  fireEvent.click(disclosure);
+  expect(details.open).toBe(true);
+  expect(details.querySelector("p")?.textContent).toBe(notes);
+  expect(details.querySelector("b")).toBeNull();
+  fireEvent.change(field(), { target: { value: "Draft" } });
+  rerender(<ProgressUpdates {...props} active={false} />);
+  rerender(<ProgressUpdates {...props} />);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  expect(screen.getByText("Event notes from this inquiry").closest("details")?.open).toBe(true);
+  expect(field().value).toBe("Draft");
+});
+
+it("keeps the original role name through a delayed, failed correction read and retry", async () => {
+  const record = (revision: number, full_name: string) => ({
+    ...props.event,
+    revision,
+    contacts: [{
+      id: "planner", event_id: "event", person_id: "person", is_primary: true,
+      relationship: null, responsibilities: null,
+      person: { id: "person", full_name, phone_e164: "+919876543210", created_by: "a", created_at: "2026-12-17" },
+    }],
+  });
+  const inquiry = {
+    id: "report",
+    event_id: "event",
+    actor_staff_id: "a",
+    occurred_at: "2026-12-17T18:31:00Z",
+    kind: "inquiry_added",
+    details: {
+      revision: 2,
+      inquiry: { notes: "Garden entrance ".repeat(30) },
+      reported_roles: [{ contact_id: "planner", relationship: "Planner" }],
+    },
+  };
+  const names = new Map([["a", "Asha"]]);
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof readProgress>>>();
+  read.mockResolvedValueOnce({ history: [inquiry], names }).mockReturnValueOnce(pending.promise);
+  const { rerender } = render(<ProgressUpdates {...props} event={record(2, "Maya")} />);
+  const summary = await screen.findByText("Event notes from this inquiry");
+  fireEvent.click(summary);
+  const draft = field();
+  fireEvent.change(draft, { target: { value: "Check the seating" } });
+  const list = screen.getByRole("region");
+  list.scrollTop = 50;
+  function checkHistory() {
+    expect(screen.getByText("Maya").closest("dd")?.textContent).toContain("Planner");
+    expect(screen.queryByText("Maya Shah")).toBeNull();
+    expect(screen.getByText("Event notes from this inquiry")).toBe(summary);
+    expect(summary.closest("details")?.open).toBe(true);
+    expect(screen.getByDisplayValue("Check the seating")).toBe(draft);
+    expect(list.scrollTop).toBe(50);
+  }
+  const corrected = record(3, "Maya Shah");
+  rerender(<ProgressUpdates {...props} event={corrected} />);
+  checkHistory();
+  await act(async () => pending.reject(Error("offline")));
+  checkHistory();
+  read.mockResolvedValueOnce({
+    names,
+    history: [inquiry, {
+      ...inquiry, id: "correction", kind: "contact_edited", occurred_at: "2026-12-17T18:32:00Z",
+      details: { revision: 3, contact_id: "planner", name: "Maya", full_name: "Maya Shah" },
+    }],
+  });
+  fireEvent.click(screen.getByText("Retry loading"));
+  await screen.findByText("Contact edited");
+  checkHistory();
+  expect(props.readLatest).not.toHaveBeenCalled();
+
+  read.mockRejectedValueOnce({ code: "42501" });
+  rerender(<ProgressUpdates {...props} event={{ ...corrected, revision: 4 }} />);
+  await screen.findByRole("alert");
+  expect(screen.queryByText("Maya")).toBeNull();
+  expect(props.recheck).toHaveBeenCalledOnce();
+});
+
 it("aborts hidden and superseded reads and ignores late failures", async () => {
   const first = Promise.withResolvers<Awaited<ReturnType<typeof readProgress>>>();
   read.mockReturnValueOnce(first.promise);
@@ -101,6 +197,69 @@ it("blocks invisible submissions and keeps the draft when the event is gone", as
   expect(field().value).toBe("Call tomorrow");
   expect(send).toHaveBeenCalledOnce();
   expect(read).toHaveBeenCalledOnce();
+});
+
+it("keeps the end of a long paste for correction and posts the complete update once", async () => {
+  const user = userEvent.setup();
+  render(<ProgressUpdates {...props} />);
+  await screen.findByText("No updates yet.");
+  const start = "QA sponsor log begins\n";
+  const line = "12 parents. Call before noon. ";
+  const ending = "\nLAST LINE • No deposit yet.";
+  const draft = start + line.repeat(70) + ending;
+  const corrected = start + line.repeat(65) + ending;
+  const input = field();
+  await user.click(input);
+  await user.paste(draft);
+  expect(input.value).toBe(draft);
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByRole("textbox", { description: /2,000.*Remove 150/ })).toBe(input);
+  expect(screen.getByRole("status").textContent).toMatch(/over the 2,000-character limit/i);
+  expect(post().hasAttribute("disabled")).toBe(true);
+  fireEvent.submit(input.form!);
+  expect(client.auth.getSession).not.toHaveBeenCalled();
+
+  input.setSelectionRange(start.length, start.length + 5 * line.length);
+  await user.keyboard("{Backspace}");
+  expect(input.value).toBe(corrected);
+  expect(corrected).toHaveLength(PROGRESS_LIMIT);
+  expect(input.getAttribute("aria-invalid")).not.toBe("true");
+  expect(screen.getByRole("textbox", { description: "2,000 of 2,000 characters" })).toBe(input);
+  expect(screen.getByRole("status").textContent).toMatch(/within the character limit/i);
+  await user.tab();
+  expect(document.activeElement).toBe(post());
+  send.mockResolvedValueOnce(response());
+  await user.keyboard("{Enter}");
+  await screen.findByText("Update saved");
+  expect(send).toHaveBeenCalledOnce();
+  expect(JSON.parse(send.mock.calls[0][1].body).body).toBe(corrected);
+  expect(input.value).toBe("");
+  expect(screen.getByRole("textbox", { description: "0 of 2,000 characters" })).toBe(input);
+});
+
+it("counts raw UTF-16 units including emoji and trailing line breaks without stopping typing", async () => {
+  const user = userEvent.setup();
+  render(<ProgressUpdates {...props} />);
+  await screen.findByText("No updates yet.");
+  const input = field();
+  const prefix = "a".repeat(PROGRESS_LIMIT - 3);
+  await user.click(input);
+  await user.paste(prefix + "💬");
+  expect(screen.getByRole("textbox", { description: "1,999 of 2,000 characters" })).toBe(input);
+  expect(screen.getByRole("status").textContent).toBe("");
+  await user.keyboard("{Enter}");
+  expect(input.value).toBe(prefix + "💬\n");
+  expect(post().hasAttribute("disabled")).toBe(false);
+  await user.keyboard("!");
+  expect(input.value).toBe(prefix + "💬\n!");
+  expect(post().hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("textbox", { description: /Remove 1$/ })).toBe(input);
+  await user.keyboard("{Backspace}");
+  expect(screen.getByRole("status").textContent).toMatch(/within the character limit/i);
+  await user.keyboard("{Enter}");
+  expect(post().hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("status").textContent).toMatch(/over the 2,000-character limit/i);
+  expect(send).not.toHaveBeenCalled();
 });
 
 it("keeps the draft across tabs, ignores double submits and retries the identical command", async () => {

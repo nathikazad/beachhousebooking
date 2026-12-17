@@ -11,6 +11,8 @@ import {
   type Reminder,
 } from "../../../utils/lib/crm/today";
 import { Editor, type SavedFollowUp } from "./Editor";
+import { useCompletionFocus } from "./useCompletionFocus";
+import { useVisitReturn } from "./useVisitReturn";
 import { actionName, context, type Session } from "./model";
 import s from "./work.module.css";
 
@@ -126,12 +128,15 @@ function useToday({ client, staff, recheck, listVersion }: Session) {
   };
 }
 
-export function TodayList({ session }: { session: Session }) {
-  return <Day key={session.staff.id} session={session} />;
+type Props = { session: Session; scroll?: React.RefObject<HTMLDivElement> };
+export function TodayList(props: Props) {
+  return <Day key={props.session.staff.id} {...props} />;
 }
-function Day({ session }: { session: Session }) {
+function Day({ session, scroll }: Props) {
   const { groups, now, items, loaded, failed, reload } = useToday(session);
   const [selected, setSelected] = useState<Reminder>();
+  const focus = useCompletionFocus(items ?? []);
+  const rememberVisit = useVisitReturn(session.staff.id, loaded, focus.fallback, scroll);
   const sections = [
     { id: "overdue", title: "Overdue", rows: groups.overdue, urgent: true },
     {
@@ -142,12 +147,13 @@ function Day({ session }: { session: Session }) {
     },
   ];
   function refreshSelection(receipt?: SavedFollowUp) {
+    if (receipt) focus.afterSave(receipt);
     setSelected(undefined);
     reload(receipt);
   }
   return (
     <>
-      <p className={s.date}>{india(now).format("dddd, D MMMM")}</p>
+      <p className={s.date} ref={focus.fallback} tabIndex={-1}>{india(now).format("dddd, D MMMM")}</p>
       {failed ? (
         <>
           <p role="alert">Couldn’t refresh Today. Check your connection.</p>
@@ -204,17 +210,24 @@ function Day({ session }: { session: Session }) {
                 return appointment ? (
                   <Link
                     key={"visit-" + row.id}
-                    href={"/crm/event?id=" + row.event_id + "&from=today"}
+                    href={"/crm/event?id=" + row.event_id + "&from=today&appointment=" + row.id}
                     className={s.row}
+                    data-event={row.event_id}
+                    data-appointment={row.id}
+                    onClick={rememberVisit}
                   >
                     {content}
                   </Link>
                 ) : (
                   <button
                     key={row.id}
+                    ref={focus.rowRef(row.id)}
                     type="button"
                     className={s.row}
-                    onClick={() => setSelected(row)}
+                    onClick={({ currentTarget }) => {
+                      focus.onOpen(currentTarget, row.id);
+                      setSelected(row);
+                    }}
                     aria-haspopup="dialog"
                   >
                     {content}

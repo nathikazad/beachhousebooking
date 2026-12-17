@@ -74,6 +74,7 @@ export function ScanReview({ reading, draft, backRef, onBack, onContinue, canImp
     (total, values) => total + Object.entries(values).filter(([key, v]) => v && needsCheck(key, v)).length,
     reading.contacts.filter((c) => !c.phone).length,
   );
+  const page = side && draft.pages[side];
   const other = side === "front" ? "back" : "front";
   return (
     <MobileLayout
@@ -190,9 +191,9 @@ export function ScanReview({ reading, draft, backRef, onBack, onContinue, canImp
         title={side ? label[side] + " of form" : "Original photos"}
         onDismiss={() => setSide(undefined)}
       >
-        {side && draft.pages[side] && (
+        {side && page?.state === "ready" && (
           <div className={s.frame}>
-            <Photo image={draft.pages[side].image} alt={label[side] + " of form"} />
+            <Photo image={page.image} alt={label[side] + " of form"} />
           </div>
         )}
         <Button tone="secondary" onClick={() => setSide(other)}>
