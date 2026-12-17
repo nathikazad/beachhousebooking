@@ -131,14 +131,13 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
 
   // Keep all sections mounted during a refresh so their local state survives.
   const readLatest = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, minimumRevision = 0) => {
       try {
         const latest = await getEvent(client, record.id, signal);
         signal?.throwIfAborted();
-        if (!latest) {
-          void recheck();
-          throw Error("Missing event");
-        }
+        // RLS can hide the row instead of returning a permission error.
+        if (!latest) throw Object.assign(Error("Missing event"), { code: "42501" });
+        if (latest.revision < minimumRevision) throw Error("Event still out of date");
         setBookingVersion(version => version + 1);
         setRecord((current) => (latest.revision >= current.revision ? latest : current));
         return latest;
@@ -408,6 +407,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
           staff={staff}
           client={client}
           recheck={recheck}
+          readLatest={readLatest}
           onPosted={onPosted}
           onLeaveStateChange={setProgress}
         />
