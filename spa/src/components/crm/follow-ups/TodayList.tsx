@@ -219,7 +219,7 @@ function Day({ session }: { session: Session }) {
                     type="button"
                     className={s.row}
                     onClick={({ currentTarget }) => {
-                      currentTarget.focus({ preventScroll: true });
+                      focus.onOpen(currentTarget, row.id);
                       setSelected(row);
                     }}
                     aria-haspopup="dialog"

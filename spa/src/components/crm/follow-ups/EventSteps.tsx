@@ -57,7 +57,7 @@ function Steps({ event, session, onChanged, onEditingChange, disabled }: StepsPr
                 className={s.row}
                 aria-haspopup="dialog"
                 onClick={({ currentTarget }) => {
-                  currentTarget.focus({ preventScroll: true });
+                  focus.onOpen(currentTarget, work.id);
                   setEditing({ workId: work.id, revision: event.revision });
                 }}
               >

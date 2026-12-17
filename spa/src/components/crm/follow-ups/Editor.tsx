@@ -207,12 +207,15 @@ function Form({
   const instruction = useRef<HTMLParagraphElement>(null);
   const visible = React.useContext(ModalVisibility);
   const focusPlan = useRef(false);
+  function scrollToTop() {
+    const sheet = form.current?.closest("dialog");
+    if (sheet) sheet.scrollTop = 0;
+  }
   useLayoutEffect(() => {
     // A server-required replacement can arrive while staff access is being rechecked.
     if (!visible || !focusPlan.current || !instruction.current) return;
     focusPlan.current = false;
-    const sheet = instruction.current.closest("dialog");
-    if (sheet) sheet.scrollTop = 0;
+    scrollToTop();
     instruction.current.focus({ preventScroll: true });
   }, [replacing, visible]);
 
@@ -243,7 +246,7 @@ function Form({
     setDraft(merged);
     setProblem(undefined);
     setReviewed(true);
-    form.current?.closest("dialog")?.scrollTo?.(0, 0);
+    scrollToTop();
   }
 
   function planNext() {

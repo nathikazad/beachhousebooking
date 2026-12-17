@@ -3,14 +3,21 @@ import { ModalVisibility } from "../ui/feedback";
 import { restoreFocus } from "../ui/layout";
 import type { SavedFollowUp } from "./Editor";
 
+type Position = { id: string; index: number; next?: string; previous?: string };
+
 // The modal normally restores its opener. Completion removes that button,
 // and event details briefly disable the remaining rows during the refresh.
 export function useCompletionFocus(rows: { id: string }[], disabled = false) {
   const visible = useContext(ModalVisibility);
-  const [position, setPosition] = useState<number>();
+  const opener = useRef<Position>();
+  const [position, setPosition] = useState<Position>();
   const row = useRef<HTMLButtonElement>(null);
   const fallback = useRef<HTMLParagraphElement>(null);
-  const target = position === undefined ? undefined : rows[Math.min(position, rows.length - 1)];
+  const target = position && (
+    rows.find((item) => item.id === position.next) ??
+    rows.find((item) => item.id === position.previous) ??
+    rows[Math.min(position.index, rows.length - 1)]
+  );
 
   useEffect(() => {
     if (position === undefined || disabled || !visible) return;
@@ -18,11 +25,22 @@ export function useCompletionFocus(rows: { id: string }[], disabled = false) {
     if (document.activeElement === document.body) restoreFocus(row.current ?? fallback.current);
   }, [position, disabled, visible]);
 
-  function afterSave({ command }: SavedFollowUp) {
-    if (command.operation !== "complete") return;
-    const index = rows.findIndex((item) => item.id === command.work_id);
-    setPosition(Math.max(index, 0));
+  function onOpen(button: HTMLButtonElement, id: string) {
+    button.focus({ preventScroll: true });
+    // A refresh can remove the opener before a retry confirms completion.
+    const index = rows.findIndex((item) => item.id === id);
+    opener.current = index < 0 ? undefined : {
+      id,
+      index,
+      next: rows[index + 1]?.id,
+      previous: rows[index - 1]?.id,
+    };
   }
 
-  return { afterSave, fallback, rowRef: (id: string) => id === target?.id ? row : undefined };
+  function afterSave({ command }: SavedFollowUp) {
+    if (command.operation === "complete" && command.work_id === opener.current?.id)
+      setPosition(opener.current);
+  }
+
+  return { onOpen, afterSave, fallback, rowRef: (id: string) => id === target?.id ? row : undefined };
 }

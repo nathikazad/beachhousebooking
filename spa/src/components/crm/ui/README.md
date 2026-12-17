@@ -57,6 +57,8 @@ function Workspace({ tab, navigate, add }: {
 
 For forms and records see `spa/dev/crm-ui/examples.tsx`. Compose an action into a section and pass a controlled field to a sheet. Use the layout ref and titleRef to reset scroll and announce a new intake step without remounting the whole form. Keep drafts, validation, dates, money, masking and save results in the caller. Preserve empty strings and distinguish unknown, zero, No and Unsure. A pending button prevents taps while busy. Features still guard form submission, retries and server writes.
 
+When a sheet changes steps, the feature can focus an instruction with `tabIndex={-1}` and `data-sheet-instruction`. The sheet keeps that instruction clear of sticky actions marked `data-sheet-actions`, including when text is enlarged.
+
 Extend a feature locally first. Add an export and interaction test here when two consumers need the same change. Sections 13–16 illustrate larger patterns. BH-2/3 own intake, review and saved records, BH-4–6 search and contacts, BH-7–11 functions, stays and pricing, BH-12–16 timelines, Today, visits and filters, BH-18–20 quote outcomes, BH-23–25 scanning and BH-29 mock chats. Legacy tabs are excluded.
 
 ## Visual and interaction checks
