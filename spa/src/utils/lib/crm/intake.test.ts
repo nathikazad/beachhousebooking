@@ -1,6 +1,7 @@
 import { functionDraft } from "./functions";
 import { repLabels } from "./labels";
 import { expect, it } from "vitest";
+import { PROGRESS_LIMIT } from "./contracts";
 import { defaultFollowUp, newIntake, toCreateEvent, toInquiryCommand } from "./intake";
 
 const now = new Date("2026-12-31T18:31:00Z");
@@ -79,6 +80,15 @@ it("rejects final save without a function", () => {
   const draft = call();
   draft.functions = [];
   expect(() => toCreateEvent(draft)).toThrow("invalid_input");
+});
+
+it("checks raw private update length before trimming and omits blank intake notes", () => {
+  const draft = call();
+  const command = (progress_note: string) => toInquiryCommand({ ...draft, progress_note });
+  for (const blank of ["", " \t\n", "\u200B\u2800"]) expect(command(blank)).not.toHaveProperty("progress_note");
+  const text = "a".repeat(PROGRESS_LIMIT - 3) + "\n💬";
+  expect(command(text).progress_note).toBe(text);
+  expect(() => command(text + "\n")).toThrow("invalid_input");
 });
 
 it("omits unknown inquiry details and preserves text without inferring a person", () => {

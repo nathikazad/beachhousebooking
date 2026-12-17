@@ -4,6 +4,7 @@ import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import { listActiveStaff, findSubmission } from "../../../utils/lib/crm/reads";
 import { ModalVisibility } from "../ui/feedback";
 import { stubDialog } from "../ui/stubDialog";
@@ -96,6 +97,87 @@ async function toReview(click: (name: string) => Promise<void>) {
 }
 const bride = "Bride’s name · If different";
 const paper = "Paper form number · Optional";
+const privateUpdate = "Private progress update · Optional";
+const ending = "\nFINAL LINE: DO NOT INCLUDE ALCOHOL.";
+const fullUpdate = "a".repeat(PROGRESS_LIMIT - ending.length) + ending;
+
+it("keeps a long private paste through section edits and requires correction before matching", async () => {
+  const { click, user, lookup, post, onSaved } = start();
+  await toReview(click);
+  const extra = "Check timing\n".repeat(12);
+  const draft = extra + fullUpdate;
+  await user.click(field(privateUpdate));
+  await user.paste(draft);
+  expect(field(privateUpdate).value).toBe(draft);
+  expect(field(privateUpdate).getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByRole("textbox", { description: /2,156 of 2,000 characters.*Remove 156/ })).toBe(
+    field(privateUpdate),
+  );
+  expect(screen.getByRole("textbox", { description: /Only staff.*name and the time/ })).toBe(field(privateUpdate));
+  expect(screen.getByText(/over the 2,000-character limit/i).getAttribute("role")).toBe("status");
+  expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+  fireEvent.submit(field(privateUpdate).form!);
+  await click("Edit inquiry");
+  change(paper, "Cancelled");
+  await click("Back");
+  await click("Edit budget");
+  change("Event notes · Optional", "Separate event notes");
+  await click("Done");
+  expect(document.activeElement).toBe(button("Edit budget"));
+  expect(screen.queryByText("Cancelled")).toBeNull();
+  expect(field(privateUpdate).value).toBe(draft);
+  button("Shorten private update").focus();
+  await user.keyboard("{Enter}");
+  const input = field(privateUpdate);
+  expect(document.activeElement).toBe(input);
+  expect(lookup).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+
+  input.setSelectionRange(0, extra.length);
+  await user.keyboard("{Backspace}");
+  expect(input.value).toBe(fullUpdate);
+  expect(input.getAttribute("aria-invalid")).not.toBe("true");
+  expect(screen.getByRole("textbox", { description: /2,000 of 2,000 characters/ })).toBe(input);
+  expect(screen.getByText(/within the character limit/i).getAttribute("role")).toBe("status");
+  await user.tab();
+  expect(document.activeElement).toBe(button("Continue"));
+  await click("Continue");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  expect(lookup).toHaveBeenCalledOnce();
+  expect(post).toHaveBeenCalledOnce();
+  expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
+    progress_note: fullUpdate,
+    notes: "Separate event notes",
+  });
+  expect(onSaved).toHaveBeenCalledWith(id);
+});
+
+it("counts typed line breaks and emoji at the boundary and lets staff clear an optional update", async () => {
+  const { click, user, lookup, post } = start();
+  await toReview(click);
+  const input = field(privateUpdate);
+  expect(screen.getByRole("textbox", { description: /0 of 2,000 characters/ })).toBe(input);
+  const prefix = "a".repeat(PROGRESS_LIMIT - 3);
+  await user.click(input);
+  await user.paste(prefix + "💬");
+  await user.keyboard("{Enter}");
+  expect(input.value).toBe(prefix + "💬\n");
+  expect(button("Continue").hasAttribute("disabled")).toBe(false);
+  await user.keyboard("!");
+  expect(input.value).toBe(prefix + "💬\n!");
+  expect(screen.getByRole("textbox", { description: /2,001 of 2,000 characters.*Remove 1/ })).toBe(input);
+  await user.keyboard("{Backspace}{Enter}");
+  expect(input.value).toBe(prefix + "💬\n\n");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  await user.clear(input);
+  await user.paste(" \n\t");
+  await click("Continue");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  expect(lookup).toHaveBeenCalledOnce();
+  expect(JSON.parse(post.mock.calls[0][1].body)).not.toHaveProperty("progress_note");
+});
 
 it("reviews inquiry text in saved sections, cancels and clears it independently", async () => {
   const { click, post, router } = start();
@@ -502,6 +584,11 @@ it("requires new decisions on a late match and retains the follow-up through an 
   post.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }));
   await click("Save event");
   expect(screen.getByRole("alert").textContent).toContain("changed");
+  change(privateUpdate, fullUpdate + "!");
+  fireEvent.submit(field(privateUpdate).form!);
+  await click("Shorten private update");
+  expect(lookup).toHaveBeenCalledOnce();
+  change(privateUpdate, fullUpdate);
   const personId = crypto.randomUUID();
   const snapshot = "c".repeat(64);
   lookup.mockResolvedValueOnce(
@@ -544,7 +631,7 @@ it("requires new decisions on a late match and retains the follow-up through an 
     event: { kind: "update", eventId: id, revision: 3 },
   });
   expect(payload.contacts[0].phone).toBe("+919876543210");
-  expect(payload).toMatchObject({ bride_name: "Ira", form_number: "0003-X" });
+  expect(payload).toMatchObject({ bride_name: "Ira", form_number: "0003-X", progress_note: fullUpdate });
   expect(lookup).toHaveBeenCalledTimes(2);
   expect(onSaved).toHaveBeenCalledWith(id);
 });
@@ -1060,7 +1147,8 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   change("Quoted amount (₹)", "130000.05");
   change("Next step", "Share menu");
   await click("Review");
-  change("Private progress update · Optional", "Check paper notes");
+  const longUpdate = "x".repeat(PROGRESS_LIMIT) + "Check paper notes";
+  change(privateUpdate, longUpdate);
   await click("Review photos");
   await click("Retry upload");
   await screen.findByText("Continue to details");
@@ -1072,6 +1160,9 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   await click("Edit inquiry");
   change(paper, "002/A");
   await click("Done");
+  expect(field(privateUpdate).value).toBe(longUpdate);
+  await click("Shorten private update");
+  change(privateUpdate, "Check paper notes");
   await click("Continue");
   await click("Save event");
   expect((button("Review photos").closest("fieldset") as HTMLFieldSetElement).disabled).toBe(true);
