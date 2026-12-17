@@ -15,7 +15,7 @@ export type RemovalContext = {
 type Attempt = { controller: AbortController; timer?: ReturnType<typeof setTimeout>; sent: boolean };
 type Step = "waiting" | "saving" | "checking" | "saved" | "cancelled" | "changed" | "unknown" | "absent";
 const messages = {
-  waiting: "Deletion pending. You have five seconds to undo.",
+  waiting: "Deletion pending · 5 seconds",
   saving: "Deleting the function and converting the inquiry…",
   checking: "Checking whether the function was deleted…",
   saved: "Function deleted. The inquiry was converted and open work closed.",

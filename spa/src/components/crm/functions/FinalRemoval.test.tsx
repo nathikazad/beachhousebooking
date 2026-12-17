@@ -73,6 +73,8 @@ function start() {
   expect(sheet.getByText("Blue House")).toBeTruthy();
   fireEvent.click(sheet.getByRole("button", { name: "Delete" }));
   expect(document.activeElement).toBe(sheet.getByRole("button", { name: "Undo" }));
+  expect(sheet.getByRole("status").textContent).toContain("Deletion pending · 5 seconds");
+  expect(sheet.getByRole("status").contains(document.activeElement)).toBe(true);
 }
 beforeEach(() => {
   stubDialog();

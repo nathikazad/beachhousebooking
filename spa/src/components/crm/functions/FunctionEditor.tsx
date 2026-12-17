@@ -10,6 +10,7 @@ import {
   Header,
   MobileLayout,
   TextAction,
+  Toast,
   DateTimeRow,
   TextAreaField,
   TextField,
@@ -57,7 +58,7 @@ function DeleteFunctionSheet({
   const waiting = removal?.step === "waiting";
   const undo = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (waiting) undo.current?.focus();
+    if (waiting) undo.current?.focus({ preventScroll: true });
   }, [waiting]);
   return (
     <BottomSheet
@@ -67,9 +68,7 @@ function DeleteFunctionSheet({
       pending={pending && !waiting}
       footer={
         waiting ? (
-          <Button ref={undo} tone="secondary" onClick={onDismiss}>
-            Undo
-          </Button>
+          <Toast pending message={error ?? null} action={{ ref: undo, label: "Undo", onClick: onDismiss }} />
         ) : (
           <div className={s.confirm}>
             <Button tone="secondary" disabled={pending} onClick={onDismiss}>
@@ -96,7 +95,7 @@ function DeleteFunctionSheet({
             open follow-ups and visits. You’ll have five seconds to undo before anything changes.
           </p>
         ))}
-      {waiting && <p role="status">{error}</p>}
+      {waiting && <p>Undo or close this sheet to keep the function.</p>}
       {error && !waiting && (
         <p role="alert" className={s.error}>
           {error}
