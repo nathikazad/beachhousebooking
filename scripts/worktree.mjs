@@ -6,7 +6,7 @@ import { connect, createServer } from "node:net";
 import { resolve } from "node:path";
 import { database, withLifecycleLock } from "./worktree-db.mjs";
 import { checkoutId, monitor, resumeWatcher, watchArchive } from "./worktree-archive.mjs";
-import { prepareDemo, devOptions, handleStop, requestStop } from "./worktree-dev.mjs";
+import { checkDevInstall, prepareDemo, devOptions, handleStop, requestStop } from "./worktree-dev.mjs";
 
 const checkout = resolve(import.meta.dirname, "..");
 const id = checkoutId(checkout);
@@ -45,8 +45,8 @@ function run(command, ...args) {
 
 async function launchDev(db, { offline, preview, whatsapp }) {
   if (existsSync(socket)) throw Error("A server already owns this checkout. Run Stop first.");
-  if (!existsSync("spa/node_modules/next/dist/bin/next")) throw Error("Run Setup first.");
   const env = appEnvironment();
+  checkDevInstall("spa");
   const reservation = createServer(client => client.destroy());
   let started = false;
   try {
@@ -170,8 +170,9 @@ async function main() {
     case "setup":
       return withLifecycleLock(db.dir, async () => {
         if (existsSync(socket)) throw Error("Stop this worktree's server before reinstalling.");
-        run("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund");
+        run("npm", "ci", "--include=dev", "--include=optional", "--prefer-offline", "--no-audit", "--no-fund");
         if (!process.exitCode) {
+          checkDevInstall("spa", action);
           await startDatabase(db);
           db.release();
           console.log("Local database ready and idle. Dev will start its services and the app.");
