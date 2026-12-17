@@ -7,6 +7,7 @@ import { eventStaff } from "../intake/Review";
 import { actionName, type Session } from "./model";
 import { recipientLabels } from "./Assignment";
 import { Editor, type EditingState } from "./Editor";
+import { useCompletionFocus } from "./useCompletionFocus";
 import s from "./work.module.css";
 
 export type StepsProps = {
@@ -28,6 +29,7 @@ function Steps({ event, session, onChanged, onEditingChange, disabled }: StepsPr
     onChanged(saved);
   }
   const outstanding = event.follow_ups.filter((f) => !f.completed_at);
+  const focus = useCompletionFocus(outstanding, disabled);
   const recipient = recipientLabels(event);
   const label = eventStaff(event);
   const open = isOpenStage(event.stage);
@@ -42,18 +44,22 @@ function Steps({ event, session, onChanged, onEditingChange, disabled }: StepsPr
       }
     >
       {!open ? (
-        <p>No open follow-ups.</p>
+        <p ref={focus.fallback} tabIndex={-1}>No open follow-ups.</p>
       ) : (
         <>
           {outstanding.map((work) => {
             return (
               <button
                 key={work.id}
+                ref={focus.rowRef(work.id)}
                 type="button"
                 disabled={disabled}
                 className={s.row}
                 aria-haspopup="dialog"
-                onClick={() => setEditing({ workId: work.id, revision: event.revision })}
+                onClick={({ currentTarget }) => {
+                  focus.onOpen(currentTarget, work.id);
+                  setEditing({ workId: work.id, revision: event.revision });
+                }}
               >
                 <span className={s.summary}>
                   <strong>{actionName(work.action)}</strong>
@@ -78,7 +84,10 @@ function Steps({ event, session, onChanged, onEditingChange, disabled }: StepsPr
           eventId={event.id}
           latestRevision={event.revision}
           onDismiss={() => setEditing(undefined)}
-          onSaved={() => refreshSteps(true)}
+          onSaved={(receipt) => {
+            focus.afterSave(receipt);
+            refreshSteps(true);
+          }}
           onStale={() => refreshSteps(false)}
         />
       )}

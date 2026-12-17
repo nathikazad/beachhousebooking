@@ -4,6 +4,7 @@ import { listOwnerAppointments, type TodayAppointment } from "../../../utils/lib
 vi.mock("../../../utils/lib/crm/appointments", () => ({ listOwnerAppointments: vi.fn(async () => []) }));
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { stubDialog } from "../ui/stubDialog";
 import { CrmRoot } from "../ui";
 import { ModalVisibility } from "../ui/feedback";
@@ -200,6 +201,108 @@ it("discards unsaved changes and restores focus", async () => {
     india(work.due_at).format("YYYY-MM-DD"),
   );
 });
+it.each(["Today", "details"])("focuses the last-step requirement once in the same sheet from %s", async (source) => {
+  const user = userEvent.setup();
+  const single = { ...event, follow_ups: [work] };
+  vi.mocked(getEvent).mockResolvedValue(single);
+  render(source === "Today"
+    ? <TodayList session={session} />
+    : <EventSteps event={single} session={session} onChanged={vi.fn()} />);
+  const trigger = await screen.findByRole("button", { name: /Bride/ });
+  // A tap can open the editor without focusing its trigger.
+  fireEvent.click(trigger);
+  const sheet = screen.getByRole("dialog", { name: "Follow-up" });
+  const complete = await within(sheet).findByRole("button", { name: "Mark complete" });
+  sheet.scrollTop = 400;
+  if (source === "details") {
+    complete.focus();
+    await user.keyboard("{Enter}");
+  } else {
+    fireEvent.click(complete);
+  }
+
+  expect(screen.getByRole("dialog", { name: "Plan the next follow-up" })).toBe(sheet);
+  expect(document.activeElement).toBe(within(sheet).getByText(/This is the last open step/));
+  expect(document.activeElement?.hasAttribute("data-sheet-instruction")).toBe(true);
+  expect(sheet.scrollTop).toBe(0);
+  expect(within(sheet).getByText("Complete and schedule")).toHaveProperty("disabled", true);
+  expect(screen.getByLabelText("Reminder date")).toHaveProperty("value", "");
+  await user.tab();
+  expect(document.activeElement).toBe(source === "Today"
+    ? within(sheet).getByRole("link", { name: "Open event" })
+    : within(sheet).getByRole("combobox", { name: "Who should we contact?" }));
+  const note = within(sheet).getByLabelText("Note · Optional");
+  await user.type(note, "New plan");
+  expect(document.activeElement).toBe(note);
+  await user.click(within(sheet).getByRole("button", { name: "Close" }));
+  expect(document.activeElement).toBe(trigger);
+  expect(post).not.toHaveBeenCalled();
+  await user.click(trigger);
+  await screen.findByDisplayValue(work.note);
+});
+
+it("returns focus to the remaining Today reminder when a completed row disappears", async () => {
+  const sibling = { ...row, id: crypto.randomUUID(), note: "Second reminder" };
+  vi.mocked(listToday).mockResolvedValueOnce([row, sibling]).mockResolvedValue([sibling]);
+  vi.mocked(getEvent).mockResolvedValue({ ...event, follow_ups: [work, { ...work, id: sibling.id }] });
+  post.mockResolvedValue(ok());
+  render(<TodayList session={session} />);
+  await userEvent.click(await screen.findByRole("button", { name: /Confirm details/ }));
+  await userEvent.click(await screen.findByText("Mark complete"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /Second reminder/ }));
+  expect(postedChange()).toMatchObject({ operation: "complete", work_id: work.id, item: null });
+});
+
+it.each(["next", "previous"])("returns to the %s reminder when Today refreshes before a retry", async (which) => {
+  const sibling = (note: string) => ({ ...row, id: crypto.randomUUID(), note });
+  const before = [sibling("First reminder"), sibling("Previous reminder")];
+  const after = which === "next" ? [sibling("Next reminder")] : [];
+  vi.mocked(listToday)
+    .mockResolvedValueOnce([...before, row, ...after])
+    .mockResolvedValue([sibling("New earlier reminder"), ...before, ...after]);
+  post.mockRejectedValueOnce(new TypeError("Lost response")).mockResolvedValueOnce(ok());
+  render(<TodayList session={session} />);
+  const trigger = await screen.findByRole("button", { name: /Confirm details/ });
+  await userEvent.click(trigger);
+  await userEvent.click(await screen.findByText("Mark complete"));
+  const retry = await screen.findByText("Retry save");
+  fireEvent(window, new Event("online"));
+  await waitFor(() => expect(trigger.isConnected).toBe(false));
+  await userEvent.click(retry);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const name = which === "next" ? /Next reminder/ : /Previous reminder/;
+  expect(document.activeElement).toBe(screen.getByRole("button", { name }));
+  expect(postedChange(1)).toEqual(postedChange());
+});
+
+it.each([false, true])("waits for enabled detail rows after completion (user moved focus: %s)", async (moveFocus) => {
+  post.mockResolvedValue(ok());
+  function Page({ refreshed = false }: { refreshed?: boolean }) {
+    const [loading, setLoading] = React.useState(false);
+    return (
+      <>
+        <button>Other action</button>
+        <EventSteps
+          event={refreshed ? { ...event, revision: 3, follow_ups: [work] } : event}
+          session={session}
+          disabled={loading && !refreshed}
+          onChanged={() => setLoading(true)}
+        />
+      </>
+    );
+  }
+  const view = render(<Page />);
+  await userEvent.click(screen.getByRole("button", { name: /Send quote.*Planner/ }));
+  await userEvent.click(await screen.findByText("Mark complete"));
+  const remaining = screen.getByRole("button", { name: /Call.*Bride/ });
+  await waitFor(() => expect(remaining).toHaveProperty("disabled", true));
+  const other = screen.getByRole("button", { name: "Other action" });
+  if (moveFocus) other.focus();
+  view.rerender(<Page refreshed />);
+  expect(document.activeElement).toBe(moveFocus ? other : remaining);
+});
+
 it("submits one completion while a sibling remains assigned to another rep", async () => {
   let release!: (r: Response) => void;
   post.mockReturnValue(
@@ -234,8 +337,11 @@ it("requires the last replacement and updates only the chosen contact and assign
   fireEvent.click(screen.getByText("Complete and schedule"));
   expect(post).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("radio", { name: "Tomorrow" }));
+  vi.mocked(listToday).mockResolvedValue([]);
   fireEvent.click(screen.getByText("Complete and schedule"));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await screen.findByText("You’re all caught up");
+  expect(document.activeElement).toBe(screen.getByText(india(now).format("dddd, D MMMM")));
+  expect(post).toHaveBeenCalledOnce();
   expect(postedChange()).toMatchObject({
     operation: "complete",
     work_id: work.id,
@@ -366,8 +472,35 @@ it("asks for a replacement if the server reports this is the last step", async (
   await openToday();
   fireEvent.click(screen.getByText("Mark complete"));
   const next = await screen.findByText("Complete and schedule");
+  expect(document.activeElement).toBe(screen.getByText(/This is the last open step/));
   fireEvent.click(next);
   expect(post).toHaveBeenCalledTimes(1);
+});
+
+it("reveals a replacement requested during a staff check only when its sheet returns", async () => {
+  let finish!: (response: Response) => void;
+  post.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  const page = (visible: boolean) => (
+    <ModalVisibility.Provider value={visible}>
+      <EventSteps session={session} event={event} onChanged={vi.fn()} />
+    </ModalVisibility.Provider>
+  );
+  const view = render(page(true));
+  await userEvent.click(screen.getByRole("button", { name: /Call.*Bride/ }));
+  await userEvent.click(await screen.findByText("Mark complete"));
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  view.rerender(page(false));
+  finish(Response.json({ kind: "needs_follow_up" }, { status: 409 }));
+  const instruction = await screen.findByText(/This is the last open step/);
+  expect(document.activeElement).not.toBe(instruction);
+  view.rerender(page(true));
+  expect(document.activeElement).toBe(instruction);
+  const note = screen.getByLabelText("Note · Optional");
+  await userEvent.type(note, "Keep this draft");
+  view.rerender(page(false));
+  view.rerender(page(true));
+  expect(document.activeElement).toBe(note);
+  expect(note).toHaveProperty("value", "Keep this draft");
 });
 
 it("hands a confirmed write to the event page for a single refresh", async () => {
