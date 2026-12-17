@@ -9,6 +9,7 @@ import { ContactSection } from "../contacts/SavedContacts";
 import { dismissContactScreen } from "../contacts/controls";
 import { demoHistory } from "./History";
 import { stubDialog } from "../ui/stubDialog";
+import styles from "./history.module.css";
 
 beforeEach(stubDialog);
 afterEach(cleanup);
@@ -204,7 +205,9 @@ it("keeps Back and the shared warning above inline notices and preserves Home as
   const region = dialog().getByRole("region", { name: "Messages" });
   const area = region.parentElement!;
   // React moves the notices between two parents and creates a fresh element.
-  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(220);
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains(styles.info) ? 220 : 0;
+  });
   onTestFinished(() => { height.mockRestore(); });
   function resize(height: number) {
     Object.defineProperty(area, "clientHeight", { configurable: true, value: height });
@@ -212,7 +215,7 @@ it("keeps Back and the shared warning above inline notices and preserves Home as
   }
   resize(250);
   expect(region.contains(dialog().getByRole("button", { name: "Back" }))).toBe(false);
-  expect(region.contains(dialog().getByText("Shared number"))).toBe(false);
+  expect(region.contains(dialog().getByText("Shared number · Partial history"))).toBe(false);
   expect(within(region).getByText("Partial history")).toBeTruthy();
   expect(within(region).getByText(/can’t tell who sent/)).toBeTruthy();
   expect(within(region).getByText(/Recipient unconfirmed/)).toBeTruthy();
@@ -239,8 +242,27 @@ it("keeps Back and the shared warning above inline notices and preserves Home as
   expect(region.scrollTop).toBe(0);
 
   resize(600);
+  expect(dialog().queryByText("Shared number · Partial history")).toBeNull();
   expect(within(region).queryByText("Partial history")).toBeNull();
   expect(dialog().getByText("Partial history")).toBeTruthy();
+});
+
+it("keeps an empty history and its details keyboard reachable when the screen is short", async () => {
+  const observers = trackResizes();
+  render(<ContactSection {...wedding()} />);
+  await userEvent.click(button("Nisha"));
+  const region = dialog().getByRole("region", { name: "Conversation status" });
+  const area = region.parentElement!;
+  Object.defineProperty(area, "clientHeight", { value: 80 });
+  act(() => observers.get(area)!());
+  await userEvent.tab();
+  expect(document.activeElement).toBe(region);
+  expect(region.textContent).toContain("No outgoing messages");
+  expect(region.textContent).toContain("No messages yet");
+  await userEvent.tab({ shift: true });
+  expect(document.activeElement).toBe(dialog().getByRole("button", { name: "Back" }));
+  await userEvent.keyboard("{Enter}");
+  expect(document.activeElement).toBe(button("Nisha"));
 });
 
 it("shows only the chosen thread, paging across a day, with independent dialing and focus return", async () => {

@@ -51,7 +51,7 @@ function HistoryButton({ checking, ...props }: Props & { checking: boolean }) {
   const visible = React.useContext(ModalVisibility);
   const { status, warning } = props.summary;
   function close() {
-    // A staff recheck detaches the event panel, which can reset its scroll position.
+    // A recheck can reset the detached panel. Restore only the row that opened this history.
     const panel = opener?.row.closest<HTMLElement>('[role="tabpanel"]');
     if (panel && opener) panel.scrollTop += opener.row.getBoundingClientRect().top - opener.top;
     setOpener(undefined);
@@ -121,6 +121,9 @@ function watchSize(measure: () => void, ...elements: HTMLElement[]) {
   return () => observer.disconnect();
 }
 
+// Below this much reading space, move the details into the scroll area.
+const minReadingHeightPx = 96;
+
 function ConversationBody({ summary, detail }: Pick<Props, "summary" | "detail">) {
   const body = useRef<HTMLDivElement>(null);
   const info = useRef<HTMLDivElement>(null);
@@ -130,11 +133,14 @@ function ConversationBody({ summary, detail }: Pick<Props, "summary" | "detail">
     if (!shown) return;
     const area = body.current!;
     const context = info.current!;
-    // Keep room for a message even with enlarged text or a long relationship.
     return watchSize(() => {
-      if (area.clientHeight) setInline(area.clientHeight - context.offsetHeight < 96);
+      if (area.clientHeight) setInline(area.clientHeight - context.offsetHeight < minReadingHeightPx);
     }, area, context);
   }, [inline, shown]);
+  // Repeat the short warning above the messages. The full wording and sync time stay in the notices.
+  const warning = [summary.shared && "Shared number", summary.warning?.split(" · ", 1)[0]]
+    .filter(Boolean)
+    .join(" · ");
   const notices = (
     <div className={s.info} ref={info}>
       <p className={s.detail}>{detail}</p>
@@ -151,7 +157,7 @@ function ConversationBody({ summary, detail }: Pick<Props, "summary" | "detail">
   );
   return (
     <div ref={body} className={s.body}>
-      {inline && summary.shared && <p className={s.warning}>Shared number</p>}
+      {inline && warning && <p className={s.warning} aria-hidden="true">{warning}</p>}
       {!inline && notices}
       {summary.messages.length ? (
         <Messages summary={summary}>{inline && notices}</Messages>
