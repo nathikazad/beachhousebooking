@@ -43,7 +43,7 @@
   background: var(--crm-tint);
   font-weight: 600;
 }
-.trigger:focus-visible + .menu [data-active="true"] {
+.trigger:focus-visible ~ .menu [data-active="true"] {
   outline: 2px solid var(--crm-active);
   outline-offset: -2px;
 }

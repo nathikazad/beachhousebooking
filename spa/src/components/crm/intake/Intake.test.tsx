@@ -2395,8 +2395,12 @@ it("keeps initial selections and Review corrections when a picker survives staff
   back();
   expect(screen.queryByRole("listbox")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(field("Relationship or role"));
   expect(field("Relationship or role").textContent).toContain("Bride");
-  source("Other");
+  await user.click(field("Inquiry source"));
+  await user.keyboard("{End}");
+  recheck();
+  await user.keyboard("{Enter}");
   change("Other source", "Expo");
   await user.click(field("Inquiry source"));
   await user.keyboard("{Home}");
@@ -2417,6 +2421,7 @@ it("keeps initial selections and Review corrections when a picker survives staff
   recheck();
   back();
   expect(screen.queryByRole("listbox")).toBeNull();
+  expect(document.activeElement).toBe(field("Inquiry source"));
   expect(field("Other source").value).toBe("Fair stand");
   expect(field(bride).value).toBe("Meera");
   await user.click(field("Inquiry source"));

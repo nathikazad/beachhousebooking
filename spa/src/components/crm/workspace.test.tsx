@@ -2670,8 +2670,10 @@ it("preserves unsaved inquiry and contact fields when Back closes a dropdown", a
   );
   const view = render(page(true));
   function duringRecheck() {
+    view.container.remove();
     view.rerender(page(false));
     back();
+    document.body.append(view.container);
     view.rerender(page(true));
   }
   await userEvent.click(await screen.findByLabelText("Edit inquiry"));
@@ -2679,7 +2681,10 @@ it("preserves unsaved inquiry and contact fields when Back closes a dropdown", a
   expect(screen.queryByText("0095/Z")).toBeNull();
   await userEvent.type(screen.getByLabelText("Bride’s name"), "Meera");
   fireEvent.change(screen.getByLabelText("Date received"), { target: { value: "2026-12-14" } });
-  await userEvent.click(screen.getByLabelText("Inquiry source"));
+  const source = screen.getByRole("combobox", { name: "Inquiry source" });
+  await userEvent.click(source);
+  duringRecheck();
+  expect(document.activeElement).toBe(source);
   expect(screen.getByRole("listbox")).toBeTruthy();
   back();
   expect(screen.queryByRole("listbox")).toBeNull();
