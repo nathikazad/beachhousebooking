@@ -72,6 +72,14 @@ In **Events**, open February 2027 or search for the wedding by name.
 Tap a contact to read. Back or Escape returns to the row. Inspect the separate
 phone links without dialing. No WhatsApp connection, import or sending is involved.
 
+Open Meera’s history at 320×568 and press PageDown with the heading focused.
+Back and the latest message should stay visible. Run
+[check-chat-scroll.js](../../../dev/crm-ui/check-chat-scroll.js) as a single
+T3 `preview_evaluate` expression. It checks native overflow, both earlier
+pages and the reading position, leaving all 14 messages loaded. Repeat on a
+fresh open at 390×844, 390×320 and desktop. Resize at the latest message
+and while reading earlier ones. Tab into Messages to use Home, End and Page Up.
+
 The flag creates the two local sample events once. They remain editable in
 this worktree. Restarting without the flag keeps the events and removes the
 mock history. Only the original event, membership, person, name and phone
