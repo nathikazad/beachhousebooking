@@ -6,7 +6,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseFunctionChange } from "../../../utils/lib/crm/contracts";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
-import { stayDraft } from "../../../utils/lib/crm/stays";
 import {
   functionDraft,
   functionSummary,
@@ -207,7 +206,7 @@ const event = {
   functions: initial.map((row) => ({ ...row, id: row.key, guest_count: Number(row.guest_count) })),
 } as unknown as EventRecord;
 
-function overnightEvent(...properties: string[]): EventRecord {
+function overnightEvent(): EventRecord {
   const row = event.functions[1];
   return {
     ...event,
@@ -215,30 +214,10 @@ function overnightEvent(...properties: string[]): EventRecord {
       {
         ...row,
         choices: { ...sangeet.choices, function_id: row.id, stay_requested: "yes" },
-        stays: properties.map((property, position) => ({
-          function_id: row.id,
-          position,
-          property,
-          guest_count: null,
-          arrival_date: null,
-          arrival_time: null,
-          departure_date: null,
-          departure_time: null,
-          notes: null,
-        })),
       },
     ],
   };
 }
-
-it("keeps saved stay keys tied to the function and position and gives new rows distinct keys", () => {
-  const row = overnightEvent("Annex", "Annex").functions[0];
-  const keys = functionDraft(row).stays!.map((stay) => stay.key);
-  const reversed = functionDraft({ ...row, stays: [...row.stays].reverse() });
-  expect(reversed.stays!.map((stay) => stay.key)).toEqual([keys[1], keys[0]]);
-  const other = functionDraft({ ...row, id: wedding.key }).stays![0];
-  expect(new Set([...keys, other.key, stayDraft().key, stayDraft().key]).size).toBe(5);
-});
 
 it("locks a double tap to the opened revision, retains input on conflicts and clears it on record switch", async () => {
   const refresh = vi.fn();
@@ -438,7 +417,7 @@ async function deleteSangeet() {
 it("keeps linked schedule fields locked on a converted event while saving the other details", async () => {
   const fetch = vi.fn().mockResolvedValue(success(7));
   vi.stubGlobal("fetch", fetch);
-  const record = { ...overnightEvent("Annex"), stage: "converted" };
+  const record = { ...overnightEvent(), stage: "converted" };
   render(saved(record, vi.fn(), { linked: [sangeet.key] }));
   expect(screen.queryByRole("button", { name: "Add function" })).toBeNull();
   edit();
@@ -452,9 +431,7 @@ it("keeps linked schedule fields locked on a converted event while saving the ot
   change("Schedule notes · Optional", "Terrace entrance");
   click("Clear DJ answer");
   change("Service notes · Optional", "Check sound");
-  click("Edit stay details");
-  change("Property", "Glass House");
-  click("Done");
+  fireEvent.click(within(screen.getByRole("group", { name: "Overnight stay" })).getByRole("radio", { name: "No" }));
   await submitEdit();
   expect(parseFunctionChange(JSON.parse(fetch.mock.calls[0][1].body))).toMatchObject({
     action: "edit",
@@ -466,8 +443,7 @@ it("keeps linked schedule fields locked on a converted event while saving the ot
       end_time: sangeet.end_time,
       guest_count: 125,
       notes: "Terrace entrance",
-      choices: { venues: ["Meadow Lane"], dj: null, service_notes: "Check sound", stay_requested: "yes" },
-      stays: [{ property: "Glass House" }],
+      choices: { venues: ["Meadow Lane"], dj: null, service_notes: "Check sound", stay_requested: "no" },
     },
   });
 });
@@ -559,143 +535,25 @@ it("closes a normalized no-op without posting or refreshing", async () => {
   expect(refresh).not.toHaveBeenCalled();
 });
 
-it("closes without posting when Done leaves an unscheduled stay blank", async () => {
-  const refresh = vi.fn();
-  vi.stubGlobal("fetch", vi.fn());
-  render(saved(overnightEvent(), refresh));
-  edit();
-  click("Add stay details");
-  click("Done");
-  await submitEdit();
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(fetch).not.toHaveBeenCalled();
-  expect(refresh).not.toHaveBeenCalled();
-});
-
-it("ignores a second tap after Done, then saves an explicit clear after 400 ms", async () => {
-  vi.useFakeTimers();
-  const fetch = vi.fn().mockResolvedValue(success(7));
-  vi.stubGlobal("fetch", fetch);
-  render(saved(overnightEvent("Annex")));
-  edit();
-  click("Edit stay details");
-  change("Property", "");
-  fireEvent.click(screen.getByRole("button", { name: "Done" }), { detail: 1 });
-  const save = screen.getByRole("button", { name: "Save changes" });
-  await act(async () => {
-    vi.advanceTimersByTime(399);
-    fireEvent.click(save, { detail: 1 });
-  });
-  expect(fetch).not.toHaveBeenCalled();
-  await act(async () => {
-    vi.advanceTimersByTime(1);
-    fireEvent.click(save, { detail: 1 });
-  });
-  expect(fetch).toHaveBeenCalledOnce();
-  expect(JSON.parse(fetch.mock.calls[0][1].body).value.stays).toEqual([]);
-});
-
-it.each(["No", "Unsure"])("returns focus to %s and accepts an immediate keyboard save", async (answer) => {
-  vi.useFakeTimers({ toFake: ["Date"] });
+it.each(["Yes", "No", "Unsure", "Clear"])("saves overnight %s in the same editor by keyboard", async (answer) => {
   const user = userEvent.setup();
   const fetch = vi.fn().mockResolvedValue(success(7));
   vi.stubGlobal("fetch", fetch);
-  render(saved(overnightEvent("Annex")));
+  render(saved(event));
   edit();
-  await user.click(screen.getByRole("button", { name: "Edit stay details" }));
-  const stay = within(screen.getByRole("dialog", { name: "Overnight stay" }));
-  await user.click(stay.getByRole("radio", { name: answer }));
-  await user.click(stay.getByRole("button", { name: "Done" }));
   const group = within(screen.getByRole("group", { name: "Overnight stay" }));
-  expect(document.activeElement).toBe(group.getByRole("radio", { name: answer, checked: true }));
+  await user.click(group.getByRole("radio", { name: answer === "Clear" ? "Yes" : answer }));
+  if (answer === "Clear") click("Clear Overnight stay answer");
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(screen.queryByText(/stay details/i)).toBeNull();
+  change("Guests", "126");
   screen.getByRole("button", { name: "Save changes" }).focus();
   await user.keyboard("{Enter}");
   expect(fetch).toHaveBeenCalledOnce();
-  expect(JSON.parse(fetch.mock.calls[0][1].body).value).toMatchObject({
-    choices: { stay_requested: answer.toLowerCase() },
-    stays: [{ property: "Annex" }],
-  });
-});
-
-it.each([
-  { properties: [], exit: "Back", height: 360 },
-  { properties: ["Annex", "Glass House"], exit: "Escape", height: 390 },
-  { properties: ["Annex"], exit: "Back", height: 710 },
-  { properties: [], exit: "Escape", height: 844 },
-])("returns to a visible stay button after $exit at height $height", async ({ properties, exit, height }) => {
-  render(saved(overnightEvent(...properties)));
-  edit();
-  const editor = screen.getByRole("dialog", { name: "Edit function" });
-  const parent = editor.firstElementChild!;
-  const footer = screen.getByRole("button", { name: "Save changes" }).parentElement!;
-  const trigger = screen.getByRole("button", { name: /stay details/ });
-  let viewport = 844;
-  parent.scrollTop = 200;
-  parent.getBoundingClientRect = () => new DOMRect(0, 0, 390, viewport);
-  footer.getBoundingClientRect = () => new DOMRect(0, viewport - 86, 390, 86);
-  trigger.getBoundingClientRect = () => new DOMRect(20, 833 - parent.scrollTop, 350, 46);
-  expect(trigger.getBoundingClientRect().bottom).toBeLessThan(footer.getBoundingClientRect().top);
-
-  // A pointer activation need not give the opener focus.
-  if (exit === "Back") fireEvent.click(trigger);
-  else await userEvent.setup().click(trigger);
-  const stay = screen.getByRole("dialog", { name: "Overnight stay" });
-  expect(document.activeElement).toBe(within(stay).getByRole("heading", { name: "Overnight stay" }));
-  viewport = height;
-  if (exit === "Back") fireEvent.click(within(stay).getByRole("button", { name: "Back" }));
-  else fireEvent(stay, new Event("cancel", { cancelable: true }));
-
-  expect(document.activeElement).toBe(trigger);
-  expect(trigger.getBoundingClientRect().bottom).toBeLessThan(footer.getBoundingClientRect().top);
-  expect(trigger.getBoundingClientRect().top).toBeGreaterThan(0);
-  expect(editor.scrollTop).toBe(0);
-  if (height === 844) expect(parent.scrollTop).toBe(200);
-});
-
-it.each([
-  { exit: "Back", initialTop: -20 },
-  { exit: "No", initialTop: -20 },
-  { exit: "Unsure", initialTop: 20 },
-])("reveals the stay focus outline below the safe area after $exit", ({ exit, initialTop }) => {
-  render(saved(overnightEvent("Annex")));
-  edit();
-  const editor = screen.getByRole("dialog", { name: "Edit function" });
-  const parent = editor.querySelector<HTMLElement>(":scope > div")!;
-  const footer = screen.getByRole("button", { name: "Save changes" }).parentElement!;
-  const trigger = screen.getByRole("button", { name: "Edit stay details" });
-  const group = within(screen.getByRole("group", { name: "Overnight stay" }));
-  const target = exit === "Back" ? trigger : group.getByRole("radio", { name: exit });
-  const field = exit === "Back" ? trigger : target.closest("label")!;
-  fireEvent.click(trigger);
-  const stay = within(screen.getByRole("dialog", { name: "Overnight stay" }));
-  if (exit !== "Back") fireEvent.click(stay.getByRole("radio", { name: exit }));
-
-  // Model the covered screen after reflow, including the resolved safe-area padding.
-  parent.style.paddingTop = "44px";
-  parent.scrollTop = 200;
-  parent.getBoundingClientRect = () => new DOMRect(0, 0, 390, 360);
-  footer.getBoundingClientRect = () => new DOMRect(0, 274, 390, 86);
-  const position = parent.scrollTop + initialTop;
-  field.getBoundingClientRect = () => new DOMRect(20, position - parent.scrollTop, 100, 46);
-  fireEvent.click(stay.getByRole("button", { name: exit === "Back" ? "Back" : "Done" }));
-
-  expect(document.activeElement).toBe(target);
-  expect(field.getBoundingClientRect().top).toBe(48);
-  expect(field.getBoundingClientRect().bottom).toBeLessThan(footer.getBoundingClientRect().top);
-  expect(editor.scrollTop).toBe(0);
-});
-
-it("cancels only the nested stay and returns focus to its trigger", async () => {
-  render(saved(overnightEvent("Annex")));
-  edit();
-  const trigger = screen.getByRole("button", { name: "Edit stay details" });
-  await userEvent.setup().click(trigger);
-  change("Property", "Discard");
-  act(() => { dismissFunctionDialog(); });
-  expect(document.activeElement).toBe(trigger);
-  expect(screen.getByRole("dialog", { name: "Edit function" })).toBeTruthy();
-  click("Edit stay details");
-  expect(screen.getByDisplayValue("Annex")).toBeTruthy();
+  const value = JSON.parse(fetch.mock.calls[0][1].body).value;
+  expect(value).toMatchObject({ guest_count: 126,
+    choices: { stay_requested: answer === "Clear" ? null : answer.toLowerCase() } });
+  expect(value).not.toHaveProperty("stays");
 });
 
 it("keeps both fieldsets editable after a non-JSON 413 and retries the corrected draft", async () => {
@@ -704,7 +562,7 @@ it("keeps both fieldsets editable after a non-JSON 413 and retries the corrected
     .mockResolvedValueOnce(success(7));
   vi.stubGlobal("fetch", fetch);
   const refresh = vi.fn();
-  render(saved(overnightEvent("Annex"), refresh));
+  render(saved(overnightEvent(), refresh));
   edit();
   change("Guests", "130");
   change("Service notes · Optional", "Long notes");
@@ -714,14 +572,11 @@ it("keeps both fieldsets editable after a non-JSON 413 and retries the corrected
   expect(refresh).not.toHaveBeenCalled();
   expect(screen.getByDisplayValue("130").matches(":enabled")).toBe(true);
   expect(screen.getByDisplayValue("Long notes").matches(":enabled")).toBe(true);
-  click("Edit stay details");
-  change("Property", "Blue House");
-  click("Done");
   change("Service notes · Optional", "Short");
   await submitEdit();
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
     revision: 6,
-    value: { guest_count: 130, choices: { service_notes: "Short" }, stays: [{ property: "Blue House" }] },
+    value: { guest_count: 130, choices: { service_notes: "Short", stay_requested: "yes" } },
   });
   expect(refresh).toHaveBeenCalledOnce();
 });
@@ -1018,37 +873,26 @@ it("returns overnight edits to the original function before committing the revie
   const answer = (name: string) => fireEvent.click(
     within(screen.getByRole("group", { name: "Overnight stay" })).getByRole("radio", { name }),
   );
-  const stay = () => within(screen.getByRole("dialog", { name: "Overnight stay" }));
   edit();
   answer("Yes");
-  click("Add stay details");
-  change("Property", "Glass House");
-  change("How many people?", "15");
-  fireEvent.click(stay().getByRole("button", { name: "Done" }));
-  expect((screen.getByLabelText("Function") as HTMLInputElement).value).toBe("Sangeet");
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
   expect(changed).not.toHaveBeenCalled();
   click("Back");
-  expect(screen.queryByText("Glass House · 15 guests")).toBeNull();
   edit();
-  answer("Yes");
-  click("Add stay details");
-  change("Property", "Blue House");
-  change("How many people?", "8");
-  fireEvent.click(stay().getByRole("button", { name: "Done" }));
+  expect(within(screen.getByRole("group", { name: "Overnight stay" })).queryByRole("radio", { checked: true })).toBeNull();
   answer("Unsure");
-  expect(screen.queryByText("Blue House · 8 guests")).toBeNull();
   answer("Yes");
   await act(async () => { click("Done"); });
   const rows = changed.mock.lastCall?.[0];
   expect(rows[0]).toEqual(wedding);
-  expect(rows[1]).toMatchObject({ key: sangeet.key, stays: [{ property: "Blue House", guest_count: "8" }] });
+  expect(rows[1]).toMatchObject({ key: sangeet.key, choices: { stay_requested: "yes" } });
   expect(rows[2]).toEqual(haldi);
-  expect(screen.getByText("Blue House · 8 guests").closest("ol > li")?.textContent).toContain("Sangeet");
+  expect(cards().find((text) => text?.includes("Sangeet"))).toMatch(/overnight stay/i);
 });
 
 it("reports an explicit rejection separately from an uncertain save", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 400 })));
-  render(saved(overnightEvent("Annex"), vi.fn()));
+  render(saved(overnightEvent(), vi.fn()));
   edit();
   change("Guests", "130");
   await submitEdit();

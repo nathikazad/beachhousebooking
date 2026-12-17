@@ -15,14 +15,10 @@ export function FunctionChoices({
   value,
   venuesLocked,
   onChange,
-  stayAnswerName,
-  children,
 }: {
   value: Choices;
   venuesLocked?: boolean;
   onChange: (next: Choices) => void;
-  stayAnswerName?: string;
-  children?: React.ReactNode;
 }) {
   return (
     <>
@@ -56,7 +52,6 @@ export function FunctionChoices({
           <SegmentedControl
             inline
             key={key}
-            name={key === "stay_requested" ? stayAnswerName : undefined}
             label={label}
             options={ANSWERS}
             value={value[key]}
@@ -65,7 +60,6 @@ export function FunctionChoices({
           />
         ))}
       </section>
-      {children}
       <TextAreaField
         label="Service notes · Optional"
         rows={2}
