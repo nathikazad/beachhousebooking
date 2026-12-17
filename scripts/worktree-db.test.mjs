@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,17 +16,19 @@ function fixture(t, { fresh = false, live = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "booking-db-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const id = "a".repeat(12);
-  const db = database(id, "http://127.0.0.1:12345", root, {
+  const reopen = () => database(id, "http://127.0.0.1:12345", root, {
     execute, wait: async ms => { assert(ms > 0); actions.push("wait"); },
   });
+  const db = reopen();
   const pending = join(db.dir, "initializing");
   const watch = join(db.dir, "watch");
   const archives = join(root, "archives");
   const dumps = () => existsSync(archives) ? readdirSync(archives) : [];
   const actions = [];
+  let checksAfterDown = 0;
   const host = {
     volume: !fresh, network: live, services: live ? ["db", "auth", "api", "rest"] : [],
-    failures: [], socket: "unix:///docker.sock",
+    failures: [], socket: "unix:///docker.sock", daemon: "server",
   };
   mkdirSync(db.dir);
   writeFileSync(watch, "registration");
@@ -44,9 +46,11 @@ function fixture(t, { fresh = false, live = false } = {}) {
     const name = project + "_data";
     const row = service => `${project}-${service}-1\t${service}\t${host.cwd ?? db.dir}`;
     const filter = args[args.indexOf("--filter") + 1];
-    if (args[0] === "info") return "server";
+    if (args[0] === "info") return args.at(-1) === "{{.ID}}" ? host.daemon : "version";
     if (args[1] === "ls") {
-      if (host.offline) throw Error("Docker unavailable");
+      if (host.offline) throw Object.assign(Error("Docker unavailable"), { status: 1 });
+      // The first scan checks Compose down. The second precedes removal.
+      if (args[0] === "volume" && actions.at(-1) === "down" && ++checksAfterDown === 2) host.onFinalCheck?.();
       const key = args[0] === "volume" ? "data" : "default";
       assert.equal(filter, "name=^" + project + "_" + key + "$");
       const owner = host.foreign === args[0] ? "other" : project;
@@ -64,14 +68,19 @@ function fixture(t, { fresh = false, live = false } = {}) {
       assert(dumps().some(file => file.endsWith(".dump")));
       assert.equal(host.services.length, 0);
       actions.push("remove data");
+      if (host.failRemoval) throw Error("removal failed");
       host.volume = false;
-      return name;
+      if (!host.silentRemoval) writeFileSync(options.stdio[1], name + "\n");
+      host.afterRemoval?.();
+      return "";
     }
     assert.equal(args[0], "compose");
     assert.equal(args[args.indexOf("-p") + 1], project);
     const file = args[args.indexOf("-f") + 1];
     if (args.includes("down")) {
       actions.push("down");
+      checksAfterDown = 0;
+      if (host.failDown) throw Error("cleanup failed");
       host.network = false;
       host.services = [];
     } else if (args.includes("config")) {
@@ -99,12 +108,34 @@ function fixture(t, { fresh = false, live = false } = {}) {
     } else if (args.includes("pg_restore")) {
       actions.push("verify");
       assert.equal(readFileSync(options.stdio[0], "utf8"), "fixture");
+      host.onVerify?.();
       if (host.corrupt) throw Error("corrupt dump");
     } else assert.fail("Unexpected Compose operation");
     return "";
   }
-  return { db, host, actions, pending, dumps, watch, archives };
+  return { db, reopen, host, actions, pending, dumps, watch, archives };
 }
+
+test("first setup publishes private credentials only after its marker and replaces interrupted drafts", async t => {
+  const { db, reopen, pending, actions } = fixture(t, { fresh: true });
+  mkdirSync(pending);
+  await assert.rejects(db.start(() => assert.fail("published too soon")), { code: "EISDIR" });
+  assert(!existsSync(db.state));
+  rmSync(pending, { recursive: true });
+  writeFileSync(pending, "stale");
+  writeFileSync(db.state + ".tmp", "{");
+  await assert.rejects(reopen().start(() => {
+    const keys = JSON.parse(readFileSync(db.state));
+    assert.equal(readFileSync(pending, "utf8"), keys.instance);
+    assert.equal(statSync(db.state).mode & 0o777, 0o600);
+    assert(!existsSync(db.state + ".tmp"));
+    throw Error("interrupted before Docker");
+  }), /interrupted before Docker/);
+  assert.deepEqual(actions, []);
+  const state = readFileSync(db.state);
+  await assert.rejects(reopen().start(() => {}), /migration failed/);
+  assert.deepEqual(readFileSync(db.state), state);
+});
 
 test("Stop releases just the owned runtime, preserves identity and registration, and is repeatable", t => {
   const { db, host, actions, watch } = fixture(t, { live: true });
@@ -121,7 +152,7 @@ test("a full pool retries once without visiting siblings and retains an interrup
   const { db, host, actions, pending } = fixture(t, { fresh: true });
   db.release();
   host.failures.push(full, oldFull);
-  await assert.rejects(db.start(() => {}), /no free network range.*Stop.*retry/);
+  await assert.rejects(db.start(() => {}), /no free network range.*Stop.*merge the updated runner.*retry/);
   assert.deepEqual(actions, ["up", "wait", "up"]);
   assert.equal(readFileSync(pending, "utf8"), JSON.parse(readFileSync(db.state)).instance);
   const state = readFileSync(db.state);
@@ -141,6 +172,17 @@ test("other failures are not retried and an empty initial network can be release
   assert(existsSync(pending));
   assert.equal(db.archive(), true);
   assert(!existsSync(db.state) && !existsSync(pending));
+});
+
+test("Stop explains how to release an unreachable runtime without touching its data", t => {
+  const { db, host, actions } = fixture(t, { live: true });
+  host.offline = true;
+  assert.throws(db.release, /Make sure Docker is running.*retry Stop.*Docker unavailable/);
+  assert.deepEqual(actions, []);
+  host.offline = false;
+  db.release();
+  assert.deepEqual(actions, ["down"]);
+  assert(host.volume && existsSync(db.state));
 });
 
 test("unknown ownership, active foreign consumers, a missing volume and Docker errors fail closed", async t => {
@@ -187,4 +229,92 @@ test("failed verification and a reopened thread preserve data and release the ba
   assert.equal(dumps().length, 1);
   assert(!actions.includes("remove data"));
   assert(host.volume && existsSync(db.state) && !host.network && !host.services.length);
+});
+
+test("a verified removal survives interruption before state retirement only for the same database and daemon", t => {
+  const { db, reopen, host, actions, archives, dumps } = fixture(t);
+  const saved = db.state + ".saved";
+  host.afterRemoval = () => {
+    // Make the following unlink fail, then restore exactly the pre-crash state.
+    renameSync(db.state, saved);
+    mkdirSync(db.state);
+  };
+  assert.throws(() => db.archive(() => true), /EISDIR|EPERM/);
+  rmSync(db.state, { recursive: true });
+  renameSync(saved, db.state);
+  assert(!host.volume);
+  const state = readFileSync(db.state);
+  const dump = join(archives, dumps()[0]);
+  const before = actions.slice();
+  host.daemon = "different daemon on the same socket";
+  assert.throws(() => reopen().archive(), /Missing data/);
+  host.daemon = "server";
+  host.socket = "unix:///other.sock";
+  assert.throws(() => reopen().archive(), /Missing data/);
+  host.socket = "unix:///docker.sock";
+  writeFileSync(db.state, JSON.stringify({ ...JSON.parse(state), instance: "e".repeat(12) }));
+  assert.throws(() => reopen().archive(), /Missing data/);
+  writeFileSync(db.state, state);
+  renameSync(dump, dump + ".missing");
+  assert.throws(() => reopen().archive(), /Missing data/);
+  renameSync(dump + ".missing", dump);
+  host.network = true;
+  assert.throws(() => reopen().archive(), /changed during archive/);
+  host.network = false;
+  assert.equal(reopen().archive(() => false), false);
+  assert.deepEqual(readFileSync(db.state), state);
+  assert.equal(reopen().archive(() => true), true);
+  assert(!existsSync(db.state));
+  assert.deepEqual(actions, before);
+  assert(existsSync(dump));
+});
+
+test("a failed removal or late veto cannot explain a subsequently missing volume", t => {
+  for (const failure of ["veto", "rm"]) {
+    const { db, reopen, host, pending, actions } = fixture(t);
+    writeFileSync(pending, JSON.parse(readFileSync(db.state)).instance);
+    host.onFinalCheck = () => { host.reopened = true; };
+    if (failure === "veto") {
+      assert.equal(db.archive(() => !host.reopened), false);
+      assert(!actions.includes("remove data"));
+    } else {
+      host.failRemoval = true;
+      assert.throws(() => db.archive(), /removal failed/);
+    }
+    assert(host.volume && existsSync(db.state));
+    host.volume = false;
+    assert.throws(() => reopen().archive(), /Missing data/);
+    assert(existsSync(db.state));
+  }
+});
+
+test("a removal intent without Docker's acknowledgement cannot retire state", t => {
+  const { db, reopen, host } = fixture(t);
+  host.silentRemoval = true;
+  assert.throws(() => db.archive(), /confirm volume removal/);
+  assert(!host.volume);
+  assert.throws(() => reopen().archive(), /Missing data/);
+  assert(existsSync(db.state));
+});
+
+test("a runtime returning during the final checks blocks authorization and removal", t => {
+  const { db, host, actions } = fixture(t);
+  host.onFinalCheck = () => { host.services = ["auth"]; };
+  assert.throws(() => db.archive(() => assert.fail("runtime returned")), /changed during archive/);
+  assert(host.volume && existsSync(db.state));
+  assert(!actions.includes("remove data"));
+});
+
+test("failed partial dump cleanup and Compose down preserve the verification error", t => {
+  const { db, host, actions, dumps, archives } = fixture(t);
+  host.corrupt = host.failDown = true;
+  host.onVerify = () => rmSync(join(archives, dumps()[0]));
+  assert.throws(() => db.archive(), /corrupt dump/);
+  assert.equal(actions.at(-1), "down");
+  assert(host.volume && existsSync(db.state));
+  host.corrupt = false;
+  host.onVerify = undefined;
+  host.services = [];
+  assert.throws(() => db.archive(), /cleanup failed/);
+  assert(host.volume && existsSync(db.state));
 });

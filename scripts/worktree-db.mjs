@@ -1,12 +1,29 @@
 import { execFileSync } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import {
-  closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync,
+  closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync,
   readdirSync, renameSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
+
+function bestEffort(cleanup) {
+  try { cleanup(); }
+  catch (error) { console.warn("Worktree cleanup failed:", error.message); }
+}
+
+// A cleanup failure matters on success, but must not hide the original error.
+function withCleanup(operation, cleanup) {
+  let result;
+  try { result = operation(); }
+  catch (error) {
+    bestEffort(cleanup);
+    throw error;
+  }
+  cleanup();
+  return result;
+}
 
 // Use a local file lock that the OS releases even after a crash. The SQLite
 // file holds no data. Only this worktree's lifecycle operations contend.
@@ -39,6 +56,8 @@ export function database(id, origin, root = databaseRoot(), { execute = execFile
   const dir = join(root, id);
   const state = join(dir, "state.json");
   const pending = join(dir, "initializing");
+  const removal = join(dir, "archive-removal");
+  const archives = join(root, "archives");
   const env = { HOME: process.env.HOME, PATH: process.env.PATH };
   const docker = (args, options = {}) => execute("docker", args, {
     cwd: dir, encoding: "utf8", env, stdio: ["pipe", "pipe", "inherit"], ...options,
@@ -74,7 +93,7 @@ export function database(id, origin, root = databaseRoot(), { execute = execFile
 
   // Never let Compose adopt a same-named resource or silently seed a fresh
   // database when an established volume is missing (e.g. wrong Docker context).
-  function resources() {
+  function resources(removed = false) {
     function owned(kind, key) {
       const name = project + "_" + key;
       const result = docker([kind, "ls", "--filter", "name=^" + name + "$", "--format",
@@ -88,7 +107,8 @@ export function database(id, origin, root = databaseRoot(), { execute = execFile
     const containers = filter => docker(["ps", "-a", "--filter", filter,
       "--format", '{{.Names}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.project.working_dir"}}']).split("\n").filter(Boolean);
     const members = containers("label=com.docker.compose.project=" + project);
-    if (!volume && (members.length || !existsSync(pending) || readFileSync(pending, "utf8") !== instance)) {
+    if (!volume && !removed &&
+        (members.length || !existsSync(pending) || readFileSync(pending, "utf8") !== instance)) {
       throw Error("Missing data volume for an existing database. Check Docker before retrying.");
     }
     for (const row of members) {
@@ -114,7 +134,17 @@ export function database(id, origin, root = databaseRoot(), { execute = execFile
   // Keep the named volume, keys, registration and incomplete setup marker.
   function release() {
     if (!existsSync(state)) return;
-    connect();
+    try {
+      connect();
+      return releaseRuntime();
+    } catch (error) {
+      if (!error.status && error.path !== "docker") throw error;
+      throw Error("Docker could not release this checkout's network. Make sure Docker is running, " +
+        "then retry Stop. " + error.message, { cause: error });
+    }
+  }
+
+  function releaseRuntime() {
     const before = resources();
     if (before.runtime) {
       compose(["down"]);
@@ -133,8 +163,8 @@ export function database(id, origin, root = databaseRoot(), { execute = execFile
         const full = /all predefined address pools have been fully subnetted|could not find an available, non-overlapping IPv4 address pool/i;
         if (!full.test(error.stderr)) throw error;
         if (attempt) {
-          throw Error("Docker has no free network range. Run Stop in an idle worktree you own with the updated runner, " +
-            "then retry the failed command here. Do not prune Docker.");
+          throw Error("Docker has no free network range. Run Stop in an idle worktree you own. " +
+            "On older branches, merge the updated runner there first. Then retry this command. Do not prune Docker.");
         }
         // Another concurrent Setup may be just about to release its bridge.
         await wait(3000);
@@ -152,9 +182,14 @@ export function database(id, origin, root = databaseRoot(), { execute = execFile
     if (!existsSync(state)) {
       const hex = n => randomBytes(n).toString("hex");
       const initial = hex(6);
-      writeFileSync(state, JSON.stringify({ instance: initial, password: hex(32), jwt: hex(32) }),
-        { flag: "wx", mode: 0o600 });
-      writeFileSync(pending, initial);
+      // Under the lifecycle lock, a leftover draft was never published.
+      const draft = state + ".tmp";
+      if (existsSync(draft)) unlinkSync(draft);
+      if (existsSync(removal)) unlinkSync(removal);
+      writeFileSync(pending, initial, { mode: 0o600, flush: true });
+      writeFileSync(draft, JSON.stringify({ instance: initial, password: hex(32), jwt: hex(32) }),
+        { flag: "wx", mode: 0o600, flush: true });
+      renameSync(draft, state);
     }
     onPrepared();
     connect();
@@ -200,10 +235,55 @@ export function database(id, origin, root = databaseRoot(), { execute = execFile
       JWT_SECRET: env.LOCAL_JWT_SECRET, DATABASE_URL: url, DATABASE_POOLER_URL: url };
   }
 
+  function daemonIdentity() {
+    const daemon = docker(["info", "--format", "{{.ID}}"]).trim();
+    if (!daemon || daemon === "<no value>") throw Error("Cannot identify the Docker daemon.");
+    return JSON.stringify([env.DOCKER_HOST, daemon]);
+  }
+
+  const dumpPath = stamp => join(archives, project + "-" + stamp + ".dump");
+
+  // Docker writes the removed volume name to stdout on success. Give the CLI
+  // the file descriptor directly so its acknowledgement survives a parent
+  // crash. An intent alone (including a veto or failed rm) proves nothing.
+  function removeVolume(daemon, stamp, canRemove) {
+    if (existsSync(removal)) unlinkSync(removal);
+    const fd = openSync(removal, "wx", 0o600);
+    return withCleanup(() => {
+      writeFileSync(fd, stamp + "\n" + daemon + "\n", { flush: true });
+      if (canRemove && !canRemove()) {
+        unlinkSync(removal);
+        return false;
+      }
+      try {
+        docker(["volume", "rm", project + "_data"], { stdio: ["ignore", fd, "inherit"] });
+      } catch (error) {
+        bestEffort(() => unlinkSync(removal));
+        throw error;
+      }
+      fsyncSync(fd);
+      if (!confirmedRemoval(daemon)) throw Error("Could not confirm volume removal. Check Docker before retrying.");
+      return true;
+    }, () => closeSync(fd));
+  }
+
+  function confirmedRemoval(daemon) {
+    if (!existsSync(removal)) return false;
+    const record = readFileSync(removal, "utf8");
+    const stamp = record.split("\n", 1)[0];
+    return /^\d+$/.test(stamp) && record === stamp + "\n" + daemon + "\n" + project + "_data\n" &&
+      existsSync(dumpPath(stamp));
+  }
+
   function archive(canRemove) {
     if (!existsSync(state)) return;
-    const hasData = release();
-    if (hasData) {
+    connect();
+    const daemon = daemonIdentity();
+    const removed = confirmedRemoval(daemon);
+    let stamp;
+    if (!removed && releaseRuntime()) {
+      // Even a failed first launch may have created a real volume.
+      if (existsSync(pending)) unlinkSync(pending);
       // Reuse the saved image and health check even if T3 deleted the checkout.
       // The dump needs neither a published port nor a free Docker subnet.
       const { db } = JSON.parse(compose(["config", "--format", "json", "db"])).services;
@@ -213,48 +293,48 @@ export function database(id, origin, root = databaseRoot(), { execute = execFile
       const input = JSON.stringify({
         services: { db }, volumes: { data: { external: true, name: project + "_data" } },
       });
-      try {
+      stamp = withCleanup(() => {
         compose(["up", "-d", "--wait", "--wait-timeout", "120", "db"], { input }, "-");
-        dump();
-      } finally {
-        release();
-      }
+        return dump();
+      }, releaseRuntime);
     }
-    // Reopening the thread during the dump vetoes removal. A failed initial
-    // launch can leave just a registration and no data to back up.
-    if (canRemove && !canRemove()) return false;
-    if (hasData) {
-      const current = resources();
-      if (current.runtime || !current.volume) throw Error("Database changed during archive. Retry cleanup.");
-      docker(["volume", "rm", project + "_data"]);
+    const current = resources(removed);
+    const hasBackup = stamp !== undefined;
+    if (current.runtime || current.volume !== hasBackup || daemonIdentity() !== daemon) {
+      throw Error("Database changed during archive. Retry cleanup.");
     }
+    if (hasBackup) {
+      if (!removeVolume(daemon, stamp, canRemove)) return false;
+    } else if (canRemove && !canRemove()) return false;
     unlinkSync(state);
     if (existsSync(pending)) unlinkSync(pending);
+    if (existsSync(removal)) unlinkSync(removal);
     return true;
   }
 
   function dump() {
-    const archives = join(root, "archives");
     mkdirSync(archives, { recursive: true, mode: 0o700 });
-    const path = join(archives, project + "-" + Date.now() + ".dump");
+    const stamp = Date.now();
+    const path = dumpPath(stamp);
     const temporary = path + ".partial";
     const fd = openSync(temporary, "wx", 0o600);
     try {
-      try {
+      withCleanup(() => {
         compose(["exec", "-T", "db", "pg_dump", "-U", "supabase_admin", "-Fc", "postgres"],
           { stdio: ["ignore", fd, "inherit"] });
-      } finally { closeSync(fd); }
+      }, () => closeSync(fd));
       const input = openSync(temporary, "r");
-      try {
+      withCleanup(() => {
         compose(["exec", "-T", "db", "pg_restore", "--file=/dev/null"],
           { stdio: [input, "ignore", "inherit"] });
-      } finally { closeSync(input); }
+      }, () => closeSync(input));
       renameSync(temporary, path);
     } catch (error) {
-      unlinkSync(temporary);
+      bestEffort(() => unlinkSync(temporary));
       throw error;
     }
     console.log("Saved", path);
+    return stamp;
   }
   return { start, release, archive, dir, state, root };
 }
