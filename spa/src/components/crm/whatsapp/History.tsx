@@ -63,7 +63,11 @@ function HistoryButton({ checking, ...props }: Props & { checking: boolean }) {
         ]
           .filter(Boolean)
           .join(" · ")}
-        onClick={() => setOpen(true)}
+        onClick={(event) => {
+          // A tap doesn't focus a button in every browser. Modal returns here on close.
+          event.currentTarget.focus({ preventScroll: true });
+          setOpen(true);
+        }}
       >
         <FiChevronRight aria-hidden />
       </button>
@@ -110,7 +114,7 @@ function ConversationScreen({ name, detail, summary, onBack }: Props & { onBack:
       {summary.messages.length ? (
         <Messages summary={summary} />
       ) : (
-        <div className={s.empty}>
+        <div className={s.empty} tabIndex={0}>
           <FaWhatsapp aria-hidden />
           <h2>{summary.warning ? "No history available" : "No messages yet"}</h2>
           <p>This demo only shows synthetic messages.</p>
@@ -124,20 +128,39 @@ const pageSize = 6;
 function Messages({ summary: { messages, multipleLines } }: { summary: HistorySummary }) {
   const list = useRef<HTMLDivElement>(null);
   const shown = React.useContext(ModalVisibility);
-  const fromBottom = useRef(0);
+  const anchor = useRef<{ bubble: HTMLElement; top: number } | null>(null);
+  const size = useRef({ width: 0, height: 0 });
   const [count, setCount] = useState(pageSize);
   const visible = messages.slice(-count);
-  // Day headings and the paging control can change height too. Measure the
-  // complete scroll range on both sides of the prepend, before paint.
+  // Follow the newest message until the reader scrolls away. A bubble stays
+  // identifiable when lines rewrap, day headings change or the paging button goes away.
+  function remember() {
+    const el = list.current!;
+    if (!shown || !el.clientHeight) return;
+    // A resize can clamp scrollTop and emit scroll before the observer runs.
+    if (el.clientWidth !== size.current.width || el.clientHeight !== size.current.height) return;
+    const atEnd = el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
+    const bubble = !atEnd && Array.from(el.querySelectorAll<HTMLElement>("[data-direction]"))
+      .find((row) => row.offsetTop + row.offsetHeight > el.scrollTop);
+    anchor.current = bubble ? { bubble, top: bubble.offsetTop - el.scrollTop } : null;
+  }
   useLayoutEffect(() => {
     if (!shown) return;
     const el = list.current!;
-    el.scrollTop = el.scrollHeight - el.clientHeight - fromBottom.current;
+    function restore() {
+      if (!el.clientHeight) return;
+      size.current = { width: el.clientWidth, height: el.clientHeight };
+      const saved = anchor.current;
+      if (el.querySelector("button:focus")) el.scrollTop = 0;
+      else if (saved) el.scrollTop = saved.bubble.offsetTop - saved.top;
+      else el.scrollTop = el.scrollHeight - el.clientHeight;
+    }
+    restore();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(restore);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [shown, count]);
-  function remember() {
-    const el = list.current!;
-    if (shown && el.clientHeight) fromBottom.current = el.scrollHeight - el.clientHeight - el.scrollTop;
-  }
   function earlier() {
     remember();
     list.current!.focus({ preventScroll: true });

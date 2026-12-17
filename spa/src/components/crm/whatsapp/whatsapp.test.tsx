@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { weddings } from "../../../../scripts/crm-chat-examples";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
@@ -38,6 +38,64 @@ const button = (name: string) =>
   screen.getByRole("button", { name: new RegExp("WhatsApp history for " + name) });
 const dialog = () => within(screen.getByRole("dialog"));
 
+it("follows the latest message through resize, then holds a reading position until dismissal", async () => {
+  const observers = new Map<Element, () => void>();
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private resize: () => void) {}
+    observe(node: Element) { observers.set(node, this.resize); }
+    disconnect() {
+      observers.forEach((callback, node) => {
+        if (callback === this.resize) observers.delete(node);
+      });
+    }
+  });
+  onTestFinished(() => vi.unstubAllGlobals());
+  const props = wedding();
+  const { rerender } = render(<ContactSection {...props} />);
+  const trigger = button("Meera");
+  fireEvent.click(trigger); // A tap can activate a button without focusing it.
+  expect(document.activeElement).toBe(dialog().getByRole("heading", { name: "Meera Iyer" }));
+  const list = dialog().getByRole("region", { name: "Messages" });
+  await userEvent.tab();
+  expect(document.activeElement).toBe(list);
+
+  // jsdom doesn't lay out the transcript. Model phone rotation and a rewrapped bubble.
+  let height = 240;
+  let content = 710;
+  let bubbleTop = 82;
+  const first = dialog().getByText(/Thanks for showing/).parentElement!;
+  Object.defineProperties(list, {
+    clientHeight: { get: () => height },
+    scrollHeight: { get: () => content },
+  });
+  Object.defineProperties(first, {
+    offsetTop: { get: () => bubbleTop },
+    offsetHeight: { value: 92 },
+  });
+  const resize = () => act(() => observers.get(list)!());
+  resize();
+  expect(list.scrollTop).toBe(470);
+  height = 432;
+  content = 812;
+  fireEvent.scroll(list, { target: { scrollTop: 250 } }); // Browser clamp before ResizeObserver
+  resize();
+  expect(list.scrollTop).toBe(380);
+
+  fireEvent.scroll(list, { target: { scrollTop: 100 } });
+  height = 280;
+  bubbleTop = 97;
+  resize();
+  expect(list.scrollTop).toBe(115);
+  rerender(<ContactSection {...props} checkingHistory stale />);
+  expect(observers.has(list)).toBe(false);
+  list.scrollTop = 0;
+  rerender(<ContactSection {...props} />);
+  expect(list.scrollTop).toBe(115);
+  await userEvent.click(dialog().getByRole("button", { name: "Back" }));
+  expect(observers.has(list)).toBe(false);
+  expect(document.activeElement).toBe(trigger);
+});
+
 it("shows only the chosen thread, paging across a day, with independent dialing and focus return", async () => {
   const props = wedding();
   render(<ContactSection {...props} />);
@@ -52,9 +110,11 @@ it("shows only the chosen thread, paging across a day, with independent dialing 
   expect(dialog().queryByRole("textbox")).toBeNull();
   expect(dialog().queryByRole("button", { name: /send/i })).toBeNull();
   await userEvent.click(dialog().getByText("Load earlier messages"));
+  expect(document.activeElement).toBe(dialog().getByRole("region", { name: "Messages" }));
   expect(dialog().getByText(/garden entrance/)).toBeTruthy();
   expect(dialog().getAllByText(/Mon, 14 Dec/)).toHaveLength(1);
   await userEvent.click(dialog().getByText("Load earlier messages"));
+  expect(document.activeElement).toBe(dialog().getByRole("region", { name: "Messages" }));
   expect(dialog().queryByText("Load earlier messages")).toBeNull();
   act(() => {
     expect(dismissContactScreen()).toBe(true);
