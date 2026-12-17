@@ -1,5 +1,3 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { periods, reservationPeriods } from "./reservationPeriods.server";
 import { readAvailability } from "./availability.server";
 import type { QueryExecutor } from "../helper";
 import { isOpenStage } from "./contracts";
@@ -10,133 +8,21 @@ import {
   type BookingCommand,
   type BookingList,
   type Preview,
-  type BookingProblem,
   type Link,
-  type RequestedFunction,
   type Reservation,
 } from "./bookingLinks";
+import {
+  BookingError,
+  checkReview,
+  hash,
+  readCoverage,
+  replay,
+  sign,
+  type EventState,
+} from "./bookingCoverage.server";
 
-export class BookingError extends Error {
-  constructor(readonly kind: BookingProblem) {
-    super(kind);
-  }
-}
-const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-function sign(values: unknown[]) {
-  const secret = process.env.JWT_SECRET;
-  if (!secret) throw new Error("Missing server signing key");
-  const key = createHmac("sha256", secret).update("crm.booking.review.v1").digest();
-  return createHmac("sha256", key).update(JSON.stringify(values)).digest("hex");
-}
-function checkReview(actual: string, expected: string) {
-  if (!timingSafeEqual(Buffer.from(actual), Buffer.from(expected))) throw new BookingError("changed");
-}
-
-// Authenticated has SELECT only. Take a server-side row lock without reading
-// customer data, then project the reservation under Booking's actual policy.
-// Errors roll back the entire transaction, including the local role switch.
-async function reservations(db: QueryExecutor, ids: string[], lock: boolean) {
-  if (!ids.length) return new Map<string, Reservation>();
-  const locked = lock
-    ? await db.query("select 1 from public.bookings where id=any($1::bigint[]) order by id for share", [ids])
-    : null;
-  await db.query("set local role authenticated");
-  const { rows } = await db.query(
-    `
-    select b.id::text, b.status, b.client_name as name, b.client_phone_number as phone,
-      ${reservationPeriods} as periods
-    from public.bookings b cross join lateral (select b.json[array_upper(b.json,1)] as current_data) snapshot
-    where b.id=any($1::bigint[])`,
-    [ids],
-  );
-  await db.query("reset role");
-  if (locked && locked.rows.length !== rows.length) throw new BookingError("denied");
-  return new Map<string, Reservation>(
-    rows.map((row) => [
-      row.id,
-      { ...row, name: row.name ?? "", phone: row.phone ?? "", periods: periods(row.periods) },
-    ]),
-  );
-}
-
-type Reference = Pick<Link, "id" | "functions" | "current" | "names" | "verified_status"> & {
-  previous_stage: string;
-};
+export { BookingError };
 type Decision = Extract<BookingCommand, { request_id: string }>;
-type EventState = { actor: string; revision: number; stage: string };
-
-async function readCoverage(db: QueryExecutor, command: BookingCommand, event: EventState) {
-  const id = command.event_id;
-  const refs: Reference[] = (
-    await db.query(
-      `
-    select r.booking_id::text as id,r.verified_status,r.previous_stage,
-      jsonb_object_agg(c.function_id,c.function_name) as names,
-      array_agg(c.function_id order by c.function_id) as functions,
-      coalesce(array_agg(c.function_id order by c.function_id) filter(where c.retired_at is null),'{}') as current
-    from crm_private.booking_references r join crm_private.booking_coverage c using(event_id,booking_id)
-    where r.event_id=$1 group by r.booking_id order by r.revision`,
-      [id],
-    )
-  ).rows;
-  const ids = refs.map((r) => r.id);
-  if (command.action === "preview" || command.action === "link") {
-    if (!ids.includes(command.booking_id)) ids.push(command.booking_id);
-  }
-  const live = await reservations(db, ids, "request_id" in command);
-  const functions: RequestedFunction[] = (
-    await db.query(
-      `
-    select f.id,f.event_date::text as day,f.start_time::text as start,f.end_time::text as end,
-      coalesce(c.venues,'{}') as venues from public.crm_functions f
-    left join public.crm_function_choices c on c.function_id=f.id
-    where f.event_id=$1 order by f.position`,
-      [id],
-    )
-  ).rows;
-  const { rows: contacts } = await db.query(
-    `
-    select p.full_name as name,p.phone_e164 as phone
-    from public.crm_event_contacts c join public.crm_people p on p.id=c.person_id
-    where c.event_id=$1 order by p.id for share of p`,
-    [id],
-  );
-  // Old and proposed mappings have identical eligibility rules. Re-evaluate
-  // each independently so a changed period doesn't invalidate its siblings.
-  const links: Link[] = refs.map(({ id, current, functions: history, names, verified_status }) => {
-    const booking = live.get(id) ?? null;
-    const covered = current.filter((fid) => {
-      const item = functions.find((f) => f.id === fid);
-      return item && booking && !mismatch(booking, contacts, [item]);
-    });
-    return {
-      id,
-      booking,
-      names,
-      verified_status,
-      current,
-      functions: history,
-      retired: !current.length,
-      covered,
-    };
-  });
-  const covered = links.flatMap((link) => link.covered);
-  const review = sign(["list", id, event, functions, links]);
-  return { links, covered, review, live, contacts, functions, previous: refs.at(-1)?.previous_stage };
-}
-
-async function replay(db: QueryExecutor, command: Decision, actor: string) {
-  const {
-    rows: [receipt],
-  } = await db.query(
-    `select fingerprint, revision from crm_private.booking_receipts
-    where event_id=$1 and actor_id=$2 and request_id=$3`,
-    [command.event_id, actor, command.request_id],
-  );
-  if (!receipt) return;
-  if (receipt.fingerprint !== hash(command)) throw new BookingError("stale");
-  return { revision: receipt.revision, replayed: true };
-}
 
 async function save(
   db: QueryExecutor,
@@ -273,10 +159,14 @@ export async function bookingLinks(
       if (result) return result;
     }
     if (event.revision !== command.revision) throw new BookingError("stale");
+    const proposed =
+      command.action === "preview" || command.action === "link" ? command.booking_id : undefined;
     const { links, covered, review, live, contacts, functions, previous } = await readCoverage(
       db,
-      command,
+      id,
       event,
+      writing,
+      proposed,
     );
     if (command.action === "list") {
       const availability = await readAvailability(db, id, functions, links);

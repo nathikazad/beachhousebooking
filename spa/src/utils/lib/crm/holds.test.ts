@@ -131,6 +131,7 @@ it("creates one unpriced Event for the exact reviewed slot without copying priva
 });
 
 const booking: Reservation = {
+  inventory: "verified",
   id: "7",
   revision: 3,
   ...client,

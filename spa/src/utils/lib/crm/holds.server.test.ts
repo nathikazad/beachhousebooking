@@ -1,0 +1,218 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { BookingConflictError } from "../occupancy";
+import type { QueryExecutor } from "../helper";
+import { hash, inventoryState } from "./bookingCoverage.server";
+import { readAvailability } from "./availability.server";
+import { handleReservation } from "./holds.server";
+import type { HoldReview } from "./holds";
+
+vi.mock("../auth", () => ({ fetchUser: async (id: string) => ({ id, displayName: "Demo Rep" }) }));
+vi.mock("./events.server", () => ({
+  asStaff: async (_token: string, run: (db: QueryExecutor) => unknown) => run(db),
+}));
+vi.mock("./availability.server", async (original) => ({
+  ...(await original<typeof import("./availability.server")>()),
+  readAvailability: vi.fn(),
+}));
+
+const item = {
+  id: crypto.randomUUID(),
+  name: "Wedding",
+  day: "2027-02-12",
+  start: "10:00:00",
+  end: "16:00:00",
+  guests: 250,
+  venues: ["Blue House"],
+};
+const event = { revision: 1, actor: crypto.randomUUID(), stage: "new_inquiry" };
+const contact = { name: "Demo Customer", phone: "+12025550182", is_primary: true };
+const target = { event_id: crypto.randomUUID(), revision: 1, function_id: item.id };
+const start = "2027-02-12T04:30:00.000Z";
+const end = "2027-02-12T10:30:00.000Z";
+const row = {
+  id: "53",
+  revision: 1,
+  consistent: true,
+  status: "preconfirmed",
+  name: contact.name,
+  phone: contact.phone,
+  periods: [{ start, end, properties: ["Bluehouse"] }],
+};
+const occupancy = {
+  id: row.id,
+  property: "bluehouse",
+  start: new Date(start),
+  end: new Date(end),
+  status: row.status,
+};
+const reference = {
+  id: row.id,
+  verified_status: "preconfirmed",
+  previous_stage: "new_inquiry",
+  functions: [item.id],
+  current: [item.id],
+  names: { [item.id]: item.name },
+};
+const available = { [item.id]: { "Blue House": { kind: "available" as const } } };
+const held = { [item.id]: { "Blue House": { kind: "held_here" as const, holder: "Demo Rep", start, end } } };
+const read = vi.mocked(readAvailability);
+const db: QueryExecutor = { query: vi.fn() };
+const booking = { createPreconfirmedInTransaction: vi.fn(), releasePreconfirmedInTransaction: vi.fn() };
+const run = (input: unknown) => handleReservation("session", input, booking);
+const statements: string[] = [];
+
+let linked: boolean;
+let saved: typeof row;
+let receipt: { fingerprint: string; revision: number } | undefined;
+let staff: typeof event;
+let customer: typeof contact;
+let inventory: (typeof occupancy)[];
+
+beforeEach(() => {
+  vi.stubEnv("JWT_SECRET", crypto.randomUUID());
+  linked = false;
+  receipt = undefined;
+  saved = row;
+  staff = event;
+  customer = contact;
+  inventory = [occupancy];
+  statements.length = 0;
+  read.mockResolvedValue(available);
+  db.query = vi.fn(async (sql: string) => {
+    statements.push(sql);
+    if (sql.includes("select stage,revision")) return { rows: [staff] };
+    if (sql.includes("select fingerprint")) return { rows: receipt ? [receipt] : [] };
+    if (sql.includes("from crm_private.booking_references")) return { rows: linked ? [reference] : [] };
+    if (sql.includes("from public.crm_functions f")) return { rows: [item] };
+    if (sql.includes("from public.crm_event_contacts")) return { rows: [customer] };
+    if (sql.includes("from public.crm_staff")) return { rows: [{ auth_user_id: "auth-staff" }] };
+    if (sql.includes("from public.bookings")) return { rows: [saved] };
+    if (sql.includes("from public.booking_occupancies")) return { rows: inventory };
+    if (sql.includes("returning function_id")) return { rows: [{ function_id: item.id }] };
+    return { rows: [] };
+  });
+});
+afterEach(() => {
+  vi.resetAllMocks();
+  vi.unstubAllEnvs();
+});
+
+async function reviewed(release = false) {
+  const fields = release ? { ...target } : { ...target, fill: {} };
+  const { result } = await run({ ...fields, action: release ? "review_release" : "review_hold" });
+  expect(result).toMatchObject({ action: release ? "release_hold" : "hold", customer: contact.name });
+  return {
+    ...fields,
+    proof: (result as HoldReview).proof,
+    action: release ? "release_hold" : "hold",
+    request_id: crypto.randomUUID(),
+  };
+}
+
+it("rejects incomplete backfill, shadow dates and status mismatches even outside the requested window", () => {
+  expect(inventoryState(row, [occupancy])).toBe("verified");
+  expect(inventoryState(row, [])).toBe("uncertain");
+  expect(inventoryState(row, [occupancy, { ...occupancy, property: "castle" }])).toBe("uncertain");
+  expect(inventoryState(row, [{ ...occupancy, status: "confirmed" }])).toBe("uncertain");
+  expect(inventoryState({ ...row, status: "inquiry" }, [occupancy])).toBe("uncertain");
+  expect(inventoryState({ ...row, status: "inquiry" }, [])).toBe("ended");
+});
+
+it("binds exact customer, function, revision, actor and review to one consent", async () => {
+  const cmd = await reviewed();
+  await expect(run({ ...cmd, proof: "a".repeat(64) })).rejects.toMatchObject({ kind: "changed" });
+  staff = { ...event, actor: crypto.randomUUID() };
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "changed" });
+  staff = event;
+  customer = { ...contact, phone: "+12025550181" };
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "changed" });
+  staff = { ...event, revision: 2 };
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "stale" });
+  expect(booking.createPreconfirmedInTransaction).not.toHaveBeenCalled();
+});
+
+it("rechecks conflicting or unavailable inventory at write time before creating a reservation", async () => {
+  const cmd = await reviewed();
+  read.mockResolvedValueOnce(null);
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "uncertain" });
+  read.mockResolvedValueOnce(held);
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "conflict" });
+  booking.createPreconfirmedInTransaction.mockRejectedValueOnce(new BookingConflictError([]));
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "conflict" });
+  expect(booking.createPreconfirmedInTransaction).toHaveBeenCalledTimes(1);
+  expect(statements.some((sql) => sql.includes("insert into"))).toBe(false);
+});
+
+it("reads the exact receipt after a lost response and never runs a writer during reconciliation", async () => {
+  const cmd = await reviewed();
+  const check = { action: "reconcile", decision: cmd };
+  expect((await run(check)).result).toEqual({ committed: false });
+  expect(booking.createPreconfirmedInTransaction).not.toHaveBeenCalled();
+  const calendarSync = { bookingId: 53 };
+  booking.createPreconfirmedInTransaction.mockResolvedValueOnce({ bookingId: 53, calendarSync });
+  expect(await run(cmd)).toEqual({ result: { revision: 2, replayed: false }, calendarSync });
+  expect(booking.createPreconfirmedInTransaction).toHaveBeenCalledWith(
+    db,
+    expect.objectContaining({ status: "Preconfirmed" }),
+    { id: "auth-staff", displayName: "Demo Rep" },
+  );
+  expect(statements.some((sql) => sql.includes("insert into crm_private.booking_receipts"))).toBe(true);
+  receipt = { fingerprint: hash(cmd), revision: 2 };
+  staff = { ...event, revision: 3 };
+  for (const payload of [check, cmd])
+    expect(await run(payload)).toEqual({ result: { revision: 2, replayed: true } });
+  await expect(run({ ...cmd, function_id: crypto.randomUUID() })).rejects.toMatchObject({ kind: "stale" });
+  expect(booking.createPreconfirmedInTransaction).toHaveBeenCalledTimes(1);
+});
+
+it("rolls back by throwing if Booking does not return an actual blocking reservation", async () => {
+  const cmd = await reviewed();
+  inventory = [];
+  booking.createPreconfirmedInTransaction.mockResolvedValueOnce({ bookingId: 53 });
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "changed" });
+  expect(statements.some((sql) => sql.includes("insert into"))).toBe(false);
+});
+
+it("will not release another event, a changed reservation or a confirmed booking", async () => {
+  read.mockResolvedValue(held);
+  await expect(run({ action: "review_release", ...target })).rejects.toMatchObject({ kind: "changed" });
+  linked = true;
+  const cmd = await reviewed(true);
+  saved = { ...row, revision: 2 };
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "changed" });
+  saved = { ...row, status: "confirmed" };
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "changed" });
+  expect(booking.releasePreconfirmedInTransaction).not.toHaveBeenCalled();
+});
+
+it("uses the ordered Booking locks and verifies Inquiry and freed inventory before retiring coverage", async () => {
+  read.mockResolvedValue(held);
+  linked = true;
+  const cmd = await reviewed(true);
+  booking.releasePreconfirmedInTransaction.mockResolvedValueOnce({ bookingId: 53 });
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "changed" });
+  expect(statements.some((sql) => sql.includes("set retired_at"))).toBe(false);
+  booking.releasePreconfirmedInTransaction.mockImplementationOnce(async () => {
+    saved = { ...row, status: "inquiry", revision: 2 };
+    inventory = [];
+    return { bookingId: 53 };
+  });
+  expect((await run(cmd)).result).toEqual({ revision: 2, replayed: false });
+  expect(booking.releasePreconfirmedInTransaction).toHaveBeenCalledWith(db, 53, 1, {
+    id: "auth-staff",
+    displayName: "Demo Rep",
+  });
+  expect(statements.findIndex((sql) => sql.includes("for no key update"))).toBeLessThan(
+    statements.findIndex((sql) => sql.includes("order by id for update")),
+  );
+  expect(statements.some((sql) => sql.includes("set retired_at"))).toBe(true);
+});
+
+it("requires an explicit next step when a release reopens a converted inquiry", async () => {
+  linked = true;
+  staff = { ...event, stage: "converted" };
+  read.mockResolvedValue(held);
+  const cmd = await reviewed(true);
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "invalid" });
+  expect(booking.releasePreconfirmedInTransaction).not.toHaveBeenCalled();
+});

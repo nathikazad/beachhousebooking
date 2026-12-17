@@ -93,6 +93,7 @@ export type BookingCommand = ReturnType<typeof parseBookingCommand>;
 export type Reservation = {
   id: string;
   revision?: number;
+  inventory?: "verified" | "ended" | "uncertain";
   status: string | null;
   name: string;
   phone: string;

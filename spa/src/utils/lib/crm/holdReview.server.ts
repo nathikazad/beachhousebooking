@@ -55,6 +55,7 @@ export function releasePeriods(
   if (
     !booking ||
     booking.status !== "preconfirmed" ||
+    booking.inventory !== "verified" ||
     !booking.revision ||
     !Number.isSafeInteger(Number(booking.id)) ||
     !booking.periods.length ||
