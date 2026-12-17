@@ -1,5 +1,6 @@
 import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import { FiCheck, FiChevronDown } from "react-icons/fi";
+import { ModalVisibility } from "./feedback";
 import ui from "./ui.module.css";
 import s from "./dropdown.module.css";
 
@@ -83,6 +84,7 @@ export function Dropdown<T extends string>({
   const local = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? local;
   const menu = useRef<HTMLDivElement>(null);
+  const visible = React.useContext(ModalVisibility);
   const [active, setActive] = useState<number | null>(null);
   const open = active !== null;
   const clear = onClear && value && clearLabel;
@@ -103,12 +105,16 @@ export function Dropdown<T extends string>({
       if (!button.parentElement?.contains(event.target as Node)) setActive(null);
     };
     position();
+    // Reopening a sheet can temporarily translate the anchor during entry.
+    const dialog = button.closest("dialog");
+    dialog?.addEventListener("animationend", position);
     window.addEventListener("scroll", position, true);
     window.addEventListener("resize", position);
     window.visualViewport?.addEventListener("resize", position);
     window.visualViewport?.addEventListener("scroll", position);
     document.addEventListener("pointerdown", outside, true);
     return () => {
+      dialog?.removeEventListener("animationend", position);
       window.removeEventListener("scroll", position, true);
       window.removeEventListener("resize", position);
       window.visualViewport?.removeEventListener("resize", position);
@@ -120,6 +126,14 @@ export function Dropdown<T extends string>({
   useLayoutEffect(() => {
     if (menu.current && active !== null) revealActive(menu.current);
   }, [active]);
+
+  // A staff check detaches the private tree, resetting scroll without changing
+  // the active option or viewport. Wait for the parent to reattach the form.
+  React.useEffect(() => {
+    if (!visible || !trigger.current || !menu.current) return;
+    place(trigger.current, menu.current);
+    revealActive(menu.current);
+  }, [visible, trigger]);
 
   function choose(index: number) {
     if (index === options.length) onClear?.();
