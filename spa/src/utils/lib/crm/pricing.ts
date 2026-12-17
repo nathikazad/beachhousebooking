@@ -17,7 +17,10 @@ export type PricingDraft = {
 
 // Accept plain decimals and pasted Indian currency. Validate grouping before
 // removing commas so a misplaced decimal separator cannot multiply a price.
-export function parseRupees(input: string, path: "budget_paise" | "estimate_paise") {
+export function parseRupees(
+  input: string,
+  path: "budget_paise" | "amount_paise" | "deposit_paise" | "price_paise",
+) {
   const value = input.trim();
   if (!value) return null;
   const match = /^₹?\s*(\d+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.(\d{0,2}))?$/.exec(value);
@@ -42,13 +45,23 @@ export function formatRupees(paise: number) {
   return "₹" + rupees(paise, true);
 }
 
-// The working amount is independent of budget and of any historic sent terms.
-export function effectiveEstimate(event: Pick<CrmRows["crm_events"], "estimate_paise">) {
-  return event.estimate_paise;
+export type QuoteIndicator =
+  | { quoteNeedsReview: true; estimatePaise: null }
+  | { quoteNeedsReview?: false; estimatePaise: number | null };
+
+// The displayed price never falls back to budget or a historical amount.
+export function quoteIndicator(
+  event: Pick<CrmRows["crm_events"], "estimate_paise" | "quote_needs_review">,
+): QuoteIndicator {
+  return event.quote_needs_review
+    ? { quoteNeedsReview: true, estimatePaise: null }
+    : { quoteNeedsReview: false, estimatePaise: event.estimate_paise };
 }
 
-export function estimateLabel(paise: number | null) {
-  return paise === null ? "No quote yet" : "Quote " + formatRupees(paise);
+export function quoteLabel(quote: QuoteIndicator, view: "list" | "detail") {
+  if (quote.quoteNeedsReview) return "Check quote history";
+  if (quote.estimatePaise === null) return "No quote yet";
+  return (view === "list" ? "Quote " : "") + formatRupees(quote.estimatePaise);
 }
 
 export function pricingDraft(value: Pricing): PricingDraft {

@@ -5,7 +5,7 @@ import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { describeFunctions, type EventIndicators } from "../../../utils/lib/crm/timeline";
 import { Header, MobileLayout, ReviewRow, Tabs, TextAction } from "../ui";
 import { Stage, Visit, Portrait } from "./EventIndicators";
-import { formatRupees } from "../../../utils/lib/crm/pricing";
+import { quoteLabel } from "../../../utils/lib/crm/pricing";
 import s from "./events.module.css";
 
 function dateRange(first: string | null, last: string | null) {
@@ -52,7 +52,7 @@ export function EventDetailsScreen({
 }: Props) {
   const [tab, setTab] = useState<"details" | "progress">("details");
   const summary = describeFunctions(event.functions);
-  const amount = indicators.estimatePaise === null ? null : formatRupees(indicators.estimatePaise);
+  const amount = quoteLabel(indicators, "detail");
   const identity = (
     <>
       <Portrait name={owner} url={indicators.ownerPhotoUrl} />
@@ -91,7 +91,7 @@ export function EventDetailsScreen({
         </div>
         <ReviewRow
           label="Event quote"
-          value={indicators.quoteNeedsReview ? "Check quote history" : !amount ? "No quote yet" : onEditQuote ? (
+          value={indicators.estimatePaise !== null && onEditQuote ? (
             <TextAction aria-haspopup="dialog" onClick={(e) => onEditQuote(e.currentTarget)}>{amount}</TextAction>
           ) : amount}
         />

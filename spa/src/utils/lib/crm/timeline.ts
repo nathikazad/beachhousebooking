@@ -2,21 +2,13 @@ import { LOSS_KINDS, LOSS_TITLES, type LossSummary } from "./outcomes";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
 import { assertCurrentStaff } from "./reads";
-import { effectiveEstimate } from "./pricing";
+import { quoteIndicator, type QuoteIndicator } from "./pricing";
 import { projectVisits, selectVisitCounts, type VisitCounts } from "./visits";
 import { orderFunctions } from "./functions";
 
-export type EventIndicators = {
-  estimatePaise: number | null;
-  quoteNeedsReview?: boolean;
+export type EventIndicators = QuoteIndicator & {
   visit: { completed: number; scheduled: boolean } | null;
   ownerPhotoUrl: string | null;
-};
-
-export const unknownIndicators: EventIndicators = {
-  estimatePaise: null,
-  visit: null,
-  ownerPhotoUrl: null,
 };
 
 type FunctionSummary = Pick<CrmRows["crm_functions"], "name" | "event_date" | "position"> & {
@@ -65,9 +57,8 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
       rows.push({
         lossReason: loss?.kind === "no_response" ? LOSS_TITLES.no_response : loss?.reason ?? undefined,
         ...event,
-        ...unknownIndicators,
-        estimatePaise: effectiveEstimate({ estimate_paise }),
-        quoteNeedsReview: quote_needs_review,
+        ...quoteIndicator({ estimate_paise, quote_needs_review }),
+        ownerPhotoUrl: null,
         visit: projectVisits({ crm_visits, plans }),
       });
     }

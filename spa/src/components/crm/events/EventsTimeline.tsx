@@ -7,8 +7,7 @@ import { groupEvents, type TimelineEvent, type TimelineRow } from "../../../util
 import { Button } from "../ui";
 import { rememberPosition, takeTimelinePosition, timelineEntry } from "./returnPosition";
 import s from "./events.module.css";
-import { estimateLabel } from "../../../utils/lib/crm/pricing";
-export { estimateLabel };
+import { quoteLabel } from "../../../utils/lib/crm/pricing";
 
 function DateColumn({ first, last }: Pick<TimelineRow, "first" | "last">) {
   if (!first || !last) return <span className={s.date}>—</span>;
@@ -65,7 +64,7 @@ function EventTimelineRow({
           <Stage value={row.stage} />
           <Visit visit={row.visit} />
           <span className={row.estimatePaise === null ? s.unknown : s.amount}>
-            {row.quoteNeedsReview ? "Check quote history" : estimateLabel(row.estimatePaise)}
+            {quoteLabel(row, "list")}
           </span>
         </span>
       </span>

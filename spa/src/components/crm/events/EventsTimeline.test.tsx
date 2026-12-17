@@ -3,7 +3,7 @@ import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { openedFromEvents } from "./returnPosition";
-import { EventsTimeline, estimateLabel } from "./EventsTimeline";
+import { EventsTimeline } from "./EventsTimeline";
 import type { TimelineEvent } from "../../../utils/lib/crm/timeline";
 
 afterEach(() => {
@@ -54,8 +54,6 @@ it("keeps each wedding on one link with its range and real indicators", () => {
     expect(screen.getByText(text)).toBeTruthy();
   fireEvent.error(link.querySelector("img")!);
   expect(screen.getByRole("img", { name: "Assigned to Sam Dev" }).textContent).toBe("SD");
-  expect(estimateLabel(null)).toBe("No quote yet");
-  expect(estimateLabel(123456789)).toBe("Quote ₹12,34,567.89");
 });
 
 it("restores the same row after a fresh read only for the staff and list entry that opened it", () => {

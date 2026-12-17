@@ -16,7 +16,7 @@ function answer(cell?: Reading) {
 // Neither Continue nor a reread adds a quote. Free text is not an extras list.
 export function paperQuote(reading: ScanDraftV2): Quote | undefined {
   if (reading.prices.length !== 1) return;
-  const amount_paise = parseRupees(answer(reading.prices[0].amount), "estimate_paise");
+  const amount_paise = parseRupees(answer(reading.prices[0].amount), "amount_paise");
   if (amount_paise === null) return;
   const q = reading.quote;
   const gst = answer(q.gst).toLowerCase();
@@ -25,7 +25,7 @@ export function paperQuote(reading: ScanDraftV2): Quote | undefined {
     gst: (Object.keys(GST_LABELS) as Gst[]).find((key) => GST_LABELS[key].toLowerCase() === gst) ?? null,
     inclusions: answer(q.inclusions) || null,
     extras: [],
-    deposit_paise: parseRupees(answer(q.deposit), "estimate_paise"),
+    deposit_paise: parseRupees(answer(q.deposit), "deposit_paise"),
     deposit_terms: answer(q.deposit_terms) || null,
     other_terms: answer(q.other_terms) || null,
     revision_note: null,

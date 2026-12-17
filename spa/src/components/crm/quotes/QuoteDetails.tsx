@@ -16,9 +16,9 @@ import {
 import styles from "./quotes.module.css";
 
 const inputAmount = (value: number | null) => (value === null ? "" : formatRupees(value).slice(1));
-function amount(value: string) {
+function amount(value: string, path: "amount_paise" | "price_paise" | "deposit_paise" = "amount_paise") {
   try {
-    return parseRupees(value, "estimate_paise");
+    return parseRupees(value, path);
   } catch {
     return undefined;
   }
@@ -81,11 +81,11 @@ export function QuoteDetails({ quote, firstInput, previousNote, onDone, onCancel
     if (clearing) return onClear();
     setSubmitted(true);
     const amount_paise = amount(price);
-    const deposit_paise = amount(deposit);
+    const deposit_paise = amount(deposit, "deposit_paise");
     if (
       amount_paise == null ||
       deposit_paise === undefined ||
-      extras.some((extra) => !extra.name.trim() || amount(extra.price) === undefined)
+      extras.some((extra) => !extra.name.trim() || amount(extra.price, "price_paise") === undefined)
     ) {
       requestAnimationFrame(() =>
         heading.current?.closest("dialog")?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
@@ -96,7 +96,10 @@ export function QuoteDetails({ quote, firstInput, previousNote, onDone, onCancel
       amount_paise,
       gst: gst ? (gst as Gst) : null,
       inclusions: included.trim() || null,
-      extras: extras.map((extra) => ({ name: extra.name.trim(), price_paise: amount(extra.price)! })),
+      extras: extras.map((extra) => ({
+        name: extra.name.trim(),
+        price_paise: amount(extra.price, "price_paise")!,
+      })),
       deposit_paise,
       deposit_terms: terms.trim() || null,
       other_terms: other.trim() || null,
@@ -188,7 +191,7 @@ export function QuoteDetails({ quote, firstInput, previousNote, onDone, onCancel
                   inputMode="decimal"
                   placeholder="Unknown"
                   value={extra.price}
-                  error={amount(extra.price) === undefined ? invalid : undefined}
+                  error={amount(extra.price, "price_paise") === undefined ? invalid : undefined}
                   onChange={(e) => patch({ price: e.target.value })}
                 />
                 <TextAction
@@ -207,7 +210,7 @@ export function QuoteDetails({ quote, firstInput, previousNote, onDone, onCancel
           label="Refundable deposit quoted (₹)"
           value={deposit}
           inputMode="decimal"
-          error={amount(deposit) === undefined ? invalid : undefined}
+          error={amount(deposit, "deposit_paise") === undefined ? invalid : undefined}
           onChange={(e) => setDeposit(e.target.value)}
         />
         <TextAreaField

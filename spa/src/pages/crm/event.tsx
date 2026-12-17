@@ -16,7 +16,7 @@ import { ProgressUpdates, type ProgressLeaveState } from "../../components/crm/p
 import { dismissQuoteDialog } from "../../components/crm/quotes/QuoteDetails";
 import { PricingSummary } from "../../components/crm/pricing/PricingFields";
 import { SavedPricing } from "../../components/crm/pricing/SavedPricing";
-import { effectiveEstimate } from "../../utils/lib/crm/pricing";
+import { quoteIndicator } from "../../utils/lib/crm/pricing";
 import { SavedFunctions, dismissFunctionDialog } from "../../components/crm/functions";
 import { OwnerEditor } from "../../components/crm/events/OwnerEditor";
 import { EventRevisionCheck } from "../../components/crm/events/EventRevisionCheck";
@@ -28,7 +28,6 @@ import { saveSection } from "../../components/crm/events/save";
 import { openedFromEvents, openedFromToday } from "../../components/crm/events/returnPosition";
 import { useRouter } from "next/router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { unknownIndicators } from "../../utils/lib/crm/timeline";
 import { getEvent, type EventRecord } from "../../utils/lib/crm/reads";
 import { eventStaff, SavedEventSummary } from "../../components/crm/intake/Review";
 import { useCrmSession } from "../../components/crm/session";
@@ -491,10 +490,9 @@ function Details({
       event={record}
       owner={eventStaff(record)(record.owner_staff_id)}
       indicators={{
-        ...unknownIndicators,
+        ...quoteIndicator(record),
         visit: visits.indicator,
-        estimatePaise: effectiveEstimate(record),
-        quoteNeedsReview: record.quote_needs_review,
+        ownerPhotoUrl: null,
       }}
       onEditQuote={draft === null && refresh === "ready" ? editQuote : undefined}
       onOwner={isOpenStage(record.stage) ? (e) => {
