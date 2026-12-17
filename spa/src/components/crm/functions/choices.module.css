@@ -16,14 +16,22 @@
 }
 .venues {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px var(--crm-md);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
 }
 .venues label {
+  grid-column: span 3;
   gap: var(--crm-sm);
   padding: 6px 10px;
   border-radius: 10px;
   cursor: pointer;
+}
+/* The last three short labels in formVenues share one row on wider phones. */
+.venues label:nth-child(n + 5) {
+  grid-column: span 2;
+  padding-inline: 6px;
+  gap: 4px;
+  font-size: 14px;
 }
 .venues label:has(:checked) {
   background: var(--crm-tint);
@@ -34,8 +42,8 @@
   height: var(--crm-icon);
 }
 @media (max-width: 360px) {
-  .venues {
-    gap: 6px;
+  .venues label:nth-child(n + 5) {
+    grid-column: span 3;
   }
   .venues label {
     padding-inline: 6px;

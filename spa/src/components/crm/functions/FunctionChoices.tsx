@@ -11,6 +11,18 @@ import {
 } from "../../../utils/lib/crm/functionChoices";
 import s from "./choices.module.css";
 
+// The form groups shorter labels together. Keep the saved retry order in VENUES.
+const displayOrder = {
+  "Blue House": 1,
+  "Glass House": 2,
+  "Meadow Lane": 3,
+  "Villa Armati": 4,
+  Annex: 5,
+  "Le Chalet": 6,
+  Daffodil: 7,
+};
+const formVenues = [...VENUES].sort((a, b) => displayOrder[a] - displayOrder[b]);
+
 export function FunctionChoices({
   value,
   venuesLocked,
@@ -28,7 +40,7 @@ export function FunctionChoices({
           <span>{venuesLocked ? "Locked" : "Select all that apply"}</span>
         </div>
         <div className={s.venues}>
-          {VENUES.map((venue) => (
+          {formVenues.map((venue) => (
             <CheckboxTile
               key={venue}
               label={venue}

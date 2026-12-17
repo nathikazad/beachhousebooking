@@ -18,6 +18,7 @@ const form = {
   functions: [
     {
       name: front("Lunch"),
+      venues: front("Daffodil, Blue House"),
       event_date: front("4 Mar"),
       guest_count: front("0"),
       dj: front("no"),
@@ -25,7 +26,7 @@ const form = {
     },
     {
       name: front("Dinner"),
-      venues: front("Lawn"),
+      venues: front("Daffodil, Lawn"),
       valet: front("yes"),
       guest_count: front("15"),
     },
@@ -75,6 +76,9 @@ it("retains two pages, ordered rows, provenance, zero, No, blanks and ambiguous 
   expect(result.functions[0].guest_count?.raw).toBe("0");
   expect(result.functions[0].dj?.raw).toBe("no");
   expect(result.functions[0].valet).toBeUndefined();
+  const draft = startScannedIntake(newIntake(new Date(), "staff"), result, 0);
+  expect(draft.functions[0].choices.venues).toEqual(["Blue House", "Daffodil"]);
+  expect(draft.functions[1].choices.venues).toEqual([]);
   expect(result.inquiry.budget).toEqual(back("0"));
   expect(result.prices[0].amount?.uncertain).toBe(true);
   expect(needsCheck("amount", result.prices[0].amount!)).toBe(true);
@@ -82,6 +86,7 @@ it("retains two pages, ordered rows, provenance, zero, No, blanks and ambiguous 
     result.inquiry.received_on,
     result.contacts[0].phone,
     result.functions[0].kitchen,
+    result.functions[1].venues,
     result.functions[0].event_date,
     result.prices[1].amount,
   ])

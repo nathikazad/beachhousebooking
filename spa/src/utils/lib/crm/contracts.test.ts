@@ -288,7 +288,7 @@ describe("follow-up completion", () => {
 
 describe("per-function choices", () => {
   const choices = {
-    venues: ["Annex", "Blue House"],
+    venues: ["Daffodil", "Annex", "Blue House"],
     dj: "yes",
     kitchen: "no",
     valet: null,
@@ -307,7 +307,7 @@ describe("per-function choices", () => {
       {
         name: "Sangeet",
         notes: "Schedule",
-        choices: { ...choices, venues: ["Blue House", "Annex"], service_notes: "Side entrance" },
+        choices: { ...choices, venues: ["Blue House", "Annex", "Daffodil"], service_notes: "Side entrance" },
       },
       { name: "Wedding" },
     ]);

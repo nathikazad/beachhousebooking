@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(22);
+select plan(24);
 
 select set_config('request.jwt.claims', jsonb_build_object('sub',
   (select auth_user_id from public.crm_staff order by id limit 1))::text,true);
@@ -33,11 +33,14 @@ begin
   return target;
 end $$;
 
+select is(crm_private.ordered_venues(array['Daffodil','Villa Armati','Annex']),
+  array['Annex','Villa Armati','Daffodil'],'Preserve saved venue order independently of display order');
+select throws_ok($$select pg_temp.save_choices('["Daffodil","Annex"]')$$,'23514',null,'Reject reversed venue order');
 select throws_ok($$select pg_temp.save_choices('["Annex","Annex"]')$$,'23514',null,'Unique venues');
 select throws_ok($$select pg_temp.save_choices('["Other"]')$$,'23514',null,'Only CRM venues');
 select is((select count(*) from public.crm_events),0::bigint,'Invalid choice rolls back the whole save');
-create temp table inquiry as select pg_temp.save_choices('["Blue House","Annex"]') as id;
-select is(crm_private.function_venue_names(id),'["Blue House","Annex"]'::jsonb,'Match venues in form order')
+create temp table inquiry as select pg_temp.save_choices('["Blue House","Annex","Daffodil"]') as id;
+select is(crm_private.function_venue_names(id),'["Blue House","Annex","Daffodil"]'::jsonb,'Match venues in saved order')
   from public.crm_functions where position=1;
 select is(crm_private.function_venue_names(id),'[]'::jsonb,'No selection')
   from public.crm_functions where position=2;
