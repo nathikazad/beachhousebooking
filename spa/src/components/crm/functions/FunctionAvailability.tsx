@@ -1,0 +1,256 @@
+import React, { useRef, useState } from "react";
+import { FiCheck, FiClock, FiInfo, FiLock } from "react-icons/fi";
+import {
+  bookingProperty,
+  isBookingId,
+  type Availability,
+  type LinkedPeriod,
+  type VenueAvailability,
+} from "../../../utils/lib/crm/bookingLinks";
+import type { FunctionDraft } from "../../../utils/lib/crm/functions";
+import type { HoldAction } from "../../../utils/lib/crm/holds";
+import { india } from "../../../utils/lib/crm/today";
+import { BottomSheet, Button, ReviewRow, ReviewSection } from "../ui";
+import { restoreFocus } from "../ui/layout";
+import ui from "../ui/ui.module.css";
+import s from "./functions.module.css";
+
+export type AvailabilityView = {
+  data: Availability | "offline" | "paused" | null | undefined;
+  refresh?: () => void;
+  actions?: Record<string, HoldAction>;
+  linkedPeriods?: Record<string, LinkedPeriod>;
+  bookingGuests?: Record<string, number>;
+  locked?: readonly string[];
+  onAction?: (id: string, action: HoldAction, trigger: HTMLElement) => void;
+};
+
+// A fresh check temporarily removes the original button. Keep keyboard
+// focus on the same saved function unless the rep has already moved on.
+export function functionFocus(trigger: HTMLElement) {
+  const heading = trigger.closest("[data-saved]")?.querySelector("h3");
+  return () =>
+    setTimeout(() => {
+      if (document.activeElement === document.body) restoreFocus(trigger.isConnected ? trigger : heading);
+    }, 0);
+}
+
+const list = new Intl.ListFormat("en-GB");
+
+function guidance(item: FunctionDraft) {
+  const missing = [];
+  if (!item.choices.venues.length) missing.push("a venue");
+  if (!item.event_date) missing.push("a date");
+  if (!item.start_time) missing.push("a start time");
+  if (!item.end_time) missing.push("an end time");
+  if (missing.length) {
+    const unsupported = item.choices.venues.filter((v) => !bookingProperty(v));
+    if (unsupported.length) return "Booking has no matching venue for " + list.format(unsupported) + ".";
+    return "Add " + list.format(missing) + " to check availability.";
+  }
+  if (item.start_time === item.end_time) return "Check the times. Start and end are the same.";
+  if (item.start_time > item.end_time) return "Check the end date in Booking. This may run overnight.";
+}
+
+type Hold = Extract<VenueAvailability, { holder: string | null }>;
+
+function validHold(hold: Hold) {
+  return (
+    Date.parse(hold.start) < Date.parse(hold.end) && (hold.holder === null || typeof hold.holder === "string")
+  );
+}
+
+function HoldDetails({ venue, hold, refresh }: { venue: string; hold: Hold; refresh?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const returnFocus = useRef<() => void>();
+  const start = india(hold.start);
+  const end = india(hold.end);
+  const day = "ddd, D MMM YYYY";
+  const date = start.isSame(end, "day") ? start.format(day) : start.format(day) + " – " + end.format(day);
+  function close() {
+    returnFocus.current?.();
+    setOpen(false);
+    refresh?.();
+  }
+  return (
+    <>
+      <Button
+        tone="secondary"
+        onClick={(event) => {
+          event.currentTarget.focus({ preventScroll: true });
+          returnFocus.current = functionFocus(event.currentTarget);
+          setOpen(true);
+        }}
+      >
+        View details
+      </Button>
+      <BottomSheet
+        open={open}
+        title={hold.holder ? "Held by " + hold.holder : "Hold details"}
+        onDismiss={close}
+        footer={<Button onClick={close}>Done</Button>}
+      >
+        <div data-crm-booking className={s.holdDetails}>
+          <p>
+            {hold.kind === "held_elsewhere"
+              ? "This time is on hold for another event."
+              : "This hold isn’t linked to this function."}{" "}
+            Check with {hold.holder || "the team"} before offering it.
+          </p>
+          <ReviewSection title={venue}>
+            <ReviewRow label="Held by" value={hold.holder || "Rep unknown"} />
+            <ReviewRow label="Date" value={date} />
+            <ReviewRow label="Time" value={start.format("h:mm a") + " – " + end.format("h:mm a") + " IST"} />
+            <ReviewRow label="Status" value="Preconfirmed" />
+          </ReviewSection>
+        </div>
+      </BottomSheet>
+    </>
+  );
+}
+
+const icons = {
+  available: FiCheck,
+  held_here: FiClock,
+  held: FiLock,
+  held_elsewhere: FiLock,
+  booked: FiLock,
+  unknown: FiInfo,
+};
+
+function Status({ kind = "unknown", children }: { kind?: keyof typeof icons; children: React.ReactNode }) {
+  const Icon = icons[kind];
+  return (
+    <div className={s.availability} data-state={kind} aria-live="polite">
+      <Icon aria-hidden />
+      <span>{children}</span>
+    </div>
+  );
+}
+
+function VenueStatus({
+  venue,
+  result,
+  refresh,
+}: {
+  venue: string;
+  result?: VenueAvailability;
+  refresh?: () => void;
+}) {
+  switch (result?.kind) {
+    case "available":
+      return <Status kind="available">Available</Status>;
+    case "unsupported":
+      return <Status>Booking has no matching venue for {venue}.</Status>;
+    case "review":
+      return <Status>Couldn’t verify this time. Check the reservation in Booking.</Status>;
+    case "booked":
+      if (!isBookingId(result.bookingId)) break;
+      if (!Number.isSafeInteger(Number(result.bookingId)))
+        return <Status kind="booked">Booked · Check the reservation in Booking.</Status>;
+      return (
+        <>
+          <Status kind="booked">Booked</Status>
+          <a
+            className={ui.button}
+            data-tone="secondary"
+            href={"/protected/booking/" + result.bookingId}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            View booking ↗
+          </a>
+        </>
+      );
+    case "held_here":
+    case "held_elsewhere":
+    case "held": {
+      if (!validHold(result)) break;
+      const label =
+        result.kind === "held_here"
+          ? "Held for this event"
+          : result.kind === "held_elsewhere"
+            ? "Held for another event"
+            : "Held in Booking";
+      return (
+        <>
+          <Status kind={result.kind}>
+            {label}
+            {result.holder ? " by " + result.holder : " · Rep unknown"}
+          </Status>
+          {result.kind !== "held_here" && <HoldDetails venue={venue} hold={result} refresh={refresh} />}
+        </>
+      );
+    }
+  }
+  return <Status>Couldn’t check availability.</Status>;
+}
+
+export function FunctionAvailability({
+  item,
+  data,
+  actions,
+  linkedPeriods,
+  locked,
+  onAction,
+  refresh,
+}: {
+  item: FunctionDraft;
+} & AvailabilityView) {
+  const period = linkedPeriods?.[item.key];
+  const prompt = !period && guidance(item);
+  const action = actions?.[item.key];
+  function open(event: React.MouseEvent<HTMLButtonElement>) {
+    if (action) {
+      event.currentTarget.focus({ preventScroll: true });
+      onAction?.(item.key, action, event.currentTarget);
+    }
+  }
+  if (prompt)
+    return (
+      <>
+        <Status>
+          {locked?.includes(item.key)
+            ? "Check the linked reservation in Booking. The exact slot is unclear."
+            : prompt}
+        </Status>
+        {data && typeof data === "object" && action === "complete" && onAction && (
+          <Button tone="secondary" onClick={open}>
+            Check availability
+          </Button>
+        )}
+      </>
+    );
+  if (data === "offline") return <Status>Offline. Reconnect to check availability.</Status>;
+  if (data === "paused") return <Status>Finish editing to refresh availability.</Status>;
+  if (data === undefined) return <Status>Checking availability…</Status>;
+  const results = data?.[item.key];
+  if (!results) return <Status>Couldn’t check availability.</Status>;
+  const venues = period?.venues ?? item.choices.venues;
+  return (
+    <>
+      {venues.map((venue) => (
+        <div className={s.venue} key={venue} role="group" aria-label={venue + " availability"}>
+          {venues.length > 1 && <strong>{venue}</strong>}
+          <VenueStatus venue={venue} result={results[venue]} refresh={refresh} />
+        </div>
+      ))}
+      {action === "hold" && onAction && venues.every((v) => results[v]?.kind === "available") && (
+        <Button onClick={open}>Hold date</Button>
+      )}
+      {action === "release_hold" &&
+        onAction &&
+        venues.every((v) => {
+          const slot = results[v];
+          return slot?.kind === "held_here" && validHold(slot);
+        }) && (
+          <Button tone="secondary" onClick={open}>
+            Release hold
+          </Button>
+        )}
+      {actions && !action && venues.some((v) => results[v]?.kind === "held_here") && (
+        <Status>Check all affected dates and venues in Booking before releasing this hold.</Status>
+      )}
+    </>
+  );
+}

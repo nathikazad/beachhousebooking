@@ -9,7 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { FiCheckCircle } from "react-icons/fi";
+import { FiCheckCircle, FiClock } from "react-icons/fi";
 import { IconButton, restoreFocus } from "./layout";
 import { watchSheetFocus } from "./sheetFocus";
 import s from "./ui.module.css";
@@ -184,15 +184,17 @@ export function BottomSheet({
 export function Toast({
   message,
   action,
+  pending,
 }: {
   message: string | null;
   action?: { label: string; onClick: () => void; ref?: React.Ref<HTMLButtonElement> };
+  pending?: boolean;
 }) {
   return (
     <div className={s.toast} role="status" aria-atomic="true">
       {message && (
         <>
-          <FiCheckCircle aria-hidden />
+          {pending ? <FiClock aria-hidden /> : <FiCheckCircle aria-hidden />}
           <span>{message}</span>
           {action && (
             <button ref={action.ref} type="button" onClick={action.onClick}>

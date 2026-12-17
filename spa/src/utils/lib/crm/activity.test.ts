@@ -293,6 +293,19 @@ it("keeps the verified hold distinct from a release of its CRM coverage", () => 
   });
 });
 
+it("credits real holds and releases separately from changed coverage", () => {
+  const entries = presentActivity(event, [
+    entry("hold_placed", { booking_id: "81" }),
+    entry("hold_released", { booking_id: "81" }),
+    entry("booking_coverage_ended", { booking_id: "17", status: "cancelled" }),
+  ], names);
+  expect(entries.map((item) => item.content)).toMatchObject([
+    { title: "Hold placed", description: "Yasmin · #81 · Preconfirmed" },
+    { title: "Hold released", description: "Yasmin · #81 · Returned to Inquiry" },
+    { title: "Booking coverage ended", description: "Yasmin · #17 · Cancelled" },
+  ]);
+});
+
 it("credits an appointment note edit without reporting a time change", () => {
   const at = "2026-12-17T18:35:00Z";
   const edited = entry("visit_rescheduled", { scheduled_at: at, previous_scheduled_at: at, note: "East gate" });

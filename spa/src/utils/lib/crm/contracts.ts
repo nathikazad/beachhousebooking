@@ -1,5 +1,5 @@
 import { currentOption, quotesSchema } from "./quotes";
-import { optionalChoices } from "./functionChoices";
+import { optionalChoices, venueChoices } from "./functionChoices";
 import { parsePhoneNumberFromString } from "libphonenumber-js/core";
 import metadata from "libphonenumber-js/metadata.max.json";
 import moment from "moment-timezone";
@@ -77,6 +77,15 @@ const time = optional
   .matches(/^(?:([01]\d|2[0-3]):[0-5]\d(:00)?|\s*)$/)
   .transform((value) => value?.slice(0, 5) ?? null);
 const guests = number().integer().min(0).max(2147483647).nullable();
+// The hold sheet can fill unanswered questions only. Use the same bounds
+// and ordering as the function editor, without accepting empty answers.
+export const missingDetails = object({
+  event_date: date.required().matches(/\S/).optional(),
+  start_time: time.required().matches(/\S/).optional(),
+  end_time: time.required().matches(/\S/).optional(),
+  guest_count: guests.nonNullable().optional(),
+  venues: venueChoices.min(1).optional(),
+}).noUnknown().required();
 const stay = object({
   property: optional,
   guest_count: guests,

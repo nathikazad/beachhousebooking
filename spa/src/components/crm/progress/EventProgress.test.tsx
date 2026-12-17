@@ -27,7 +27,11 @@ const { router, session } = vi.hoisted(() => ({
   },
 }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
-vi.mock("../bookings/request", () => ({ readLinks: async () => ({ links: [], covered: [], review: "fixture" }) }));
+vi.mock("../bookings/request", () => ({
+  readLinks: async () => ({
+    links: [], covered: [], review: "fixture", actions: { f: "complete" }, availability: {},
+  }),
+}));
 vi.mock("../photos/requests", () => ({ requestPhotos: async () => Response.json([]) }));
 vi.mock("../session", () => ({ useCrmSession: () => session }));
 vi.mock("../../../utils/lib/crm/reads", () => ({
@@ -175,8 +179,8 @@ it("protects a hidden progress draft when the pricing editor has no changes", as
 it("dismisses the Booking sheet before guarding a hidden progress draft", async () => {
   stubDialog();
   fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
-  fireEvent.click(screen.getByRole("button", { name: "Prepare a hold in Booking" }));
-  await screen.findByRole("link", { name: /Open Booking/ });
+  fireEvent.click(await screen.findByRole("button", { name: "Check availability" }));
+  await screen.findByText("Wedding · Missing details");
   expect(reloadBlocked()).toBe(true);
   act(() => {
     expect(back()).toBe(false);
