@@ -113,7 +113,7 @@ it("prefills a complete function and makes exactly one explicitly confirmed requ
   ]);
   click("Confirm hold");
   click("Confirm hold");
-  await waitFor(() => expect(close).toHaveBeenCalledWith(true));
+  await waitFor(() => expect(close).toHaveBeenCalledWith({ revision: 5 }));
   expect(calls()).toHaveLength(2);
   expect(calls()[1]).toEqual({
     action: "hold",
@@ -173,7 +173,7 @@ it("reopens a converted inquiry with a visible owner and a real follow-up", asyn
   expect(await screen.findByLabelText("Event owner")).toHaveProperty("value", "b");
   screen.getByText(/Releasing will reopen this event/);
   click("Release hold");
-  await waitFor(() => expect(close).toHaveBeenCalledWith(true));
+  await waitFor(() => expect(close).toHaveBeenCalledWith({ revision: 5 }));
   expect(calls()[1]).toMatchObject({
     action: "release_hold",
     proof: release.proof,
@@ -201,7 +201,7 @@ it("refreshes to show a competing rep and does not offer a stale retry", async (
   const { close } = sheet();
   await screen.findByText("Wedding · Blue House");
   click("Confirm hold");
-  await waitFor(() => expect(close).toHaveBeenCalledWith(false, true));
+  await waitFor(() => expect(close).toHaveBeenCalledWith("conflict"));
   expect(calls().map((c) => c.action)).toEqual(["review_hold", "hold"]);
 });
 
@@ -213,7 +213,7 @@ it("finds the committed receipt after losing a response without sending a second
   const { close } = sheet();
   await screen.findByText("Wedding · Blue House");
   click("Confirm hold");
-  await waitFor(() => expect(close).toHaveBeenCalledWith(true));
+  await waitFor(() => expect(close).toHaveBeenCalledWith({ revision: 5 }));
   expect(calls().map((c) => c.action)).toEqual(["review_hold", "hold", "reconcile"]);
   expect(calls()[2].decision).toEqual(calls()[1]);
 });
@@ -235,7 +235,7 @@ it("keeps an unresolved release read-only until the original decision is proven 
   click("Check result");
   await screen.findByText("Retry release");
   click("Retry release");
-  await waitFor(() => expect(close).toHaveBeenCalledWith(true));
+  await waitFor(() => expect(close).toHaveBeenCalledWith({ revision: 5 }));
   expect(calls().map((c) => c.action)).toEqual([
     "review_release",
     "release_hold",
@@ -243,7 +243,10 @@ it("keeps an unresolved release read-only until the original decision is proven 
     "reconcile",
     "release_hold",
   ]);
-  expect(calls()[4]).toEqual(calls()[1]);
+  expect(calls()[2].decision).toEqual(calls()[1]);
+  expect(calls()[3].decision).toEqual(calls()[1]);
+  expect(calls()[4].request_id).not.toBe(calls()[1].request_id);
+  expect(calls()[4]).toEqual({ ...calls()[1], request_id: expect.any(String) });
 });
 
 it("rechecks access instead of using an account that changed during consent", async () => {
@@ -271,7 +274,7 @@ it("requires a new review when Booking cannot verify the slot at confirmation", 
   click("Check again");
   await screen.findByText("Wedding · Blue House");
   click("Confirm hold");
-  await waitFor(() => expect(close).toHaveBeenCalledWith(true));
+  await waitFor(() => expect(close).toHaveBeenCalledWith({ revision: 5 }));
   expect(calls().map((c) => c.action)).toEqual(["review_hold", "hold", "review_hold", "hold"]);
   expect(calls()[3].proof).toBe("b".repeat(64));
 });
@@ -297,7 +300,7 @@ it("drops a proven uncommitted retry when the rep reviews another revision", asy
   await screen.findByText("Wedding · Blue House");
   expect(screen.queryByText("Retry hold")).toBeNull();
   click("Confirm hold");
-  await waitFor(() => expect(props.close).toHaveBeenCalledWith(true));
+  await waitFor(() => expect(props.close).toHaveBeenCalledWith({ revision: 6 }));
   expect(calls()[4]).toMatchObject({ action: "hold", revision: 5, proof: "c".repeat(64) });
   expect(calls()[4].request_id).not.toBe(calls()[1].request_id);
 });
@@ -326,6 +329,26 @@ function reopen() {
   const props = { selection, session, close: vi.fn(), stale: false, refresh: vi.fn() };
   return { ...props, ...render(<HoldSheet {...props} />) };
 }
+
+it.each(["release_hold", "reopen"])("requires a complete reminder before submitting %s", async (mode) => {
+  const releaseHold = mode === "release_hold";
+  if (releaseHold) {
+    fetcher.mockResolvedValueOnce(response({ ...release, reopens: true }));
+    sheet("release_hold", { ...event, stage: "converted" });
+    await screen.findByText("Reception · Glass House");
+  } else reopen();
+  const confirm = releaseHold ? "Release hold" : "Reopen with follow-up";
+  for (const label of ["Reminder date", "Time (IST)"]) {
+    const field = (await screen.findByLabelText(label)) as HTMLInputElement;
+    const value = field.value;
+    fireEvent.change(field, { target: { value: "" } });
+    expect(button(confirm)).toHaveProperty("disabled", true);
+    click(confirm);
+    expect(calls().map((c) => c.action)).toEqual(releaseHold ? ["review_release"] : []);
+    fireEvent.change(field, { target: { value } });
+    expect(button(confirm)).toHaveProperty("disabled", false);
+  }
+});
 
 it("preserves the owner and follow-up draft across Back, Close and an updated cancellation review", async () => {
   const discard = vi.spyOn(window, "confirm").mockReturnValue(false);
@@ -367,7 +390,7 @@ it("preserves the owner and follow-up draft across Back, Close and an updated ca
   expect(screen.getByLabelText(/Who will follow up/)).toHaveProperty("value", "b");
   expect(fetcher).toHaveBeenCalledOnce();
   click("Reopen with follow-up");
-  await waitFor(() => expect(props.close).toHaveBeenCalledWith(true));
+  await waitFor(() => expect(props.close).toHaveBeenCalledWith({ revision: 5 }));
   expect(calls()[1]).toMatchObject({
     action: "reopen",
     review: "fresh",
@@ -420,6 +443,6 @@ it("keeps guest changes editable after a rejected request with no retry of the r
   await screen.findByText("Wedding · Blue House");
   expect(calls().map((c) => c.action)).toEqual(["review_hold", "hold", "review_hold"]);
   click("Confirm hold");
-  await waitFor(() => expect(props.close).toHaveBeenCalledWith(true));
+  await waitFor(() => expect(props.close).toHaveBeenCalledWith({ revision: 5 }));
   expect(calls()[3]).toMatchObject({ action: "hold", fill: { guest_count: 251 }, proof: "f".repeat(64) });
 });

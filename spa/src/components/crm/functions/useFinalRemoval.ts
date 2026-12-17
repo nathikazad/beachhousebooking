@@ -55,9 +55,13 @@ export function useFinalRemoval(context: RemovalContext | undefined, revision: n
     : "";
   const active = useRef<Attempt>();
   const departing = useRef(false);
+  const denied = useRef(false);
   const [step, setStep] = useState<Step>();
-  const enabled = visible && context?.enabled;
-  const proof = enabled && context?.plan?.proof;
+  // A committed deletion can make the old revision's Booking list unreadable.
+  // Only starting a deletion needs that list. Its receipt belongs to this staff member and event.
+  const canRecover = visible && !!key;
+  const canStart = canRecover && context?.enabled;
+  const proof = canStart && context?.plan?.proof;
   const version = context?.session.listVersion;
 
   const cancel = useCallback(
@@ -124,8 +128,8 @@ export function useFinalRemoval(context: RemovalContext | undefined, revision: n
     };
   }, [key, cancel]);
   useLayoutEffect(() => {
-    cancel(!enabled);
-  }, [proof, revision, version, enabled, cancel]);
+    cancel(!canRecover);
+  }, [proof, revision, version, canStart, canRecover, cancel]);
 
   function finish(next: Step, savedRevision?: number) {
     active.current = undefined;
@@ -137,6 +141,7 @@ export function useFinalRemoval(context: RemovalContext | undefined, revision: n
 
   async function check(reference: string) {
     if (!context || active.current) return;
+    denied.current = false;
     const controller = new AbortController();
     const { signal } = controller;
     active.current = { controller, sent: true };
@@ -150,13 +155,20 @@ export function useFinalRemoval(context: RemovalContext | undefined, revision: n
       if (signal.aborted) return;
       if ("revision" in result) finish("saved", result.revision);
       else finish("absent");
-    } catch {
-      if (!signal.aborted) finish("unknown");
+    } catch (error) {
+      if (signal.aborted) return;
+      finish("unknown");
+      if (error instanceof RequestProblem && error.kind === "denied") {
+        // Rechecking staff hides and restores the private view. Wait for an
+        // explicit retry so that return cannot start another denied check.
+        denied.current = true;
+        void context.session.recheck();
+      }
     }
   }
 
   function recover() {
-    if (!enabled || !key || active.current) return;
+    if (!canRecover || active.current) return;
     const value = marker(key);
     if (value === "waiting") {
       if (departing.current) return;
@@ -170,7 +182,9 @@ export function useFinalRemoval(context: RemovalContext | undefined, revision: n
   useLayoutEffect(() => {
     onReturn.current = recover;
   });
-  useLayoutEffect(() => onReturn.current(), [key, enabled]);
+  useLayoutEffect(() => {
+    if (!denied.current) onReturn.current();
+  }, [key, canRecover]);
 
   function start(function_id: string) {
     if (
@@ -228,7 +242,7 @@ export function useFinalRemoval(context: RemovalContext | undefined, revision: n
           return finish("changed");
       }
       active.current = undefined;
-      await check(request_id);
+      onReturn.current();
     }, 5000);
   }
 

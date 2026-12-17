@@ -7,6 +7,7 @@ import { mismatch, propertyName, type BookingList } from "./bookingLinks";
 import {
   BookingError,
   checkReview,
+  closeAttempt,
   readCoverage,
   replay,
   reservations,
@@ -58,6 +59,7 @@ export async function handleReservation(
   const command = checking ? request.decision : request;
   const { event_id: id } = command;
   const writing = "request_id" in command;
+  const exclusive = writing || command.action === "removal_result";
 
   return asStaff(token, async (db) => {
     // Booking rechecks occupancy after taking its venue locks. A fixed
@@ -67,18 +69,19 @@ export async function handleReservation(
     } = await db.query(
       "select current_setting('transaction_isolation') as isolation, set_config('lock_timeout','4s',true)",
     );
-    if (writing && settings?.isolation !== "read committed") throw new BookingError("uncertain");
+    if (exclusive && settings?.isolation !== "read committed") throw new BookingError("uncertain");
     const {
       rows: [event],
     }: { rows: EventState[] } = await db.query(
       `select stage,revision,public.crm_current_staff_id() as actor
-       from public.crm_events where id=$1 ${writing ? "for no key update" : "for share"}`,
+       from public.crm_events where id=$1 ${exclusive ? "for no key update" : "for share"}`,
       [id],
     );
     if (!event) throw new BookingError("stale");
     if (command.action === "removal_result") {
       // On returning to the page we have only an opaque request ID. No
-      // saved proof, draft or replayable decision is needed for this read.
+      // saved proof, draft or replayable decision is needed. A closed attempt
+      // must never match another removal's history at the same revision.
       const {
         rows: [receipt],
       } = await db.query(
@@ -86,13 +89,14 @@ export async function handleReservation(
          join public.crm_event_history h on h.event_id=r.event_id and h.actor_staff_id=r.actor_id
            and h.kind='stage_changed' and h.details->>'revision'=r.revision::text
            and h.details ? 'removed_function_id'
-         where r.event_id=$1 and r.actor_id=$2 and r.request_id=$3`,
+         where r.event_id=$1 and r.actor_id=$2 and r.request_id=$3 and r.fingerprint not like 'closed:%'`,
         [id, event.actor, command.reference_id],
       );
-      return { result: receipt ? { revision: receipt.revision, replayed: true } : { committed: false } };
+      if (receipt) return { result: { revision: receipt.revision, replayed: true } };
+      return closeAttempt(db, event, command);
     }
     if (writing) {
-      const saved = await replay(db, command, event.actor);
+      const saved = await replay(db, command, event.actor, checking);
       if (saved) return { result: saved };
     }
     if (event.revision !== command.revision) throw new BookingError("stale");
@@ -104,7 +108,7 @@ export async function handleReservation(
       if (removal?.function_id !== command.function_id) throw new BookingError("changed");
       if (!removal.proof) throw new BookingError("uncertain");
       checkReview(command.proof, removal.proof);
-      if (checking) return { result: { committed: false } };
+      if (checking) return closeAttempt(db, event, command);
       return {
         result: await saveReservationChange(db, command, event, coverage, { action: "remove_and_convert" }),
       };
@@ -113,16 +117,15 @@ export async function handleReservation(
       checkReview(command.review, coverage.review);
       if (event.stage !== "converted" || !coverage.functions.some((f) => !coverage.covered.includes(f.id)))
         throw new BookingError("stale");
-      if (checking) return { result: { committed: false } };
+      if (checking) return closeAttempt(db, event, command);
       return { result: await saveReservationChange(db, command, event, coverage, { action: "reopen" }) };
     }
 
     const { details, item, client, link } = await reviewReservation(db, command, event, coverage);
     if (!writing) return { result: details };
-    // The same event lock places this read after an in-flight commit. A
-    // retry is offered only if all reviewed facts still hold and no matching
-    // receipt exists. A later duplicate still uses the original request ID.
-    if (checking) return { result: { committed: false } };
+    // Only offer an explicit retry when all reviewed facts still hold and
+    // the old attempt is guaranteed unable to commit.
+    if (checking) return closeAttempt(db, event, command);
 
     const user = await currentUser(db, event.actor);
     if (command.action === "hold") {

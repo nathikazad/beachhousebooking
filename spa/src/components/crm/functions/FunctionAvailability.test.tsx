@@ -130,6 +130,14 @@ it("keeps unlinked holds distinct from a verified association and removes stale 
   expect(screen.queryByText(/Release hold|View details/)).toBeNull();
 });
 
+it("keeps Booked visible but never opens a different numeric reservation through rounding", () => {
+  const { rerender } = render(list(check({ kind: "booked", bookingId: "9007199254740993" })));
+  screen.getByText(/Booked · Check the reservation/);
+  expect(screen.queryByRole("link")).toBeNull();
+  rerender(list(check({ kind: "booked", bookingId: "9007199254740991" })));
+  expect(screen.getByRole("link").getAttribute("href")).toBe("/protected/booking/9007199254740991");
+});
+
 it("removes a positive result on every uncertain read, offers retry and leaves draft cards alone", async () => {
   const refresh = vi.fn();
   const { rerender } = render(list(check({ kind: "available" })));

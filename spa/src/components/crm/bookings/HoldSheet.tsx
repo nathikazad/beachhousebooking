@@ -16,12 +16,15 @@ export type Selection = { event: EventRecord; data: BookingList } & (
   | { mode: "reopen" }
 );
 
+export type SheetResult = { revision: number } | "refresh" | "conflict";
+
 type Props = {
   selection: Selection;
   session: Session;
   stale: boolean;
+  checking?: boolean;
   unavailable?: boolean;
-  close: (saved?: boolean, conflict?: boolean) => void;
+  close: (result?: SheetResult) => void;
   refresh: () => void;
   latest?: () => void;
 };
@@ -110,7 +113,16 @@ export function CoverageChanges({ data }: { data: BookingList }) {
   );
 }
 
-export function HoldSheet({ selection, session, stale, unavailable, close, refresh, latest }: Props) {
+export function HoldSheet({
+  selection,
+  session,
+  stale,
+  checking,
+  unavailable,
+  close,
+  refresh,
+  latest,
+}: Props) {
   const { event, mode, data } = selection;
   const item =
     selection.mode !== "reopen" ? event.functions.find((f) => f.id === selection.functionId) : undefined;
@@ -138,33 +150,41 @@ export function HoldSheet({ selection, session, stale, unavailable, close, refre
   const { result, reload } = useRead(load);
   const team = result && "data" in result ? result.data.team : [];
   const canAssign =
+    !!draft.date &&
+    !!draft.time &&
     team.some((m) => m.id === owner) &&
     team.some((m) => m.id === draft.assignee_staff_id) &&
     event.contacts.some((c) => c.id === draft.recipient_contact_id);
   const input = useMemo<Check | undefined>(() => {
-    if (stale || !item) return;
+    if (checking || stale || !item) return;
     const target = { event_id: event.id, revision: event.revision, function_id: item.id };
     if (mode === "release_hold") return { ...target, action: "review_release" };
     const fill = answersFor(item, answers);
     if (fill) return { ...target, action: "review_hold", fill };
-  }, [event, item, mode, stale, answers]);
+  }, [event, item, mode, checking, stale, answers]);
   const review = useReview(session, input, version);
-  const { submit, recovery, busy, problem, clear } = useReservationSave(session, () => close(true));
-  const error = problem ?? review?.error;
+  const { submit, recovery, busy, problem, clear } = useReservationSave(session, (revision) =>
+    close({ revision }),
+  );
+  const retryChanged =
+    recovery?.step === "retry" &&
+    "proof" in recovery.decision &&
+    review?.value &&
+    recovery.decision.proof !== review.value.proof;
+  const error = problem ?? review?.error ?? (retryChanged ? "changed" : undefined);
   const needsCheck = error === "uncertain" || error === "denied" || error === "session";
   const needsRefresh =
     stale || error === "stale" || error === "changed" || error === "scope" || error === "conflict";
   const frozen = !!busy || !!recovery || needsRefresh || needsCheck;
-  const ready =
-    !frozen &&
-    (!reopen || canAssign) &&
-    (mode === "reopen" || (review?.value?.action === mode && review.value.reopens === reopen));
+  const reviewed = mode === "reopen" || (review?.value?.action === mode && review.value.reopens === reopen);
+  const current = !checking && !needsRefresh && !needsCheck;
+  const ready = !checking && !frozen && (!reopen || canAssign) && reviewed;
   const alert = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (!busy && (error || recovery)) alert.current?.focus();
   }, [busy, error, recovery]);
   useEffect(() => {
-    if (!busy && error === "conflict" && !dirty) close(false, true);
+    if (!busy && error === "conflict" && !dirty) close("conflict");
   }, [busy, error, dirty, close]);
   useEffect(() => {
     if (!dirty && !busy && !recovery) return;
@@ -180,7 +200,10 @@ export function HoldSheet({ selection, session, stale, unavailable, close, refre
     if (busy) return;
     const warning = recovery?.step === "check" ? "The change may already be saved. " : "";
     if (dirty && !window.confirm(warning + "Discard your unsaved changes?")) return;
-    close(reload || recovery || needsRefresh ? false : undefined);
+    // A failed check invalidates the card even if the rep started another
+    // review and dismissed it before it finished. Keep a parent read in flight.
+    const unverified = mode !== "reopen" && !checking && (error || !reviewed);
+    close(reload || recovery || needsRefresh || unverified ? "refresh" : undefined);
   }
 
   function commit() {
@@ -228,7 +251,7 @@ export function HoldSheet({ selection, session, stale, unavailable, close, refre
           </>
         )}
         {input && !review && <p role="status">Checking Booking…</p>}
-        {review?.value && !needsRefresh && !needsCheck && <ReviewedSlots review={review.value} />}
+        {review?.value && current && <ReviewedSlots review={review.value} />}
         {reopen && (
           <>
             {mode === "release_hold" && (
@@ -262,7 +285,7 @@ export function HoldSheet({ selection, session, stale, unavailable, close, refre
         )}
         {busy === "checking" ? (
           <p role="status">Checking whether Booking saved the change…</p>
-        ) : recovery && ((!needsRefresh && !needsCheck && !review?.error) || recovery.step === "check") ? (
+        ) : recovery && (recovery.step === "check" || (current && reviewed)) ? (
           <>
             <p role="alert" ref={alert} tabIndex={-1}>
               {recovery.step === "check"
@@ -277,6 +300,8 @@ export function HoldSheet({ selection, session, stale, unavailable, close, refre
               {recovery.step === "check" ? "Check result" : retry[mode]}
             </Button>
           </>
+        ) : checking ? (
+          <p role="status">Checking Booking…</p>
         ) : unavailable ? (
           <>
             <p role="alert" ref={alert} tabIndex={-1}>
@@ -315,7 +340,7 @@ export function HoldSheet({ selection, session, stale, unavailable, close, refre
             </Button>
           </>
         )}
-        {mode === "release_hold" && !needsRefresh && !needsCheck && recovery?.step !== "check" && (
+        {mode === "release_hold" && current && recovery?.step !== "check" && (
           <Button tone="secondary" disabled={!!busy} onClick={() => dismiss()}>
             Keep hold
           </Button>

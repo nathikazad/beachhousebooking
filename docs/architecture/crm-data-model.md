@@ -168,9 +168,13 @@ Merely editing a function or refreshing an older link never closes work.
 
 The Booking mutation, coverage, history, event revision and
 `booking_receipts` share one commit. After an uncertain response, check
-the receipt under the event lock. Only a verified absence and a fresh
-check of the original review allow an explicit retry with the identical
-request ID and content. A replay cannot write another reservation.
+the receipt under the event lock. A committed request returns its original
+revision. A request delayed in authentication may still be waiting for
+that lock. Before reporting a verified absence, record the old request ID
+as closed for this staff member and event. Neither a delayed original nor
+a replay can then write a reservation. Only after a fresh check of the
+review can the rep explicitly retry the same decision with a new ID.
+Repeated result checks use the original ID until the outcome is known.
 The Booking app reads committed inventory directly. Any configured
 background calendar synchronization starts only after commit.
 

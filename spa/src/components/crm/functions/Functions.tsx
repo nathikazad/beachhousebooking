@@ -216,6 +216,9 @@ function Functions({
   const pending = saving || finalRemoval.busy;
   const unresolved = finalRemoval.step === "unknown";
   const [recovery, setRecovery] = useState<keyof typeof recoveryMessages>();
+  const needsRecovery = unresolved || !!recovery;
+  const listAvailability =
+    availability && (pending || needsRecovery) ? { data: needsRecovery ? null : undefined } : availability;
   const busy = useRef<AbortController>();
   const list = useRef<HTMLDivElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
@@ -336,9 +339,8 @@ function Functions({
       !editing ||
       !working ||
       blocked ||
-      recovery ||
+      needsRecovery ||
       pending ||
-      unresolved ||
       busy.current ||
       (remove && !canDelete)
     )
@@ -391,10 +393,8 @@ function Functions({
         value={value}
         onEdit={open}
         onAdd={converted ? undefined : () => open()}
-        pending={disabled || pending || unresolved || !!recovery}
-        availability={
-          availability && (pending || recovery ? { data: recovery ? null : undefined } : availability)
-        }
+        pending={disabled || pending || needsRecovery}
+        availability={listAvailability}
       />
       {!editing && finalRemoval.message && (
         <div role="status">

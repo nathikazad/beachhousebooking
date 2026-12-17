@@ -15,7 +15,7 @@ import ui from "../ui/ui.module.css";
 import s from "./functions.module.css";
 
 export type AvailabilityView = {
-  data: Availability | "offline" | null | undefined;
+  data: Availability | "offline" | "paused" | null | undefined;
   refresh?: () => void;
   actions?: Record<string, HoldAction>;
   linkedPeriods?: Record<string, LinkedPeriod>;
@@ -140,6 +140,8 @@ function VenueStatus({
       return <Status>Couldn’t verify this time. Check the reservation in Booking.</Status>;
     case "booked":
       if (!isBookingId(result.bookingId)) break;
+      if (!Number.isSafeInteger(Number(result.bookingId)))
+        return <Status kind="booked">Booked · Check the reservation in Booking.</Status>;
       return (
         <>
           <Status kind="booked">Booked</Status>
@@ -206,7 +208,7 @@ export function FunctionAvailability({
             ? "Check the linked reservation in Booking. The exact slot is unclear."
             : prompt}
         </Status>
-        {data && data !== "offline" && action === "complete" && onAction && (
+        {data && typeof data === "object" && action === "complete" && onAction && (
           <Button tone="secondary" onClick={open}>
             Check availability
           </Button>
@@ -214,6 +216,7 @@ export function FunctionAvailability({
       </>
     );
   if (data === "offline") return <Status>Offline. Reconnect to check availability.</Status>;
+  if (data === "paused") return <Status>Finish editing to refresh availability.</Status>;
   if (data === undefined) return <Status>Checking availability…</Status>;
   const results = data?.[item.key];
   if (!results) return <Status>Couldn’t check availability.</Status>;

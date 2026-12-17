@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Session } from "../follow-ups/model";
 import { functionDraft } from "../../../utils/lib/crm/functions";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
+import { ModalVisibility } from "../ui/feedback";
 import { stubDialog } from "../ui/stubDialog";
 import { SavedFunctions } from "./Functions";
 import type { RemovalContext } from "./useFinalRemoval";
@@ -32,7 +33,10 @@ const onChanged = vi.fn();
 const recheck = vi.fn();
 const proof = "a".repeat(64);
 let session: Session;
-function view(update: Partial<RemovalContext> = {}) {
+function view(
+  update: Partial<RemovalContext> = {},
+  props: Pick<React.ComponentProps<typeof SavedFunctions>, "disabled" | "availability"> = {},
+) {
   const removal = {
     eventId: event.id,
     plan: { function_id: original.id, proof },
@@ -43,6 +47,7 @@ function view(update: Partial<RemovalContext> = {}) {
   };
   return (
     <SavedFunctions
+      {...props}
       authUserId={removal.session.staff.auth_user_id}
       event={event}
       linked={[held.id]}
@@ -53,6 +58,9 @@ function view(update: Partial<RemovalContext> = {}) {
     />
   );
 }
+const privateView = (visible: boolean) => (
+  <ModalVisibility.Provider value={visible}>{view()}</ModalVisibility.Provider>
+);
 const authResult = (id = "demo") => ({ data: { session: { access_token: "demo-token", user: { id } } } });
 const ok = (value: unknown) => ({ ok: true, json: async () => value });
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
@@ -260,6 +268,120 @@ it("shows an uncertain result until the rep can check the receipt again", async 
   expect(screen.getByText(/No deletion was recorded/)).toBeTruthy();
   expect(refreshed).toHaveBeenCalledWith(false, undefined);
   expect(onChanged).not.toHaveBeenCalled();
+  expect(sent().map((c) => c.action)).toEqual(["remove_and_convert", "removal_result", "removal_result"]);
+});
+
+it.each(["editor", "return"])("recovers with an unavailable Booking list on %s", async (source) => {
+  fetch
+    .mockRejectedValueOnce(Error("lost"))
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce(ok({ revision: 7, replayed: true }));
+  const mounted = render(view());
+  start();
+  await advance(5000);
+  const [command, lookup] = sent();
+  expect(Object.values(sessionStorage)).toEqual([command.request_id]);
+
+  // The committed deletion invalidated the old revision used to read Booking.
+  const stale = view({ enabled: false, plan: undefined }, { disabled: true, availability: { data: null } });
+  if (source === "editor") {
+    mounted.rerender(stale);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    click("Check result");
+  } else {
+    mounted.unmount();
+    render(stale);
+  }
+  await advance(10);
+  expect(sent()).toEqual([command, lookup, lookup]);
+  expect(onChanged).toHaveBeenCalledWith(true, 7);
+  expect(screen.getByText(/Function deleted/)).toBeTruthy();
+  expect(sessionStorage.length).toBe(0);
+});
+
+it("waits for verified staff if the deletion response is lost during an access check", async () => {
+  let lose!: (error: Error) => void;
+  const response = new Promise((_, reject) => {
+    lose = reject;
+  });
+  fetch.mockReturnValueOnce(response).mockResolvedValueOnce(ok({ revision: 7, replayed: true }));
+  const mounted = render(privateView(true));
+  start();
+  await advance(5000);
+  mounted.rerender(privateView(false));
+  await act(async () => lose(Error("lost")));
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(Object.values(sessionStorage)).toEqual([sent()[0].request_id]);
+  mounted.rerender(privateView(true));
+  await advance(10);
+  expect(sent().map((c) => c.action)).toEqual(["remove_and_convert", "removal_result"]);
+  expect(onChanged).toHaveBeenCalledWith(true, 7);
+});
+
+it("rechecks staff once per denied receipt and waits for the rep to retry", async () => {
+  fetch
+    .mockRejectedValueOnce(Error("lost"))
+    .mockResolvedValueOnce({ status: 403 })
+    .mockResolvedValueOnce({ status: 401 })
+    .mockResolvedValueOnce(ok({ revision: 7, replayed: true }));
+  const mounted = render(privateView(true));
+  start();
+  await advance(5000);
+  const [command, lookup] = sent();
+  for (const attempt of [1, 2]) {
+    expect(recheck).toHaveBeenCalledTimes(attempt);
+    mounted.rerender(privateView(false));
+    mounted.rerender(privateView(true));
+    await advance(10);
+    expect(fetch).toHaveBeenCalledTimes(attempt + 1);
+    expect(Object.values(sessionStorage)).toEqual([command.request_id]);
+    expect(onChanged).not.toHaveBeenCalled();
+    click("Check result");
+    await advance(10);
+  }
+  expect(recheck).toHaveBeenCalledTimes(2);
+  expect(sent()).toEqual([command, lookup, lookup, lookup]);
+  expect(onChanged).toHaveBeenCalledWith(true, 7);
+  expect(sessionStorage.length).toBe(0);
+});
+
+it("hides stale availability and reservation actions behind the editor and after Back", async () => {
+  fetch
+    .mockRejectedValueOnce(Error("lost"))
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce(ok({ committed: false }));
+  const slot = { holder: "Demo", start: "2027-02-12T10:30:00Z", end: "2027-02-12T14:30:00Z" };
+  render(
+    view(
+      {},
+      {
+        availability: {
+          data: {
+            [original.id]: { "Blue House": { kind: "available" } },
+            [held.id]: { "Blue House": { kind: "held_here", ...slot } },
+          },
+          actions: { [original.id]: "hold", [held.id]: "release_hold" },
+          onAction: vi.fn(),
+          refresh: vi.fn(),
+        },
+      },
+    ),
+  );
+  screen.getByText("Available");
+  screen.getByRole("button", { name: "Hold date" });
+  screen.getByRole("button", { name: "Release hold" });
+  start();
+  await advance(5000);
+  expect(screen.queryByText("Available")).toBeNull();
+  click("Back");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText(/Available|Held for this event/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /Hold date|Release hold/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Refresh availability" }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: /Edit Farewell/ }).hasAttribute("disabled")).toBe(true);
+  click("Check result");
+  await advance(10);
+  expect(onChanged).toHaveBeenCalledWith(false, undefined);
   expect(sent().map((c) => c.action)).toEqual(["remove_and_convert", "removal_result", "removal_result"]);
 });
 

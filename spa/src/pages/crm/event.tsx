@@ -227,8 +227,11 @@ function Details({
   const [saved, setSaved] = useState(false);
   const [assignment, setAssignment] = useState<EditingState>("closed");
   const canCheck = !offline && visible && refresh === "ready" && lastVersion === listVersion;
+  const paused = refresh === "ready" && lastVersion !== listVersion && !!(contactsOpen || section || draft);
   const reservation = useReservationPanel({
     session, event: record, data: bookings, disabled: !canCheck || draft !== null,
+    checking: visible && !offline && (refresh === "loading" ||
+      (refresh === "ready" && lastVersion !== listVersion && !paused && bookings !== null)),
     onChanged(committed, revision) {
       if (committed && revision) {
         reservationRevision.current = Math.max(reservationRevision.current, revision);
@@ -416,6 +419,7 @@ function Details({
     onAction: reservation.onAction,
     data: offline ? "offline" as const
       : refresh === "failed" || bookings === null ? null
+      : paused ? "paused" as const
       : canCheck && bookings ? bookings.availability ?? null : undefined,
     refresh: canCheck && bookings !== undefined
       ? bookings === null && !draft ? reloadSection : refreshBookings

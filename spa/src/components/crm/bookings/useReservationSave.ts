@@ -9,7 +9,7 @@ export function problemKind(error: unknown) {
 
 type Recovery = { decision: Decision; step: "check" | "retry" };
 
-export function useReservationSave(session: Session, committed: () => void) {
+export function useReservationSave(session: Session, committed: (revision: number) => void) {
   const active = useRef<AbortController>();
   const [busy, setBusy] = useState<"saving" | "checking">();
   const [problem, setProblem] = useState<Problem>();
@@ -29,22 +29,24 @@ export function useReservationSave(session: Session, committed: () => void) {
         try {
           const result = await request(session, decision, signal);
           if (signal.aborted) return;
-          if ("revision" in result) return committed();
+          if ("revision" in result) return committed(result.revision);
         } catch (error) {
           if (signal.aborted) return;
           const kind = problemKind(error);
           if (kind !== "retry" && kind !== "unexpected") throw error;
         }
       }
-      // The save may have committed. Only a successful receipt lookup and
-      // a fresh server-side review can enable the exact same write again.
+      // The save may have committed. Check its original key until the
+      // server confirms the commit or closes that attempt under lock.
       checking = true;
       setBusy("checking");
       const result = await request(session, { action: "reconcile", decision }, signal);
       if (signal.aborted) return;
-      if ("revision" in result) return committed();
+      if ("revision" in result) return committed(result.revision);
       if (!("committed" in result)) throw new RequestProblem("retry");
-      setRecovery({ decision, step: "retry" });
+      // The closed key can never commit. Keep the same review and contents,
+      // and send the new attempt only if the rep explicitly chooses Retry.
+      setRecovery({ decision: { ...decision, request_id: crypto.randomUUID() }, step: "retry" });
     } catch (error) {
       if (signal.aborted) return;
       const kind = problemKind(error);

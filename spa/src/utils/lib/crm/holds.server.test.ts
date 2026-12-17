@@ -64,7 +64,7 @@ const statements: string[] = [];
 let items: (typeof item)[];
 let linked: boolean;
 let saved: typeof row;
-let receipt: { fingerprint: string; revision: number } | undefined;
+const receipts = new Map<string, { fingerprint: string; revision: number }>();
 let staff: typeof event;
 let customer: typeof contact;
 let inventory: (typeof occupancy)[];
@@ -73,23 +73,29 @@ beforeEach(() => {
   vi.stubEnv("JWT_SECRET", crypto.randomUUID());
   items = [item];
   linked = false;
-  receipt = undefined;
+  receipts.clear();
   saved = row;
   staff = event;
   customer = contact;
   inventory = [occupancy];
   statements.length = 0;
   read.mockResolvedValue(available);
-  db.query = vi.fn(async (sql: string) => {
+  db.query = vi.fn(async (sql: string, args: unknown[] = []) => {
     statements.push(sql);
     if (sql.includes("current_setting('transaction_isolation')"))
       return { rows: [{ isolation: "read committed" }] };
     if (sql.includes("select stage,revision")) return { rows: [staff] };
+    const key = String(args[2]);
+    const receipt = receipts.get(key);
     if (sql.includes("select fingerprint")) return { rows: receipt ? [receipt] : [] };
+    if (sql.includes("insert into crm_private.booking_receipts")) {
+      if (!receipt) receipts.set(key, { fingerprint: String(args[3]), revision: Number(args[4]) });
+      return { rows: [] };
+    }
     if (sql.includes("from crm_private.booking_references")) return { rows: linked ? [reference] : [] };
     if (sql.includes("from public.crm_functions f")) return { rows: items };
     if (sql.includes("select r.revision from crm_private.booking_receipts"))
-      return { rows: receipt ? [receipt] : [] };
+      return { rows: receipt?.fingerprint.length === 64 ? [receipt] : [] };
     if (sql.includes("select crm_private.change_function_with_choices")) return { rows: [{ revision: 2 }] };
     if (sql.includes("from public.crm_event_contacts")) return { rows: [customer] };
     if (sql.includes("from public.crm_staff")) return { rows: [{ auth_user_id: "auth-staff" }] };
@@ -150,10 +156,33 @@ it("rechecks conflicting or unavailable inventory at write time before creating 
   expect(statements.some((sql) => sql.includes("insert into"))).toBe(false);
 });
 
-it("reads the exact receipt after a lost response and never runs a writer during reconciliation", async () => {
+it.each([false, true])(
+  "closes a missing receipt before a delayed original can reach Booking (release=%s)",
+  async (release) => {
+    if (release) {
+      linked = true;
+      read.mockResolvedValue(held);
+    }
+    const cmd = await reviewed(release);
+    const check = { action: "reconcile", decision: cmd };
+    expect((await run(check)).result).toEqual({ committed: false });
+    expect((await run(check)).result).toEqual({ committed: false });
+    await expect(run(cmd)).rejects.toMatchObject({ kind: "stale" });
+    await expect(run({ ...check, decision: { ...cmd, proof: "c".repeat(64) } })).rejects.toMatchObject({
+      kind: "stale",
+    });
+    expect(booking.createPreconfirmedInTransaction).not.toHaveBeenCalled();
+    expect(booking.releasePreconfirmedInTransaction).not.toHaveBeenCalled();
+    expect(statements.some((s) => s.includes("update public.crm_events"))).toBe(false);
+  },
+);
+
+it("reads the exact receipt after a lost response and never calls Booking during reconciliation", async () => {
   const cmd = await reviewed();
   const check = { action: "reconcile", decision: cmd };
-  expect((await run(check)).result).toEqual({ committed: false });
+  expect((await run({ ...check, decision: { ...cmd, request_id: crypto.randomUUID() } })).result).toEqual({
+    committed: false,
+  });
   expect(booking.createPreconfirmedInTransaction).not.toHaveBeenCalled();
   const calendarSync = { bookingId: 53 };
   booking.createPreconfirmedInTransaction.mockResolvedValueOnce({ bookingId: 53, calendarSync });
@@ -164,7 +193,7 @@ it("reads the exact receipt after a lost response and never runs a writer during
     { id: "auth-staff", displayName: "Demo Rep" },
   );
   expect(statements.some((sql) => sql.includes("insert into crm_private.booking_receipts"))).toBe(true);
-  receipt = { fingerprint: hash(cmd), revision: 2 };
+  expect(receipts.get(cmd.request_id)).toEqual({ fingerprint: hash(cmd), revision: 2 });
   staff = { ...event, revision: 3 };
   for (const payload of [check, cmd])
     expect(await run(payload)).toEqual({ result: { revision: 2, replayed: true } });
@@ -287,11 +316,17 @@ it("rechecks staff, coverage and sibling revisions before removing and convertin
   await expect(run(cmd)).rejects.toMatchObject({ kind: "uncertain" });
   await expect(run({ ...cmd, function_id: item.id })).rejects.toMatchObject({ kind: "changed" });
   const result = { action: "removal_result", event_id: target.event_id, reference_id: cmd.request_id };
-  expect((await run(result)).result).toEqual({ committed: false });
-  expect((await run({ action: "reconcile", decision: cmd })).result).toEqual({ committed: false });
+  const late = { ...cmd, request_id: crypto.randomUUID() };
+  const lookup = { ...result, reference_id: late.request_id };
+  expect((await run(lookup)).result).toEqual({ committed: false });
+  expect((await run(lookup)).result).toEqual({ committed: false });
+  await expect(run(late)).rejects.toMatchObject({ kind: "stale" });
+  const second = { ...cmd, request_id: crypto.randomUUID() };
+  expect((await run({ action: "reconcile", decision: second })).result).toEqual({ committed: false });
+  await expect(run(second)).rejects.toMatchObject({ kind: "stale" });
   expect(statements.some((s) => s.includes("change_function_with_choices"))).toBe(false);
   expect((await run(cmd)).result).toEqual({ revision: 2, replayed: false });
-  receipt = { fingerprint: hash(cmd), revision: 2 };
+  expect(receipts.get(cmd.request_id)).toEqual({ fingerprint: hash(cmd), revision: 2 });
   staff = { ...event, stage: "converted", revision: 3 };
   for (const payload of [result, cmd])
     expect((await run(payload)).result).toEqual({ revision: 2, replayed: true });

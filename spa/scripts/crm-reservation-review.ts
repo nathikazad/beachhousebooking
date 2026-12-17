@@ -12,6 +12,7 @@ import { functionDraft, functionInput } from "../src/utils/lib/crm/functions";
 import { preconfirmedForm } from "../src/utils/lib/crm/holdReview.server";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import type { FixtureSession } from "./crm-integration";
+import { checkBeforeWrite } from "./crm-reservation-races";
 import {
   actor,
   bookingSnapshot,
@@ -154,8 +155,11 @@ export async function verifyFullRelease(
   assert.deepEqual(await read(b, first.id), converted);
   assert.deepEqual(await bookingSnapshot(db, [firstId]), beforeRelease);
   assert.deepEqual(await list(b, converted), current);
+  await checkBeforeWrite(db, b, { ...decision, request_id: randomUUID() });
+  assert.deepEqual(await read(a, first.id), converted);
+  assert.deepEqual(await bookingSnapshot(db, [firstId]), beforeRelease);
+  assert.deepEqual(await financials(db, firstId), before);
   const check = { action: "reconcile", decision };
-  assert.deepEqual(await bookingLinks(b.token, check), { committed: false });
   const attempts = await Promise.all([bookingLinks(b.token, decision), bookingLinks(b.token, decision)]);
   assert.equal(attempts.filter((x) => "replayed" in x && x.replayed).length, 1);
   assert.deepEqual(await bookingLinks(b.token, check), { revision: converted.revision + 1, replayed: true });
@@ -302,7 +306,7 @@ export async function verifyLegacyReservations(
   assert.equal(occupied.length, 2);
   const partialMap = await list(b, crossed);
   assert.deepEqual(partialMap.covered.slice().sort(), crossed.functions.map((f) => f.id).sort());
-  for (const [index, item] of crossed.functions.entries()) {
+  for (const [index, item] of Array.from(crossed.functions.entries())) {
     assert.equal(partialMap.actions?.[item.id], undefined);
     await assert.rejects(release(b, crossed, index), { kind: "scope" });
     await assert.rejects(
@@ -421,8 +425,9 @@ export async function verifyConversionRemoval(
   assert(review.removal.proof);
   const remove = {
     ...target(partial),
-    action: "remove_and_convert",
-    ...review.removal,
+    action: "remove_and_convert" as const,
+    function_id: review.removal.function_id,
+    proof: review.removal.proof,
     request_id: randomUUID(),
   };
   await assert.rejects(
@@ -436,9 +441,13 @@ export async function verifyConversionRemoval(
   );
   await assert.rejects(bookingLinks(outsider.token, remove), { code: "42501" });
   await assert.rejects(bookingLinks(b.token, remove), { kind: "changed" });
-  assert.deepEqual(await bookingLinks(a.token, { action: "reconcile", decision: remove }), {
-    committed: false,
-  });
+  await checkBeforeWrite(db, a, { ...remove, request_id: randomUUID() });
+  assert.deepEqual(
+    await bookingLinks(a.token, { action: "reconcile", decision: { ...remove, request_id: randomUUID() } }),
+    {
+      committed: false,
+    },
+  );
   assert.deepEqual(await read(a, event.id), partial);
   assert.equal((await readAppointments(b.client, event.id)).length, 1);
   await bookingStatus(b, id, "Confirmed");
@@ -454,6 +463,10 @@ export async function verifyConversionRemoval(
   assert.deepEqual(await bookingLinks(a.token, result), saved);
   assert.deepEqual(await bookingLinks(a.token, next), saved);
   assert.deepEqual(await bookingLinks(b.token, result), { committed: false });
+  // A closed request at the actual conversion revision must not be mistaken
+  // for the successful receipt by the history join on a subsequent check.
+  const unrelated = { ...result, reference_id: randomUUID() };
+  for (let i = 0; i < 2; i++) assert.deepEqual(await bookingLinks(a.token, unrelated), { committed: false });
   const converted = await read(a, event.id);
   assert.equal(converted.stage, "converted");
   assert.equal(converted.revision, partial.revision + 1);

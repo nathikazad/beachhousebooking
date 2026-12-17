@@ -4,6 +4,7 @@ import type { QueryExecutor } from "../helper";
 import { convertPropertiesForDb, convertStringOnlyToProperty } from "../bookingType";
 import { mismatch, type BookingProblem, type Link, type Reservation } from "./bookingLinks";
 import type { ScheduledFunction } from "./holdReview.server";
+import type { Decision, ReservationCommand, Uncommitted } from "./holds";
 
 export class BookingError extends Error {
   constructor(readonly kind: BookingProblem) {
@@ -154,11 +155,7 @@ export async function readCoverage(db: QueryExecutor, id: string, event: EventSt
 
 export type Coverage = Awaited<ReturnType<typeof readCoverage>>;
 
-export async function replay(
-  db: QueryExecutor,
-  command: { event_id: string; request_id: string },
-  actor: string,
-) {
+export async function replay(db: QueryExecutor, command: Decision, actor: string, checking: boolean) {
   const {
     rows: [receipt],
   } = await db.query(
@@ -167,6 +164,33 @@ export async function replay(
     [command.event_id, actor, command.request_id],
   );
   if (!receipt) return;
-  if (receipt.fingerprint !== hash(command)) throw new BookingError("stale");
+  const fingerprint = hash(command);
+  // Repeated checks must still revalidate the original review. A delayed
+  // write with this key, even with the original payload, is no longer valid.
+  if (checking && receipt.fingerprint === "closed:" + fingerprint) return;
+  if (receipt.fingerprint !== fingerprint) throw new BookingError("stale");
   return { revision: receipt.revision, replayed: true };
+}
+
+// Authentication or a pool wait can leave an earlier request outside the
+// event lock. Before reporting a definite absence, close that staff member's
+// request ID under the same lock. This never changes the event or Booking.
+export async function closeAttempt(
+  db: QueryExecutor,
+  event: EventState,
+  command: Decision | Extract<ReservationCommand, { action: "removal_result" }>,
+): Promise<{ result: Uncommitted }> {
+  const removal = command.action === "removal_result";
+  await db.query(
+    `insert into crm_private.booking_receipts(event_id,actor_id,request_id,fingerprint,revision)
+     values ($1,$2,$3,$4,$5) on conflict (event_id,actor_id,request_id) do nothing`,
+    [
+      command.event_id,
+      event.actor,
+      removal ? command.reference_id : command.request_id,
+      "closed:" + (removal ? "removal" : hash(command)),
+      event.revision,
+    ],
+  );
+  return { result: { committed: false } };
 }

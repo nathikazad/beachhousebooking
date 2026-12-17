@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { QueryExecutor } from "../src/utils/lib/helper";
 import {
@@ -14,6 +15,7 @@ import { handleReservation } from "../src/utils/lib/crm/holds.server";
 import { asStaff } from "../src/utils/lib/crm/events.server";
 import { preconfirmedForm } from "../src/utils/lib/crm/holdReview.server";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
+import type { Decision } from "../src/utils/lib/crm/holds";
 import type { FixtureSession } from "./crm-integration";
 import { actor, inquiry, list, prepare, read, release, slots } from "./crm-reservation-fixtures";
 
@@ -38,6 +40,31 @@ async function rejection(work: Promise<unknown>) {
     () => undefined,
     (error: unknown) => error,
   );
+}
+
+// Reproduce the original request reaching the event lock after its result
+// check. Queue both connections at the same row, in a known order. Repeated
+// checks must give the same answer and the delayed write must be impossible.
+export async function checkBeforeWrite(db: Client, rep: FixtureSession, decision: Decision) {
+  const check =
+    decision.action === "remove_and_convert"
+      ? { action: "removal_result", event_id: decision.event_id, reference_id: decision.request_id }
+      : { action: "reconcile", decision };
+  const lookup = () => bookingLinks(rep.token, check);
+  await db.query("begin");
+  let result, delayed;
+  try {
+    await db.query("select id from public.crm_events where id=$1 for update", [decision.event_id]);
+    result = lookup().catch((error: unknown) => error);
+    await waitForWriters(db);
+    delayed = rejection(bookingLinks(rep.token, decision));
+    await waitForWriters(db, 2);
+  } finally {
+    await db.query("rollback");
+  }
+  assert.deepEqual(await result, { committed: false });
+  assert.equal(((await delayed) as { kind?: string })?.kind, "stale");
+  assert.deepEqual(await lookup(), { committed: false });
 }
 
 export async function verifyReservationRaces(
@@ -77,6 +104,8 @@ export async function verifyReservationRaces(
       assert.deepEqual((await list(a, first)).links, []);
     } else {
       let bookingId = 0;
+      let savedCommand = command;
+      let lookup: Promise<unknown> | undefined;
       const submitted = handleReservation(a.token, command, {
         async createPreconfirmedInTransaction(sql, reviewed, rep) {
           const placed = await createPreconfirmedInTransaction(sql, reviewed, rep);
@@ -86,6 +115,10 @@ export async function verifyReservationRaces(
             competitor === "crm" ? bookingLinks(b.token, competing) : mutateBookingState(form, actor(b)),
           );
           await waitForWriters(sql);
+          // Opposite arrival order. A check queued behind a live write
+          // must return its actual receipt, never close the successful key.
+          lookup = bookingLinks(a.token, { action: "reconcile", decision: command }).catch((e: unknown) => e);
+          await waitForWriters(sql, 2);
           return placed;
         },
         releasePreconfirmedInTransaction,
@@ -97,13 +130,15 @@ export async function verifyReservationRaces(
         assert.equal(await count(), 0);
         assert.deepEqual(await read(a, first.id), first);
         assert.deepEqual((await list(a, first)).links, []);
-        assert.deepEqual(await bookingLinks(a.token, { action: "reconcile", decision: command }), {
-          committed: false,
-        });
-        await bookingLinks(a.token, command);
+        await checkBeforeWrite(db, a, command);
+        assert.equal(await count(), 0);
+        assert.deepEqual(await read(a, first.id), first);
+        savedCommand = { ...command, request_id: randomUUID() };
+        await bookingLinks(a.token, savedCommand);
       } else {
         const result = await submitted;
         assert.deepEqual(result.result, { revision: 2, replayed: false });
+        assert.deepEqual(await lookup, { revision: 2, replayed: true });
         assert(blocked);
         const error = await blocked;
         if (competitor === "crm") assert.equal((error as { kind?: string })?.kind, "conflict");
@@ -112,7 +147,7 @@ export async function verifyReservationRaces(
       const linked = await list(a, await read(a, first.id));
       assert.equal(linked.links.length, 1);
       assert.deepEqual(linked.covered, [first.functions[0].id]);
-      assert.deepEqual(await bookingLinks(a.token, { action: "reconcile", decision: command }), {
+      assert.deepEqual(await bookingLinks(a.token, { action: "reconcile", decision: savedCommand }), {
         revision: 2,
         replayed: true,
       });
@@ -185,6 +220,6 @@ export async function verifyReservationRaces(
     }
   }
   console.log(
-    "Verified blocking CRM/Booking creates, two reps, failure rollback, both confirm/release orders, two releases and real slot reuse",
+    "Verified blocking CRM/Booking creates, both receipt arrival orders, two reps, failure rollback, both confirm/release orders, two releases and real slot reuse",
   );
 }

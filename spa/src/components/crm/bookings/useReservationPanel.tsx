@@ -6,24 +6,33 @@ import type { HoldAction } from "../../../utils/lib/crm/holds";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import type { Session } from "../follow-ups/model";
 import { Button } from "../ui";
-import { CoverageChanges, HoldSheet, type Selection } from "./HoldSheet";
+import { CoverageChanges, HoldSheet, type Selection, type SheetResult } from "./HoldSheet";
 import s from "./bookings.module.css";
 
 type Props = {
   event: EventRecord;
   session: Session;
   disabled: boolean;
+  checking?: boolean;
   data?: BookingList | null;
   onChanged: (committed: boolean, revision?: number) => void;
 };
 
-export function useReservationPanel({ event, session, data, disabled, onChanged }: Props) {
+export function useReservationPanel({
+  event,
+  session,
+  data,
+  disabled,
+  checking: refreshing,
+  onChanged,
+}: Props) {
   const [selection, select] = useState<Selection>();
   const returnFocus = useRef<() => void>();
   const [conflict, setConflict] = useState(false);
   const needsReview = data?.links.some((link) => link.current.some((id) => !link.covered.includes(id)));
   const canReopen = event.stage === "converted" && needsReview;
-  const active = !disabled && data?.actions;
+  const checking = refreshing || (!disabled && data === undefined);
+  const active = !checking && !disabled && data?.actions;
   const fullyCovered =
     active &&
     isOpenStage(event.stage) &&
@@ -44,12 +53,13 @@ export function useReservationPanel({ event, session, data, disabled, onChanged 
       select({ event, data, functionId, mode: mode(action) });
     }
   }
-  function close(saved?: boolean, competing = false) {
+  function close(result?: SheetResult) {
     returnFocus.current?.();
     returnFocus.current = undefined;
     select(undefined);
-    setConflict(competing);
-    if (saved !== undefined) onChanged(saved, saved && selection ? selection.event.revision + 1 : undefined);
+    setConflict(result === "conflict");
+    if (typeof result === "object") onChanged(true, result.revision);
+    else if (result) onChanged(false);
   }
   function eligible(value: Selection) {
     if (!active) return false;
@@ -59,6 +69,7 @@ export function useReservationPanel({ event, session, data, disabled, onChanged 
   }
   const stale =
     !!selection &&
+    !checking &&
     (!eligible(selection) ||
       event.id !== selection.event.id ||
       event.revision !== selection.event.revision ||
@@ -103,6 +114,7 @@ export function useReservationPanel({ event, session, data, disabled, onChanged 
     <HoldSheet
       selection={selection}
       session={session}
+      checking={checking}
       stale={stale}
       unavailable={!!active && !!data?.availability && !eligible(selection)}
       close={close}

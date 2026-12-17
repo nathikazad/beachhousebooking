@@ -56,8 +56,8 @@ export type Decision = Extract<ReservationCommand, { request_id: string }>;
 export type Reconcile = { action: "reconcile"; decision: Decision };
 export type Command = ReservationCommand | Reconcile;
 
-// Reconciliation always has a distinct, read-only envelope. It can only
-// check the exact payload whose response may have been lost.
+// Reconciliation can close the exact attempt whose response was lost.
+// It cannot execute the decision, change an event or reserve inventory.
 export function parseReservationCommand(input: unknown): Command {
   if (input && typeof input === "object" && "action" in input && input.action === "reconcile") {
     if (!("decision" in input) || Object.keys(input).length !== 2) throw new CrmInputError("decision");
