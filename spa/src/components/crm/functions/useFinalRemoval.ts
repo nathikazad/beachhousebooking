@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import type { BookingList } from "../../../utils/lib/crm/bookingLinks";
 import type { Session } from "../follow-ups/model";
 import { request, RequestProblem } from "../bookings/request";
@@ -60,17 +60,20 @@ export function useFinalRemoval(context: RemovalContext | undefined, revision: n
   const proof = enabled && context?.plan?.proof;
   const version = context?.session.listVersion;
 
-  function cancel(leaving = false) {
-    const attempt = active.current;
-    if (!attempt || attempt.sent) return;
-    clearTimeout(attempt.timer);
-    active.current = undefined;
-    attempt.controller.abort();
-    // A navigation can unmount the editor before cancellation is shown.
-    // Leave the waiting marker for the next verified view in that case.
-    if (!leaving) remember(key);
-    setStep("cancelled");
-  }
+  const cancel = useCallback(
+    (leaving = false) => {
+      const attempt = active.current;
+      if (!attempt || attempt.sent) return;
+      clearTimeout(attempt.timer);
+      active.current = undefined;
+      attempt.controller.abort();
+      // A navigation can unmount the editor before cancellation is shown.
+      // Leave the waiting marker for the next verified view in that case.
+      if (!leaving) remember(key);
+      setStep("cancelled");
+    },
+    [key],
+  );
 
   useLayoutEffect(() => {
     if (!key) return;
@@ -119,10 +122,10 @@ export function useFinalRemoval(context: RemovalContext | undefined, revision: n
       active.current?.controller.abort();
       active.current = undefined;
     };
-  }, [key]);
+  }, [key, cancel]);
   useLayoutEffect(() => {
     cancel(!enabled);
-  }, [proof, revision, version, enabled]);
+  }, [proof, revision, version, enabled, cancel]);
 
   function finish(next: Step, savedRevision?: number) {
     active.current = undefined;
@@ -161,7 +164,13 @@ export function useFinalRemoval(context: RemovalContext | undefined, revision: n
       setStep("cancelled");
     } else if (value) void check(value);
   }
-  useLayoutEffect(recover, [key, enabled]);
+  // A parent render can replace the callbacks while a receipt is unresolved.
+  // Use the latest ones without retrying until access returns or the rep asks.
+  const onReturn = useRef(recover);
+  useLayoutEffect(() => {
+    onReturn.current = recover;
+  });
+  useLayoutEffect(() => onReturn.current(), [key, enabled]);
 
   function start(function_id: string) {
     if (

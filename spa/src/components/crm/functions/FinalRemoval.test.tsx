@@ -247,14 +247,19 @@ it("shows an uncertain result until the rep can check the receipt again", async 
     .mockRejectedValueOnce(Error("lost"))
     .mockRejectedValueOnce(Error("offline"))
     .mockResolvedValueOnce(ok({ committed: false }));
-  render(view());
+  const mounted = render(view());
   start();
   await advance(5000);
   expect(screen.getByText(/Couldn’t verify the deletion/)).toBeTruthy();
+  const refreshed = vi.fn();
+  mounted.rerender(view({ onChanged: refreshed }));
+  await advance(500);
+  expect(fetch).toHaveBeenCalledTimes(2);
   click("Check result");
   await advance(10);
   expect(screen.getByText(/No deletion was recorded/)).toBeTruthy();
-  expect(onChanged).toHaveBeenCalledWith(false, undefined);
+  expect(refreshed).toHaveBeenCalledWith(false, undefined);
+  expect(onChanged).not.toHaveBeenCalled();
   expect(sent().map((c) => c.action)).toEqual(["remove_and_convert", "removal_result", "removal_result"]);
 });
 
