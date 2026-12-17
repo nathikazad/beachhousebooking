@@ -21,6 +21,11 @@ type Page =
   | { state: "invalid"; previous?: Blob; message: string };
 type Pages = Partial<Record<Side, Page>>;
 
+// The accepted original can itself be awaiting upload to a new draft.
+function lastAccepted(page?: Page) {
+  return page?.state === "ready" ? page.image : page?.previous;
+}
+
 // Owned by the editing session, so changing steps never tears down uploads.
 export function usePhotos(session: PhotoSession) {
   const [pages, setPages] = useState<Pages>({});
@@ -73,15 +78,20 @@ export function usePhotos(session: PhotoSession) {
         });
       }
     } catch (error) {
-      if (!current()) return;
       if (error instanceof ImageRejected) {
-        // Keep the decision and any earlier good photo, never the rejected bytes.
+        // DELETE can still be pending, or have failed and changed the page
+        // to "failed". A replacement or a fresh draft gets a new version.
+        const pending = latest.current[side];
+        if (pending?.state !== "uploading" && pending?.state !== "failed") return;
+        if (pending.version !== page.version) return;
+        const previous = page.previous === page.image ? undefined : page.previous;
         update({
           ...latest.current,
-          [side]: { state: "invalid", message: error.message, previous: page.previous },
+          [side]: { state: "invalid", message: error.message, previous },
         });
         return;
       }
+      if (!current()) return;
       if (error instanceof DraftRejected) {
         phase.current = "rejected";
         setDraftId(undefined);
@@ -101,13 +111,11 @@ export function usePhotos(session: PhotoSession) {
     if (phase.current === "discarding") return;
     if (!image.size || !imageTypes.includes(image.type)) return "Choose a JPEG, PNG or WebP photo.";
     if (image.size > maxPhotoBytes) return "Choose a photo up to 4 MB or use the camera.";
-    const current = latest.current[side];
-    const previous = current?.state === "ready" ? current.image : current?.previous;
     const page: Upload = {
       image,
       version: ++sequence.current,
       state: "uploading",
-      previous: previous === image ? undefined : previous,
+      previous: lastAccepted(latest.current[side]),
     };
     if (phase.current !== "active") {
       update({ ...latest.current, [side]: page });
@@ -168,6 +176,7 @@ export function usePhotos(session: PhotoSession) {
             : {
                 ...page,
                 state: "failed",
+                previous: lastAccepted(page),
                 message: "Your photo is still here. Retry to upload again.",
               };
       }
@@ -186,7 +195,7 @@ export function usePhotos(session: PhotoSession) {
       if (page && page.state !== "invalid" && (keep === "all" || keep === side)) {
         void upload(side, {
           image: page.image,
-          previous: page.previous,
+          previous: lastAccepted(page),
           version: ++sequence.current,
           state: "uploading",
         });

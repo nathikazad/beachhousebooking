@@ -136,7 +136,7 @@ export function IntakeCamera({ backRef, draft, onManual, onExit }: Props) {
               </Button>
             </>
           )}
-          {previous && (page.state === "failed" || page.state === "invalid") && (
+          {previous && (page.state === "invalid" || (page.state === "failed" && previous !== page.image)) && (
             <TextAction onClick={() => draft.choose(side, previous)}>Use previous photo</TextAction>
           )}
           {switchPage}
