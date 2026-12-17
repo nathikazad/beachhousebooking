@@ -15,10 +15,7 @@ declare
       jsonb_build_object('name','Sangeet','choices',jsonb_build_object(
         'venues',venues,'dj','yes','kitchen','no','valet',null,'beach_setup','unsure',
         'stay_requested','yes','service_notes','Sound check')),
-      jsonb_build_object('name','Wedding')),
-    'follow_ups',jsonb_build_array(jsonb_build_object(
-      'recipient_key','a','action','call','due_at','2026-12-18T00:05+05:30',
-      'assignee_staff_id',public.crm_current_staff_id())));
+      jsonb_build_object('name','Wedding')));
   saved jsonb := crm_private.create_event(payload);
   target uuid := (saved->>'event_id')::uuid;
 begin

@@ -161,7 +161,7 @@ export function ContactEditor({ contacts, initial, reminders = [], onBack, onSav
             Only this event will change.{" "}
             {reminders.length > 0
               ? "Choose a new recipient for every open follow-up. Dates and assignees stay the same."
-              : "Past follow-ups will stay in the history."}
+              : onReload ? "Past follow-ups will stay in the history." : "This contact will be removed from the draft."}
           </FormHint>
           {reminders.map(({ key, label }) => (
             <SelectField

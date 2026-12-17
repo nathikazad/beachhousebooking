@@ -9,9 +9,7 @@ select (crm_private.create_event(jsonb_build_object(
   'request_id',gen_random_uuid(),'owner_staff_id',public.crm_current_staff_id(),
   'received_on','2026-12-17','channel','call',
   'contacts','[{"key":"a","full_name":"Demo","phone":"+919876500109","is_primary":true}]'::jsonb,
-  'functions','[{"name":"Wedding"},{"name":"Reception"}]'::jsonb,
-  'follow_ups',jsonb_build_array(jsonb_build_object('recipient_key','a','action','call',
-    'due_at','2026-12-18T00:05+05:30','assignee_staff_id',public.crm_current_staff_id()))
+  'functions','[{"name":"Wedding"},{"name":"Reception"}]'::jsonb
 ))->>'event_id')::uuid as id;
 
 create function pg_temp.replace_stays(items jsonb) returns void language sql as $$

@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(30);
+select plan(37);
 select hasnt_column('public', 'crm_event_contacts', 'responsibilities', 'Only the relationship is recorded for a contact role');
 select set_config('request.jwt.claims',jsonb_build_object('sub',
   (select auth_user_id from public.crm_staff order by id limit 1))::text,true);
@@ -49,6 +49,9 @@ create function pg_temp.change(op text) returns integer language sql as $$
     'item',case when op='add' then jsonb_build_object('task','Check menu','due_at',now()+interval '1 day') end))
     from crm_events where id=(select id from first_save)
 $$;
+select is(crm_private.legacy_task('call','Call about the menu'),'Call about the menu','Legacy text keeps the action once');
+select is(crm_private.legacy_task('send_quote','Include DJ'),'Send quote · Include DJ','Legacy note retains its action');
+select is(crm_private.legacy_task('visit',null),'Visit','Legacy task without a note');
 select is(pg_temp.change('add'),2,'Add works without a recipient or action');
 select is((select count(*) from crm_follow_ups),1::bigint,'One add creates one task');
 update crm_follow_ups set assignee_staff_id=(select id from crm_staff where id<>public.crm_current_staff_id() limit 1);
@@ -72,11 +75,16 @@ select throws_ok($$update crm_follow_ups set recipient_contact_id=(select id fro
   where event_id=(select id from second_save)) where event_id=(select id from first_save)$$,
   '23503',null,'Recipient must belong to this event');
 select is(pg_temp.change('delete'),3,'Deleting the last task leaves the event open');
+select ok((select completed_at is null and deleted_by=public.crm_current_staff_id() and deleted_at is not null
+  from crm_follow_ups),'Deleting is audited separately from completion');
+select lives_ok($$update crm_staff set active=false where id<>public.crm_current_staff_id()$$,
+  'Deleted tasks do not block deactivation');
+select throws_ok($$select pg_temp.change('restore')$$,'CR004',null,'Cannot restore inactive assignments');
+update crm_staff set active=true where not active;
 select is(pg_temp.change('restore'),4,'Undo restores the same task');
 select is(pg_temp.change('complete'),5,'Complete without a replacement');
--- Isolate the owner condition, moving all open reminders to the other rep.
-update crm_follow_ups set assignee_staff_id=(select id from crm_staff where id<>public.crm_current_staff_id() limit 1)
- where completed_at is null;
+select is((select count(*) from crm_follow_ups where completed_by=public.crm_current_staff_id()
+  and completed_at is not null and not closed_by_event and deleted_at is null),1::bigint,'One actual completion');
 select throws_ok($$update crm_staff set active=false where id=public.crm_current_staff_id()$$,
   '23514','Reassign outstanding work first','Cannot deactivate an open owner without reminders');
 set constraints all immediate;
