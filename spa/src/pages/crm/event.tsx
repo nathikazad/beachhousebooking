@@ -389,7 +389,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
         <>
           <NextSteps
             event={record}
-            disabled={draft !== null || refresh !== "ready"}
+            disabled={draft !== null || refresh !== "ready" || lastVersion !== listVersion}
             onChanged={refreshAfterEdit}
             onEditingChange={setAssignment}
           />
