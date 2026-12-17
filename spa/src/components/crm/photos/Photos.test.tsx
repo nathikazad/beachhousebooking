@@ -352,6 +352,58 @@ it("clears the photo viewer on event changes, even if the previous fetch finishe
   expect(screen.queryByText("View both")).toBeNull();
 });
 
+it("keeps the page switch in the saved photo header through loading, switching and retry", async () => {
+  const front = Promise.withResolvers<Response>();
+  mockFetch
+    .mockResolvedValueOnce(Response.json([{ draft_id: "form", sides: ["front", "back"] }]))
+    .mockResolvedValueOnce(new Response("thumb"))
+    .mockResolvedValueOnce(new Response("thumb"))
+    .mockReturnValueOnce(front.promise)
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce(new Response("back"));
+  render(<OriginalPhotos revision={1} session={session} eventId="saved" />);
+  const opener = await screen.findByRole("button", { name: "View both" });
+  // A tap can open the sheet without moving focus to the trigger first.
+  fireEvent.click(opener);
+  const dialog = screen.getByRole("dialog", { name: "Front of form" });
+  const toggle = screen.getByRole("button", { name: "View back page" });
+  expect(dialog.querySelector("header")?.contains(toggle)).toBe(true);
+  expect(screen.getByRole("status").textContent).toContain("Opening photo");
+  toggle.focus();
+  front.resolve(new Response("front"));
+  fireEvent.load(await screen.findByAltText("Front of form"));
+  expect(document.activeElement).toBe(toggle);
+  fireEvent.click(toggle);
+  await screen.findByRole("alert");
+  expect(screen.getByRole("dialog", { name: "Back of form" })).toBe(dialog);
+  expect(screen.getByRole("button", { name: "View front page" })).toBe(toggle);
+  expect(document.activeElement).toBe(toggle);
+  const retry = screen.getByRole("button", { name: "Retry" });
+  retry.focus();
+  fireEvent.click(retry);
+  fireEvent.load(await screen.findByAltText("Back of form"));
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Back of form" }));
+  expect(screen.getByRole("button", { name: "View front page" })).toBe(toggle);
+  click("Close");
+  expect(document.activeElement).toBe(opener);
+});
+
+it("opens a single saved side without a switch and restores its page card on dismissal", async () => {
+  mockFetch
+    .mockResolvedValueOnce(Response.json([{ draft_id: "form", sides: ["back"] }]))
+    .mockResolvedValueOnce(new Response("thumb"))
+    .mockResolvedValueOnce(new Response("back"));
+  render(<OriginalPhotos revision={1} session={session} eventId="saved" />);
+  const card = await screen.findByRole("button", { name: "Back Page 2" });
+  expect(screen.queryByText("View both")).toBeNull();
+  fireEvent.click(card);
+  fireEvent.load(await screen.findByAltText("Back of form"));
+  expect(screen.queryByRole("button", { name: /View .* page/ })).toBeNull();
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(card);
+});
+
 it("stops camera permission requests that finish after leaving", async () => {
   const stop = vi.fn();
   let resolve!: (s: unknown) => void;
