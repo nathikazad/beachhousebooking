@@ -97,7 +97,7 @@ export type Reservation = {
   status: string | null;
   name: string;
   phone: string;
-  periods: { start: string; end: string; properties: string[]; name?: string }[];
+  periods: { start: string; end: string; properties: string[]; name?: string; guests?: number | null }[];
 };
 export type Link = {
   id: string;
@@ -109,6 +109,11 @@ export type Link = {
   names: Record<string, string>;
   retired: boolean;
 };
+// A missing row is distinguished from denied access on the server. The
+// historical link remains until a new reservation or an actual edit.
+export function ended({ booking }: Pick<Link, "booking">) {
+  return booking === null || booking.inventory === "ended";
+}
 export type VenueAvailability =
   | { kind: "available" | "unsupported" | "review" }
   | { kind: "booked"; bookingId: string }

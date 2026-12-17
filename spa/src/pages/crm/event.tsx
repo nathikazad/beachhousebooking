@@ -8,6 +8,7 @@ import { SiteVisits, dismissVisitDialog, useVisitHistory } from "../../component
 import { ModalVisibility } from "../../components/crm/ui/feedback";
 import { BookingHandoff } from "../../components/crm/events/BookingHandoff";
 import { isOpenStage } from "../../utils/lib/crm/contracts";
+import { ended } from "../../utils/lib/crm/bookingLinks";
 import { dismissContactScreen } from "../../components/crm/contacts/controls";
 import { SavedContacts } from "../../components/crm/contacts";
 import { OriginalPhotos } from "../../components/crm/photos/OriginalPhotos";
@@ -597,7 +598,7 @@ function Details({
               recheck={recheck}
               onChanged={onChanged}
               disabled={refresh !== "ready" || !bookings}
-              linked={bookings?.links.flatMap(link => link.current)}
+              linked={bookings?.links.flatMap(link => isOpenStage(record.stage) && ended(link) ? [] : link.current)}
               availability={availability}
             />
             {!bookings?.actions && isOpenStage(record.stage) && (

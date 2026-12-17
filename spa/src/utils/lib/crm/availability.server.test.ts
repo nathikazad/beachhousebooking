@@ -34,6 +34,12 @@ const linked: Link = {
 };
 const info = { holder: booking.holder, start: period.start, end: period.end };
 
+it("blocks a release when unexpected inventory exists outside the displayed time", async () => {
+  const db = fixture([conflict], [booking]);
+  const uncertain: Link = { ...linked, booking: { ...linked.booking!, inventory: "uncertain" } };
+  expect(await db.read([slot], [uncertain])).toEqual({ wedding: { "Blue House": { kind: "review" } } });
+});
+
 function fixture(rows: object[], visible: object[], fail?: string) {
   const statements: string[] = [];
   let request: object[] = [];

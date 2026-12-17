@@ -3,7 +3,7 @@ import type { BookingMutationResult, CalendarSyncPlan } from "../booking";
 import type { BookingForm } from "../bookingType";
 import type { QueryExecutor } from "../helper";
 import { BookingConflictError } from "../occupancy";
-import { mismatch, type BookingList } from "./bookingLinks";
+import { mismatch, propertyName, type BookingList } from "./bookingLinks";
 import {
   BookingError,
   checkReview,
@@ -111,6 +111,12 @@ export async function handleReservation(
         held.inventory !== "verified" ||
         held.revision !== 1 ||
         held.periods.length !== 1 ||
+        held.periods[0].name !== item.name ||
+        held.periods[0].guests !== item.guests ||
+        held.periods[0].properties.length !== item.venues.length ||
+        !held.periods[0].properties.every((p) => item.venues.includes(propertyName(p))) ||
+        Date.parse(held.periods[0].start) !== Date.parse(details.periods[0].start) ||
+        Date.parse(held.periods[0].end) !== Date.parse(details.periods[0].end) ||
         mismatch(held, [client], [item])
       )
         throw new BookingError("changed");
@@ -135,7 +141,10 @@ export async function handleReservation(
       !released ||
       released.status !== "inquiry" ||
       released.inventory !== "ended" ||
-      released.revision !== link.booking.revision + 1
+      released.revision !== link.booking.revision + 1 ||
+      released.name !== link.booking.name ||
+      released.phone !== link.booking.phone ||
+      JSON.stringify(released.periods) !== JSON.stringify(link.booking.periods)
     )
       throw new BookingError("changed");
     const result = await saveReservationChange(db, command, event, coverage, {

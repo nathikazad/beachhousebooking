@@ -36,7 +36,7 @@ const row = {
   status: "preconfirmed",
   name: contact.name,
   phone: contact.phone,
-  periods: [{ start, end, properties: ["Bluehouse"] }],
+  periods: [{ start, end, name: item.name, guests: item.guests, properties: ["Bluehouse"] }],
 };
 const occupancy = {
   id: row.id,
@@ -168,6 +168,16 @@ it("reads the exact receipt after a lost response and never runs a writer during
 it("rolls back by throwing if Booking does not return an actual blocking reservation", async () => {
   const cmd = await reviewed();
   inventory = [];
+  booking.createPreconfirmedInTransaction.mockResolvedValueOnce({ bookingId: 53 });
+  await expect(run(cmd)).rejects.toMatchObject({ kind: "changed" });
+  expect(statements.some((sql) => sql.includes("insert into"))).toBe(false);
+});
+
+it("refuses a superset of the consented times even if it covers the function", async () => {
+  const cmd = await reviewed();
+  const early = "2027-02-12T03:30:00.000Z";
+  saved = { ...row, periods: [{ ...row.periods[0], start: early }] };
+  inventory = [{ ...occupancy, start: new Date(early) }];
   booking.createPreconfirmedInTransaction.mockResolvedValueOnce({ bookingId: 53 });
   await expect(run(cmd)).rejects.toMatchObject({ kind: "changed" });
   expect(statements.some((sql) => sql.includes("insert into"))).toBe(false);

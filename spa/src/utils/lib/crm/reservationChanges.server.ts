@@ -1,10 +1,9 @@
 import type { QueryExecutor } from "../helper";
 import { BookingError, hash, type Coverage, type EventState } from "./bookingCoverage.server";
-import type { Link, Reservation } from "./bookingLinks";
+import { ended, type Link, type Reservation } from "./bookingLinks";
 import { isOpenStage } from "./contracts";
 import { functionChoices } from "./functionChoices";
 import type { Decision, MissingDetails } from "./holds";
-import { ended } from "./reservationReview.server";
 
 async function previousStage(db: QueryExecutor, id: string, fallback?: string) {
   const {
@@ -50,16 +49,7 @@ type Change =
   | { action: "release_hold"; link: Link }
   | { action: "reopen" };
 
-export async function saveReservationChange(
-  db: QueryExecutor,
-  command: Decision,
-  event: EventState,
-  coverage: Coverage,
-  change: Change,
-) {
-  const { actor } = event;
-  const revision = event.revision + 1;
-  const id = command.event_id;
+export function coverageLog(db: QueryExecutor, id: string, actor: string, revision: number) {
   const activity = (kind: string, fields: object) =>
     db.query(
       `insert into public.crm_event_history(event_id,actor_staff_id,kind,details)
@@ -67,7 +57,7 @@ export async function saveReservationChange(
       [id, actor, kind, { ...fields, revision }],
     );
   const retired: string[] = [];
-  const retire = async (link: Link, functions: string[], released = false) => {
+  const retire = async (link: Pick<Link, "id" | "booking">, functions: string[], released = false) => {
     if (!functions.length) return;
     const { rows } = await db.query(
       `update crm_private.booking_coverage set retired_at=clock_timestamp()
@@ -83,6 +73,20 @@ export async function saveReservationChange(
       status: released ? "inquiry" : link.booking?.status ?? null,
     });
   };
+  return { activity, retire, retired };
+}
+
+export async function saveReservationChange(
+  db: QueryExecutor,
+  command: Decision,
+  event: EventState,
+  coverage: Coverage,
+  change: Change,
+) {
+  const { actor } = event;
+  const revision = event.revision + 1;
+  const id = command.event_id;
+  const { activity, retire, retired } = coverageLog(db, id, actor, revision);
   const bookings = coverage.links
     .filter(
       (link) => link.covered.length && !(change.action === "release_hold" && link.id === change.link.id),

@@ -19,11 +19,11 @@ export function periods(items: Reservation["periods"]) {
 export const reservationPeriods = `
       case when current_data->>'bookingType'='Event' and jsonb_typeof(current_data->'events')='array' then
         (select coalesce(jsonb_agg(jsonb_build_object(
-          'name', item->>'eventName','properties',item->'properties',
+          'name', item->>'eventName','properties',item->'properties','guests',item->'numberOfGuests',
           'start',item->>'startDateTime','end',item->>'endDateTime') order by position),'[]')
          from jsonb_array_elements(current_data->'events') with ordinality as e(item,position)
          where item->>'markForDeletion' is distinct from 'true')
       when current_data->>'bookingType'='Stay' then
-        jsonb_build_array(jsonb_build_object('properties',current_data->'properties',
+        jsonb_build_array(jsonb_build_object('properties',current_data->'properties','guests',current_data->'numberOfGuests',
           'start',current_data->>'startDateTime','end',current_data->>'endDateTime'))
       else '[]'::jsonb end`;

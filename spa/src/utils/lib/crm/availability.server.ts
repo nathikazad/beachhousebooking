@@ -177,6 +177,7 @@ function classify(slot: Slot, rows: ReturnType<typeof evidence>[], links: Link[]
     (current.length > 1 ||
       own.id !== hit.id ||
       !own.covered.includes(slot.functionId) ||
+      own.booking?.inventory === "uncertain" ||
       own.booking?.status !== hit.status ||
       hit.start.getTime() > Date.parse(slot.startsAt) ||
       hit.end.getTime() < Date.parse(slot.endsAt) ||

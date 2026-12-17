@@ -1,6 +1,6 @@
 import type { QueryExecutor } from "../helper";
 import { readAvailability } from "./availability.server";
-import type { BookingList, Link } from "./bookingLinks";
+import { ended, type BookingList, type Link } from "./bookingLinks";
 import { BookingError, checkReview, sign, type Coverage, type EventState } from "./bookingCoverage.server";
 import { isOpenStage } from "./contracts";
 import {
@@ -13,12 +13,6 @@ import {
 import type { HoldReview, ReservationCommand } from "./holds";
 
 type Request = Extract<ReservationCommand, { function_id: string }>;
-
-// A cancelled, removed or deliberately downgraded reservation can be
-// replaced, but the old mapping remains evidence until a real write.
-export function ended(link: Link) {
-  return link.booking === null || link.booking.inventory === "ended";
-}
 
 export async function listReservations(
   db: QueryExecutor,
