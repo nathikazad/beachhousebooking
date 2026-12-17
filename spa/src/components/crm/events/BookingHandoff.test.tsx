@@ -209,6 +209,7 @@ it("offers no handoff when all functions are covered or under review, and respec
   expect(screen.getByRole("checkbox", { name: /Wedding · Covered/ })).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: /Reception · Needs review · Preconfirmed/ })).toBeTruthy();
   expect(screen.getAllByRole<HTMLInputElement>("checkbox").every((box) => box.disabled)).toBe(true);
+  expect(screen.getByText(/No functions are ready for a new hold/)).toBeTruthy();
   expect(screen.queryByText(/All functions are already linked/)).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByText("Copy summary")).toBeNull();

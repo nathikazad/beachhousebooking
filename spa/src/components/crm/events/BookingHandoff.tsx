@@ -90,8 +90,8 @@ function Selection({ event, bookings }: Pick<Props, "event" | "bookings">) {
     <div className={s.stack}>
       {needsReview ? (
         <p role="status" className={s.review}>
-          Dates for functions marked “Needs review” may still be reserved. Check their links under
-          Bookings in Event details before preparing another hold for them.
+          Functions marked “Needs review” may still be reserved. Check the Bookings section in Event details.
+          {!available.length && " No functions are ready for a new hold."}
         </p>
       ) : (
         <FormHint>

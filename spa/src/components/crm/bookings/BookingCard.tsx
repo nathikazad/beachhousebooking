@@ -1,10 +1,5 @@
 import React from "react";
-import {
-  bookingStatus,
-  propertyName,
-  type Link,
-  type Reservation,
-} from "../../../utils/lib/crm/bookingLinks";
+import { bookingStatus, propertyName, type Link, type Reservation } from "../../../utils/lib/crm/bookingLinks";
 import { functionDraft, scheduleLabel } from "../../../utils/lib/crm/functions";
 import type { handoffFunctions } from "../../../utils/lib/crm/handoff";
 import { india } from "../../../utils/lib/crm/today";
@@ -80,9 +75,15 @@ export function BookingCard({
         {link.retired && " · Previous link"}
       </h3>
       {link.booking ? <Details booking={link.booking} /> : <strong>Booking unavailable</strong>}
-      <p>Verified as {bookingStatus(link.verified_status)}</p>
+      <p>Verified as {bookingStatus(link.verified_status)} when linked</p>
       {group("Covered", link.covered)}
       {group("Needs review", invalid, s.review)}
+      {invalid.length > 0 && (
+        <p>
+          CRM can’t verify coverage for these functions. Check the status, contact, dates, times and
+          venues in Booking.
+        </p>
+      )}
       {group("Retired", retired)}
       {children}
     </article>
