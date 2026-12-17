@@ -80,7 +80,9 @@ export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, o
   const active = useRef<Attempt>();
   // An open record can be our own unconfirmed save. Only the identical receipt
   // retry can check it. A subsequent loss or conversion ends that option.
-  const superseded = latest.id !== event.id || latest.stage === "converted" ||
+  const superseded =
+    latest.id !== event.id ||
+    latest.stage === "converted" ||
     (latest.stage === "lost" && !sameLoss(event, latest));
   const ended = refresh === "ended" || (superseded && !pending);
   useLayoutEffect(
@@ -97,8 +99,9 @@ export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, o
   }, [changed, retry, superseded]);
 
   useLayoutEffect(() => {
-    if (changes || ended) instruction.current?.focus();
-  }, [changes, ended]);
+    // Both refresh and staff retry replace the button that had keyboard focus.
+    if (ended || refresh === "failed" || (changes && result)) instruction.current?.focus();
+  }, [changes, ended, refresh, result]);
 
   const stale = problem === "stale" || (changed && !retry && !pending);
   const blocked = stale || problem === "denied";
@@ -261,7 +264,9 @@ export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, o
           {stale && refresh === "reading" ? (
             <p role="status">Refreshing event…</p>
           ) : stale && refresh === "failed" ? (
-            <p role="alert">Couldn’t refresh the event. Your draft is still here.</p>
+            <div role="alert" data-sheet-instruction="" ref={instruction} tabIndex={-1}>
+              Couldn’t refresh the event. Your draft is still here.
+            </div>
           ) : stale && (
             <p role="alert">This event changed. Check the latest decision.</p>
           )}

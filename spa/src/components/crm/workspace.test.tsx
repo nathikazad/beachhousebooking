@@ -1764,7 +1764,8 @@ it("keeps the loss draft through a failed refresh and requires review before reo
   change("Note · Optional", "Send the Saturday menu");
   fireEvent.click(submit);
   fireEvent.click(await screen.findByRole("button", { name: "Refresh event" }));
-  await screen.findByText(/Couldn’t refresh.*draft/);
+  const failed = await screen.findByText(/Couldn’t refresh.*draft/);
+  expect(document.activeElement).toBe(failed);
   expect(screen.getByDisplayValue("Send the Saturday menu")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   const confirm = await screen.findByRole("checkbox", { name: /reviewed/i });

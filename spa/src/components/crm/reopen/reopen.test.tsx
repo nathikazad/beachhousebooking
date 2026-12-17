@@ -242,6 +242,7 @@ it("keeps the selected person when the primary changes and rechecks both staff c
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
   const confirm = (await screen.findByRole("checkbox")) as HTMLInputElement;
   expect(screen.getByText(/New primary contact · New primary/)).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("status"));
   expect(screen.getByDisplayValue("Discuss the menu")).toBeTruthy();
   expect((screen.getByLabelText("Who should we contact?") as HTMLSelectElement).value).toBe(planner);
   const owner = screen.getByLabelText("Event owner") as HTMLSelectElement;
