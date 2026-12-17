@@ -20,7 +20,7 @@ import { IntakeCamera, PhotoStatus } from "../photos/IntakeCamera";
 import { usePhotos } from "../photos/usePhotos";
 import { ContactEditor } from "./ContactEditor";
 import { DraftFunctions, dismissFunctionDialog } from "../functions";
-import { FollowUpForm, type Staff } from "./FollowUpForm";
+import { FollowUpForm, REPEAT_TAP_MS, type Staff } from "./FollowUpForm";
 import { EventReview, type Section } from "./Review";
 import { MatchReview } from "../match/MatchReview";
 import type { Matches, MatchDecision } from "../../../utils/lib/crm/matching";
@@ -100,7 +100,7 @@ export function Intake({
       setSaveReady(false);
       return;
     }
-    const timer = setTimeout(() => setSaveReady(true), 400);
+    const timer = setTimeout(() => setSaveReady(true), REPEAT_TAP_MS);
     return () => clearTimeout(timer);
   }, [step, camera]);
   const busy = useRef(false);
@@ -474,6 +474,7 @@ export function Intake({
                 </p>
               )}
               <FollowUpForm
+                layout={layout}
                 confirmed={confirmed}
                 value={draft}
                 onChange={(next) => {

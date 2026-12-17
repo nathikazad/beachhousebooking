@@ -32,6 +32,47 @@ import s from "./intake.module.css";
 
 export type Staff = CrmRows["crm_staff"];
 
+// Use the same grace period when Continue becomes Save and when reminders move.
+export const REPEAT_TAP_MS = 400;
+const REPEAT_TAP_PX = 22; // Half a 44px touch target.
+
+// Scrolling can put a different field or Save under the finger. Capture on
+// this screen because its sticky Save button is outside the form.
+function useRepeatGuard(layout: React.RefObject<HTMLDivElement>) {
+  const accepted = useRef<{ x: number; y: number; time: number }>();
+  useEffect(() => {
+    const screen = layout.current;
+    if (!screen) return;
+    function ignoreRepeat(event: MouseEvent | TouchEvent) {
+      const last = accepted.current;
+      if (!last) return;
+      // Keyboard and assistive technology clicks report no click count.
+      const point = "changedTouches" in event ? event.changedTouches[0] : event.detail ? event : undefined;
+      if (!point) return;
+      const elapsed = event.timeStamp - last.time;
+      const distance = Math.hypot(point.clientX - last.x, point.clientY - last.y);
+      if (elapsed < 0 || (elapsed >= REPEAT_TAP_MS && event.detail < 2) || distance >= REPEAT_TAP_PX) {
+        accepted.current = undefined;
+        return;
+      }
+      // Cancel focus on press and activation on click, including native radios.
+      if (event.cancelable) event.preventDefault();
+      event.stopPropagation();
+    }
+    const options = { capture: true, passive: false };
+    const types = ["touchend", "mousedown", "click"] as const;
+    for (const type of types) screen.addEventListener(type, ignoreRepeat, options);
+    return () => {
+      for (const type of types) screen.removeEventListener(type, ignoreRepeat, options);
+    };
+  }, [layout]);
+  return (event: React.MouseEvent) => {
+    const { clientX: x, clientY: y, detail, timeStamp: time } = event.nativeEvent;
+    // A positionless activation has no area to guard.
+    accepted.current = detail && (x || y) ? { x, y, time } : undefined;
+  };
+}
+
 function useIndiaDay() {
   const [day, setDay] = useState(() => indiaDay(new Date()));
   useEffect(() => {
@@ -48,12 +89,14 @@ function useIndiaDay() {
 }
 
 export function FollowUpForm({
+  layout,
   confirmed,
   value,
   onChange,
   staff,
   team,
 }: {
+  layout: React.RefObject<HTMLDivElement>;
   confirmed?: { matches: Matches; decision: MatchDecision };
   value: IntakeDraft;
   onChange: (next: IntakeDraft) => void;
@@ -62,11 +105,11 @@ export function FollowUpForm({
 }) {
   const [picking, setPicking] = useState<string>();
   const focusAfterChange = useRef<string>();
-  const lastTouch = useRef<{ x: number; y: number; time: number }>();
+  const guardRepeat = useRepeatGuard(layout);
   const multiple = value.follow_ups.length > 1;
 
-  // React attaches the ref after inserting or renumbering the reminder.
-  // Consume the request once so edits and picker dismissal keep their focus.
+  // A fresh ref callback also runs for survivors after removal. Focus once
+  // before scrolling so the screen's focus padding applies to the section.
   function reminderStart(key: string) {
     return (target: HTMLElement | null) => {
       if (!target || focusAfterChange.current !== key) return;
@@ -117,7 +160,6 @@ export function FollowUpForm({
     change(remaining);
   }
 
-  // Scrolling can put another Add or Remove under the same finger.
   function listAction(run: () => void) {
     return {
       // Focus moves to the reminder. A second press must not move it back.
@@ -125,15 +167,9 @@ export function FollowUpForm({
         if (event.button === 0) event.preventDefault();
       },
       onClick(event: React.MouseEvent) {
+        // A slow double-click can outlast the guard.
         if (event.detail > 1) return;
-        // Some touch browsers report two single clicks. Allow half a
-        // 44px touch target of drift during the intake's 400ms tap guard.
-        const { nativeEvent, clientX: x, clientY: y, timeStamp: time } = event;
-        if ("pointerType" in nativeEvent && nativeEvent.pointerType === "touch") {
-          const last = lastTouch.current;
-          lastTouch.current = { x, y, time };
-          if (last && time - last.time < 400 && Math.hypot(x - last.x, y - last.y) < 22) return;
-        }
+        guardRepeat(event);
         run();
       },
     };
