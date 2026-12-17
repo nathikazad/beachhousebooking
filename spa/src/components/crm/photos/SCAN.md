@@ -1,5 +1,11 @@
 # Reading an intake form
 
+**Release boundary** — Merging the disabled reader authorizes no processing of
+customer forms. Keep it off until staff sign off the field map, independent
+held-out accuracy checks and the pilot, and the data owner approves the
+processor, retention, logging and operational controls below. Approval of
+the three masked test pairs covers that exercise alone.
+
 **Verification status** — The owner identified the current form set. Local
 label and layout checks covered ten front and ten reverse images. No identifying
 answers are reproduced here. Three approved masked pairs were tested with
