@@ -2,8 +2,10 @@
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createClient } from "@supabase/supabase-js";
 import { ProgressUpdates } from ".";
+import { PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import { readProgress } from "../../../utils/lib/crm/progress";
 
 vi.mock("../../../utils/lib/crm/progress", async (load) => ({
@@ -101,6 +103,69 @@ it("blocks invisible submissions and keeps the draft when the event is gone", as
   expect(field().value).toBe("Call tomorrow");
   expect(send).toHaveBeenCalledOnce();
   expect(read).toHaveBeenCalledOnce();
+});
+
+it("keeps the end of a long paste for correction and posts the complete update once", async () => {
+  const user = userEvent.setup();
+  render(<ProgressUpdates {...props} />);
+  await screen.findByText("No updates yet.");
+  const start = "QA sponsor log begins\n";
+  const line = "12 parents. Call before noon. ";
+  const ending = "\nLAST LINE • No deposit yet.";
+  const draft = start + line.repeat(70) + ending;
+  const corrected = start + line.repeat(65) + ending;
+  const input = field();
+  await user.click(input);
+  await user.paste(draft);
+  expect(input.value).toBe(draft);
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByRole("textbox", { description: /2,000.*Remove 150/ })).toBe(input);
+  expect(screen.getByRole("status").textContent).toMatch(/over the 2,000-character limit/i);
+  expect(post().hasAttribute("disabled")).toBe(true);
+  fireEvent.submit(input.form!);
+  expect(client.auth.getSession).not.toHaveBeenCalled();
+
+  input.setSelectionRange(start.length, start.length + 5 * line.length);
+  await user.keyboard("{Backspace}");
+  expect(input.value).toBe(corrected);
+  expect(corrected).toHaveLength(PROGRESS_LIMIT);
+  expect(input.getAttribute("aria-invalid")).not.toBe("true");
+  expect(screen.getByRole("textbox", { description: "2,000 of 2,000 characters" })).toBe(input);
+  expect(screen.getByRole("status").textContent).toMatch(/within the character limit/i);
+  await user.tab();
+  expect(document.activeElement).toBe(post());
+  send.mockResolvedValueOnce(response());
+  await user.keyboard("{Enter}");
+  await screen.findByText("Update saved");
+  expect(send).toHaveBeenCalledOnce();
+  expect(JSON.parse(send.mock.calls[0][1].body).body).toBe(corrected);
+  expect(input.value).toBe("");
+  expect(screen.getByRole("textbox", { description: "0 of 2,000 characters" })).toBe(input);
+});
+
+it("counts raw UTF-16 units including emoji and trailing line breaks without stopping typing", async () => {
+  const user = userEvent.setup();
+  render(<ProgressUpdates {...props} />);
+  await screen.findByText("No updates yet.");
+  const input = field();
+  const prefix = "a".repeat(PROGRESS_LIMIT - 3);
+  await user.click(input);
+  await user.paste(prefix + "💬");
+  expect(screen.getByRole("textbox", { description: "1,999 of 2,000 characters" })).toBe(input);
+  expect(screen.getByRole("status").textContent).toBe("");
+  await user.keyboard("{Enter}");
+  expect(input.value).toBe(prefix + "💬\n");
+  expect(post().hasAttribute("disabled")).toBe(false);
+  await user.keyboard("!");
+  expect(input.value).toBe(prefix + "💬\n!");
+  expect(post().hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("textbox", { description: /Remove 1$/ })).toBe(input);
+  await user.keyboard("{Backspace}");
+  expect(screen.getByRole("status").textContent).toMatch(/within the character limit/i);
+  await user.keyboard("{Enter}");
+  expect(post().hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("status").textContent).toMatch(/over the 2,000-character limit/i);
+  expect(send).not.toHaveBeenCalled();
 });
 
 it("keeps the draft across tabs, ignores double submits and retries the identical command", async () => {
