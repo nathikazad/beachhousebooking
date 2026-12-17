@@ -1,3 +1,4 @@
+import { validSource, type SourceDraft } from "./inquirySource";
 import { pricingAnswers, type PricingDraft } from "./pricing";
 import { functionInput, type FunctionDraft } from "./functions";
 export type { FunctionDraft } from "./functions";
@@ -5,7 +6,7 @@ import moment from "moment-timezone";
 import type { MatchDecision } from "./matching";
 import { hasProgressText, CrmInputError, parseEvent, type CreateEvent } from "./contracts";
 
-import type { ContactDraft } from "./contactDraft";
+import { validRole, type ContactDraft } from "./contactDraft";
 export { mobile, type ContactDraft } from "./contactDraft";
 
 export type FollowUpDraft = {
@@ -19,9 +20,8 @@ export type FollowUpDraft = {
 };
 
 export type IntakeDraft = PricingDraft &
+  SourceDraft &
   Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on"> & {
-    channel: CreateEvent["channel"] | null;
-    referral_source: string;
     bride_name: string;
     form_number: string;
     contacts: ContactDraft[];
@@ -51,8 +51,8 @@ export function newIntake(now: Date, staffId: string): IntakeDraft {
     request_id: crypto.randomUUID(),
     owner_staff_id: staffId,
     received_on: indiaDay(now),
-    channel: "call",
-    referral_source: "",
+    channel: null,
+    referral_source: null,
     bride_name: "",
     form_number: "",
     contacts: [{ key: primaryKey, full_name: "", phone: "", is_primary: true, relationship: "" }],
@@ -97,6 +97,8 @@ export function inquiryDetails(draft: IntakeDraft) {
 }
 
 export function toCreateEvent(draft: IntakeDraft): CreateEvent {
+  if (!validSource(draft)) throw new CrmInputError("channel");
+  if (!draft.contacts.every(validRole)) throw new CrmInputError("relationship");
   return parseEvent({
     request_id: draft.request_id,
     owner_staff_id: draft.owner_staff_id,

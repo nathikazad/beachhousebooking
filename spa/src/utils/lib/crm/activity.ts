@@ -1,3 +1,4 @@
+import { sourceLabel } from "./inquirySource";
 import { bookingStatus } from "./bookingLinks";
 import { LOSS_TITLES } from "./outcomes";
 import { GST_LABELS, gstLabel, type Gst } from "./quotes";
@@ -224,11 +225,18 @@ export function presentActivity(
         return change("Original photos", actor + " attached a paper form.");
       case "inquiry_added": {
         const inquiry = fields(d.inquiry);
+        const channel = text(inquiry.channel);
+        const source = channel && sourceLabel({ channel, referral_source: text(inquiry.referral_source) });
         const bride = text(inquiry.bride_name);
         const form = text(inquiry.form_number);
         return change(
           "Inquiry added",
-          join(actor + " added another inquiry.", bride && "Bride · " + bride, form && "Form number · " + form),
+          join(
+            actor + " added another inquiry.",
+            source && "Inquiry source · " + source,
+            bride && "Bride · " + bride,
+            form && "Form number · " + form,
+          ),
         );
       }
       case "function_added":

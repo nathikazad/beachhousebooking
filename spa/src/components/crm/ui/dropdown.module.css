@@ -1,0 +1,54 @@
+.trigger {
+  text-align: left;
+  background: var(--crm-paper);
+  width: 100%;
+}
+.trigger > span:last-child {
+  width: 100%;
+  justify-content: space-between;
+}
+.trigger [data-empty="true"],
+.trigger svg {
+  color: var(--crm-muted);
+}
+.trigger svg {
+  flex: none;
+}
+.trigger[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.menu {
+  position: fixed;
+  z-index: 10;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--crm-paper);
+  border: 1px solid var(--crm-border);
+  border-radius: 15px;
+  box-shadow: 0 8px 28px #191b3626;
+  padding: 6px;
+}
+.menu > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  min-height: var(--crm-target);
+  border-radius: 9px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.menu [aria-selected="true"] {
+  color: var(--crm-pressed);
+  background: var(--crm-tint);
+  font-weight: 600;
+}
+.trigger:focus-visible + .menu [data-active="true"] {
+  outline: 2px solid var(--crm-active);
+  outline-offset: -2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .menu > div[aria-selected="false"]:hover {
+    background: var(--crm-subtle);
+  }
+}

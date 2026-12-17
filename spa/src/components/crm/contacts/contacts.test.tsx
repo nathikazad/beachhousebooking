@@ -86,7 +86,9 @@ it("validates every additional mobile without submitting intake and cancels unsa
   await userEvent.clear(editor.getByLabelText("Mobile number"));
   await userEvent.type(editor.getByLabelText("Mobile number"), planner.phone);
   expect(editor.queryByLabelText("What are they handling?")).toBeNull();
-  await userEvent.type(editor.getByLabelText("Relationship or role"), "Planner{Enter}");
+  await userEvent.click(editor.getByLabelText("Relationship or role"));
+  await userEvent.click(editor.getByRole("option", { name: "Other" }));
+  await userEvent.type(editor.getByLabelText("Other role"), "Planner{Enter}");
   expect(screen.getByText(/Planner ·/)).toBeTruthy();
   await click("Edit Nisha");
   await userEvent.type(screen.getByLabelText("Full name"), " wrong");
@@ -279,7 +281,7 @@ it("does not report success after an uncertain write followed by a conflict", as
   await click("Edit contacts");
   await click("Edit Nisha");
   expect(screen.queryByLabelText("What are they handling?")).toBeNull();
-  await userEvent.type(screen.getByLabelText("Relationship or role"), " assistant");
+  await userEvent.type(screen.getByLabelText("Other role"), " assistant");
   await click("Save");
   await click("Save");
   const edit = expect.objectContaining({ relationship: "Planner assistant" });

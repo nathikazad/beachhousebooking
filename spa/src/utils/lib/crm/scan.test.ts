@@ -276,3 +276,19 @@ it("keeps stays with their own function without inferring a request or choosing 
     expect(fn.stays).toMatchObject([{ property: "Second", arrival_time: "23:00", departure_time: "06:05" }]);
   }
 });
+
+it("preserves explicit channel and referral evidence and never guesses a call from discovery", () => {
+  const initial = newIntake(new Date(), "staff");
+  const source = front("Google");
+  const seed = (inquiry: object) =>
+    startScannedIntake(initial, parseReading({ ...form, inquiry }, photos), 0);
+  expect(seed({ referral_source: source })).toMatchObject({ channel: "other", referral_source: "Google" });
+  expect(seed({ channel: front("whatsapp"), referral_source: source })).toMatchObject({
+    channel: "whatsapp",
+    referral_source: "Google",
+  });
+  expect(seed({ referral_source: { ...source, uncertain: true } })).toMatchObject({
+    channel: null,
+    referral_source: null,
+  });
+});

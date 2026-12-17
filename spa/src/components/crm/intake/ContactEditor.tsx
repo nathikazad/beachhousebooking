@@ -1,10 +1,9 @@
 import React from "react";
-import { CHANNELS } from "../../../utils/lib/crm/contracts";
-import { channelLabels } from "../../../utils/lib/crm/labels";
+import { SourceField } from "./SourceField";
 import { EventContactsForm } from "../contacts";
 import { ContactFields } from "../contacts/controls";
 import { type IntakeDraft } from "../../../utils/lib/crm/intake";
-import { SegmentedControl, TextField } from "../ui";
+import { TextField } from "../ui";
 
 export function ContactEditor({
   contact,
@@ -48,32 +47,16 @@ export function InquiryFields({
 }: {
   value: IntakeDraft;
   onChange: (next: IntakeDraft) => void;
-  inquiryRef?: React.RefObject<HTMLInputElement>;
+  inquiryRef?: React.RefObject<HTMLButtonElement>;
 }) {
   return (
     <>
-      <SegmentedControl
-        label="How did they contact us?"
-        selectedRef={inquiryRef}
-        value={value.channel}
-        options={CHANNELS.map((value) => ({
-          value,
-          label: channelLabels[value],
-        }))}
-        onChange={(channel) => onChange({ ...value, channel })}
+      <PaperDetails value={value} onChange={onChange} />
+      <SourceField
+        value={value}
+        triggerRef={inquiryRef}
+        onChange={(source) => onChange({ ...value, customSource: false, ...source })}
       />
-      <TextField
-        label="How did they hear about us?"
-        list="referrals"
-        placeholder="Choose or enter if known"
-        value={value.referral_source}
-        onChange={(e) => onChange({ ...value, referral_source: e.target.value })}
-      />
-      <datalist id="referrals">
-        {["Google", "Instagram", "Friend or family", "Wedding planner", "Previous event"].map((name) => (
-          <option key={name}>{name}</option>
-        ))}
-      </datalist>
       <TextField
         required
         type="date"
@@ -82,13 +65,12 @@ export function InquiryFields({
         value={value.received_on}
         onChange={(e) => onChange({ ...value, received_on: e.target.value })}
       />
-      <PaperDetails value={value} onChange={onChange} />
     </>
   );
 }
 
 // Keep the optional paper fields available from both review shortcuts.
-// Contact corrections do not require a date or channel to be entered first.
+// Contact corrections do not require a date or inquiry source to be entered first.
 function PaperDetails({
   value,
   onChange,

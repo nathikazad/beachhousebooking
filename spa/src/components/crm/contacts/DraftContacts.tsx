@@ -20,7 +20,7 @@ export function EventContactsForm<T extends DraftReminder>({ value, onChange }: 
     <>
       {contacts.length === 1 ? (
         <>
-          <FormHint>Enter a name and valid mobile number to continue.</FormHint>
+          <FormHint>Start with the person we should call first.</FormHint>
           <ContactFields
             value={first}
             onChange={(person) => {

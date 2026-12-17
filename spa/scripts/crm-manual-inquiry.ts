@@ -1,3 +1,4 @@
+import { chooseSource } from "../src/utils/lib/crm/inquirySource";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { presentActivity } from "../src/utils/lib/crm/activity";
@@ -12,6 +13,7 @@ type Session = { client: SupabaseClient; token: string };
 export async function verifyManualInquiry(rep: Session, colleague: Session, outsider: Session, staffId: string) {
   function draft(bride_name: string, form_number: string) {
     const value = newIntake(new Date("2026-12-17T05:00Z"), staffId);
+    value.channel = "call";
     Object.assign(value.contacts[0], { full_name: "Manual caller", phone: "9876536036" });
     value.functions.push({ ...functionDraft(), name: "Reception" });
     return { ...value, bride_name, form_number };
@@ -54,7 +56,7 @@ export async function verifyManualInquiry(rep: Session, colleague: Session, outs
   assert.equal(separate.form_number, "0008");
   assert.deepEqual(separate.contacts[0].person, person);
 
-  const incoming = await linked(draft("Riya", "0009-B"), 2, original);
+  const incoming = await linked({ ...draft("Riya", "0009-B"), ...chooseSource("Google") }, 2, original);
   await assert.rejects(saveInquiry(outsider.token, incoming), { code: "42501" });
   const added = await saveInquiry(colleague.token, incoming);
   assert.deepEqual(added, { event_id: original.id, replayed: false });
@@ -66,17 +68,21 @@ export async function verifyManualInquiry(rep: Session, colleague: Session, outs
   assert(updated);
   assert.equal(updated.bride_name, original.bride_name);
   assert.equal(updated.form_number, original.form_number);
+  assert.equal(updated.channel, "call");
+  assert.equal(updated.referral_source, null);
   assert.deepEqual(updated.contacts, original.contacts);
   const additions = updated.history.filter((row) => row.kind === "inquiry_added");
   assert.equal(additions.length, 1);
   assert.deepEqual((additions[0].details as { inquiry: unknown }).inquiry, {
     received_on: incoming.received_on,
-    channel: incoming.channel,
+    channel: "other",
+    referral_source: "Google",
     bride_name: "Riya",
     form_number: "0009-B",
   });
   const [{ content }] = presentActivity(updated, additions, new Map());
   assert(content.type === "change");
+  assert.match(content.description, /Google/);
   assert.match(content.description, /Riya/);
   assert.match(content.description, /0009-B/);
   assert(!content.description.includes(original.bride_name));

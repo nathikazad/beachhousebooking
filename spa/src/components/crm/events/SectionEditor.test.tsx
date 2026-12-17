@@ -65,7 +65,10 @@ it("sends only inquiry fields and reloads once the update has committed", async 
     <SectionEditor section="inquiry" event={event} save={save} onReload={onReload} onDismiss={vi.fn()} />,
   );
   expect(screen.queryByLabelText("Notes")).toBeNull();
-  fireEvent.change(screen.getByLabelText("Referral source"), { target: { value: " Friend " } });
+  fireEvent.click(screen.getByLabelText("Inquiry source"));
+  fireEvent.click(screen.getByRole("option", { name: "Other" }));
+  expect(screen.getByText("Save changes").hasAttribute("disabled")).toBe(true);
+  fireEvent.change(screen.getByLabelText("Other source"), { target: { value: " Friend " } });
   fireEvent.click(screen.getByText("Save changes"));
   await vi.waitFor(() => expect(onReload).toHaveBeenCalledOnce());
   expect(save).toHaveBeenCalledWith({
@@ -73,7 +76,7 @@ it("sends only inquiry fields and reloads once the update has committed", async 
     eventId: event.id,
     revision: 4,
     received_on: "2026-12-17",
-    channel: "call",
+    channel: "other",
     referral_source: "Friend",
     form_number: null,
     bride_name: null,
@@ -93,6 +96,46 @@ it("can correct the saved reference and clear the bride without editing a person
   fireEvent.click(screen.getByText("Save changes"));
   await vi.waitFor(() => expect(onReload).toHaveBeenCalledOnce());
   expect(save).toHaveBeenCalledWith(
-    expect.objectContaining({ section: "inquiry", eventId: saved.id, bride_name: null, form_number: "0008/A" }),
+    expect.objectContaining({
+      section: "inquiry",
+      eventId: saved.id,
+      bride_name: null,
+      form_number: "0008/A",
+    }),
+  );
+});
+
+it.each([
+  ["call", "Family friend"],
+  ["whatsapp", "Google"],
+  ["other", null],
+  ["other", "Expo"],
+] as const)("retains %s and %s when reselecting the same source and changing the date", async (channel, referral_source) => {
+  stubDialog();
+  const save = vi.fn().mockResolvedValue("saved");
+  render(
+    <SectionEditor
+      section="inquiry"
+      event={{ ...event, channel, referral_source }}
+      save={save}
+      onReload={vi.fn()}
+      onDismiss={vi.fn()}
+    />,
+  );
+  const trigger = screen.getByLabelText("Inquiry source");
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole("option", { selected: true }));
+  fireEvent.click(trigger);
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  expect(screen.queryByRole("listbox")).toBeNull();
+  if (channel === "other" && !referral_source)
+    expect(screen.getByLabelText<HTMLInputElement>("Other source").required).toBe(false);
+  if (channel === "call") expect(screen.getByText("Phone call · Family friend")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Date received"), { target: { value: "2026-12-14" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await vi.waitFor(() =>
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ channel, referral_source, received_on: "2026-12-14" }),
+    ),
   );
 });

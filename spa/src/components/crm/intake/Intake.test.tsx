@@ -33,6 +33,10 @@ const field = (label: string, index = 0) => screen.getAllByLabelText(label)[inde
 const change = (label: string, value: string, index = 0) =>
   fireEvent.change(field(label, index), { target: { value } });
 const button = (name: string) => screen.getAllByRole("button", { name }).at(-1)!;
+function source(name = "Phone call") {
+  fireEvent.click(screen.getByRole("combobox", { name: "Inquiry source" }));
+  fireEvent.click(screen.getByRole("option", { name }));
+}
 function start() {
   stubDialog();
   vi.mocked(listActiveStaff).mockResolvedValue([staff, other]);
@@ -84,6 +88,7 @@ function start() {
 async function toBudget(click: (name: string) => Promise<void>) {
   change("Full name", "Demo Caller");
   change("Mobile number", "98765 43210");
+  source();
   await click("Next");
   await click("Add function");
   change("Function", "Wedding");
@@ -207,7 +212,7 @@ it("reviews inquiry text in saved sections, cancels and clears it independently"
   };
   checkSections();
   await click("Edit inquiry");
-  expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Call", checked: true }));
+  expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Inquiry source" }));
   expect(screen.queryByLabelText("Full name")).toBeNull();
   expect(screen.getAllByLabelText(bride)).toHaveLength(1);
   expect(screen.getAllByLabelText(paper)).toHaveLength(1);
@@ -251,6 +256,7 @@ it("checks matches, handles failure and cancellation, and saves only as a new pe
   change("Mobile number", "123");
   expect((button("Next") as HTMLButtonElement).disabled).toBe(true);
   change("Mobile number", "00447911123456");
+  source();
   await click("Back");
   await click("Keep editing");
   expect(onCancel).not.toHaveBeenCalled();
@@ -713,6 +719,7 @@ it("guards the transition from review to Save and intercepts browser Back while 
     });
   change("Full name", "Demo");
   change("Mobile number", "9876543210");
+  source();
   await click("Next");
   back();
   expect(forward).toHaveBeenCalledOnce();
@@ -816,6 +823,7 @@ it("keeps the whole wedding across intake, review, browser Back and submission",
   const { click, post, router } = start();
   change("Full name", "Wedding Caller");
   change("Mobile number", "9876543210");
+  source();
   await click("Next");
   expect(button("Next").hasAttribute("disabled")).toBe(true);
   for (const [name, day, guests] of [
@@ -1046,7 +1054,9 @@ it("keeps keyed roles, a shared phone and independent recipients through review 
   await click("Save");
   expect(screen.getByText(/Indian mobile/)).toBeTruthy();
   change("Mobile number", "09876543210", 1);
-  change("Relationship or role", "Family", 1);
+  fireEvent.click(field("Relationship or role", 1));
+  fireEvent.click(screen.getByRole("option", { name: "Other" }));
+  change("Other role", "Family");
   expect(screen.queryByLabelText("What are they handling?")).toBeNull();
   await click("Save");
   await click("Edit Planner");
@@ -1178,6 +1188,7 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
     .mockResolvedValueOnce(Response.json({ event_id: id, replayed: true }));
   change("Full name", "Demo Caller");
   change("Mobile number", "98765 43210");
+  source();
   await click("Scan a paper form");
   choose("front");
   await screen.findByText("Front uploaded");
@@ -1196,7 +1207,9 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   await click("Close");
   expect(field("Full name", 1).value).toBe("Paper planner");
   change("Mobile number", "09876543210", 1);
-  change("Relationship or role", "Florist", 1);
+  fireEvent.click(field("Relationship or role", 1));
+  fireEvent.click(screen.getByRole("option", { name: "Other" }));
+  change("Other role", "Florist");
   await click("Save");
   await click("Next");
   for (const name of ["Wedding", "Reception"]) {
@@ -1585,7 +1598,7 @@ it("can replace discarded originals without importing over corrected details", a
   await click("Continue");
   await click("Edit inquiry");
   change("Date received", "2026-12-14");
-  fireEvent.click(screen.getByLabelText("Call"));
+  source();
   change(paper, "0002/A");
   await click("Done");
   await click("Review photos");
@@ -1647,7 +1660,7 @@ it("withholds reading after a rejected retake and reads only the reconfirmed ver
   await click("Continue");
   await click("Edit inquiry");
   change("Date received", "2026-12-14");
-  fireEvent.click(screen.getByLabelText("Call"));
+  source();
   change(paper, "001/C");
   await click("Done");
   await click("Review photos");
@@ -1678,7 +1691,7 @@ it("requires a new comparison and match decision when staff replace imported ori
   expect((button("Done") as HTMLButtonElement).disabled).toBe(true);
   change("Date received", "2026-12-14");
   expect((button("Done") as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(screen.getByLabelText("WhatsApp"));
+  source("WhatsApp");
   change(paper, "Correction");
   await click("Done");
   confirmPaper();
@@ -2327,3 +2340,60 @@ it("blocks missing and invalid additional numbers before rechecking and freezing
   expect(JSON.parse(writes[1][1].body).photos).toEqual(photos);
   expect(writes[1][1].body).not.toMatch(/paper text only|Send a message|uncertain/);
 }, 15000);
+
+it("requires an explicit source, clears roles and drops custom text on replacement", async () => {
+  const { user } = start();
+  change("Full name", "Demo");
+  change("Mobile number", "9876543210");
+  const nextDisabled = () => button("Next").hasAttribute("disabled");
+  expect(nextDisabled()).toBe(true);
+  screen.getByRole("combobox", { description: "Choose an inquiry source to continue." });
+  source("Other");
+  change("Other source", "  ");
+  screen.getByRole("textbox", { description: "Enter a source or choose another option." });
+  expect(nextDisabled()).toBe(true);
+  change("Other source", "Show");
+  expect(nextDisabled()).toBe(false);
+  source("Google");
+  expect(screen.queryByLabelText("Other source")).toBeNull();
+  const role = field("Relationship or role");
+  await user.click(role);
+  await user.keyboard("{End}{Enter}");
+  expect(nextDisabled()).toBe(true);
+  screen.getByRole("textbox", { description: "Enter a role or clear the selection." });
+  change("Other role", "Cousin");
+  await user.click(role);
+  await user.keyboard("{Home}{Enter}");
+  expect(screen.queryByLabelText("Other role")).toBeNull();
+  expect(role.textContent).toContain("Bride");
+  await user.click(role);
+  await user.keyboard("{End}{Enter}");
+  expect(role.textContent).toContain("optional");
+  expect(nextDisabled()).toBe(false);
+});
+
+it("closes only the picker on phone Back in intake and the nested contact editor", async () => {
+  const { click, router, user } = start();
+  vi.spyOn(history, "forward").mockImplementation(() => {});
+  const back = () => act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+  });
+  change("Full name", "Demo");
+  change("Mobile number", "9876543210");
+  source("Other");
+  change("Other source", "Expo");
+  await user.click(field("Inquiry source"));
+  back();
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(document.activeElement).toBe(field("Inquiry source"));
+  expect(field("Other source").value).toBe("Expo");
+  await click("+ Add contact");
+  change("Full name", "Unsaved", 1);
+  await user.click(field("Relationship or role", 1));
+  back();
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(document.activeElement).toBe(field("Relationship or role", 1));
+  expect(field("Full name", 1).value).toBe("Unsaved");
+  back();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

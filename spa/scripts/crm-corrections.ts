@@ -265,6 +265,7 @@ async function verifyLinkedCorrection(
   const reopening = scenario === "reopen";
   const phone = reopening ? "9890102524" : "9890102522";
   const original = newIntake(now, a.staff.id);
+  original.channel = "call";
   Object.assign(original.contacts[0], { full_name: "Linked family", phone });
   if (reopening) {
     original.contacts.push({ ...newContact(), full_name: "Other relative", phone: "9890102526" });
@@ -294,6 +295,7 @@ async function verifyLinkedCorrection(
   const originalBooking = await bookingSnapshot(db, [reservation]);
 
   const draft = newIntake(now, a.staff.id);
+  draft.channel = "call";
   Object.assign(draft.contacts[0], { full_name: "New caller", phone: reopening ? "9890102525" : "9890102523" });
   const family = { ...newContact(), full_name: "Linked family", phone: "" };
   draft.contacts.push(family);

@@ -1,3 +1,4 @@
+import { dismissDropdown } from "../../components/crm/ui/Dropdown";
 import { ReopenSheet } from "../../components/crm/reopen";
 import type { DecisionChange } from "../../components/crm/outcomes/submit";
 import { QuoteOutcomeSheet, LostDecision, OutcomeToast, dismissOutcome } from "../../components/crm/outcomes";
@@ -304,8 +305,9 @@ function Details({
         history.forward();
         return false;
       }
-      if ((!visible && (reservationOpen || visitEditorOpen || section === "loss" || section === "reopen")) ||
-          dismissBookingDialog() || dismissOutcome() || dismissSentQuote() || dismissContactScreen()) {
+      if ((!visible && (contactDraft || section === "inquiry" || reservationOpen ||
+          visitEditorOpen || section === "loss" || section === "reopen")) ||
+          dismissBookingDialog() || dismissOutcome() || dismissSentQuote() || dismissDropdown() || dismissContactScreen()) {
         history.forward();
         return false;
       }

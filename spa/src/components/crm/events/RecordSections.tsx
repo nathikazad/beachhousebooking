@@ -1,3 +1,4 @@
+import { sourceLabel } from "../../../utils/lib/crm/inquirySource";
 import React, { ReactNode } from "react";
 import moment from "moment-timezone";
 import { PersonRow, ReviewRow, ReviewSection } from "../ui";
@@ -13,7 +14,7 @@ type ReviewData = Pricing & {
     relationship?: string | null;
     is_primary: boolean;
   }[];
-  channel: string;
+  channel: string | null;
   received_on: string;
   referral_source: string | null;
   form_number?: string | null;
@@ -68,8 +69,7 @@ export function RecordSections({ value, actions, contacts, functions, services, 
       <ReviewSection title="Inquiry details" action={actions?.inquiry}>
         {value.form_number && <ReviewRow label="Form number" value={value.form_number} />}
         <ReviewRow label="Received" value={value.received_on ? day(value.received_on) : "Date required"} />
-        <ReviewRow label="Channel" value={value.channel} />
-        <ReviewRow label="Referral" value={value.referral_source || "Unknown"} />
+        <ReviewRow label="Inquiry source" value={sourceLabel(value)} />
       </ReviewSection>
     </>
   );

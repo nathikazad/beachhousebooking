@@ -5,6 +5,7 @@ export type ContactDraft = {
   full_name: string;
   phone: string;
   relationship: string;
+  customRole?: boolean;
   is_primary: boolean;
   // Confirmed reuse during intake, or an already linked person when editing.
   // Never infer this from a phone number. The key identifies the membership.
@@ -23,8 +24,12 @@ export function mobile(value: string) {
   }
 }
 
+export function validRole(person: ContactDraft) {
+  return !person.customRole || !!person.relationship.trim();
+}
+
 export function validContact(person: ContactDraft) {
-  return !!person.full_name.trim() && !!mobile(person.phone);
+  return !!person.full_name.trim() && !!mobile(person.phone) && validRole(person);
 }
 
 export function newContact(): ContactDraft {

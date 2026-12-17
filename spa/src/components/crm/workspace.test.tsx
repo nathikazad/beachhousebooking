@@ -2657,3 +2657,37 @@ it("confirms an earlier save without claiming the inquiry is open after a later 
   expect(post.mock.calls.map(([url]) => url)).toEqual(["/api/crm/reopen", "/api/crm/reopen"]);
   expect(post.mock.calls[1][1].body).toBe(post.mock.calls[0][1].body);
 });
+
+it("preserves unsaved inquiry and contact fields when Back closes a dropdown", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValueOnce(record);
+  vi.spyOn(history, "forward").mockImplementation(() => {});
+  const back = () => act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+  });
+  const page = (visible: boolean) => (
+    <ModalVisibility.Provider value={visible}><EventPage /></ModalVisibility.Provider>
+  );
+  const view = render(page(true));
+  function duringRecheck() {
+    view.rerender(page(false));
+    back();
+    view.rerender(page(true));
+  }
+  await userEvent.click(await screen.findByLabelText("Edit inquiry"));
+  await userEvent.type(screen.getByLabelText("Form number"), "Draft");
+  await userEvent.click(screen.getByLabelText("Inquiry source"));
+  back();
+  expect(screen.queryByRole("listbox")).toBeNull();
+  duringRecheck();
+  expect(screen.getByDisplayValue("Draft")).toBeTruthy();
+  back();
+  await userEvent.click(screen.getByLabelText("Edit contacts"));
+  await userEvent.click(screen.getByLabelText("Edit Sample"));
+  await userEvent.type(screen.getByLabelText("Full name"), " draft");
+  await userEvent.click(screen.getByLabelText("Relationship or role"));
+  back();
+  expect(screen.queryByRole("listbox")).toBeNull();
+  duringRecheck();
+  expect(screen.getByDisplayValue("Sample draft")).toBeTruthy();
+});

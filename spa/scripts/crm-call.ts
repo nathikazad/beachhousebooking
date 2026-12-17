@@ -11,6 +11,7 @@ import { defaultFollowUp, newIntake, toInquiryCommand } from "../src/utils/lib/c
 export async function createSampleCall(client: SupabaseClient, token: string, owner: string, other: string) {
   const now = new Date("2026-12-17T18:35:00Z");
   const draft = newIntake(now, owner);
+  draft.channel = "call";
   Object.assign(draft.contacts[0], {
     full_name: "Sample Caller",
     phone: "09876543211",

@@ -1,8 +1,9 @@
-import { channelLabels } from "../../../utils/lib/crm/labels";
+import { SourceField } from "../intake/SourceField";
+import { validSource, type SourceDraft } from "../../../utils/lib/crm/inquirySource";
 import React, { useRef, useState } from "react";
 import { parseSectionEdit, type SectionEdit } from "../../../utils/lib/crm/contracts";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
-import { BottomSheet, Button, SelectField, TextAction, TextField } from "../ui";
+import { BottomSheet, Button, TextAction, TextField } from "../ui";
 import s from "./events.module.css";
 
 export type Section = "inquiry";
@@ -19,6 +20,10 @@ const titles = { inquiry: "Edit inquiry details" };
 export function SectionEditor({ event: initial, section, save, onDismiss, onReload }: Props) {
   // Validate against the revision the user actually started editing.
   const [event] = useState(initial);
+  const [source, setSource] = useState<SourceDraft>({
+    channel: event.channel as SourceDraft["channel"],
+    referral_source: event.referral_source ?? null,
+  });
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [stale, setStale] = useState(false);
@@ -28,6 +33,8 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
     const target = { eventId: event.id, revision: event.revision, section };
     return parseSectionEdit({
       ...target,
+      channel: source.channel,
+      referral_source: source.referral_source,
       ...Object.fromEntries(new FormData(form)),
     });
   }
@@ -75,18 +82,7 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
                 required
                 defaultValue={event.received_on}
               />
-              <SelectField label="Channel" name="channel" defaultValue={event.channel}>
-                {Object.entries(channelLabels).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </SelectField>
-              <TextField
-                label="Referral source"
-                name="referral_source"
-                defaultValue={event.referral_source ?? ""}
-              />
+              <SourceField value={source} onChange={setSource} />
               <TextField label="Form number" name="form_number" defaultValue={event.form_number ?? ""} />
               <TextField label="Bride’s name" name="bride_name" defaultValue={event.bride_name ?? ""} />
             </>
@@ -96,7 +92,7 @@ export function SectionEditor({ event: initial, section, save, onDismiss, onRelo
         {stale ? (
           <Button onClick={onReload}>Discard edits and reload</Button>
         ) : (
-          <Button type="submit" pending={pending}>
+          <Button type="submit" disabled={!validSource(source)} pending={pending}>
             {pending ? "Saving…" : "Save changes"}
           </Button>
         )}
