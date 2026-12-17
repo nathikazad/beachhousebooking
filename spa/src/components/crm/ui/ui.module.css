@@ -331,7 +331,7 @@
   grid-template-columns: 32% 1fr;
   gap: var(--crm-md);
   padding-block: 8px;
-  line-height: 22px;
+  line-height: max(22px, 1.4em);
 }
 .row dt {
   color: var(--crm-muted);
@@ -372,16 +372,18 @@
   color: var(--crm-muted);
   font-size: var(--crm-caption);
   font-weight: 510;
-  line-height: 17px;
+  line-height: max(17px, 1.3em);
 }
 .field > span:last-child {
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: var(--crm-field);
-  line-height: 22px;
+  line-height: 1.375;
 }
 .field :is(input, textarea, select) {
+  /* Allow enlarged CRM text despite the global 16px input rule. */
+  font-size: var(--crm-field) !important;
   flex: 1;
   min-height: 22px;
   padding: 0;
