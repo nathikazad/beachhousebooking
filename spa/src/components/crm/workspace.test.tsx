@@ -212,6 +212,22 @@ it("drops a held tap when the rep switches tabs before the notes save returns", 
   expect(screen.queryByText("Edit inquiry details")).toBeNull();
 });
 
+it("discards a held tap when Back is pressed before the notes save returns", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValueOnce(record);
+  const result = Promise.withResolvers<Response>();
+  const post = vi.fn().mockReturnValue(result.promise);
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  await userEvent.type(await screen.findByLabelText("Notes"), "Garden gate");
+  await userEvent.click(screen.getByRole("button", { name: "Edit inquiry" }));
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  await act(async () => result.resolve(Response.json({ revision: 2 })));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/crm"));
+  expect(screen.queryByText("Edit inquiry details")).toBeNull();
+  expect(post).toHaveBeenCalledOnce();
+});
+
 it("drops a tap held behind a failed notes save and keeps the draft in charge", async () => {
   vi.mocked(getEvent).mockResolvedValueOnce(record);
   const post = vi.fn().mockRejectedValueOnce(Error("offline"));

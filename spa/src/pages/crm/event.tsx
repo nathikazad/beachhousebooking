@@ -362,7 +362,8 @@ function Details({
   const notesSaving = useRef(false);
   const hasDraft = useRef(false);
   hasDraft.current = draft !== null;
-  const [heldTap, setHeldTap] = useState<HTMLButtonElement | null>(null);
+  // Keep the click's detail so gesture-aware rows can still ignore the end of a swipe.
+  const [heldTap, setHeldTap] = useState<{ button: HTMLButtonElement; detail: number } | null>(null);
   useEffect(() => {
     function hold(event: MouseEvent) {
       const field = notesField.current;
@@ -379,7 +380,7 @@ function Details({
       if (!held) return;
       event.preventDefault();
       event.stopPropagation();
-      setHeldTap(button);
+      setHeldTap({ button, detail: event.detail });
     }
     document.addEventListener("click", hold, true);
     return () => document.removeEventListener("click", hold, true);
@@ -388,11 +389,17 @@ function Details({
     // Keep holding taps until React has committed the save's result.
     if (!pending) notesSaving.current = false;
   }, [pending]);
+  // Leaving or a staff check discards a waiting tap rather than resuming it later.
+  useEffect(() => {
+    if (leaveAfterSave || !visible) setHeldTap(null);
+  }, [leaveAfterSave, visible]);
   useEffect(() => {
     if (pending || !heldTap) return;
     setHeldTap(null);
     if (leaveAfterSave || !visible || refresh !== "ready" || lastVersion !== listVersion) return;
-    if (heldTap.isConnected && !heldTap.disabled && !heldTap.closest("[hidden], [inert]")) heldTap.click();
+    const { button, detail } = heldTap;
+    if (!button.isConnected || button.disabled || button.closest("[hidden], [inert]")) return;
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, detail }));
   }, [pending, heldTap, leaveAfterSave, visible, refresh, lastVersion, listVersion]);
   // A staff check can detach the page without a blur event.
   useEffect(() => {
