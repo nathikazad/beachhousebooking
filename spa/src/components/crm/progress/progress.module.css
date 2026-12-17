@@ -152,20 +152,21 @@
 .form {
   padding-top: var(--crm-gap);
 }
-.form p,
+.form p[role="alert"],
 .message {
   color: var(--crm-muted);
   font-size: 14px;
   margin-block: 0 8px;
 }
-.form .count {
+.count {
+  color: var(--crm-muted);
   font-size: var(--crm-caption);
   font-variant-numeric: tabular-nums;
   text-align: end;
-  margin-bottom: var(--crm-xs);
+  margin-block: 0 var(--crm-xs);
 }
 .form p[role="alert"],
-.form .count[data-invalid="true"] {
+.count[data-invalid="true"] {
   color: var(--crm-danger);
 }
 .composer {

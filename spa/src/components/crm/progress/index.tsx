@@ -7,11 +7,12 @@ import {
   type InquiryReport,
   type ProgressEntry,
 } from "../../../utils/lib/crm/activity";
-import { hasProgressText, PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
+import { hasProgressText, progressExcess } from "../../../utils/lib/crm/contracts";
 import type { CrmRows } from "../../../utils/lib/crm/database.types";
 import { readProgress, sendProgress } from "../../../utils/lib/crm/progress";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { Avatar, TextAction } from "../ui";
+import { ProgressCount } from "./ProgressCount";
 import s from "./progress.module.css";
 
 export type ProgressLeaveState = "clean" | "draft" | "posting" | "uncertain";
@@ -125,8 +126,6 @@ const postErrors = {
   uncertain: "Couldn’t confirm the update. Retry to check the same post.",
 };
 
-const limitLabel = PROGRESS_LIMIT.toLocaleString("en-IN");
-
 function Composer({
   client,
   staff,
@@ -145,8 +144,7 @@ function Composer({
   const busy = post === "posting";
   const error = post === "idle" || post === "posting" || post === "saved" ? "" : postErrors[post];
   const hasText = hasProgressText(body);
-  // Native maxLength silently drops the end of a paste before onChange sees it.
-  const tooLong = body.length > PROGRESS_LIMIT;
+  const tooLong = progressExcess(body) > 0;
   const canPost = hasText && !tooLong;
   // Erasing text doesn't resolve a failed request or discard its retry ID.
   const leaveState = post === "posting" || post === "uncertain" ? post : error || hasText ? "draft" : "clean";
@@ -193,15 +191,13 @@ function Composer({
   return (
     <form onSubmit={submit} className={s.form}>
       {error && <p role="alert">{error}</p>}
-      <span role="status" className="sr-only">
-        {tooLong && `Over the ${limitLabel}-character limit. Shorten your update to post.`}
-        {wasTooLong && canPost && "Your update is within the character limit."}
-        {post === "saved" && "Update saved"}
-      </span>
-      <p id={countId} className={s.count} data-invalid={tooLong}>
-        {body.length.toLocaleString("en-IN")} of {limitLabel} characters
-        {tooLong && ` · Remove ${(body.length - PROGRESS_LIMIT).toLocaleString("en-IN")}`}
-      </p>
+      <ProgressCount
+        id={countId}
+        value={body}
+        action="post"
+        corrected={wasTooLong && canPost}
+        saved={post === "saved"}
+      />
       <div className={s.composer}>
         <Portrait name={staff.display_name} />
         <textarea
