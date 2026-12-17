@@ -54,25 +54,34 @@ const when = (value: unknown) => {
   return date.isValid() ? date.format("D MMM YYYY, h:mm a") : "";
 };
 
-function inquiryReport(details: Detail, contacts: ReadonlyMap<string, string>): InquiryReport | undefined {
+type NamedRole = {
+  id: string;
+  name: string;
+  role: InquiryReport["roles"][number];
+  contactsAtCall: { id: string; name: string }[];
+};
+
+function inquiryReport(
+  details: Detail,
+  contacts: ReadonlyMap<string, string>,
+  namedRoles: NamedRole[],
+): InquiryReport | undefined {
   // Early snapshots could also contain pricing and promises. Read only the
   // incoming event note and the roles explicitly reported on this call.
   const notes = text(fields(details.inquiry).notes);
   const roles: InquiryReport["roles"] = [];
   if (Array.isArray(details.reported_roles) && details.reported_roles.length) {
-    const people = Array.from(contacts, ([id, name]) => ({ id, name }));
+    const contactsAtCall = Array.from(contacts, ([id, name]) => ({ id, name }));
     for (const value of details.reported_roles) {
-      const role = fields(value);
-      const id = text(role.contact_id);
-      const relationship = text(role.relationship);
-      const responsibilities = text(role.responsibilities);
+      const reported = fields(value);
+      const id = text(reported.contact_id);
+      const relationship = text(reported.relationship);
+      const responsibilities = text(reported.responsibilities);
       if (!id || (!relationship && !responsibilities)) continue;
       const name = contacts.get(id);
-      roles.push({
-        name: name ? personLabel({ id, name }, people) : "Contact name unavailable",
-        relationship,
-        responsibilities,
-      });
+      const role = { name: name || "Contact name unavailable", relationship, responsibilities };
+      if (name) namedRoles.push({ id, name, role, contactsAtCall });
+      roles.push(role);
     }
   }
   if (notes || roles.length) return { notes, roles };
@@ -87,27 +96,42 @@ export function presentProgress(
 ): ProgressEntry[] {
   const rows = history.filter((row) => row.event_id === event.id);
   const entries: ProgressEntry[] = presentActivity(event, rows, names);
+  const namedRoles: NamedRole[] = [];
   const contacts = new Map(event.contacts.map(({ id, person }) => [id, person.full_name]));
   // A colleague can correct a name after the event loaded but before we read history.
   for (const row of rows) {
-    if (row.kind !== "contact_edited" && row.kind !== "contact_added") continue;
     const d = fields(row.details);
-    if (text(d.full_name)) contacts.set(text(d.contact_id), text(d.full_name));
+    const id = text(d.contact_id);
+    if (!id) continue;
+    if (row.kind === "contact_unlinked") contacts.delete(id);
+    if ((row.kind === "contact_edited" || row.kind === "contact_added") && text(d.full_name))
+      contacts.set(id, text(d.full_name));
   }
   // Reported roles reference event memberships, which survive corrections.
   // Walk back through the recorded pre-change names without reordering the entries.
   for (let i = rows.length - 1; i >= 0; i--) {
     const { kind, details } = rows[i];
     const d = fields(details);
+    const contactId = text(d.contact_id);
     if (kind === "contact_edited" || kind === "contact_unlinked") {
-      contacts.set(text(d.contact_id), text(d.name));
+      if (contactId) contacts.set(contactId, text(d.name));
     } else if (kind === "contact_added") {
-      contacts.delete(text(d.contact_id));
+      contacts.delete(contactId);
     } else if (kind === "inquiry_added") {
-      const report = inquiryReport(d, contacts);
-      if (report) entries[i].inquiry = report;
+      if (entries[i]?.id === rows[i].id) {
+        const report = inquiryReport(d, contacts, namedRoles);
+        if (report) entries[i].inquiry = report;
+      }
       if (Array.isArray(d.contact_ids)) d.contact_ids.forEach((id) => contacts.delete(text(id)));
     }
+  }
+  // A replacement can share the former contact’s name without ever being
+  // on the same call. Compare distinct reported identities as well as peers.
+  const reported = new Map<string, { id: string; name: string }>();
+  for (const { id, name } of namedRoles) reported.set(id + ":" + name, { id, name });
+  const people = Array.from(reported.values());
+  for (const person of namedRoles) {
+    person.role.name = personLabel(person, person.contactsAtCall.concat(people));
   }
   return entries;
 }

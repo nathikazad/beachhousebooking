@@ -402,9 +402,14 @@ An additional inquiry leaves the original event notes and existing roles
 unchanged. A newly linked contact gets its role on the event. For a contact
 already linked, the writer records the supplied role fields when at least
 one differs. Resolve each report by its event contact ID, never by phone,
-primary status or reminder recipient. Later edits and removals record the
-previous name in `details.name`. Use that evidence for the name at the time
-of the inquiry. If it is missing, keep the report without guessing a name.
+primary status or reminder recipient. Every writer that changes or removes
+a membership's identity must record the previous name in `details.name`.
+Use that evidence for the name at the time of the inquiry. If it is missing,
+keep the report without guessing a name. Use a short contact reference when
+names match on the event at the time of the call or across roles reported
+on separate calls. Keep each successful history read paired with its event
+context during a refresh. Load newer event details before using a newer
+inquiry to identify a contact.
 Older inquiries may have no role reports or contain extra private fields.
 Keep incoming notes and roles out of Latest updates, lists and handoffs.
 

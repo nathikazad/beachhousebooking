@@ -291,6 +291,8 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
     assert.equal(full[2].actor, editor.staff.display_name);
     assert.deepEqual(full[3].content, { type: "note", body: update.progress_note });
     const preview = await readProgress(rep.client, id, rep.staff!.id, undefined, "recent");
+    // The staff read includes this inquiry. Only the full timeline renders its report.
+    assert(preview.history.some((row) => row.id === full[2].id));
     assert.doesNotMatch(
       JSON.stringify(presentActivity(record, preview.history, preview.names)),
       /Later inquiry details|Book rehearsal/,

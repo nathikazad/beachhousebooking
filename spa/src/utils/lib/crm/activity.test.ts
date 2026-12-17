@@ -406,6 +406,51 @@ it("distinguishes same-name contacts by the record’s short references, even on
   expect(JSON.stringify(row)).not.toMatch(/private|aba0/);
 });
 
+it("distinguishes a replacement namesake across inquiries even when the contacts never overlapped", () => {
+  const oldId = "123456a0-aba0-414b-9e06-fc2088a11501";
+  const newId = "123456b0-aba0-414b-9e06-fc2088a11501";
+  const report = (id: string, contact_id: string, responsibilities: string) => ({
+    ...entry("inquiry_added", { reported_roles: [{ contact_id, responsibilities }] }),
+    id,
+  });
+  const history = [
+    report("first", oldId, "Flowers"),
+    entry("contact_unlinked", { contact_id: oldId, name: "Maya" }),
+    { ...entry("inquiry_added", { contact_ids: [newId] }), id: "linked" },
+    report("second", newId, "Lighting"),
+    report("third", newId, "Sound"),
+  ];
+  const current = { ...record, contacts: [father, { ...planner, id: newId }] };
+  const reports = presentProgress(current, history, names).flatMap((row) => row.inquiry?.roles ?? []);
+  expect(reports.map((r) => [r.name, r.responsibilities])).toEqual([
+    ["Maya · 123456a", "Flowers"],
+    ["Maya · 123456b", "Lighting"],
+    ["Maya · 123456b", "Sound"],
+  ]);
+  expect(JSON.stringify(reports)).not.toMatch(/aba0|private/);
+});
+
+it("ignores removed or malformed namesakes that did not report a role", () => {
+  const history = [
+    entry("contact_added", { contact_id: "former", full_name: "Maya" }),
+    entry("contact_unlinked", { contact_id: "former", name: "Maya" }),
+    entry("contact_added", { full_name: "Maya" }),
+    entry("inquiry_added", { reported_roles: [{ contact_id: "planner", relationship: "Planner" }] }),
+    entry("contact_edited", { name: "Maya" }),
+  ];
+  expect(presentProgress(record, history, names)[3].inquiry?.roles[0].name).toBe("Maya");
+});
+
+it("keeps a reported responsibility without guessing the name before an old correction", () => {
+  const history = [
+    entry("inquiry_added", { reported_roles: [{ contact_id: "planner", responsibilities: "Lighting" }] }),
+    entry("contact_edited", { contact_id: "planner", person_id: "private", revision: 2 }),
+  ];
+  expect(presentProgress(record, history, names)[0].inquiry?.roles).toEqual([
+    { name: "Contact name unavailable", relationship: "", responsibilities: "Lighting" },
+  ]);
+});
+
 it("keeps old notes, skips malformed fields and never guesses an unknown contact by position", () => {
   const history = [
     entry("inquiry_added", { inquiry: { notes: "Older note" } }),
