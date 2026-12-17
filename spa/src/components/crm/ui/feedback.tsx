@@ -10,7 +10,7 @@ import React, {
   useState,
 } from "react";
 import { FiCheckCircle } from "react-icons/fi";
-import { IconButton } from "./layout";
+import { IconButton, restoreFocus } from "./layout";
 import { watchSheetFocus } from "./sheetFocus";
 import s from "./ui.module.css";
 
@@ -68,6 +68,7 @@ export const TextAction = forwardRef<
 
 export const ModalVisibility = createContext(true);
 
+// Modal restores the element focused at mount. Focus the trigger before opening if a tap may leave it unfocused.
 export function Modal({
   initialFocus,
   children,
@@ -85,8 +86,7 @@ export function Modal({
     const trigger = el.isConnected ? document.activeElement : null;
     return () => {
       el.close();
-      if (trigger instanceof HTMLElement && trigger.isConnected)
-        trigger.focus({ preventScroll: true });
+      if (trigger instanceof HTMLElement) restoreFocus(trigger);
     };
   }, []);
   useEffect(() => {
