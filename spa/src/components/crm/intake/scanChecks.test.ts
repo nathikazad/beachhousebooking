@@ -16,6 +16,7 @@ it("keeps each paper stay tied to its seeded row across skipped stays, moves, re
       functions: [
         {
           name: cell("Lunch"),
+          notes: cell("Unclear schedule", true),
           stays: [
             { property: cell("Villa?", true) },
             { guest_count: cell("0"), property: cell("Garden?", true) },

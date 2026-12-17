@@ -214,6 +214,8 @@ it("sends two stripped copies over loopback, bounds the response and rejects red
     expect(prompt.text).toContain("two Event Name panels independently");
     expect(prompt.text).toContain("service_notes with uncertain true");
     expect(prompt.text).toContain("four Progress Updates rows");
+    expect(prompt.text).toContain("event handwriting in inquiry.notes");
+    expect(prompt.text).toContain("Leave functions[].notes unanswered");
     expect(JSON.parse(requests[0].body)).not.toHaveProperty("store");
     expect(JSON.parse(requests[0].body).response_format).toEqual({ type: "json_object" });
     for (const [field, channel] of [

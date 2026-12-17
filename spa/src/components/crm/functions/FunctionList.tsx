@@ -105,7 +105,6 @@ function FunctionRow({
       )}
       {item.choices.service_notes && <p className={s.note}>Service notes · {item.choices.service_notes}</p>}
       <StaySummary answer={item.choices.stay_requested} stays={item.stays ?? []} />
-      {item.notes && <p className={s.note}>{item.notes}</p>}
     </li>
   );
 }

@@ -102,7 +102,6 @@ export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV1, p
         guest_count: answer(f.guest_count),
         start_time: answer(f.start_time),
         end_time: answer(f.end_time),
-        notes: answer(f.notes),
       };
     }),
     // Paper promises and historical updates are not assigned work.

@@ -33,7 +33,7 @@ Tejas, Yasmin and Indhu capture inquiries and follow up. Rafica reviews open eve
 | --- | --- |
 | People | One primary contact and any number of additional contacts. Capture a name and valid mobile for each, their relationship, and the bride’s name if different. |
 | Inquiry | Date received, inquiry source. |
-| Functions | Name, date, start and end time, guests, venues, schedule notes and services for each function. Leave unanswered details unknown. |
+| Functions | Name, date, start and end time, guests, venues and services for each function. Leave unanswered details unknown. |
 | Services and stays | Select venues, DJ, kitchen, valet, beach setup and overnight needs inside the function. For each stay, record property, guests, arrival, departure and notes. |
 | Budget and quotes | Customer budget, estimate, options, GST treatment, inclusions, extras and prices, refundable deposit terms, revisions, promises and notes. |
 | Each follow-up | Person to contact, responsible rep, Call / Send quote / Visit / Other, reminder date and time, optional note. |

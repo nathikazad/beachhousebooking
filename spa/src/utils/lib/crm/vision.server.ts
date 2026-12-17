@@ -46,7 +46,8 @@ A standalone amount or price fragment under Quote goes in quotes[].amount. Do no
 require a name for a quote. A partially covered price must remain an uncertain fragment.
 Back: read general budget, next steps and four Progress Updates rows separately.
 Ignore printed guidance. Only record a row when it has an answer.
-Preserve handwritten text including progress notes separately from next steps.`;
+Include handwritten schedule annotations with other event handwriting in inquiry.notes.
+Leave functions[].notes unanswered. Preserve handwritten progress notes separately from next steps.`;
 
 export class VisionFailure extends Error {
   constructor(readonly kind: "timeout" | "unsupported" | "invalid" | "unavailable") {

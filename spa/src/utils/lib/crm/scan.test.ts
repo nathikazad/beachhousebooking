@@ -37,6 +37,25 @@ const form = {
   progress: [{ notes: back("Asked for a call") }],
 };
 
+it("validates legacy schedule notes without seeding hidden values or empty functions", () => {
+  const reading = parseReading({
+    ...form,
+    functions: [
+      { notes: front("Legacy"), stays: [] },
+      { name: front("Lunch"), notes: { ...front("Maybe"), uncertain: true }, stays: [] },
+    ],
+  }, photos);
+  expect(reading.functions).toEqual([{ name: front("Lunch"), stays: [] }]);
+  expect(() => parseReading({
+    ...form,
+    pages: { front: "read", back: "unreadable" },
+    inquiry: {},
+    progress: [],
+    next_steps: [],
+    functions: [{ notes: back("Invalid page"), stays: [] }],
+  }, photos)).toThrow("Invalid reading");
+});
+
 it("rejects retired contact fields before creating a scanned draft", () => {
   const contacts = [{ ...form.contacts[0], responsibilities: front("Menu") }];
   expect(() => parseReading({ ...form, contacts }, photos)).toThrow("Invalid reading");

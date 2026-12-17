@@ -828,7 +828,7 @@ it("keeps the whole wedding across intake, review, browser Back and submission",
     change("Function", name);
     change("Guests", guests);
     change("Date", "2027-02-" + day);
-    change("Schedule notes · Optional", name + " plans");
+    expect(screen.queryByLabelText(/Schedule notes/)).toBeNull();
     await click("Save function");
   }
   const names = () => screen.getAllByRole("listitem").map((item) => item.querySelector("h3")?.textContent);
@@ -866,9 +866,9 @@ it("keeps the whole wedding across intake, review, browser Back and submission",
   expect(data.functions).toHaveLength(3);
   expect(data.functions).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ name: "Haldi", guest_count: 60, notes: "Haldi plans" }),
-      expect.objectContaining({ name: "Wedding", guest_count: 120, notes: "Wedding plans" }),
-      expect.objectContaining({ name: "Sangeet", guest_count: 110, notes: "Sangeet plans" }),
+      expect.objectContaining({ name: "Haldi", guest_count: 60, notes: null }),
+      expect.objectContaining({ name: "Wedding", guest_count: 120, notes: null }),
+      expect.objectContaining({ name: "Sangeet", guest_count: 110, notes: null }),
     ]),
   );
 });
@@ -1337,6 +1337,7 @@ it("imports only clear answers once, then compares without overwriting clears, i
         channel: cell("call"),
         budget: cell("0"),
         estimate: cell("1?000"),
+        notes: cell("Event instructions"),
       },
       contacts: [
         { full_name: cell("Sample One"), phone: cell("9876502424"), relationship: cell("Sibling") },
@@ -1357,6 +1358,7 @@ it("imports only clear answers once, then compares without overwriting clears, i
         },
         {
           name: cell("Dinner"),
+          notes: cell("Dinner instructions"),
           stay_requested: cell("yes"),
           stays: [
             {
@@ -1415,6 +1417,8 @@ it("imports only clear answers once, then compares without overwriting clears, i
   await click("Read both pages");
   await screen.findByText(/Back page unreadable/);
   expect(screen.getByText(/1\?000/)).toBeTruthy();
+  expect(screen.getByText(/Event instructions/)).toBeTruthy();
+  expect(screen.queryByText(/Schedule notes|Dinner instructions/)).toBeNull();
   expect((button("Continue") as HTMLButtonElement).disabled).toBe(true);
   change("Primary contact", "1");
   await click("View both photos");
@@ -1476,6 +1480,8 @@ it("imports only clear answers once, then compares without overwriting clears, i
   expect(saved.photos).toEqual(photos);
   expect(saved).not.toHaveProperty("form_number");
   expect(saved.bride_name).toBe("Corrected Bride");
+  expect(saved.notes).toBe("Event instructions");
+  expect(saved.functions[1].notes).toBeNull();
   for (const contact of saved.contacts) expect(contact).not.toHaveProperty("responsibilities");
   expect(saved.contacts).toMatchObject([
     { full_name: "Sample Two", relationship: "Planner", is_primary: true },
@@ -1666,8 +1672,11 @@ it("withholds reading after a rejected retake and reads only the reconfirmed ver
 });
 
 it("requires a new comparison and match decision when staff replace imported originals", async () => {
-  const { post, click, lookup, result, photos, choose, put } = await scannedForm();
-  post.mockResolvedValueOnce(Response.json(result));
+  const { post, click, lookup, result, photos, choose, put, cell } = await scannedForm();
+  post.mockResolvedValueOnce(Response.json({
+    ...result,
+    functions: [{ name: cell("Lunch"), notes: cell("Old instructions"), stays: [] }],
+  }));
   await click("Read both pages");
   await click("Continue");
   await click("Edit inquiry");
@@ -1718,6 +1727,7 @@ it("requires a new comparison and match decision when staff replace imported ori
     channel: "whatsapp",
     received_on: "2026-12-14",
     bride_name: "Correction",
+    functions: [{ name: "Lunch", notes: null }],
     match: { event: { kind: "create" } },
   });
 }, 15000);
