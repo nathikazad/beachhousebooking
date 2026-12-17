@@ -113,6 +113,29 @@ it("shows schedule and zeroes, edits one stable key and returns to the reordered
   ]);
 });
 
+it("keeps native time edits across Tab and submits both on Done", async () => {
+  const user = userEvent.setup();
+  const changed = vi.fn();
+  render(<Draft onChange={changed} />);
+  edit();
+  const start = screen.getByLabelText("Start time (IST)");
+  const end = screen.getByLabelText("End time (IST)");
+  expect(start).toHaveProperty("type", "time");
+  expect(end).toHaveProperty("type", "time");
+  start.focus();
+  change("Start time (IST)", "18:30");
+  await user.tab();
+  expect(document.activeElement).toBe(end);
+  change("End time (IST)", "21:45");
+  await user.tab();
+  expect(screen.getByLabelText("Start time (IST)")).toHaveProperty("value", "18:30");
+  expect(screen.getByLabelText("End time (IST)")).toHaveProperty("value", "21:45");
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  expect(changed).toHaveBeenCalledWith(
+    expect.arrayContaining([{ ...sangeet, start_time: "18:30", end_time: "21:45" }]),
+  );
+});
+
 it("cancels a new function and rejects blank names or fractional guests", async () => {
   render(<Draft items={[]} />);
   click("Add function");

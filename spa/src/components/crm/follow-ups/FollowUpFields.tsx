@@ -5,7 +5,7 @@ import { isOpenStage } from "../../../utils/lib/crm/contracts";
 import { repLabels } from "../../../utils/lib/crm/labels";
 import { india } from "../../../utils/lib/crm/today";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
-import { SegmentedControl, SelectField, TextAreaField, TextField } from "../ui";
+import { SegmentedControl, SelectField, DateTimeRow, TextAreaField, TextField } from "../ui";
 import { actions, type Draft, type Staff } from "./model";
 import s from "./work.module.css";
 
@@ -150,7 +150,7 @@ export function FollowUpFields({
             });
         }}
       />
-      <div className={s.when}>
+      <DateTimeRow>
         <TextField
           required
           ref={dateField}
@@ -169,7 +169,7 @@ export function FollowUpFields({
           value={draft.time}
           onChange={(e) => setDraft({ ...draft, time: e.target.value })}
         />
-      </div>
+      </DateTimeRow>
       <TextAreaField
         label="Note · Optional"
         rows={2}
