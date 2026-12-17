@@ -34,7 +34,10 @@
 .frame:has(.fallback) {
   background: var(--crm-subtle);
   color: var(--crm-ink);
-  min-height: min-content;
+  /* Let permission and preview help grow when the phone enlarges text. */
+  aspect-ratio: auto;
+  min-height: 200px;
+  max-height: none;
 }
 .fallback {
   display: grid;

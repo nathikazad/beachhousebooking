@@ -970,8 +970,10 @@ it("keeps both originals separate from a handoff and never copies a draft refere
   vi.mocked(getEvent).mockResolvedValue(record);
   render(<EventPage />);
   await userEvent.click(await screen.findByText("View both"));
+  fireEvent.load(await screen.findByAltText("Front of form"));
   await screen.findByRole("img", { name: "Front of form" });
   await userEvent.click(screen.getByRole("button", { name: "View back page" }));
+  fireEvent.load(await screen.findByAltText("Back of form"));
   await screen.findByRole("img", { name: "Back of form" });
   await userEvent.click(screen.getByRole("button", { name: "Close" }));
   const before = vi.mocked(requestPhotos).mock.calls.length;
