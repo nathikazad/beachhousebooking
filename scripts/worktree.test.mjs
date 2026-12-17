@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { EventEmitter, once } from "node:events";
-import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { checkoutId, monitor } from "./worktree-archive.mjs";
+import { checkoutId, monitor, upgradeRegistration } from "./worktree-archive.mjs";
 import { withLifecycleLock } from "./worktree-db.mjs";
-import { checkDevInstall, demoOutput, devOptions, handleStop, requestStop } from "./worktree-dev.mjs";
+import {
+  checkDevInstall, demoOutput, devOptions, prepareDev, requestStop, startDatabase, stopAndRelease, superviseDev,
+} from "./worktree-dev.mjs";
 
 test("Dev treats WhatsApp and PWA as independent flags in either order", () => {
   const both = { offline: false, preview: true, whatsapp: true };
@@ -140,28 +142,133 @@ test("a busy worktree blocks cleanup only for itself and releases the lock on fa
   assert.equal(await withLifecycleLock(dir, () => true), true);
 });
 
-test("Settle leaves another thread's Dev alone and the owner waits for actual exit", async t => {
-  const socket = join(scratch(t), "dev.sock");
-  const child = Object.assign(new EventEmitter(), {
-    exitCode: null, signalCode: null, kill: signal => child.emit("signal", signal),
+test("Setup arms the watcher before startup and releases before reporting success", async t => {
+  const order = [];
+  const db = {
+    dir: scratch(t),
+    async start(arm) { arm(); await Promise.resolve(); order.push("started"); },
+    release() { order.push("release"); },
+  };
+  await withLifecycleLock(db.dir, () => startDatabase(db, () => order.push("watch")));
+  assert.deepEqual(order, ["watch", "started", "release"]);
+});
+
+for (const action of ["Setup", "Dev"]) {
+  test(`${action} cancellation during database startup releases once under the original lock`, async t => {
+    const signals = new EventEmitter();
+    const dir = scratch(t);
+    const attempts = [];
+    const db = {
+      dir,
+      start() { signals.emit("SIGINT"); },
+      release() { attempts.push(withLifecycleLock(dir, () => true, { skipBusy: true })); },
+    };
+    const launch = action === "Dev" ? () => assert.fail("started Next") : undefined;
+    await assert.rejects(withLifecycleLock(dir, () => startDatabase(db, () => {}, launch, signals)), /cancelled/);
+    assert.deepEqual(await Promise.all(attempts), [undefined]);
+    assert.deepEqual(signals.eventNames(), []);
   });
-  const server = createServer(client => handleStop(client, child, "owner"));
+}
+
+test("termination during a PWA build waits for the child before release", async t => {
+  const { spa, write } = installedSpa(t);
+  write("node_modules/next/dist/bin/next", `
+    const fs = require("node:fs");
+    process.on("SIGTERM", () => {
+      fs.writeFileSync("stopped", "");
+      process.exit(0);
+    });
+    fs.writeFileSync("ready", "");
+    setTimeout(() => process.exit(1), 5000);
+  `);
+  const signals = new EventEmitter();
+  const releases = [];
+  const db = {
+    dir: dirname(spa),
+    start: () => ({}),
+    release() { releases.push(existsSync(join(spa, "stopped"))); },
+  };
+  const launch = async (env, signal) => {
+    const timer = setInterval(() => {
+      if (existsSync(join(spa, "ready"))) signals.emit("SIGTERM");
+    }, 10);
+    try {
+      await prepareDev(env, "test", { preview: true }, signal);
+      assert.fail("started Next");
+    } finally { clearInterval(timer); }
+  };
+  const before = process.cwd();
+  try {
+    process.chdir(db.dir);
+    await assert.rejects(withLifecycleLock(db.dir, () => startDatabase(db, () => {}, launch, signals)), /cancelled/);
+    assert.deepEqual(releases, [true]);
+  } finally { process.chdir(before); }
+});
+
+test("a threaded Stop rejects an empty reply from an older runner", async t => {
+  const socket = join(scratch(t), "dev.sock");
+  const server = createServer(client => client.once("data", () => client.end()));
   server.listen(socket);
   await once(server, "listening");
   t.after(() => server.close());
-  await assert.rejects(requestStop(connect(socket), "guest"), /Another thread/);
-  assert.equal(child.listenerCount("exit"), 0);
+  await assert.rejects(requestStop(connect(socket), "owner"), /older runner/);
+});
+
+async function runningDev(t) {
+  const db = { dir: scratch(t), release: t.mock.fn() };
+  const socket = join(db.dir, "dev.sock");
+  const child = Object.assign(new EventEmitter(), {
+    exitCode: null, signalCode: null, kill: t.mock.fn(signal => child.emit("signal", signal)),
+  });
+  const control = createServer();
+  control.listen(socket);
+  await once(control, "listening");
+  t.after(() => { if (control.listening) control.close(); });
+  const exited = superviseDev(control, child, "owner", db, new EventEmitter());
+  const exit = () => { child.exitCode = 0; child.emit("exit", 0); };
+  return { db, socket, child, exit, exited };
+}
+
+test("a denied Settle never releases and the owner's Stop waits for exit before releasing once", async t => {
+  const { db, socket, child, exit, exited } = await runningDev(t);
+  const stop = thread => stopAndRelease(db, () => requestStop(connect(socket), thread));
+  await assert.rejects(stop("guest"), /Another thread/);
+  assert.equal(child.kill.mock.callCount(), 0);
+  assert.equal(db.release.mock.callCount(), 0);
   const sent = once(child, "signal");
-  let done = false;
-  const stop = requestStop(connect(socket), "owner").then(() => { done = true; });
+  const stopped = stop("owner");
   assert.deepEqual(await sent, ["SIGTERM"]);
-  assert(!done);
-  child.exitCode = 0;
-  child.emit("exit");
-  await stop;
-  assert(done);
-  // The archive watcher can connect just as Next finishes exiting.
-  await requestStop(connect(socket), undefined);
+  assert.equal(db.release.mock.callCount(), 0);
+  exit();
+  await Promise.all([stopped, exited]);
+  assert.equal(db.release.mock.callCount(), 1);
+  assert.ok(!existsSync(socket));
+});
+
+test("Dev keeps its socket and retries cleanup after an archive veto under the real lock", async t => {
+  const { db, socket, exit, exited } = await runningDev(t);
+  await withLifecycleLock(db.dir, async () => {
+    exit();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(existsSync(socket));
+    await assert.rejects(requestStop(connect(socket), "guest"), /Another thread/);
+    assert.equal(db.release.mock.callCount(), 0);
+    return false;
+  });
+  await exited;
+  assert.equal(db.release.mock.callCount(), 1);
+  assert.ok(!existsSync(socket));
+});
+
+test("Archive can take over after child exit without waiting for Dev to acquire its lock", async t => {
+  const { db, socket, exit, exited } = await runningDev(t);
+  await withLifecycleLock(db.dir, async () => {
+    exit();
+    await requestStop(connect(socket), undefined);
+    assert.ok(!existsSync(socket));
+  });
+  await exited;
+  assert.equal(db.release.mock.callCount(), 0);
 });
 
 function fixture(t) {
@@ -172,17 +279,18 @@ function fixture(t) {
   const record = { checkout, project: "test", generation: "first", origin: "http://127.0.0.1:12345", instance: "example" };
   const state = join(dir, "state.json");
   writeFileSync(state, JSON.stringify({ instance: record.instance }));
-  const register = () => writeFileSync(join(dir, "watch"), JSON.stringify(record));
+  const register = () => writeFileSync(join(dir, "watch"), JSON.stringify([2, record]));
   register();
   const before = process.cwd();
   const active = { active: new Set([checkout]), projectId: "test" };
   const absent = { active: new Set(), projectId: "test" };
-  async function run(inspect, cleanup, until = 10) {
+  async function run(inspect, cleanup, until = 10, version = 2) {
     let tick = 0;
     try {
-      await monitor(root, cleanup, () => {
-        if (++tick === until) throw Error("end of test");
-      }, () => inspect(tick));
+      await monitor(root, cleanup, {
+        version, inspect: () => inspect(tick),
+        pause: () => { if (++tick === until) throw Error("end of test"); },
+      });
     } finally {
       process.chdir(before);
     }
@@ -200,6 +308,58 @@ test("restart remembers previously observed checkouts and ignores an unregistere
   writeFileSync(state, JSON.stringify({ instance: "replacement" }));
   await run(() => absent, cleanup);
   assert.equal(calls, 1);
+});
+
+test("an updated Stop upgrades only its own legacy registration and preserves T3 proof", t => {
+  const dir = scratch(t);
+  const db = { dir, state: join(dir, "state.json") };
+  const file = join(dir, "watch");
+  const record = {
+    checkout: dirname(import.meta.dirname), origin: "http://127.0.0.1:12345",
+    project: "test", generation: "first", instance: "owned",
+  };
+  const proof = JSON.stringify({ generation: record.generation, projectId: "test" });
+  writeFileSync(db.state, JSON.stringify({ instance: record.instance }));
+  writeFileSync(join(dir, "seen"), proof);
+  assert.equal(upgradeRegistration(db), false);
+  for (const mismatch of [{ checkout: "/other" }, { instance: "other" }]) {
+    const raw = JSON.stringify({ ...record, ...mismatch });
+    writeFileSync(file, raw);
+    assert.equal(upgradeRegistration(db), false);
+    assert.equal(readFileSync(file, "utf8"), raw);
+  }
+  writeFileSync(file, JSON.stringify(record));
+  assert.equal(upgradeRegistration(db), true);
+  assert.equal(upgradeRegistration(db), false);
+  assert.equal(readFileSync(file, "utf8"), JSON.stringify([2, record]));
+  assert.equal(readFileSync(join(dir, "seen"), "utf8"), proof);
+});
+
+test("an older watcher cannot claim a released database or block its new watcher", async t => {
+  const { root, run, record, active, absent, state } = fixture(t);
+  const legacy = join(root, "legacy");
+  const dir = join(root, checkoutId(legacy));
+  mkdirSync(dir);
+  const old = { ...record, checkout: legacy, generation: "legacy" };
+  writeFileSync(join(dir, "state.json"), JSON.stringify({ instance: old.instance }));
+  writeFileSync(join(dir, "watch"), JSON.stringify(old));
+  const both = { ...active, active: new Set([record.checkout, legacy]) };
+  const archived = [];
+  const cleanup = (target, canRemove) => {
+    if (canRemove()) archived.push(target.checkout);
+    unlinkSync(join(target.dir, "state.json"));
+  };
+  const inspect = i => i ? absent : both;
+  await withLifecycleLock(root, async () => {
+    await run(inspect, cleanup, 5, 1);
+    assert.deepEqual(archived, []);
+    await run(inspect, cleanup);
+    assert.deepEqual(archived, [record.checkout]);
+    assert(!existsSync(state));
+    assert(existsSync(join(dir, "state.json")));
+  });
+  await run(inspect, cleanup, 5, 1);
+  assert.deepEqual(archived, [record.checkout, legacy]);
 });
 
 test("a shared checkout, missing CLI, or one absent snapshot cannot trigger cleanup", async t => {
@@ -245,7 +405,7 @@ test("one checkout can disappear while another stays active in the same project"
   const dir = join(root, checkoutId(other));
   mkdirSync(dir);
   writeFileSync(join(dir, "state.json"), JSON.stringify({ instance: "example" }));
-  writeFileSync(join(dir, "watch"), JSON.stringify({ ...record, checkout: other, generation: "other" }));
+  writeFileSync(join(dir, "watch"), JSON.stringify([2, { ...record, checkout: other, generation: "other" }]));
   const both = { ...active, active: new Set([record.checkout, other]) };
   const archived = [];
   await assert.rejects(run(i => i ? active : both, (target, canRemove) => {

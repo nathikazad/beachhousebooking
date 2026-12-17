@@ -6,7 +6,9 @@ import { connect, createServer } from "node:net";
 import { resolve } from "node:path";
 import { database, withLifecycleLock } from "./worktree-db.mjs";
 import { checkoutId, monitor, resumeWatcher, watchArchive } from "./worktree-archive.mjs";
-import { checkDevInstall, prepareDemo, devOptions, handleStop, requestStop } from "./worktree-dev.mjs";
+import {
+  checkDevInstall, devOptions, prepareDev, requestStop, startDatabase, stopAndRelease, superviseDev,
+} from "./worktree-dev.mjs";
 
 const checkout = resolve(import.meta.dirname, "..");
 const id = checkoutId(checkout);
@@ -43,33 +45,26 @@ function run(command, ...args) {
   if (result.status !== 0) process.exitCode = result.status ?? 1;
 }
 
-async function launchDev(db, { offline, preview, whatsapp }) {
+async function launchDev(db, options) {
   if (existsSync(socket)) throw Error("A server already owns this checkout. Run Stop first.");
   const env = appEnvironment();
   checkDevInstall("spa");
   const reservation = createServer(client => client.destroy());
-  let started = false;
   try {
     reservation.listen(port, host);
     await once(reservation, "listening");
-    if (!offline) {
-      Object.assign(env, await startDatabase(db));
-      started = true;
-    } else console.log("Database and sign-in disabled.");
-    if (whatsapp) env.NEXT_PUBLIC_CRM_CHAT_DEMO = prepareDemo(env, id);
-    if (preview) {
-      const build = spawnSync(process.execPath, ["node_modules/next/dist/bin/next", "build"], {
-        cwd: "spa", stdio: "inherit", env,
-      });
-      if (build.status !== 0) throw Error("Local PWA build failed.");
+    if (options.offline) {
+      console.log("Database and sign-in disabled.");
+      reservation.close();
+      return await startServer(undefined, env, options);
     }
-    reservation.close();
-    return await startServer(db, env, { offline, preview });
+    return await startDatabase(db, () => watchArchive(db, origin), async (databaseEnv, signal) => {
+      Object.assign(env, databaseEnv);
+      await prepareDev(env, id, options, signal);
+      reservation.close();
+      return startServer(db, env, options, signal);
+    });
   } catch (error) {
-    if (started) {
-      try { db.release(); }
-      catch (cleanup) { console.warn("Retry Stop:", cleanup.message); }
-    }
     if (error.code === "EADDRINUSE") throw Error(`Port ${port} is busy. Set WORKTREE_PORT to a free port.`);
     throw error;
   } finally {
@@ -77,30 +72,19 @@ async function launchDev(db, { offline, preview, whatsapp }) {
   }
 }
 
-async function startServer(db, env, { offline, preview }) {
+async function startServer(db, env, { preview }, signal) {
   // A relative Unix socket is exclusive to this checkout, even on long paths.
   // Only the parent that started Next can stop it. Never kill a PID by port.
   const control = createServer();
   control.listen(socket);
   await once(control, "listening");
   try {
+    signal?.throwIfAborted();
     const child = spawn(process.execPath, [
       "node_modules/next/dist/bin/next", preview ? "start" : "dev", "-H", host, "-p", String(port),
     ], { cwd: "spa", stdio: "inherit", env: preview ? env : { ...env, T3_WORKTREE_DEV: "1" } });
-    const stop = () => child.kill("SIGTERM");
-    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, stop);
-    control.on("connection", client => handleStop(client, child, process.env.T3CODE_THREAD_ID));
+    const exited = superviseDev(control, child, process.env.T3CODE_THREAD_ID, db);
     console.log(`Starting ${origin}/login (set WORKTREE_PORT if busy)`);
-    // Keep the socket until cleanup finishes so a replacement Dev cannot
-    // start between child exit and release. Stop/Archive already hold the lock
-    // and handle their own cleanup while waiting for this child to exit.
-    const exited = once(child, "exit").finally(async () => {
-      try {
-        if (!offline) await withLifecycleLock(db.dir, db.release, { skipBusy: true });
-      } finally {
-        control.close();
-      }
-    });
     return { exited };
   } catch (error) {
     control.close();
@@ -125,11 +109,6 @@ async function stop() {
   console.log("Worktree server stopped.");
 }
 
-function startDatabase(db) {
-  // Arm cleanup before launching Docker, even when a migration fails.
-  return db.start(() => watchArchive(db, origin));
-}
-
 function archive(target, checkout, canRemove) {
   return withLifecycleLock(target.dir, async () => {
     if (canRemove && !canRemove()) return false;
@@ -148,10 +127,9 @@ async function main() {
   process.chdir(checkout);
   const db = database(id, origin);
   if (action === "watch-archive") {
-    // The OS releases the repository-wide watcher lock after a crash or reboot.
-    return withLifecycleLock(db.root, () => monitor(db.root, (record, canRemove) =>
-      archive(database(record.id, record.origin, db.root), record.checkout, canRemove)
-    ), { skipBusy: true });
+    return monitor(db.root, (record, canRemove) =>
+      archive(database(record.id, record.origin, db.root), record.checkout, canRemove),
+      { version: Number(flags[0] ?? 1) });
   }
   resumeWatcher(db.root);
   for (const path of [".worktree", "spa/node_modules", "spa/.next", "spa/.next-dev"]) {
@@ -159,10 +137,10 @@ async function main() {
       throw Error(`Refusing shared output or dependencies at ${path}.`);
     }
   }
-  if (action === "stop") return withLifecycleLock(db.dir, async () => {
-    await stop();
-    if (db.release()) console.log("Local database idle. Its data volume is retained.");
-  });
+  if (action === "stop") {
+    if (await stopAndRelease(db, stop)) console.log("Local database idle. Its data volume is retained.");
+    return;
+  }
   if (action === "archive") return archive(db, process.cwd());
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid WORKTREE_PORT");
   mkdirSync(".worktree", { recursive: true, mode: 0o700 });
@@ -173,8 +151,7 @@ async function main() {
         run("npm", "ci", "--include=dev", "--include=optional", "--prefer-offline", "--no-audit", "--no-fund");
         if (!process.exitCode) {
           checkDevInstall("spa", action);
-          await startDatabase(db);
-          db.release();
+          await startDatabase(db, () => watchArchive(db, origin));
           console.log("Local database ready and idle. Dev will start its services and the app.");
         }
       });
