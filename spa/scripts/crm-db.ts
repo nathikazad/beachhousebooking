@@ -1,4 +1,5 @@
 import { integration } from "./crm-integration";
+import { verifyBookingConcurrency } from "./booking-concurrency";
 import { Client } from "pg";
 import { readFileSync, writeFileSync, readdirSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -64,6 +65,7 @@ async function main() {
       console.log(file, count, "passed");
     }
     await integration(db);
+    await verifyBookingConcurrency(db);
   } finally {
     await db.end();
   }

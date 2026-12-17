@@ -89,7 +89,7 @@ describe("booking reads", () => {
   it("appends one snapshot instead of resending the complete history", async () => {
     const latest = booking("Latest");
 
-    await updateBooking(latest, 42, undefined);
+    await updateBooking(latest, 42, { query: mocks.transactionQuery });
 
     const updateCall = mocks.transactionQuery.mock.calls.find(([sql]) =>
       String(sql).includes("UPDATE bookings")

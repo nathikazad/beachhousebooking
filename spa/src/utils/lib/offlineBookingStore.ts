@@ -129,7 +129,8 @@ export async function readOfflineBookingHistory(
     };
   }
   const booking = await readOfflineBooking(bookingId);
-  return booking ? { history: [booking], historyCount: 1 } : null;
+  // List summaries do not contain a revision or the full financial record.
+  return booking ? { history: [booking], historyCount: 0 } : null;
 }
 
 export async function writeOfflineBookingHistory(
