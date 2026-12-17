@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  bookingNumber,
   bookingProblems,
   type BookingCommand,
   type BookingList,
@@ -36,6 +37,11 @@ const titles = {
   convert: "Convert event",
 };
 const conversion = "All functions will be covered. Confirming will convert this event and close open work.";
+const numberHint =
+  "Paste the booking’s address or type the digits after /booking/ (e.g. 4). No address bar? Open Booking in a browser and tap the record in Logs. The copy icon gives a client link.";
+const invalidAddress =
+  "Open the booking on this site and copy its address from your browser. The copy icon gives a client link.";
+const invalidNumber = "Enter the digits after /booking/ without spaces or leading zeros.";
 
 function message(problem: Problem, mode: Review["mode"]) {
   if (problem === "session") return "Couldn’t check your session. This request wasn’t sent. Try again.";
@@ -52,7 +58,7 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
   const rows = handoffFunctions(event.functions, data);
   const available = rows.filter((row) => row.state === "unlinked");
   const [selected, setSelected] = useState(available.length === 1 ? [available[0].id] : []);
-  const [number, setNumber] = useState("");
+  const [{ number, numberError }, setReference] = useState({ number: "", numberError: "" });
   const [preview, setPreview] = useState<Preview>();
   const [problem, setProblem] = useState<Problem>();
   const [pending, setPending] = useState(false);
@@ -85,7 +91,9 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
     team.some((m) => m.id === owner) &&
     team.some((m) => m.id === draft.assignee_staff_id) &&
     event.contacts.some((c) => c.id === draft.recipient_contact_id);
-  const ready = checking ? !!number.trim() && !!selected.length : acknowledged && (!reopen || canAssign);
+  const ready = checking
+    ? !!number && !numberError && !!selected.length
+    : acknowledged && (!reopen || canAssign);
 
   useEffect(() => {
     if (!pending) form.current?.querySelector<HTMLElement>("[role=alert], [data-review]")?.focus();
@@ -107,11 +115,22 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
     close(refreshEvent || retry || needsRefresh ? false : undefined);
   }
 
+  function editNumber(value: string, pasted = false) {
+    if (frozen) return;
+    const id = bookingNumber(value, window.location.origin);
+    const address = value.includes("/");
+    setProblem(undefined);
+    setReference({
+      number: id ?? (pasted ? "" : value),
+      numberError: !value || id ? "" : address ? invalidAddress : invalidNumber,
+    });
+  }
+
   function command(): BookingCommand {
     if (retry) return retry;
     const base = { event_id: event.id, revision: event.revision };
     if (review.mode === "link") {
-      const selection = { ...base, booking_id: number.trim(), functions: selected };
+      const selection = { ...base, booking_id: number, functions: selected };
       return preview
         ? { ...selection, action: "link", proof: preview.proof, request_id: crypto.randomUUID() }
         : { ...selection, action: "preview" };
@@ -215,15 +234,23 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
             </>
           ) : (
             <>
-              <TextField
-                label="Booking number"
-                inputMode="numeric"
-                required
-                autoComplete="off"
-                value={number}
-                disabled={frozen}
-                onChange={(e) => setNumber(e.target.value)}
-              />
+              <div aria-live="polite">
+                <TextField
+                  label="Booking number"
+                  hint={numberHint}
+                  error={numberError}
+                  inputMode="numeric"
+                  required
+                  autoComplete="off"
+                  value={number}
+                  disabled={frozen}
+                  onChange={(e) => editNumber(e.target.value)}
+                  onPaste={(e) => {
+                    e.preventDefault();
+                    editNumber(e.clipboardData.getData("text/plain"), true);
+                  }}
+                />
+              </div>
               <h3>Which functions does it cover?</h3>
               {available.map((row) => (
                 <CheckboxTile

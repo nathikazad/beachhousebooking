@@ -59,7 +59,7 @@ const list = { links: [link], review: "first", covered: ["r"] };
 const complete = { ...list, covered: ["r", "w"], links: [{ ...link, covered: ["r", "w"] }] };
 const acknowledge = () => fireEvent.click(screen.getByRole("checkbox", { name: /I’ve reviewed/ }));
 const click = (label: string) => fireEvent.click(screen.getByRole("button", { name: label }));
-function show() {
+function openLink(covered = list.covered) {
   stubDialog();
   const onChanged = vi.fn();
   render(
@@ -67,11 +67,15 @@ function show() {
       session={session}
       event={event}
       disabled={false}
-      data={{ ...list, links: [] }}
+      data={{ ...list, links: [], covered }}
       onChanged={onChanged}
     />,
   );
   click("Link existing booking");
+  return onChanged;
+}
+function show() {
+  const onChanged = openLink();
   expect(screen.queryByText(/Reception/)).toBeNull();
   fireEvent.change(screen.getByLabelText("Booking number"), { target: { value: "51" } });
   click("Check booking");
@@ -84,6 +88,72 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+it("explains the staff address and keeps missing and invalid references out of requests", async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json(preview));
+  vi.stubGlobal("fetch", fetch);
+  openLink([]);
+  const field = screen.getByRole("textbox", {
+    name: "Booking number",
+    description: /digits after \/booking\/.*address bar.*browser.*Logs/i,
+  });
+  const check = screen.getByRole("button", { name: "Check booking" });
+  const wedding = screen.getByRole("checkbox", { name: /Wedding/ });
+  fireEvent.click(wedding);
+  expect(check).toHaveProperty("disabled", true);
+  fireEvent.change(field, { target: { value: "051" } });
+  screen.getByText(/without spaces or leading zeros/);
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(check).toHaveProperty("disabled", true);
+  fireEvent.change(field, { target: { value: "51" } });
+  expect(check).toHaveProperty("disabled", false);
+  for (const address of [
+    location.origin + "/client?id=private",
+    "https://other.example/protected/booking/51",
+  ]) {
+    fireEvent.paste(field, { clipboardData: { getData: () => address } });
+    screen.getByText(/copy its address from your browser/);
+    expect(field).toHaveProperty("value", "");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(check).toHaveProperty("disabled", true);
+    fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
+  }
+  expect(getSession).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(wedding).toHaveProperty("checked", true);
+  fireEvent.change(field, { target: { value: "51" } });
+  expect(field.hasAttribute("aria-invalid")).toBe(false);
+  fireEvent.click(check);
+  await screen.findByText("Confirmed");
+});
+
+it("replaces the whole field with only the pasted ID and keeps confirmation separate", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(preview))
+    .mockResolvedValueOnce(Response.json({ revision: 5 }));
+  vi.stubGlobal("fetch", fetch);
+  const saved = openLink();
+  const field = screen.getByLabelText("Booking number");
+  fireEvent.change(field, { target: { value: "7" } });
+  const address = location.origin + "/protected/booking/51?returnTo=%2Fprotected%2Flogs&searchText=private";
+  expect(fireEvent.paste(field, { clipboardData: { getData: () => address } })).toBe(false);
+  expect(field).toHaveProperty("value", "51");
+  expect(fetch).not.toHaveBeenCalled();
+  click("Check booking");
+  await screen.findByText("Confirmed");
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(saved).not.toHaveBeenCalled();
+  acknowledge();
+  click("Confirm link and convert");
+  await waitFor(() => expect(saved).toHaveBeenCalledWith(true));
+  expect(fetch).toHaveBeenCalledTimes(2);
+  for (const [url, options] of fetch.mock.calls) {
+    expect(url).toBe("/api/crm/booking-links");
+    expect(options.body).not.toContain("private");
+    expect(JSON.parse(options.body)).toMatchObject({ booking_id: "51", functions: ["w"] });
+  }
 });
 
 it("requires explicit review and retries a lost response with the exact selection and request", async () => {
