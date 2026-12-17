@@ -1,96 +1,44 @@
-import React, { useLayoutEffect, useState } from "react";
-import { ReviewSection, TextAction } from "../ui";
-import { type EventRecord } from "../../../utils/lib/crm/reads";
-import { isOpenStage } from "../../../utils/lib/crm/contracts";
-import { india } from "../../../utils/lib/crm/today";
-import { eventStaff } from "../intake/Review";
-import { actionName, type Session } from "./model";
-import { recipientLabels } from "./Assignment";
-import { Editor, type EditingState } from "./Editor";
-import { useCompletionFocus } from "./useCompletionFocus";
-import s from "./work.module.css";
+import React,{useEffect,useRef,useState} from "react";
+import {FiPlus} from "react-icons/fi";
+import { Toast } from "../ui";
+import {type EventRecord} from "../../../utils/lib/crm/reads";
+import {isOpenStage} from "../../../utils/lib/crm/contracts";
+import {india} from "../../../utils/lib/crm/today";
+import type {Session} from "./model";
+import type {EditingState} from "./Editor";
+import {useReminders} from "./Reminders";
+import s from "./reminders.module.css";
 
-export type StepsProps = {
-  event: EventRecord;
-  disabled?: boolean;
-  onChanged: (saved: boolean) => void;
-  onEditingChange?: (state: EditingState) => void;
+export type StepsProps={
+ event:EventRecord;disabled?:boolean;arrival?:{prompt:boolean};onChanged:(saved:boolean)=>void;onEditingChange?:(state:EditingState)=>void;
 };
-export function EventSteps(props: StepsProps & { session: Session }) {
-  return <Steps key={props.session.staff.id + props.event.id} {...props} />;
-}
-function Steps({ event, session, onChanged, onEditingChange, disabled }: StepsProps & { session: Session }) {
-  const [editing, setEditing] = useState<{ workId?: string; revision: number }>();
-  useLayoutEffect(() => {
-    if (!editing) onEditingChange?.("closed");
-  }, [editing, onEditingChange]);
-  function refreshSteps(saved: boolean) {
-    setEditing(undefined);
-    onChanged(saved);
-  }
-  const outstanding = event.follow_ups.filter((f) => !f.completed_at);
-  const focus = useCompletionFocus(outstanding, disabled);
-  const recipient = recipientLabels(event);
-  const label = eventStaff(event);
-  const open = isOpenStage(event.stage);
-  return (
-    <ReviewSection
-      title="Next steps"
-      action={
-        open &&
-        !disabled && (
-          <TextAction onClick={() => setEditing({ revision: event.revision })}>Add follow-up</TextAction>
-        )
-      }
-    >
-      {!open ? (
-        <p ref={focus.fallback} tabIndex={-1}>No open follow-ups.</p>
-      ) : (
-        <>
-          {outstanding.map((work) => {
-            return (
-              <button
-                key={work.id}
-                ref={focus.rowRef(work.id)}
-                type="button"
-                disabled={disabled}
-                className={s.row}
-                aria-haspopup="dialog"
-                onClick={({ currentTarget }) => {
-                  focus.onOpen(currentTarget, work.id);
-                  setEditing({ workId: work.id, revision: event.revision });
-                }}
-              >
-                <span className={s.summary}>
-                  <strong>{actionName(work.action)}</strong>
-                  {!disabled && <span className={s.edit}>Edit</span>}
-                  <small>
-                    {recipient(work.recipient_contact_id)} · {label(work.assignee_staff_id)}
-                    <br />
-                    {india(work.due_at).format("D MMM YYYY · h:mm a")} IST
-                  </small>
-                  {work.note && <span>{work.note}</span>}
-                </span>
-              </button>
-            );
-          })}
-        </>
-      )}
-      {editing && (
-        <Editor
-          {...editing}
-          session={session}
-          onEditingChange={onEditingChange}
-          eventId={event.id}
-          latestRevision={event.revision}
-          onDismiss={() => setEditing(undefined)}
-          onSaved={(receipt) => {
-            focus.afterSave(receipt);
-            refreshSteps(true);
-          }}
-          onStale={() => refreshSteps(false)}
-        />
-      )}
-    </ReviewSection>
-  );
+export function EventSteps({event,session,disabled,arrival,onEditingChange,onChanged}:StepsProps&{session:Session}){
+ const active=isOpenStage(event.stage);
+ const rows=event.follow_ups.filter(w=>!w.completed_at&&!w.deleted_at);
+ const section=useRef<HTMLElement>(null);
+ const [notice,setNotice]=useState(!!arrival&&!arrival.prompt);
+ const selection={eventId:event.id,revision:event.revision};
+ const {row,controls,locked,add,fallback}=useReminders(session,rows,receipt=>onChanged(!!receipt),{
+ disabled,onEditingChange,initial:arrival?.prompt&&active?{...selection,automatic:true}:undefined
+ });
+ useEffect(()=>{
+ if(arrival?.prompt)section.current?.scrollIntoView?.({block:"end"});
+ if(notice){const timer=setTimeout(()=>setNotice(false),4000);return ()=>clearTimeout(timer)}
+ },[arrival,notice]);
+ const today=india(new Date()).startOf("day");
+ return <section className={s.section} ref={section}>
+ <Toast message={notice?"Event saved":null}/>
+ <h2>Reminders {rows.length>0&&<small>{rows.length}</small>}</h2>
+ {!rows.length&&<p className={s.empty} ref={fallback} tabIndex={-1}><svg viewBox="0 0 36 28" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="6" cy="7" r="3.6"/><path d="M15 7h18"/><circle cx="6" cy="21" r="3.6"/><path d="M15 21h12"/></svg>No reminders yet</p>}
+ {rows.map(work=>{
+ const due=india(work.due_at);
+ const days=due.clone().startOf("day").diff(today,"days");
+ const label=days===0?"[Today,]":days===1?"[Tomorrow,]":due.year()===today.year()?"ddd, D MMM [·]":"D MMM YYYY [·]";
+ const recipient=event.contacts.find(c=>c.id===work.recipient_contact_id);
+ const context=recipient&&!recipient.is_primary?recipient.person.full_name+" · ":"";
+ return row(work,event.id,event.revision,context+due.format(label+" h:mm a"),due.isBefore(india(new Date())));
+ })}
+ {active&&<button className={s.add} disabled={locked} onClick={e=>{e.currentTarget.focus();add(selection)}}><FiPlus aria-hidden/>Add reminder</button>}
+ {controls}
+ </section>
 }

@@ -6,7 +6,6 @@ type Result =
   | { revision: number }
   | "invalid"
   | "stale"
-  | "needs_follow_up"
   | "denied"
   | "unverified"
   | "retry";
@@ -45,7 +44,6 @@ async function post(
       case "denied":
         return denied(session);
       case "invalid":
-      case "needs_follow_up":
         return result.kind;
       case "changed_retry":
       case "stale":

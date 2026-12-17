@@ -8,10 +8,9 @@ const task = (when: string): Reminder => ({
   due_at: when,
   id: crypto.randomUUID(),
   event_id: crypto.randomUUID(),
-  action: "call",
-  note: null,
+  task:"Call",completed_at:null,
   recipient: { person: { full_name: "Bride" } },
-  event: { revision: 1, functions: [] },
+  event: { revision: 1, functions: [],contacts:[] },
 });
 describe("India work day", () => {
   it("includes open reminders assigned to me before the next India midnight", () => {
@@ -55,15 +54,12 @@ const command = {
   work_id: crypto.randomUUID(),
   revision: 1,
   item: {
-    recipient_contact_id: crypto.randomUUID(),
-    assignee_staff_id: crypto.randomUUID(),
-    action: "send_quote",
+    task:"  revised  ",
     due_at: "2026-12-18T00:05+05:30",
-    note: "  revised  ",
   },
 };
 it("validates the operation without trusting the caller for identity or time zone", () => {
-  expect(parseFollowUpChange(command).item?.note).toBe("revised");
+  expect((parseFollowUpChange(command).item as {task:string}).task).toBe("revised");
   for (const change of [
     { operation: "delete" },
     { work_id: undefined },
@@ -100,7 +96,7 @@ it("continues past a smaller REST cap with stable order and a strict midnight bo
     },
   });
   expect((await listToday(client, "staff", midnight)).map((item) => item.id)).toEqual(["0", "1", "2"]);
-  expect(requests[1].searchParams.get("or")).toContain("id.gt.1");
+  expect(requests.at(-1)!.searchParams.get("or")).toContain("id.gt.1");
   expect(requests[0].searchParams.get("order")).toBe("due_at.asc,id.asc");
   expect(requests[0].searchParams.get("due_at")).toBe("lt.2026-12-18T18:30:00.000Z");
 });

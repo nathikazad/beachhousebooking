@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { asStaff, createEvent, editNotes, postProgress } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
+import { asStaff, editNotes, postProgress } from "../src/utils/lib/crm/events.server";
 import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
 import { editSection } from "../src/utils/lib/crm/section.server";
@@ -165,7 +166,7 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
         relationship: "Planner",
       },
     ],
-    follow_ups: [input.follow_ups[0]],
+    follow_ups: undefined,
     request_id: randomUUID(),
     budget_paise: null,
     estimate_paise: 0,
@@ -302,30 +303,15 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
     );
   }
 
-  // Completing one of two identical reminders installs a new, independently
-  // editable task. Its original recipient and due date must survive both edits.
-  const item = {
-    action: "visit",
-    recipient_contact_id: record.contacts[0].id,
-    assignee_staff_id: editor.staff.id,
-    due_at: "2027-01-09T12:00:00+05:30",
-  };
-  const complete = await changeFollowUp(editor.token, {
-    event_id: id,
-    request_id: randomUUID(),
-    operation: "complete",
-    work_id: record.follow_ups[0].id,
-    revision: record.revision,
-    item,
-  });
-  const completed = await getEvent(owner.client, id);
-  assert(completed);
-  const work_id = completed.follow_ups.find((f) => f.action === "visit")!.id;
-  let revision = complete.revision;
-  for (const amendment of [
-    { ...item, note: "For the team" },
-    { ...item, assignee_staff_id: owner.staff.id },
-    { ...item, due_at: "2027-01-12T11:00:00+05:30" },
+  // Snapshots must retain the text at the time of each edit.
+  const item={task:"Visit venue",due_at:"2099-01-09T12:00:00+05:30"};
+  const added=await changeFollowUp(editor.token,{event_id:id,request_id:randomUUID(),operation:"add",revision:record.revision,item});
+  const work_id=(await getEvent(owner.client,id))!.follow_ups[0].id;
+  let revision=added.revision;
+  for(const amendment of [
+    {...item,task:"Check seating"},
+    {...item,task:"Meet planner"},
+    {...item,due_at:"2099-01-12T11:00:00+05:30"},
   ]) {
     ({ revision } = await changeFollowUp(editor.token, {
       event_id: id,
@@ -361,17 +347,17 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
     assert.deepEqual(
       activities.map(({ content }) => content.type === "change" && content.title),
       [
-        "Follow-up completed",
-        "Follow-up edited",
-        "Follow-up assigned",
-        "Follow-up rescheduled",
+        "Reminder added",
+        "Reminder edited",
+        "Reminder edited",
+        "Reminder rescheduled",
         "Contact edited",
         "Follow-ups closed",
       ],
     );
     const completion = activities[0].content;
     assert(completion.type === "change");
-    assert.match(completion.description, /Call.*Earlier name.*Next.*Visit.*Earlier name.*9 Jan 2027/);
+    assert.match(completion.description, /Visit venue.*9 Jan 2099/);
     assert(activities[0].actor === editor.staff.display_name);
     assert(activities[5].actor === editor.staff.display_name);
   }

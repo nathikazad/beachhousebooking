@@ -5,7 +5,7 @@ import { contactLabels } from "../../../utils/lib/crm/labels";
 import { isOpenStage } from "../../../utils/lib/crm/contracts";
 import { belongsOnToday, india } from "../../../utils/lib/crm/today";
 import { TextAction } from "../ui";
-import { actionName, type Session, type Staff } from "./model";
+import { type Session, type Staff } from "./model";
 import s from "./work.module.css";
 
 export type Assignment = { event: EventRecord; team: Staff[] };
@@ -96,12 +96,12 @@ export function CurrentAssignment({
         workId &&
         (active ? (
           <p>
-            Currently assigned to {label(work.assignee_staff_id)} · {actionName(work.action)} ·{" "}
-            {recipientLabels(event)(work.recipient_contact_id)} ·{" "}
-            {india(work.due_at).format("D MMM YYYY · h:mm a")} IST{work.note && " · " + work.note}
+            Currently assigned to {label(work.assignee_staff_id)} · {work.task} ·{" "}
+
+            {india(work.due_at).format("D MMM YYYY · h:mm a")} IST
           </p>
         ) : (
-          <p>This follow-up is no longer open.</p>
+          <p>This reminder is no longer open.</p>
         ))
       )}
       {onReview && (!fromToday || stillMine) && open && (!workId || active) && (

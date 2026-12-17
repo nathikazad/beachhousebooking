@@ -42,7 +42,9 @@ import { DraftOriginals, ViewOriginals } from "../photos/DraftOriginals";
 import { usePhotos } from "../photos/usePhotos";
 import { ContactEditor, InquiryFields } from "./ContactEditor";
 import { DraftFunctions, dismissFunctionDialog } from "../functions";
-import { FollowUpForm, type Staff } from "./FollowUpForm";
+import type { Staff } from "../follow-ups/model";
+import { repLabels } from "../../../utils/lib/crm/labels";
+import { SelectField } from "../ui";
 import { REPEAT_TAP_MS, useRepeatGuard } from "./useRepeatGuard";
 import { EventReview, type Section } from "./Review";
 import { ProgressCount } from "../progress/ProgressCount";
@@ -52,34 +54,30 @@ import type { Matches, MatchDecision } from "../../../utils/lib/crm/matching";
 import { submitEvent, lookupMatches } from "./save";
 import s from "./intake.module.css";
 
-type Step = "function" | "review" | "follow" | Section;
-const steps: readonly Step[] = ["contact", "function", "budget", "review", "follow"];
+type Step = "function" | "review" | Section;
+const steps: readonly Step[] = ["contact", "function", "budget", "review"];
 const titles = {
   inquiry: "Inquiry details",
-  reminders: "Next steps",
   progress: "Progress update",
   contact: "Primary contact",
   function: "Functions",
   budget: "Budget and quote",
   review: "Review the event",
-  follow: "Plan follow-up",
 };
 const nextLabels = {
   inquiry: "Done",
-  reminders: "Done",
   progress: "Done",
   contact: "Next",
   function: "Next",
   budget: "Review",
-  review: "Continue",
-  follow: "Save event",
+  review: "Save event",
 };
 
 type Submission =
   | { kind: "editing" }
   | { kind: "uncertain"; command: InquiryCommand }
   | { kind: "conflict"; id: string }
-  | { kind: "saved"; id: string };
+  | { kind: "saved"; id: string; prompt: boolean };
 
 type Props = {
   scan?: boolean;
@@ -88,7 +86,7 @@ type Props = {
   staff: Staff;
   client: SupabaseClient;
   recheck: () => void;
-  onSaved: (id: string) => Promise<void>;
+  onSaved: (id: string, prompt: boolean) => Promise<void>;
   onCancel: () => void;
   onOpen: (id: string) => void;
 };
@@ -152,27 +150,22 @@ export function Intake({
   const [error, setError] = useState<string | { message: string; action: string }>("");
   const [discard, setDiscard] = useState(false);
   const [review, setReview] = useState<Matches>();
-  const [confirmed, setConfirmed] = useState<{
-    matches: Matches;
-    decision: MatchDecision;
-  }>();
   const [correction, setCorrection] = useState<string>();
   const phone = useRef<HTMLInputElement>(null);
-  const updating = confirmed?.decision.event.kind === "update";
   const [submission, setSubmission] = useState<Submission>({ kind: "editing" });
   const retry = submission.kind === "uncertain" ? submission.command : undefined;
   const conflict = submission.kind === "conflict" ? submission.id : undefined;
   const saved = submission.kind === "saved" ? submission.id : undefined;
-  // The footer under the rep's finger changes from Continue to Save.
+  // The footer under the rep's finger changes from Review to Save.
   const [saveReady, setSaveReady] = useState(false);
   useEffect(() => {
-    if (camera || step !== "follow") {
+    if (camera || step !== "review" || review) {
       setSaveReady(false);
       return;
     }
     const timer = setTimeout(() => setSaveReady(true), REPEAT_TAP_MS);
     return () => clearTimeout(timer);
-  }, [step, camera]);
+  }, [step, camera, review]);
   const busy = useRef(false);
   const active = useRef(true);
   const title = useRef<HTMLHeadingElement>(null);
@@ -182,7 +175,6 @@ export function Intake({
     contact: React.createRef<HTMLButtonElement>(),
     inquiry: React.createRef<HTMLButtonElement>(),
     budget: React.createRef<HTMLButtonElement>(),
-    reminders: React.createRef<HTMLButtonElement>(),
     progress: React.createRef<HTMLButtonElement>(),
   }));
   const layout = useRef<HTMLDivElement>(null);
@@ -232,14 +224,14 @@ export function Intake({
   }, [step, review, correction, camera, reviewActions]);
 
   const index = steps.indexOf(step);
-  const requiresExplicitSave = step === "follow";
-  const progress = !source && !beforeEdit && step !== "follow" && (
-    <StepProgress current={index + 1} total={steps.indexOf("follow")} />
+  const requiresExplicitSave = step === "review";
+  const progress = !source && !beforeEdit && step !== "review" && (
+    <StepProgress current={index + 1} total={steps.length} />
   );
   let action = beforeEdit ? "Done" : nextLabels[step];
   if (retry) action = "Retry save";
-  if (saved) action = "Open Events";
-  if (pending) action = step === "follow" ? "Saving…" : "Checking…";
+  if (saved) action = "Open event";
+  if (pending) action = "Saving…";
   const hasFunctions = draft.functions.length > 0 && draft.functions.every((f) => f.name.trim());
   const contactsValid =
     draft.contacts.every(validContact) && draft.contacts.filter((c) => c.is_primary).length === 1;
@@ -249,18 +241,9 @@ export function Intake({
   }
   const editing = draft.contacts.find((c) => c.key === correction);
   const locked = pending || photos.discarding || submission.kind !== "editing";
-  useEffect(() => {
-    if (!locked && !camera && changedPhotos && step === "follow") {
-      setConfirmed(undefined);
-      setStep("review");
-      setError("");
-    }
-  }, [locked, camera, changedPhotos, step]);
   const pricing = pricingErrors(draft);
-  const assigned = [
-    ...(updating ? [] : [draft.owner_staff_id]),
-    ...draft.follow_ups.map((f) => f.assignee_staff_id),
-  ].every((id) => team.some((rep) => rep.id === id));
+  const assigned = team.some((rep) => rep.id === draft.owner_staff_id);
+  const repName = repLabels(team);
   const complete =
     allChecked &&
     !tooLong &&
@@ -269,28 +252,20 @@ export function Intake({
     inquiryValid &&
     !pricing.budget &&
     !pricing.estimate;
-  const remindersReady =
-    draft.follow_ups.length > 0 &&
-    draft.follow_ups.every(
-      (f) => f.due_date && f.due_time && draft.contacts.some((c) => c.key === f.recipient_key),
-    );
   const valid = {
     contact: contactsValid && (!!beforeEdit || inquiryValid),
     inquiry: inquiryValid,
     progress: !tooLong,
-    reminders: remindersReady,
     function: hasFunctions,
     budget: !pricing.budget && !pricing.estimate,
-    review: complete,
-    follow:
+    review:
       !!saved ||
       !!retry ||
-      (complete && saveReady && (!photos.present.length || !!photos.selection) && assigned && remindersReady),
+      (complete && saveReady && (!photos.present.length || !!photos.selection) && assigned),
   };
 
   function go(next: Step) {
-    if (next === "follow") setSaveReady(false);
-    else setConfirmed(undefined);
+    if (next === "review" && step !== "review") setSaveReady(false);
     setReview(undefined);
     setCorrection(undefined);
     setStep(next);
@@ -337,14 +312,16 @@ export function Intake({
     };
   });
 
-  async function advance() {
-    if (busy.current || !valid[step] || conflict) return;
+  async function advance(decision?: MatchDecision) {
+    if (busy.current || (!decision && !valid[step]) || conflict) return;
     busy.current = true;
     setPending(true);
     setError("");
+    let checking = false;
     try {
-      if (saved) return await onSaved(saved);
-      if (step === "review") {
+      if (submission.kind === "saved") return await onSaved(submission.id, submission.prompt);
+      if (step === "review" && !retry && !decision) {
+        checking = true;
         const matches = await lookupMatches(client, staff, draft.contacts);
         if (!active.current) return;
         if (!matches) {
@@ -352,30 +329,34 @@ export function Intake({
           recheck();
           return;
         }
+        checking = false;
         if (matches.people.length) {
           setReview(matches);
           return;
         }
       }
-      if (step !== "follow") {
+      if (step !== "review") {
         go(beforeEdit || index < 0 ? "review" : steps[index + 1]);
         setBeforeEdit(undefined);
         return;
       }
       const command = retry ?? {
-        ...toInquiryCommand(draft, confirmed?.decision),
+        ...toInquiryCommand(draft, decision),
         photos: photos.selection,
       };
       // The response can be lost after commit. Never re-check our own newly
       // created phone or change the command while the outcome is uncertain.
+      setReview(undefined);
       setSubmission({ kind: "uncertain", command });
       const outcome = await submitEvent(client, staff, command);
       if (!active.current) return;
       switch (outcome.kind) {
-        case "saved":
-          setSubmission({ kind: "saved", id: outcome.result.event_id });
-          await onSaved(outcome.result.event_id);
+        case "saved": {
+          const prompt = !outcome.result.replayed && command.match?.event.kind !== "update";
+          setSubmission({ kind: "saved", id: outcome.result.event_id, prompt });
+          await onSaved(outcome.result.event_id, prompt);
           break;
+        }
         case "changed":
           setSubmission({ kind: "conflict", id: outcome.id });
           break;
@@ -397,31 +378,27 @@ export function Intake({
           go("review");
           setError({
             message: "The matching contacts or events changed. Your draft is still here.",
-            action: "Continue to check again.",
+            action: "Select Save event to check again.",
           });
           break;
         case "invalid":
           setSubmission({ kind: "editing" });
           setRefresh((n) => n + 1);
-          setError(
-            updating
-              ? "Check the event details and follow-up assignments, then try again."
-              : "Check the event details, owner and follow-up assignments, then try again.",
-          );
+          setError("Check the event details and owner, then try again.");
           break;
         case "uncertain":
           setError("Couldn’t confirm the save. Retry to check this same event.");
       }
     } catch (cause) {
       if (cause instanceof CrmInputError) {
-        setError("Check the contact, function and reminder details before saving.");
+        setError("Check the contact and function details before saving.");
         return;
       }
       setError(
-        step === "review"
+        checking
           ? {
               message: "Couldn’t check these numbers. Your draft is still here.",
-              action: "Select Continue to try again.",
+              action: "Select Save event to try again.",
             }
           : "Couldn’t confirm the save. Check your connection and try again.",
       );
@@ -475,10 +452,7 @@ export function Intake({
           go("contact");
           setCorrection(key);
         }}
-        onContinue={(decision) => {
-          setConfirmed({ matches: review, decision });
-          go("follow");
-        }}
+        onContinue={(decision) => void advance(decision)}
       />
     );
 
@@ -546,7 +520,7 @@ export function Intake({
             <>
               {error && (
                 <p role="alert" className={s.error}>
-                  {saved ? "Event saved. Open Events to view it." : alertText}
+                  {saved ? "Event saved. Open the event to view it." : alertText}
                 </p>
               )}
               {(step === "review" || step === "progress") && tooLong ? (
@@ -567,7 +541,7 @@ export function Intake({
                   pending={pending}
                   onClick={(e) => {
                     // Enter in a picker can activate a form's default submit button.
-                    // Require explicit Save activation and keep native date/time validation.
+                    // Require explicit Save activation and keep native validation.
                     if (requiresExplicitSave && e.currentTarget.form?.reportValidity()) void advance();
                   }}
                 >
@@ -609,16 +583,6 @@ export function Intake({
             />
           )}
           {step === "inquiry" && <InquiryFields inquiryRef={inquiry} value={draft} onChange={setDraft} />}
-          {step === "reminders" && (
-            <FollowUpForm
-              layout={layout}
-              remindersOnly
-              value={draft}
-              onChange={setDraft}
-              team={team}
-              staff={staff}
-            />
-          )}
           {step === "function" && (
             <DraftFunctions
               editorHost={layout}
@@ -646,7 +610,6 @@ export function Intake({
                   },
                 }}
               />
-              <FormHint>You’ll set the reminder after reviewing the event.</FormHint>
             </>
           )}
           {step === "review" && (
@@ -684,11 +647,20 @@ export function Intake({
                 editorHost={layout}
                 value={draft}
                 onEdit={edit}
-                team={team}
                 actions={reviewActions}
                 progress={progressEditor}
                 onFunctionsChange={updateFunctions}
               />
+              {teamError && <>
+                <p role="alert">Couldn’t load the team. Check the event owner.</p>
+                <Button tone="secondary" onClick={() => setRefresh(n => n + 1)}>Reload team</Button>
+              </>}
+              <SelectField label="Event owner" value={assigned ? draft.owner_staff_id : ""}
+                onChange={e => setDraft({ ...draft, owner_staff_id: e.target.value })}>
+                <option value="" disabled>Choose an active rep</option>
+                {team.map(rep => <option key={rep.id} value={rep.id}>{repName(rep.id)}{rep.id === staff.id ? " (you)" : ""}</option>)}
+              </SelectField>
+              {!assigned && <p role="alert">Choose an active event owner.</p>}
               {imported && <PaperReferences reading={imported.reading} />}
               {!contactsValid && (
                 <p className={s.error}>Check the name and mobile number for every contact.</p>
@@ -700,47 +672,6 @@ export function Intake({
             </>
           )}
           {step === "progress" && progressEditor}
-          {step === "follow" && (
-            <>
-              {teamError && (
-                <>
-                  <p role="alert">Couldn’t load the team. Check your assignment before saving.</p>
-                  <Button tone="secondary" onClick={() => setRefresh((n) => n + 1)}>
-                    Reload team
-                  </Button>
-                </>
-              )}
-              {!assigned && (
-                <p role="alert" className={s.error}>
-                  Choose an active rep for each assignment.
-                </p>
-              )}
-              <FollowUpForm
-                layout={layout}
-                confirmed={confirmed}
-                value={draft}
-                onChange={(next) => {
-                  setDraft(next);
-                  if (
-                    next.contacts !== draft.contacts &&
-                    (next.contacts.length !== draft.contacts.length ||
-                      next.contacts.some((c, i) => {
-                        const old = draft.contacts[i];
-                        return c.key !== old.key || c.phone !== old.phone || c.full_name !== old.full_name;
-                      }))
-                  ) {
-                    go("review");
-                    setError({
-                      message: "Contact added.",
-                      action: "Continue to check all numbers again.",
-                    });
-                  }
-                }}
-                staff={staff}
-                team={team}
-              />
-            </>
-          )}
         </fieldset>
       </form>
       {removingOption && draft.quotes && (
@@ -767,7 +698,7 @@ export function Intake({
           />
         </div>
       )}
-      {conflict && <EventReview value={draft} team={team} />}
+      {conflict && <EventReview value={draft} />}
       <BottomSheet
         open={discard}
         title="Discard this event?"

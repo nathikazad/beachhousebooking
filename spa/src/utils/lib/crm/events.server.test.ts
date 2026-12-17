@@ -15,7 +15,6 @@ describe("CRM route errors", () => {
     ["42501", "denied"],
     ["23503", "invalid"],
     ["CR004", "invalid"],
-    ["CR001", "needs_follow_up"],
     ["CR002", "changed_retry"],
     ["CR003", "stale"],
     ["40P01", "retry"],

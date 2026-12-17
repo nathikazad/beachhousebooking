@@ -302,14 +302,14 @@ const createSchema = object({
   progress_note: progress.nullable().transform((value) => (value && hasProgressText(value) ? value : null)),
   contacts: array().of(contact).min(1).required(),
   functions: array().of(functionSchema).min(1).required(),
+  // Only old receipt hashes include the structured reminder array.
   follow_ups: array()
     .of(
       object({ ...reminder, recipient_key: key })
         .noUnknown()
         .required(),
     )
-    .min(1)
-    .required(),
+    .optional(),
 })
   .noUnknown()
   .required();
@@ -340,7 +340,7 @@ export function parseEvent(input: unknown): CreateEvent {
     return { ...contact, phone: mobileNumber(contact.phone, `${path}.phone`) };
   });
   if (contacts.filter((contact) => contact.is_primary).length !== 1) throw new CrmInputError("contacts");
-  event.follow_ups.forEach((item, index) => {
+  event.follow_ups?.forEach((item, index) => {
     if (!keys.has(item.recipient_key)) throw new CrmInputError(`follow_ups[${index}].recipient_key`);
   });
   return { ...event, contacts };
@@ -453,46 +453,38 @@ export function parseReopen(input: unknown) {
 }
 export type ReopenCommand = ReturnType<typeof parseReopen>;
 
-const changes = {
-  add: object({
-    ...change,
-    operation: mixed<"add">().oneOf(["add"]).required(),
-    item: replacementSchema,
-  })
-    .noUnknown()
-    .required(),
-  edit: object({
-    ...change,
-    operation: mixed<"edit">().oneOf(["edit"]).required(),
-    work_id: id,
-    item: replacementSchema,
-  })
-    .noUnknown()
-    .required(),
-  complete: object({
-    ...change,
-    operation: mixed<"complete">().oneOf(["complete"]).required(),
-    work_id: id,
-    item: replacementSchema.nullable().defined(),
-  })
-    .noUnknown()
-    .required(),
-};
+const taskSchema = object({
+  task: label.test("visible", "Enter a task", hasProgressText).matches(/^[^\u0000]*$/),
+  due_at: reminder.due_at,
+}).noUnknown().required();
+
+function taskChange<T extends "add" | "edit">(operation: T) {
+  return { ...change, operation: mixed<T>().oneOf([operation]).required(), item: taskSchema };
+}
+const addReminder = object(taskChange("add")).noUnknown().required();
+const editReminder = object({ ...taskChange("edit"), work_id: id }).noUnknown().required();
+const lifecycle = object({
+  ...change, work_id: id,
+  operation: mixed<"complete" | "delete" | "restore">().oneOf(["complete","delete","restore"]).required(),
+  item: mixed().nullable().oneOf([null]).defined(),
+}).noUnknown().required();
 
 export function parseFollowUpChange(input: unknown) {
   if (!input || typeof input !== "object" || !("operation" in input)) throw new CrmInputError("operation");
-  switch (input.operation) {
-    case "add":
-      return validate(changes.add, input);
-    case "edit":
-      return validate(changes.edit, input);
-    case "complete":
-      return validate(changes.complete, input);
-    default:
-      throw new CrmInputError("operation");
-  }
+  if (input.operation === "add") return validate(addReminder,input);
+  if (input.operation === "edit") return validate(editReminder,input);
+  return validate(lifecycle,input);
 }
 export type FollowUpChange = ReturnType<typeof parseFollowUpChange>;
+
+// Canonicalize retired commands solely to recover an existing actor receipt.
+export function parseLegacyReceipt(input: unknown) {
+  if (!input || typeof input !== "object" || !("operation" in input)) throw new CrmInputError("operation");
+  if (input.operation === "add")
+    return validate(object({ ...taskChange("add"), item: replacementSchema }).noUnknown().required(),input);
+  if (input.operation !== "edit" && input.operation !== "complete") throw new CrmInputError("operation");
+  return validate(object({ ...change, operation: string().required(), work_id: id, item: replacementSchema }).noUnknown().required(),input);
+}
 
 const ownerChange = object({ ...change, owner_staff_id: id }).noUnknown().required();
 export type OwnerChange = InferType<typeof ownerChange>;

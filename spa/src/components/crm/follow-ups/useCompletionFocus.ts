@@ -38,7 +38,7 @@ export function useCompletionFocus(rows: { id: string }[], disabled = false) {
   }
 
   function afterSave({ command }: SavedFollowUp) {
-    if (command.operation === "complete" && command.work_id === opener.current?.id)
+    if ((command.operation === "complete" || command.operation === "delete") && command.work_id === opener.current?.id)
       setPosition(opener.current);
   }
 

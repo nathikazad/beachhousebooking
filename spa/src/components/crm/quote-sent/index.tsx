@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from "react";
-import { actionLabel } from "../../../utils/lib/crm/labels";
 import { isOpenStage, type QuoteSentCommand, type QuoteSentResult } from "../../../utils/lib/crm/contracts";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { staffLabel } from "../../../utils/lib/crm/workspace";
@@ -76,7 +75,7 @@ function Offer({ event, preview }: Pick<Props, "event"> & { preview: Preview }) 
         {next && (
           <ReviewRow
             label="Next step"
-            value={actionLabel(next.action) + " · " + indiaTime.format(new Date(next.due_at))}
+            value={next.task + " · " + indiaTime.format(new Date(next.due_at))}
           />
         )}
       </div>

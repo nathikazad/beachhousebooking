@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { FixtureSession } from "./crm-integration";
 import { getEventWithHistory as getEvent } from "./crm-record";
-import { createEvent, asStaff, editPricing, editNotes } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
+import { asStaff, editPricing, editNotes } from "../src/utils/lib/crm/events.server";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
 import { reopenInquiry } from "../src/utils/lib/crm/reopen.server";
@@ -232,7 +233,7 @@ export async function testReopen(
       false,
     );
     assert.equal(
-      today.find((w) => w.id === work[0].id)?.recipient.person.full_name,
+      today.find((w) => w.id === work[0].id)?.recipient?.person.full_name,
       closed.contacts[1].person.full_name,
     );
     assert.deepEqual(

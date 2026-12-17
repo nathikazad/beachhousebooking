@@ -87,6 +87,8 @@ export async function saveMatchedInquiry(
       .rows[0].saved;
   }
 
+  if (event.follow_ups?.length) throw new CrmInputError("follow_ups");
+
   // The ID-only shape is valid for a legacy replay, never for a fresh intake.
   const contacts = matchContacts(event.contacts);
   const target = match?.event;

@@ -7,7 +7,7 @@ import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
 import type { FixtureSession } from "./crm-integration";
 import { bookingSnapshot, bookingStatus, list, nextStep, prepare, read, release } from "./crm-reservation-fixtures";
 import { getEventWithHistory } from "./crm-record";
-import { defaultFollowUp, newIntake, toInquiryCommand } from "../src/utils/lib/crm/intake";
+import { newIntake, toInquiryCommand } from "../src/utils/lib/crm/intake";
 import { newContact } from "../src/utils/lib/crm/contactDraft";
 import { functionDraft } from "../src/utils/lib/crm/functions";
 import { parseReading } from "../src/utils/lib/crm/scan";
@@ -84,22 +84,14 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
     const [evening] = draft.functions;
     assert.equal(planner.phone, "");
     assert.equal(draft.budget, "");
-    assert.equal(draft.follow_ups[0].due_time, "");
+    assert(!("follow_ups" in draft));
     assert.equal(evening.choices.stay_requested, null);
     assert.equal(evening.stays?.length, 1);
     evening.choices.stay_requested = "yes";
     draft.bride_name = "Bride " + path;
     draft.progress_note = "Checked " + path;
     draft.budget = "0";
-    draft.follow_ups = [
-      {
-        ...defaultFollowUp(now, b.staff.id, planner.key),
-        due_time: "00:05",
-        action: "send_quote",
-        note: path,
-      },
-      { ...defaultFollowUp(now, a.staff.id, caller.key), due_time: "18:55", note: path },
-    ];
+
     for (const invalid of ["", "123"]) {
       planner.phone = invalid;
       assert.throws(() => toInquiryCommand(draft), { code: "invalid_input" });
@@ -203,15 +195,7 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
     assert.equal(linked.person_id, relative);
     const calling = saved.contacts.find((c) => c.person.full_name === caller.full_name)!;
     assert.notEqual(calling.person_id, relative);
-    const added = saved.follow_ups.filter((f) => f.note === path);
-    assert.equal(added.length, 2);
-    [linked, calling].forEach((recipient, index) => {
-      const actual = added.find((f) => f.recipient_contact_id === recipient.id)!;
-      const expected = command.follow_ups[index];
-      assert.equal(actual.assignee_staff_id, expected.assignee_staff_id);
-      assert.equal(actual.action, expected.action);
-      assert.equal(Date.parse(actual.due_at), Date.parse(expected.due_at));
-    });
+    assert.equal(saved.follow_ups.length, previous?.follow_ups.length ?? 0);
     const savedEvening = saved.functions.find((f) => f.name === evening.name)!;
     assert(savedEvening.choices);
     assert.equal(savedEvening.choices.stay_requested, "yes");
@@ -297,7 +281,7 @@ async function verifyLinkedCorrection(
   Object.assign(draft.contacts[0], { full_name: "New caller", phone: reopening ? "9890102525" : "9890102523" });
   const family = { ...newContact(), full_name: "Linked family", phone: "" };
   draft.contacts.push(family);
-  draft.follow_ups[0].recipient_key = family.key;
+
   const dinner = functionDraft();
   dinner.name = "Added dinner";
   dinner.event_date = day;
@@ -373,12 +357,7 @@ async function verifyLinkedCorrection(
     assert.deepEqual(await bookingSnapshot(db, [reservation]), originalBooking);
     assert.deepEqual(saved.follow_ups.filter((f) => f.completed_at), lost.follow_ups);
     const open = saved.follow_ups.filter((f) => !f.completed_at);
-    assert.equal(open.length, 2);
-    assert.deepEqual(open.find((f) => f.id === active[0].id), active[0]);
-    const added = open.find((f) => f.id !== active[0].id)!;
-    assert.equal(added.recipient_contact_id, primary.id);
-    assert.equal(added.assignee_staff_id, a.staff.id);
-    assert.equal(Date.parse(added.due_at), Date.parse(command.follow_ups[0].due_at));
+    assert.deepEqual(open,active);
     assert.deepEqual(await asStaff(b.token, (tx) => listOriginals(tx, event_id)), [
       { draft_id: command.photos.draft_id, sides: ["front", "back"] },
     ]);
@@ -391,10 +370,7 @@ async function verifyLinkedCorrection(
   assert.equal(appended.functions.length, 3);
   assert.deepEqual((await list(b, appended)).links, coverage.links);
   assert.deepEqual(await bookingSnapshot(db, [reservation]), originalBooking);
-  assert.equal(appended.follow_ups.length, 2);
-  assert(
-    appended.follow_ups.every((f) => !f.completed_at && f.recipient_contact_id === record.contacts[0].id),
-  );
+  assert.deepEqual(appended.follow_ups,[]);
   const pending = {
     ...command,
     request_id: crypto.randomUUID(),

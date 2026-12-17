@@ -5,7 +5,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { presentActivity } from "../src/utils/lib/crm/activity";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { functionChoices } from "../src/utils/lib/crm/functionChoices";
-import { asStaff, createEvent } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
+import { asStaff } from "../src/utils/lib/crm/events.server";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import { getCurrentStaff } from "../src/utils/lib/crm/reads";
 import { plainOption, putOption } from "../src/utils/lib/crm/quotes";
@@ -38,7 +39,7 @@ export async function verifyVisits(
       ...input.functions.slice(1),
     ],
     contacts: [{ key: "v", is_primary: true, full_name: "Visit fixture", phone: "9876543291" }],
-    follow_ups: [{ ...input.follow_ups[0], recipient_key: "v", action: "visit" }],
+    follow_ups: [{ ...input.follow_ups![0], recipient_key: "v", action: "visit" }],
   });
   const createdEvent = await getEvent(owner.client, event_id);
   assert(createdEvent);

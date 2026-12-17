@@ -6,7 +6,7 @@ import { changeFunction } from "../src/utils/lib/crm/functions.server";
 import { functionChoices } from "../src/utils/lib/crm/functionChoices";
 import { functionDraft, functionInput } from "../src/utils/lib/crm/functions";
 import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
-import { createEvent } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 
@@ -37,7 +37,7 @@ export async function verifyStays(
     ...input,
     request_id: randomUUID(),
     contacts: [{ key: "a", is_primary: true, full_name: "Stay fixture", phone: "9876500109" }],
-    follow_ups: [input.follow_ups[0]],
+    follow_ups: undefined,
     functions: [
       { name: "Wedding", event_date: "2027-02-15" },
       { name: "Wedding", event_date: "2027-02-14", choices, stays },

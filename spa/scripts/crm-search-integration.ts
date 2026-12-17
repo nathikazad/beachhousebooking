@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
-import { createEvent } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
 import { getEvent } from "../src/utils/lib/crm/reads";
 import { listSearchContacts } from "../src/utils/lib/crm/searchContacts";
 import { listTimeline, groupEvents } from "../src/utils/lib/crm/timeline";

@@ -7,7 +7,8 @@ import events from "../src/pages/api/crm/events";
 import matchesApi from "../src/pages/api/crm/matches";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseEvent, parseSectionEdit, type CreateEvent } from "../src/utils/lib/crm/contracts";
-import { asStaff, createEvent, editNotes } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
+import { asStaff, editNotes } from "../src/utils/lib/crm/events.server";
 import { writeContact } from "../src/utils/lib/crm/contacts.server";
 import { checkInquiry, saveInquiry, saveMatchedInquiry } from "../src/utils/lib/crm/matching.server";
 import type { MatchDecision } from "../src/utils/lib/crm/matching";
@@ -297,7 +298,7 @@ export async function verifyMatches(
     ...base,
     request_id: randomUUID(),
     contacts: [planner],
-    follow_ups: [base.follow_ups[0]],
+    follow_ups: undefined,
     notes: "Original",
     budget_paise: 250000,
     functions: [{ name: "Wedding", event_date: "2027-03-23" }],
@@ -362,12 +363,12 @@ export async function verifyMatches(
     event: { kind: "update", eventId: first.event_id, revision: target.revision },
   };
   const incoming = parseEvent({
-    ...base,
+    ...base, follow_ups: undefined,
     request_id: randomUUID(),
     contacts,
     notes: "More details",
     budget_paise: 0,
-    owner_staff_id: base.follow_ups[1].assignee_staff_id,
+    owner_staff_id: base.follow_ups![1].assignee_staff_id,
     functions: [{ name: "Sangeet" }],
   });
   await assert.rejects(
@@ -384,10 +385,10 @@ export async function verifyMatches(
   await assert.rejects(
     save(
       b.token,
-      { ...incoming, follow_ups: [{ ...base.follow_ups[0], assignee_staff_id: randomUUID() }] },
+      { ...incoming, follow_ups: [{ ...base.follow_ups![0], assignee_staff_id: randomUUID() }] },
       update,
     ),
-    { code: "CR004" },
+    { code: "invalid_input" },
   );
   assert.deepEqual(await getEvent(b.client, first.event_id), original);
   const added = await compete(subject, incoming, update);
@@ -413,12 +414,7 @@ export async function verifyMatches(
   assert.equal(result.contacts.filter((c) => c.person.phone_e164 === "+919198765432").length, 2);
   assert.deepEqual(result.functions[0], original.functions[0]);
   assert.equal(result.functions[1].name, "Sangeet");
-  assert.equal(result.follow_ups.length, 3);
-  assert(
-    result.follow_ups.some(
-      (f) => f.recipient_contact_id === result.contacts.find((c) => c.person.full_name === "Asha")?.id,
-    ),
-  );
+  assert.deepEqual(result.follow_ups,[]);
   assert.deepEqual(result.history[0], original.history[0]);
   assert.equal(result.history.length, 2);
   assert.equal(result.history[1].kind, "inquiry_added");

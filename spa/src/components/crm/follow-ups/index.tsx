@@ -4,6 +4,6 @@ import { EventSteps, type StepsProps } from "./EventSteps";
 
 export type { EditingState } from "./Editor";
 
-export function NextSteps(props: StepsProps) {
-  return <EventSteps {...props} session={useCrmSession()} />;
+export function EventReminders(props: StepsProps) {
+  return <EventSteps key={props.event.id} {...props} session={useCrmSession()} />;
 }

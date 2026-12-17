@@ -1,2 +1,2 @@
 export { SavedContacts } from "./SavedContacts";
-export { EventContactsForm, RecipientPicker } from "./DraftContacts";
+export { EventContactsForm } from "./DraftContacts";

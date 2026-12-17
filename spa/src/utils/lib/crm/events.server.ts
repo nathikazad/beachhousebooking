@@ -1,20 +1,17 @@
 import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
-import { attachPhotos } from "./photos.server";
 import { QueryExecutor, withTransaction } from "../helper";
-import { type CreateEvent, parseEvent, parseNotes, parseOwnerChange, parsePricingEdit, parseProgress, SaveResult } from "./contracts";
+import { type CreateEvent, parseNotes, parseOwnerChange, parsePricingEdit, parseProgress, SaveResult } from "./contracts";
 import { editQuotePricing } from "./quotes.server";
-import { applyInquiryPricing } from "./pricing.server";
 
 type Failure =
   | { kind: "invalid"; path?: string }
-  | { kind: "denied" | "changed_retry" | "stale" | "needs_follow_up" | "retry" | "unexpected" };
+  | { kind: "denied" | "changed_retry" | "stale" | "retry" | "unexpected" };
 
 export const crmErrorStatus: Record<Failure["kind"], number> = {
   invalid: 400,
   denied: 403,
   changed_retry: 409,
   stale: 409,
-  needs_follow_up: 409,
   retry: 503,
   unexpected: 500,
 };
@@ -40,8 +37,6 @@ export function classifyCrmError(error: unknown): Failure {
       return { kind: "invalid" };
     case "42501":
       return { kind: "denied" };
-    case "CR001":
-      return { kind: "needs_follow_up" };
     case "CR002":
       return { kind: "changed_retry" };
     case "CR003":
@@ -108,20 +103,6 @@ export async function insertFunctionDetails(
     saved.event_id,
     JSON.stringify(items),
   ]);
-}
-
-/** Low-level BH-31 command for resolved contacts. Intake routes must use saveInquiry. */
-export async function createEvent(token: string, input: unknown): Promise<SaveResult> {
-  const event = parseEvent(input);
-  return asStaff(token, async (db) => {
-    const result = await db.query("select crm_private.create_event($1) as saved", [JSON.stringify(event)]);
-    const saved: SaveResult = result.rows[0].saved;
-    await insertFunctionDetails(db, saved, event.functions);
-    await applyInquiryPricing(db, event, saved);
-    await saveIntakeProgress(db, saved, event.progress_note);
-    await attachPhotos(db, event.photos, saved);
-    return saved;
-  });
 }
 
 export async function editPricing(token: string, input: unknown): Promise<number> {

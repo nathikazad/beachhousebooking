@@ -104,11 +104,5 @@ export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV1, p
         end_time: answer(f.end_time),
       };
     }),
-    // Paper promises and historical updates are not assigned work.
-    follow_ups: initial.follow_ups.map((f) => ({
-      ...f,
-      due_date: "",
-      due_time: "",
-    })),
   };
 }

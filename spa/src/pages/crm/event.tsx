@@ -21,7 +21,8 @@ import { SavedFunctions, dismissFunctionDialog } from "../../components/crm/func
 import { OwnerEditor } from "../../components/crm/events/OwnerEditor";
 import { LatestUpdates } from "../../components/crm/progress/LatestUpdates";
 import { dismissAssignment } from "../../components/crm/follow-ups/Assignment";
-import { NextSteps, type EditingState } from "../../components/crm/follow-ups";
+import { SaveHandoff } from "../../components/crm/intake/handoff";
+import { EventReminders, type EditingState } from "../../components/crm/follow-ups";
 import { EventDetailsScreen } from "../../components/crm/events/EventDetailsScreen";
 import { SectionEditor, type Section } from "../../components/crm/events/SectionEditor";
 import { saveSection } from "../../components/crm/events/save";
@@ -52,6 +53,9 @@ function routeId(value: string | string[] | undefined) {
 export default function EventPage() {
   const router = useRouter();
   const id = routeId(router.query.id);
+  const handoff = React.useContext(SaveHandoff);
+  const [arrival] = useState(() => handoff?.current);
+  React.useLayoutEffect(() => { if (handoff) handoff.current = undefined; }, [handoff]);
   const appointmentId = router.query.from === "today" ? routeId(router.query.appointment) : undefined;
   const { client, staff } = useCrmSession();
   const load = useCallback(() => (id ? getEvent(client, id) : Promise.resolve(null)), [client, id]);
@@ -67,7 +71,7 @@ export default function EventPage() {
       void router.replace(router.query.from === "today" ? "/crm" : "/crm/events");
   };
   if (router.isReady && result && "data" in result && result.data) {
-    return <Details key={result.data.id} initial={result.data} appointmentId={appointmentId} back={back} />;
+    return <Details arrival={arrival?.id === id ? arrival : undefined} key={result.data.id} initial={result.data} appointmentId={appointmentId} back={back} />;
   }
   return (
     <MobileLayout header={<Header title="Event details" onBack={() => back()} />}>
@@ -88,10 +92,12 @@ export default function EventPage() {
 type EditableSection = Section | "pricing" | "owner";
 
 function Details({
+  arrival,
   initial,
   appointmentId,
   back,
 }: {
+  arrival?: { prompt: boolean };
   initial: EventRecord;
   appointmentId?: string;
   back: (mayReplace: () => boolean) => void;
@@ -299,7 +305,7 @@ function Details({
       // The private document is detached during a staff check. The form
       // still owns its draft and any in-flight save while it is hidden.
       if (assignment !== "closed" || section === "owner") {
-        const question = section === "owner" ? "Discard this owner change?" : "Discard unsaved follow-up changes?";
+        const question = section === "owner" ? "Discard this owner change?" : "Discard unsaved reminder changes?";
         if (visible && assignment !== "pending" && (assignment !== "dirty" || window.confirm(question)))
           dismissAssignment();
         history.forward();
@@ -458,12 +464,6 @@ function Details({
           {/* Keep this placement for the entire targeted visit. Moving the
               section on tab changes would remount the form and shift focus. */}
           {appointmentId && siteVisits}
-          <NextSteps
-            event={record}
-            disabled={draft !== null || refresh !== "ready" || lastVersion !== listVersion}
-            onChanged={refreshAfterEdit}
-            onEditingChange={setAssignment}
-          />
           {active && <LatestUpdates event={record} posts={posts} readLatest={readLatest} />}
         </>
       )}
@@ -687,6 +687,12 @@ function Details({
           </Button>
         </>
       )}
+          <EventReminders arrival={arrival}
+            event={record}
+            disabled={draft !== null || refresh !== "ready" || lastVersion !== listVersion}
+            onChanged={refreshAfterEdit}
+            onEditingChange={setAssignment}
+          />
     </EventDetailsScreen>
   );
 }

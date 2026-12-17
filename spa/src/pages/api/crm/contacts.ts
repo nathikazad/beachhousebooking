@@ -19,7 +19,6 @@ export default async function contacts(req: NextApiRequest, res: NextApiResponse
       denied: 403,
       stale: 409,
       changed_retry: 409,
-      needs_follow_up: 409,
       retry: 503,
       unexpected: 500,
     }[kind];

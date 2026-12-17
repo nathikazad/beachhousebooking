@@ -1,7 +1,6 @@
 import { orderFunctions } from "../../../utils/lib/crm/functions";
 import type { useCrmSession } from "../session";
 import { actionLabels } from "../../../utils/lib/crm/labels";
-export { actionLabel as actionName } from "../../../utils/lib/crm/labels";
 import type { Replacement } from "../../../utils/lib/crm/contracts";
 import type { CrmRows } from "../../../utils/lib/crm/database.types";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
@@ -19,22 +18,20 @@ export const context = (functions: Pick<CrmRows["crm_functions"], "name" | "even
     .map((f) => f.name + " · " + (f.event_date ? india(f.event_date).format("D MMM YYYY") : "Date pending"))
     .join(" / ");
 
-export function initialDraft(event: EventRecord, staffId: string, work: Work | undefined, now: Date) {
-  const when = work ? india(work.due_at) : india(now).add(1, "day").hour(10).minute(0);
+export function initialDraft(event: EventRecord, staffId: string, now: Date) {
+  const when = india(now).add(1, "day").hour(10).minute(0);
   return {
-    recipient_contact_id: work?.recipient_contact_id ?? event.contacts.find((c) => c.is_primary)?.id ?? "",
-    assignee_staff_id: work?.assignee_staff_id ?? staffId,
-    action: actions.find((a) => a.value === work?.action)?.value ?? "call",
+    recipient_contact_id: event.contacts.find((c) => c.is_primary)?.id ?? "",
+    assignee_staff_id: staffId,
+    action: "call" as Replacement["action"],
     date: when.format("YYYY-MM-DD"),
     time: when.format("HH:mm"),
-    note: work?.note ?? "",
+    note: "",
   };
 }
 export type Draft = ReturnType<typeof initialDraft>;
 
-export function reminder(draft: Draft, original?: Work): Replacement {
+export function reminder(draft: Draft): Replacement {
   const { date, time, ...fields } = draft;
-  // Changing only the rep must preserve any sub-minute precision from intake.
-  const unchanged = original && india(original.due_at).format("YYYY-MM-DDTHH:mm") === date + "T" + time;
-  return { ...fields, due_at: unchanged ? original.due_at : date + "T" + time + "+05:30" };
+  return { ...fields, due_at: date + "T" + time + "+05:30" };
 }

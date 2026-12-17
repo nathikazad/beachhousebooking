@@ -117,7 +117,6 @@ it("keeps ambiguous annotations for comparison without copying any to the event"
   );
   draft.functions.reverse();
   expect(visibleChecks(flags, draft).find((item) => item.raw === "4?")?.group).toContain("Lunch");
-  draft.follow_ups = initial.follow_ups;
   draft.functions[1].choices.service_notes = "Two attendants";
   draft.functions[1].choices.stay_requested = "yes";
   draft.functions[0].choices.stay_requested = "no";

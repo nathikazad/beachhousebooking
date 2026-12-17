@@ -22,7 +22,6 @@ import {
 } from "./ui";
 import { indiaDate, staffLabel } from "../../utils/lib/crm/workspace";
 import { useCrmSession } from "./session";
-import { SaveConfirmation } from "./intake/SaveConfirmation";
 
 const paths = { today: "/crm", events: "/crm/events" };
 export function Workspace({ tab }: { tab: Destination }) {
@@ -88,7 +87,6 @@ function Shell({
         />
       }
     >
-      {tab === "events" && <SaveConfirmation staffId={staff.id} />}
       {typeof children === "function" ? children(add) : children}
       <BottomSheet title="Staff account" open={account} onDismiss={() => setAccount(false)}>
         <p>{staffLabel(staff.display_name)}</p>

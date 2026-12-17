@@ -4,7 +4,7 @@ import type { SaveResult } from "../../../utils/lib/crm/contracts";
 import { matchContacts, type MatchContact, type Matches } from "../../../utils/lib/crm/matching";
 import { findSubmission } from "../../../utils/lib/crm/reads";
 import { parseMatches } from "./parseMatches";
-import type { Staff } from "./FollowUpForm";
+import type { Staff } from "../follow-ups/model";
 
 type Outcome =
   | { kind: "saved"; result: SaveResult }
@@ -57,7 +57,7 @@ export async function submitEvent(
   const { response, body } = result;
   if (response.status === 413) return { kind: "too_large" };
   if (response.status === 409 && body?.kind === "stale") return { kind: "stale" };
-  if (response.ok && typeof body?.event_id === "string") return { kind: "saved", result: body };
+  if (response.ok && typeof body?.event_id === "string" && typeof body.replayed === "boolean") return { kind: "saved", result: body };
   if (response.status === 400 && body?.kind === "invalid")
     return { kind: body.path === "photos.draft" ? "photos_unavailable" : "invalid" };
   if (response.status === 409 && body?.kind === "changed_retry") {

@@ -6,7 +6,8 @@ import type { Client } from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
-import { asStaff, createEvent, editPricing } from "../src/utils/lib/crm/events.server";
+import { createEvent } from "./crm-legacy-fixture";
+import { asStaff, editPricing } from "../src/utils/lib/crm/events.server";
 import { editQuotePricing, readCurrentOffer } from "../src/utils/lib/crm/quotes.server";
 import { plainOption, putOption } from "../src/utils/lib/crm/quotes";
 import { getEventWithHistory as getEvent } from "./crm-record";
@@ -259,7 +260,7 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   const outside: FunctionChoices = { ...functionChoices(), venues: ["Annex"], valet: "unsure", stay_requested: "yes" };
   const incoming = {
     photos: await photo(a.token),
-    ...input,
+    ...input, follow_ups:undefined,
     functions: [{ name: "Dinner", choices: dinner, stays: [{ property: "Glass House", guest_count: 15 }] }],
     request_id: crypto.randomUUID(),
     contacts: [{ key: "q", full_name: "Offer Sample", phone: "9850001112", is_primary: true }],
@@ -363,7 +364,7 @@ async function checkPlainEstimateOptions(a: Session, b: Session, input: CreateEv
   assert(b.staff);
   const edit = { revision: 1, budget_paise: input.budget_paise, next_promise: null };
   // A new selection need not be a revision of the original estimate.
-  const plain = { ...input, quotes: undefined, estimate_paise: 0 };
+  const plain = { ...input, follow_ups: undefined, quotes: undefined, estimate_paise: 0 };
   const separate = await createEvent(a.token, { ...plain, request_id: crypto.randomUUID() });
   const alternative = plainOption(220, "Alternative");
   const selectNew = {

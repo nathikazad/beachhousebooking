@@ -4,7 +4,7 @@ import { functionDraft, orderFunctions, scheduleLabel } from "../../../utils/lib
 import { formatRupees } from "../../../utils/lib/crm/pricing";
 import { gstLabel } from "../../../utils/lib/crm/quotes";
 import { listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
-import { ReopenFields } from "../follow-ups/FollowUpFields";
+import { ReopenFields } from "../reopen/ReopenFields";
 import { initialDraft, reminder, type Draft } from "../follow-ups/model";
 import { SavedEventSummary } from "../intake/Review";
 import { submitDecision, type Attempt, type DecisionChange } from "../outcomes/submit";
@@ -98,7 +98,7 @@ export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, o
   const draft = edits
     ? { ...edits, assignee_staff_id: activeId(edits.assignee_staff_id) }
     : {
-        ...initialDraft(event, activeId(loss?.owner_staff_id) || activeId(staff.id), undefined, new Date()),
+        ...initialDraft(event, activeId(loss?.owner_staff_id) || activeId(staff.id), new Date()),
         date: "",
       };
   const [pending, setPending] = useState(false);

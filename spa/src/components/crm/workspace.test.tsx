@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import EventPage from "../../pages/crm/event";
 import { QuoteOutcomeSheet } from "./outcomes";
-import { confirmSave } from "./intake/SaveConfirmation";
+import { SaveHandoff } from "./intake/handoff";
 import { EventsView } from "./events/EventsView";
 import { Workspace } from "./Workspace";
 import type { BookingList } from "../../utils/lib/crm/bookingLinks";
@@ -93,13 +93,13 @@ const record = {
   ],
   follow_ups: [
     {
-      id: "reminder",
+      id: "reminder", task:"Call Sample",
       closed_by_event: false,
       assignee_staff_id: "second",
       recipient_contact_id: "contact",
       assignee: { display_name: "Demo One" },
       action: "call",
-      due_at: "2026-12-17T18:35:00Z",
+      due_at: "2099-12-17T18:35:00Z",
     },
   ],
   owner_staff_id: "first",
@@ -211,11 +211,11 @@ it("checks approval on empty, refreshes on return and shows undated events and o
   expect(router.push).toHaveBeenCalledWith("/crm/new");
 });
 
-it("reads the saved owner and assigned reminder with its recipient and India date", async () => {
+it("reads the saved owner and reminder with its India date", async () => {
   vi.mocked(getEvent).mockResolvedValueOnce(record);
   render(<EventPage />);
   await screen.findByText("Tejas");
-  expect(screen.getByText(/Sample · Demo One/).textContent).toContain("18 Dec 2026 · 12:05 am IST");
+  expect(screen.getByRole("button",{name:/^Call Sample/}).textContent).toContain("18 Dec 2099 · 12:05 am");
   expect(screen.getByRole("link", { name: "Call Sample" }).getAttribute("href")).toBe("tel:+919876543210");
   for (const label of ["Date pending", "From 6 pm IST", "0 guests", "₹0"])
     expect(screen.getByText(label)).toBeTruthy();
@@ -253,7 +253,7 @@ it.each(["held", "confirmed"])("keeps an earlier fully covered open inquiry edit
   render(<EventPage />);
   await screen.findByText(/This inquiry and its follow-ups are still open/);
   screen.getByText("Add function");
-  screen.getByText(/Sample · Demo One/);
+  screen.getByText(/^Call Sample/);
   expect(screen.queryByText(/Review conversion|Confirm conversion/)).toBeNull();
   if (confirmed) {
     expect(screen.queryByText("Release hold")).toBeNull();
@@ -666,20 +666,21 @@ it.each([
   expect(document.activeElement).toBe(document.body);
 });
 
-it("offers the exact saved event once and only to the saving rep", async () => {
-  session.recheck.mockResolvedValue(true);
-  vi.mocked(listTimeline).mockResolvedValue([]);
-  confirmSave("rep", record.id);
-  const view = render(<Workspace tab="events" />, { wrapper: EventsView });
-  await screen.findByText("No events yet");
-  await userEvent.click(screen.getByText("Open"));
-  expect(router.push).toHaveBeenCalledWith({ pathname: "/crm/event", query: { id: record.id } });
-  view.unmount();
-  confirmSave("someone else", record.id);
-  render(<Workspace tab="events" />, { wrapper: EventsView });
-  await screen.findByText("No events yet");
-  expect(screen.queryByText("Event saved")).toBeNull();
-  expect(listTimeline).toHaveBeenCalledTimes(2);
+it.each([true,false])("consumes a saved event once, offering a reminder only on creation (%s)", async prompt => {
+ stubDialog();
+ vi.mocked(getEvent).mockResolvedValue(record);
+ const handoff: React.MutableRefObject<{id:string;prompt:boolean}|undefined>={current:{id:record.id,prompt}};
+ const page=<SaveHandoff.Provider value={handoff}><EventPage/></SaveHandoff.Provider>;
+ const view=render(page);
+ await screen.findByText("Event saved");
+ expect(!!screen.queryByText("New reminder")).toBe(prompt);
+ if(prompt)await userEvent.click(screen.getByText("Cancel"));
+ expect(handoff.current).toBeUndefined();
+ view.unmount();
+ render(page);
+ await screen.findByText("Add reminder");
+ expect(screen.queryByText("New reminder")).toBeNull();
+ expect(screen.queryByText("Event saved")).toBeNull();
 });
 
 function unloadBlocked() {
@@ -802,10 +803,10 @@ const afterFollowUp = {
   ...record,
   revision: 3,
   notes: "Other rep confirmed the venue",
-  follow_ups: [{ ...record.follow_ups[0], note: "Call after lunch" }],
+  follow_ups: [{ ...record.follow_ups[0], task: "Call after lunch" }],
 };
 
-it("does not return focus to a cancelled contact edit when Next steps refreshes", async () => {
+it("does not return focus to a cancelled contact edit when the reminders refresh", async () => {
   stubDialog();
   vi.mocked(getEvent)
     .mockResolvedValueOnce(record)
@@ -819,33 +820,34 @@ it("does not return focus to a cancelled contact edit when Next steps refreshes"
   await userEvent.click(trigger);
   await userEvent.click(within(screen.getByRole("dialog")).getByLabelText("Back"));
   expect(document.activeElement).toBe(trigger);
-  await userEvent.click(screen.getByRole("button", { name: /Sample · Demo One/ }));
-  await userEvent.click(await screen.findByText("Refresh event"));
+  await userEvent.click(screen.getByRole("button", { name: /^Call Sample/ }));
+  vi.stubGlobal("fetch",vi.fn().mockResolvedValueOnce(Response.json({revision:3})));
+  fireEvent.change(await screen.findByLabelText("Task"), {target:{value:"Call after lunch"}});
+  await userEvent.click(screen.getByRole("button",{name:"Save"}));
   await screen.findByText("Call after lunch");
   expect(document.activeElement).not.toBe(trigger);
 });
 
 async function editFollowUp() {
   stubDialog();
-  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValueOnce(record);
+  vi.mocked(getEvent).mockResolvedValueOnce(record);
   vi.mocked(listActiveStaff).mockResolvedValueOnce([
     { id: "second", display_name: "Demo One", active: true, auth_user_id: "other" },
   ]);
   const post = vi.fn().mockResolvedValueOnce(Response.json({ revision: 2 }));
   vi.stubGlobal("fetch", post);
   render(<EventPage />);
-  await userEvent.click(await screen.findByRole("button", { name: /Sample · Demo One/ }));
-  await userEvent.type(await screen.findByLabelText("Note · Optional"), "Call after lunch");
+  await userEvent.click(await screen.findByRole("button", { name: /^Call Sample/ }));
+  fireEvent.change(await screen.findByLabelText("Task"),{target:{value:"Call after lunch"}});
   return post;
 }
 
 async function completeFollowUp() {
   stubDialog();
-  const first = { ...record.follow_ups[0], id: "first", note: "Send confirmation" };
+  const first = { ...record.follow_ups[0], id: "first", task: "Send confirmation" };
   const event = { ...record, follow_ups: [first, ...afterFollowUp.follow_ups] };
   const refresh = Promise.withResolvers<EventRecord>();
   vi.mocked(getEvent)
-    .mockResolvedValueOnce(event)
     .mockResolvedValueOnce(event)
     .mockReturnValueOnce(refresh.promise);
   vi.mocked(listActiveStaff).mockResolvedValueOnce([
@@ -857,10 +859,9 @@ async function completeFollowUp() {
     <ModalVisibility.Provider value={visible}><EventPage /></ModalVisibility.Provider>
   );
   const view = render(page(true));
-  await userEvent.click(await screen.findByText("Send confirmation"));
-  await userEvent.click(await screen.findByText("Mark complete"));
+  await userEvent.click(await screen.findByLabelText("Complete Send confirmation"));
   await screen.findByText("Refreshing event…");
-  const remaining = screen.getByRole("button", { name: /Call after lunch/ });
+  const remaining = screen.getByRole("button", { name: /^Call after lunch/ });
   expect(remaining).toHaveProperty("disabled", true);
   return { post, refresh, remaining, show: (visible: boolean) => view.rerender(page(visible)) };
 }
@@ -899,7 +900,7 @@ it("waits for the follow-up refresh before editing notes and saves against the l
   const post = await editFollowUp();
   const refresh = Promise.withResolvers<EventRecord>();
   vi.mocked(getEvent).mockReturnValueOnce(refresh.promise);
-  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
   await screen.findByText("Refreshing event…");
   expect(screen.getByLabelText("Edit Reception, function 1").hasAttribute("disabled")).toBe(true);
   expect(post).toHaveBeenCalledWith("/api/crm/follow-ups", expect.objectContaining({ method: "POST" }));
@@ -926,15 +927,15 @@ it("rechecks access and retries only the event read after a follow-up refresh is
   const post = await editFollowUp();
   session.recheck.mockResolvedValue(true);
   vi.mocked(getEvent).mockRejectedValueOnce({ code: "42501" }).mockResolvedValueOnce(afterFollowUp);
-  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
   expect((await screen.findByRole("alert")).textContent).toContain("Couldn’t refresh");
   expect(session.recheck).toHaveBeenCalledOnce();
   expect(screen.getByRole("button", { name: "Edit notes" }).hasAttribute("disabled")).toBe(true);
-  expect(getEvent).toHaveBeenCalledTimes(3);
+  expect(getEvent).toHaveBeenCalledTimes(2);
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   await screen.findByText("Call after lunch");
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(getEvent).toHaveBeenCalledTimes(4);
+  expect(getEvent).toHaveBeenCalledTimes(3);
   expect(post).toHaveBeenCalledOnce();
 });
 
@@ -1183,7 +1184,7 @@ it("saves pricing against the refreshed follow-up revision without sending notes
   vi.mocked(getEvent)
     .mockResolvedValueOnce(afterFollowUp)
     .mockResolvedValueOnce({ ...afterFollowUp, estimate_paise: 105, revision: 4 });
-  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
   await screen.findByText("Call after lunch");
   await userEvent.click(screen.getByLabelText("Edit budget and quote"));
   await userEvent.type(screen.getByLabelText("Quoted amount (₹)"), "1.05");
@@ -1361,7 +1362,7 @@ it("refreshes the overview and visit history from the same read while leaving th
   await screen.findByText("1 visit");
   expect(screen.getByText("Site visits · 1 completed")).toBeTruthy();
   expect(screen.getByText(visit.note)).toBeTruthy();
-  expect(screen.getByText("Demo One", {exact:false})).toBeTruthy();
+  expect(screen.getByText("Call Sample")).toBeTruthy();
   expect(readVisits).toHaveBeenCalledTimes(2);
   expect(getEvent).toHaveBeenCalledTimes(2);
   expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({
@@ -2021,7 +2022,7 @@ it("reviews current ownership and keeps the chosen rep through conflict and lost
   const payload=JSON.parse(post.mock.calls[1][1].body);
   expect(payload).toEqual({owner_staff_id:"second",event_id:record.id,revision:2,request_id:expect.any(String)});
   expect(post.mock.calls[2][1].body).toBe(post.mock.calls[1][1].body);
-  expect(screen.getByText(/Sample · Demo One/)).toBeTruthy();
+  expect(screen.getByText(/^Call Sample/)).toBeTruthy();
 });
 
 it("guards assignment drafts on Back and reload while staff verification hides the dialog", async () => {
@@ -2036,8 +2037,8 @@ it("guards assignment drafts on Back and reload while staff verification hides t
   const page = (visible: boolean) => <ModalVisibility.Provider value={visible}><EventPage /></ModalVisibility.Provider>;
   const view = render(page(true));
   const back = () => router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" });
-  fireEvent.click(await screen.findByRole("button", { name: /Sample · Demo One/ }));
-  fireEvent.change(await screen.findByLabelText("Note · Optional"), { target: { value: "Call later" } });
+  fireEvent.click(await screen.findByRole("button", { name: /^Call Sample/ }));
+  fireEvent.change(await screen.findByLabelText("Task"), { target: { value: "Call later" } });
   view.rerender(page(false));
   expect(unloadBlocked()).toBe(true);
   expect(back()).toBe(false);
@@ -2635,7 +2636,7 @@ it("reopens the reviewed loss and retries only the event read when the refresh f
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await screen.findByRole("button", { name: "Quote sent" });
   expect(screen.queryByRole("region", { name: "Loss details" })).toBeNull();
-  expect(screen.getByRole("button", { name: /Sample · Demo One/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Call Sample/ })).toBeTruthy();
   expect(getEvent).toHaveBeenCalledTimes(3);
   expect(post).toHaveBeenCalledOnce();
 });

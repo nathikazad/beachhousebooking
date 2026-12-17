@@ -164,6 +164,8 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     record.contacts.push(...next.data.contacts);
     record.follow_ups.push(...next.data.follow_ups);
   }
+  // Count and page the same snapshot before hiding tombstones.
+  record.follow_ups = record.follow_ups.filter(row => !row.deleted_at);
   // A function edit replaces its entire stay list. Never offer an incomplete
   // draft for editing if PostgREST capped the embedded rows.
   for (const fn of functions) {

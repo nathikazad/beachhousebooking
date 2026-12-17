@@ -26,7 +26,7 @@ export function PaperReferences({ reading }: { reading: ScanDraftV1 }) {
   }
   return (
     <ReviewSection title="On the paper form">
-      <p>For comparison only. Add any options, reminders and private updates you want to keep.</p>
+      <p>For comparison only. Review written actions here. You can add a reminder after saving.</p>
       {rows("Option", fields.quotes, quotes)}
       {rows("Action", fields.next_steps, next_steps)}
       {rows("Update", fields.progress, progress)}

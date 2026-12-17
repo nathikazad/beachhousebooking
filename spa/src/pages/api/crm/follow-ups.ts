@@ -19,7 +19,6 @@ export default async function followUps(req: NextApiRequest, res: NextApiRespons
       denied: 403,
       changed_retry: 409,
       stale: 409,
-      needs_follow_up: 409,
       retry: 503,
       unexpected: 500,
     }[failure.kind];
