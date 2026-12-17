@@ -1745,6 +1745,58 @@ it("cancels Reopen without refreshing, blocks Back during save and refreshes on 
   expect(post).toHaveBeenCalledOnce();
 });
 
+it("keeps the loss draft through a failed refresh and requires review before reopening the updated event", async () => {
+  const { open, post } = await openLostEvent();
+  const latest = { ...lost, revision: 2, notes: "Parking confirmed" };
+  vi.mocked(getEvent)
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce(latest)
+    .mockResolvedValueOnce({ ...record, revision: 3, stage: "quote_sent" });
+  post
+    .mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ id: "saved" }));
+  const submit = await open();
+  const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  change("Event owner", session.staff.id);
+  change("Who will follow up?", session.staff.id);
+  fireEvent.click(screen.getByRole("radio", { name: "Send quote" }));
+  change("Time (IST)", "12:25");
+  change("Note · Optional", "Send the Saturday menu");
+  fireEvent.click(submit);
+  fireEvent.click(await screen.findByRole("button", { name: "Refresh event" }));
+  await screen.findByText(/Couldn’t refresh.*draft/);
+  expect(screen.getByDisplayValue("Send the Saturday menu")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  const confirm = await screen.findByRole("checkbox", { name: /reviewed/i });
+  const sheet = within(screen.getByRole("dialog"));
+  expect(sheet.getByText(/Parking confirmed/)).toBeTruthy();
+  expect(sheet.getByDisplayValue("12:25")).toBeTruthy();
+  expect(sheet.getByDisplayValue("2027-01-01")).toBeTruthy();
+  expect(sheet.getByDisplayValue("Send the Saturday menu")).toBeTruthy();
+  const reopen = sheet.getByRole("button", { name: "Reopen inquiry" });
+  expect(reopen.hasAttribute("disabled")).toBe(true);
+  fireEvent.submit(reopen.closest("form")!);
+  expect(post).toHaveBeenCalledOnce();
+  fireEvent.click(confirm);
+  expect(reopen.hasAttribute("disabled")).toBe(false);
+  change("Note · Optional", "Send the Saturday menu after lunch");
+  expect(reopen.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(confirm);
+  fireEvent.click(reopen);
+  await screen.findByText("Inquiry reopened");
+  expect(post).toHaveBeenCalledTimes(2);
+  const [before, after] = post.mock.calls.map(([, init]) => JSON.parse(init.body));
+  expect(after.request_id).not.toBe(before.request_id);
+  expect(after).toMatchObject({
+    event_id: lost.id, revision: 2, loss_id: lost.loss.id, owner_staff_id: session.staff.id,
+    item: {
+      recipient_contact_id: lost.contacts[0].id, assignee_staff_id: session.staff.id,
+      action: "send_quote", due_at: "2027-01-01T12:25+05:30", note: "Send the Saturday menu after lunch",
+    },
+  });
+  expect(listActiveStaff).toHaveBeenCalledTimes(2);
+});
+
 it("reopens the reviewed loss and retries only the event read when the refresh fails", async () => {
   const { trigger, open, post } = await openLostEvent();
   vi.mocked(getEvent)
