@@ -8,6 +8,18 @@ import {
   refreshLatestBookingCached,
 } from "./bookingHistoryCache";
 import { BookingDB, Property } from "./bookingType";
+import { readOfflineBookingHistory } from "./offlineBookingStore";
+
+vi.mock("./offlineBookingStore", () => ({
+  readOfflineBookingHistory: vi.fn(async () => null),
+  writeOfflineBookingHistory: vi.fn(async () => undefined),
+}));
+
+function delayedOfflineRead() {
+  let finish!: (snapshot: { history: BookingDB[]; historyCount: number }) => void;
+  vi.mocked(readOfflineBookingHistory).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  return () => finish({ history: [booking("Saved")], historyCount: 1 });
+}
 
 function booking(name = "Original"): BookingDB {
   return {
@@ -180,6 +192,59 @@ describe("booking history cache", () => {
       1
     );
     expect(loader).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the saved detail for both layouts after an early network error, never for editing", async () => {
+    const finish = delayedOfflineRead();
+    const offline = vi.fn().mockRejectedValue(new Error("Offline"));
+    const mobile = loadLatestBookingCached(42, offline);
+    const desktop = loadLatestBookingCached(42, offline);
+    await expect(refreshLatestBookingCached(42, offline)).rejects.toThrow("Offline");
+    finish();
+    for (const read of [mobile, desktop]) {
+      expect((await read).history[0].client.name).toBe("Saved");
+    }
+    expect(offline).toHaveBeenCalledOnce();
+    await expect(refreshLatestBookingCached(42, offline)).rejects.toThrow("Offline");
+    expect(offline).toHaveBeenCalledTimes(2);
+  });
+
+  it("handles a late complete saved history after a fast failed refresh", async () => {
+    const finish = delayedOfflineRead();
+    const offline = vi.fn().mockRejectedValue(new Error("Offline"));
+    const first = loadBookingHistoryCached(42, offline);
+    const second = loadBookingHistoryCached(42, offline);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    finish();
+    (await first)[0].client.name = "Should be private";
+    expect((await second)[0].client.name).toBe("Saved");
+    expect(readBookingHistoryCache(42)?.[0].client.name).toBe("Saved");
+    expect(offline).toHaveBeenCalledOnce();
+  });
+
+  it("does not revive a delayed saved detail or history after invalidation", async () => {
+    const finishDetail = delayedOfflineRead();
+    const finishHistory = delayedOfflineRead();
+    const offline = vi.fn().mockRejectedValue(new Error("Offline"));
+    const detail = loadLatestBookingCached(42, offline);
+    const full = loadBookingHistoryCached(42, offline);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    invalidateBookingHistoryCache(42);
+    await refreshLatestBookingCached(42, async () => ({ history: [booking("Winner")], historyCount: 2 }));
+    finishDetail();
+    finishHistory();
+    await expect(detail).rejects.toThrow("Offline");
+    await expect(full).rejects.toThrow("Offline");
+    expect(readBookingHistoryCache(42)).toBeNull();
+    expect((await loadLatestBookingCached(42, vi.fn())).history[0].client.name).toBe("Winner");
+  });
+
+  it("never authorizes a summary or treats it as the complete history", async () => {
+    vi.mocked(readOfflineBookingHistory).mockResolvedValueOnce({ history: [booking()], historyCount: 0 });
+    const offline = vi.fn().mockRejectedValue(new Error("Offline"));
+    await expect(loadBookingHistoryCached(42, offline)).rejects.toThrow("Offline");
+    expect(readBookingHistoryCache(42)).toBeNull();
+    await expect(refreshLatestBookingCached(42, offline)).rejects.toThrow("Offline");
   });
 
   it("ignores a detached history request arriving after a save", async () => {

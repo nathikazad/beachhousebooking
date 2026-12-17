@@ -17,13 +17,58 @@ export type BookingCacheSource =
   | "network";
 type BookingCacheSourceObserver = (source: BookingCacheSource) => void;
 
+interface BookingRequest<T> {
+  network: Promise<T>;
+  readOnly?: Promise<T>;
+}
+
 const bookingHistoryCache = new Map<number, BookingDB[]>();
-const bookingHistoryRequests = new Map<number, Promise<BookingDB[]>>();
+const bookingHistoryRequests = new Map<number, BookingRequest<BookingDB[]>>();
 const latestBookingCache = new Map<number, BookingHistorySnapshot>();
-const latestBookingRequests = new Map<
-  number,
-  Promise<BookingHistorySnapshot>
->();
+const latestBookingRequests = new Map<number, BookingRequest<BookingHistorySnapshot>>();
+
+// The editor only uses network. Both Details layouts may also use the same
+// saved copy. A quick network failure must not detach a slower IndexedDB read.
+function startRequest<T>(
+  bookingId: number,
+  requests: Map<number, BookingRequest<T>>,
+  loader: () => Promise<T>,
+  onFresh: (value: T) => void,
+): BookingRequest<T> {
+  const request: BookingRequest<T> = {
+    network: loader().then((value) => {
+      if (requests.get(bookingId) === request) onFresh(value);
+      return value;
+    }),
+  };
+  requests.set(bookingId, request);
+  function finish() {
+    if (requests.get(bookingId) === request) requests.delete(bookingId);
+  }
+  void request.network.then(finish, () => {
+    if (request.readOnly) void request.readOnly.then(finish, finish);
+    else finish();
+  });
+  return request;
+}
+
+function withOfflineFallback<T>(
+  bookingId: number,
+  requests: Map<number, BookingRequest<T>>,
+  request: BookingRequest<T>,
+  accept: (saved: BookingHistorySnapshot) => T | undefined,
+): Promise<T> {
+  if (!request.readOnly) {
+    const saved = readOfflineBookingHistory(bookingId).catch(() => null).then(snapshot => {
+      if (snapshot && requests.get(bookingId) === request) {
+        return accept(snapshot) ?? request.network;
+      }
+      return request.network;
+    });
+    request.readOnly = Promise.race([request.network.catch(() => saved), saved]);
+  }
+  return request.readOnly;
+}
 
 function cloneHistory(history: BookingDB[]): BookingDB[] {
   return structuredClone(history);
@@ -84,22 +129,16 @@ export async function loadLatestBookingCached(
     return cloneSnapshot(cached);
   }
 
-  const existingRequest = latestBookingRequests.get(bookingId);
-  if (existingRequest) {
-    observeSource?.("inflight");
-    return existingRequest.then(cloneSnapshot);
-  }
-
-  observeSource?.("network");
-  const request = requestLatest(bookingId, loader);
-  const stored = await readOfflineBookingHistory(bookingId).catch(() => null);
-  if (stored && latestBookingRequests.get(bookingId) === request) {
+  const existing = latestBookingRequests.get(bookingId);
+  observeSource?.(existing ? "inflight" : "network");
+  const request = existing ?? requestLatest(bookingId, loader);
+  return withOfflineFallback(bookingId, latestBookingRequests, request, stored => {
+    const newer = latestBookingCache.get(bookingId);
+    if (newer && newer.historyCount >= stored.historyCount) return newer;
     latestBookingCache.set(bookingId, cloneSnapshot(stored));
     observeSource?.("latest-cache");
-    void request.catch(() => undefined);
-    return cloneSnapshot(stored);
-  }
-  return request.then(cloneSnapshot);
+    return stored;
+  }).then(cloneSnapshot);
 }
 
 export async function loadBookingHistoryCached(
@@ -109,67 +148,38 @@ export async function loadBookingHistoryCached(
   const cached = readBookingHistoryCache(bookingId);
   if (cached) return cached;
 
-  const existingRequest = bookingHistoryRequests.get(bookingId);
-  if (existingRequest) {
-    return existingRequest.then(cloneHistory);
-  }
-
-  const request = loader()
-    .then((history) => {
-      if (bookingHistoryRequests.get(bookingId) === request &&
-          history.length >= (latestBookingCache.get(bookingId)?.historyCount ?? 0)) {
-        writeBookingHistoryCache(bookingId, history);
-      }
-      return history;
-    })
-    .finally(() => {
-      if (bookingHistoryRequests.get(bookingId) === request) bookingHistoryRequests.delete(bookingId);
+  const currentCount = () => latestBookingCache.get(bookingId)?.historyCount ?? 0;
+  const request = bookingHistoryRequests.get(bookingId) ??
+    startRequest(bookingId, bookingHistoryRequests, loader, history => {
+      if (history.length >= currentCount()) writeBookingHistoryCache(bookingId, history);
     });
-
-  bookingHistoryRequests.set(bookingId, request);
-  const stored = await readOfflineBookingHistory(bookingId).catch(() => null);
-  if (stored && stored.historyCount === stored.history.length &&
-      stored.historyCount >= (latestBookingCache.get(bookingId)?.historyCount ?? 0) &&
-      bookingHistoryRequests.get(bookingId) === request) {
+  return withOfflineFallback(bookingId, bookingHistoryRequests, request, stored => {
+    if (stored.historyCount !== stored.history.length || stored.historyCount < currentCount()) return;
     bookingHistoryCache.set(bookingId, cloneHistory(stored.history));
-    void request.catch(() => undefined);
     return stored.history;
-  }
-  return request.then(cloneHistory);
+  }).then(cloneHistory);
 }
 
 export async function refreshLatestBookingCached(
   bookingId: number,
   loader: LatestBookingLoader
 ): Promise<BookingHistorySnapshot> {
-  const existing = latestBookingRequests.get(bookingId);
-  if (existing) return existing.then(cloneSnapshot);
-
-  return requestLatest(bookingId, loader).then(cloneSnapshot);
+  const request = latestBookingRequests.get(bookingId) ?? requestLatest(bookingId, loader);
+  return request.network.then(cloneSnapshot);
 }
 
-// Invalidation detaches outstanding requests. A late response must not
-// replace a newer revision or remove the new request from the map.
 function requestLatest(bookingId: number, loader: LatestBookingLoader) {
-  const request = loader()
-    .then((snapshot) => {
-      if (latestBookingRequests.get(bookingId) !== request) return snapshot;
-      const full = bookingHistoryCache.get(bookingId);
-      if (full && full.length > snapshot.historyCount) return snapshot;
-      if (full && full.length < snapshot.historyCount) bookingHistoryCache.delete(bookingId);
-      latestBookingCache.set(bookingId, cloneSnapshot(snapshot));
-      void writeOfflineBookingHistory(
-        bookingId,
-        snapshot.history,
-        snapshot.historyCount
-      ).catch(() => undefined);
-      return snapshot;
-    })
-    .finally(() => {
-      if (latestBookingRequests.get(bookingId) === request) latestBookingRequests.delete(bookingId);
-    });
-  latestBookingRequests.set(bookingId, request);
-  return request;
+  return startRequest(bookingId, latestBookingRequests, loader, snapshot => {
+    const full = bookingHistoryCache.get(bookingId);
+    if (full && full.length > snapshot.historyCount) return;
+    if (full && full.length < snapshot.historyCount) bookingHistoryCache.delete(bookingId);
+    latestBookingCache.set(bookingId, cloneSnapshot(snapshot));
+    void writeOfflineBookingHistory(
+      bookingId,
+      snapshot.history,
+      snapshot.historyCount
+    ).catch(() => undefined);
+  });
 }
 
 export function clearBookingHistoryCache(): void {
