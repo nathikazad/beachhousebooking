@@ -73,14 +73,14 @@ covers how screens share state. [Frontend quality](.agents/skills/frontend-quali
 covers React behavior, accessibility and tests.
 
 In T3, [Harden](.agents/skills/harden/SKILL.md) reports findings without making
-edits. It requires both Astra 6.3 High and Opus 5.5 High. Ask separately for fixes.
+edits. Light uses Astra 6.3 High. Other tiers also use Opus 5.5 High. Ask separately for fixes.
 
 | Request | Reviewers | Coverage |
 | --- | --- | --- |
 | `harden plan` | 0 | Preview scope, goals and assignments |
-| `harden light` | 2 | Local UI behavior, accessibility and regression coverage |
-| `harden` | 6 | Frontend and backend each get a bug, architecture and code quality reviewer |
-| `harden deep` | 8 total | Also check permissions and data integrity, plus end-to-end test coverage |
+| `harden light` | 1 | Local UI behavior, accessibility and regression coverage |
+| `harden` | 2 | Behavior, workflow and data, implementation quality, end-to-end coverage |
+| `harden deep` | 6 or 8 | High-risk changes, including permissions and data integrity |
 
 For example, “Harden this branch against the requirement that retrying a
 payment never changes the balance twice.” Use deep for changes that cross
@@ -88,18 +88,30 @@ access boundaries or depend on several systems agreeing.
 
 ## CRM UI regression checks
 
-During a conductor-led QA run on `release/crm`, use **Harden light** only for
-local copy, layout, scrolling or focus fixes. Classify the actual diff.
-Keep the full pre-merge workflow for shared controls, routing, form submission,
-state or data changes, pricing, Booking, permissions, APIs, database, service
-workers, tooling and anything uncertain. Reassess if the scope grows.
+For conductor-led fixes and features on `release/crm`, classify the likely harm before
+planning and confirm against the actual diff before review. Linear priority
+and file count do not determine reviewer count.
+
+- **Light (1)** for reversible layout, copy, focus, navigation, display and
+  validation feedback. Local route or state changes are fine if they cannot
+  alter writes, discard drafts, expose data or bypass a business rule.
+- **Standard (2)** by default for most bugs, small features, minor logic changes, validation, uploads, history reads, draft protection,
+  shared behavior or Booking handoff guidance without reservation mutations.
+- **Deep (6 or 8)** for large features, architectural changes, authentication, permissions, migrations, financial or
+  reservation writes, destructive operations or credible irreversible loss.
+  Use six for bounded changes and eight for broad cross-system risks.
+
+For Light and Standard the owner plans directly. Require a specific reason
+for Deep and keep independent Astra and Fable planning and full pre-merge
+checks for Deep. Reassess the whole diff before review. Every change needs
+at least one independent review. Batch full checks for Light and Standard.
 
 1. The issue owner reproduces the bug, adds or updates a focused regression
    test and runs the affected tests. Verify the fix and a neighboring flow
    in the mobile browser on the latest combined code. Record the result and
-   two reviewer reports in Linear. Only the full suite moves to the batch.
-2. The conductor tracks light merges since the last green release commit.
-   Assign one regression owner after **three light merges or 30 minutes
+   all assigned reports in Linear. Only the full suite moves to the batch.
+2. The conductor tracks Light and Standard merges since the last green release commit.
+   Assign one regression owner after **three combined Light or Standard merges or 30 minutes
    from the first untested merge**, whichever comes first. Check any
    outstanding changes at handoff and before promotion. Skip unchanged
    commits. Keep one run in flight and count it toward the two heavy jobs.
