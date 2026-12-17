@@ -30,10 +30,13 @@ export function QuoteOptions({ book, saved, estimate, onChange, disabled }: Prop
   const focusAfterConversion = useRef<string | undefined>(undefined);
   const previous = saved?.options.find((row) => row.option_id === editing?.item?.option_id);
   const unchanged = previous && editing?.item && sameTerms(previous, editing.item);
-  function open(item?: QuoteOption) {
+  function open(trigger: HTMLButtonElement, item?: QuoteOption) {
+    // A tap may leave focus on another field. Modal restores the focused element.
+    trigger.focus({ preventScroll: true });
     const base =
-      book ??
-      (estimate === null ? undefined : putOption(undefined, plainOption(estimate, "Original estimate")));
+      !book && !item && estimate !== null
+        ? putOption(undefined, plainOption(estimate, "Original estimate"))
+        : book;
     setEditing({
       base,
       item,
@@ -47,17 +50,14 @@ export function QuoteOptions({ book, saved, estimate, onChange, disabled }: Prop
     <div>
       <div className={styles.bar}>
         <h3>Quote options</h3>
-        <TextAction disabled={disabled} onClick={() => open()}>
+        <TextAction disabled={disabled} onClick={(event) => open(event.currentTarget)}>
           + Add option
         </TextAction>
       </div>
       {!book && estimate !== null && (
         <TextAction
           disabled={disabled}
-          onClick={() => {
-            const item = plainOption(estimate, "Original estimate");
-            setEditing({ item, number: 1 });
-          }}
+          onClick={(event) => open(event.currentTarget, plainOption(estimate, "Original estimate"))}
         >
           {formatRupees(estimate)} · Quote details
         </TextAction>
@@ -74,7 +74,7 @@ export function QuoteOptions({ book, saved, estimate, onChange, disabled }: Prop
             }}
             className={styles.open}
             disabled={disabled}
-            onClick={() => open(item)}
+            onClick={(event) => open(event.currentTarget, item)}
           >
             <FiFileText aria-hidden />
             <span>
