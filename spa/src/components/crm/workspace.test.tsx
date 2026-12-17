@@ -8,6 +8,7 @@ import { QuoteOutcomeSheet } from "./outcomes";
 import { confirmSave } from "./intake/SaveConfirmation";
 import { EventsView } from "./events/EventsView";
 import { Workspace } from "./Workspace";
+import type { BookingList } from "../../utils/lib/crm/bookingLinks";
 import { getEvent, listActiveStaff, type EventRecord } from "../../utils/lib/crm/reads";
 import { listSearchContacts } from "../../utils/lib/crm/searchContacts";
 import { readProgress } from "../../utils/lib/crm/progress";
@@ -973,19 +974,46 @@ it("prepares a hold without a quote or write, retries reads and handles Back on 
   expect(getEvent).toHaveBeenCalledTimes(3);
 });
 
-it("keeps a Preconfirmed hold under review out of a new handoff, including after a failed status read", async () => {
+it("waits for an explicit retry after each Booking denial and restores the verified draft", async () => {
   stubDialog();
-  const reception = record.functions[0];
-  vi.mocked(getEvent).mockResolvedValue({
-    ...record,
-    functions: [
-      { ...reception, id: "dinner", name: "Welcome dinner" },
-      { ...reception, id: "lunch", name: "Family lunch" },
-      reception,
-    ],
-  });
-  const current = ["lunch", reception.id];
-  vi.mocked(readLinks).mockResolvedValue({
+  session.recheck.mockResolvedValue(true);
+  vi.mocked(getEvent).mockResolvedValue(record);
+  const page = (visible: boolean) => (
+    <ModalVisibility.Provider value={visible}>
+      <EventPage />
+    </ModalVisibility.Provider>
+  );
+  const { rerender } = render(page(true));
+  await userEvent.click(await screen.findByText("Prepare a hold in Booking"));
+  const sheet = within(screen.getByRole("dialog"));
+  fireEvent.change(await sheet.findByRole("textbox"), { target: { value: "400" } });
+  vi.mocked(readLinks).mockRejectedValueOnce({ code: "42501" }).mockRejectedValueOnce({ code: "42501" });
+  session.listVersion++;
+  rerender(page(true));
+
+  for (const attempt of [1, 2]) {
+    await waitFor(() => expect(session.recheck).toHaveBeenCalledTimes(attempt));
+    rerender(page(false));
+    // An app return can also refresh lists during the access check.
+    if (attempt === 2) session.listVersion++;
+    await act(async () => rerender(page(true)));
+    const retry = sheet.getByRole("button", { name: "Try again" });
+    expect(sheet.queryByText(/^Customer:/)).toBeNull();
+    expect(sheet.queryByText("Copy summary")).toBeNull();
+    expect(sheet.queryByRole("link")).toBeNull();
+    expect(getEvent).toHaveBeenCalledTimes(2 + attempt);
+    expect(readLinks).toHaveBeenCalledTimes(2 + attempt);
+    await userEvent.click(retry);
+  }
+  await sheet.findByRole("link", { name: /Open Booking/ });
+  expect(sheet.getByText(/^Customer:/).textContent).toContain("₹400");
+  expect(session.recheck).toHaveBeenCalledTimes(2);
+  expect(getEvent).toHaveBeenCalledTimes(5);
+  expect(readLinks).toHaveBeenCalledTimes(5);
+});
+
+function preconfirmedReview(current: string[]): BookingList {
+  return {
     covered: [],
     review: "private-proof",
     links: [{
@@ -998,7 +1026,49 @@ it("keeps a Preconfirmed hold under review out of a new handoff, including after
       covered: [],
       retired: false,
     }],
+  };
+}
+
+it("withdraws the summary and quote when a fresh Booking read puts the selected function under review", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValue(record);
+  const { rerender } = render(<EventPage />);
+  await userEvent.click(await screen.findByText("Prepare a hold in Booking"));
+  const sheet = within(screen.getByRole("dialog"));
+  fireEvent.change(await sheet.findByRole("textbox"), { target: { value: "400" } });
+  expect(sheet.getByText(/^Customer:/).textContent).toContain("₹400");
+
+  // Booking can change without an event revision.
+  const pending = Promise.withResolvers<BookingList>();
+  vi.mocked(readLinks).mockReturnValueOnce(pending.promise);
+  session.listVersion++;
+  rerender(<EventPage />);
+  await waitFor(() => expect(readLinks).toHaveBeenCalledTimes(3));
+  expect(sheet.queryByText(/^Customer:/)).toBeNull();
+  expect(sheet.queryByRole("link")).toBeNull();
+  await act(async () => pending.resolve(preconfirmedReview([record.functions[0].id])));
+  const row = sheet.getByRole<HTMLInputElement>("checkbox", { name: /Reception.*Needs review.*Preconfirmed/ });
+  expect(row.disabled).toBe(true);
+  expect(row.checked).toBe(false);
+  expect(sheet.getByRole("alert").textContent).toContain("changed");
+  expect(sheet.queryByRole("textbox")).toBeNull();
+  expect(sheet.queryByText(/^Customer:/)).toBeNull();
+  expect(sheet.queryByText("Copy summary")).toBeNull();
+  expect(sheet.queryByRole("link")).toBeNull();
+});
+
+it("keeps a Preconfirmed hold under review out of a new handoff, including after a failed status read", async () => {
+  stubDialog();
+  const reception = record.functions[0];
+  vi.mocked(getEvent).mockResolvedValue({
+    ...record,
+    functions: [
+      { ...reception, id: "dinner", name: "Welcome dinner" },
+      { ...reception, id: "lunch", name: "Family lunch" },
+      reception,
+    ],
   });
+  vi.mocked(readLinks).mockResolvedValue(preconfirmedReview(["lunch", reception.id]));
   render(<EventPage />);
   await screen.findByText("Bookings · 0 of 3 functions covered");
   expect(screen.getByText("Needs review").parentElement?.textContent).toMatch(/Family lunch.*Reception/);
