@@ -47,14 +47,18 @@
   color: var(--crm-muted);
 }
 .header {
-  border-bottom: 1px solid var(--crm-border);
+  container-type: inline-size;
+  padding-top: var(--crm-xs);
+  padding-bottom: 0;
 }
 .header > button {
   margin-left: -12px;
 }
-.header > div {
+.header h1 {
   flex: 1;
   min-width: 0;
+  align-self: flex-end;
+  padding-bottom: var(--crm-xs);
 }
 .header h1,
 .empty h2 {
@@ -68,6 +72,30 @@
   max-width: 41%;
   font-weight: 590;
 }
+@container (max-width: 19em) {
+  .channel {
+    display: none;
+  }
+  .brand {
+    text-transform: capitalize;
+  }
+}
+.body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.info {
+  flex: none;
+  text-align: left;
+}
+.detail {
+  color: var(--crm-muted);
+  font-size: var(--crm-caption);
+  padding: 0 0 var(--crm-sm) calc(var(--crm-target) - 12px + var(--crm-sm));
+  border-bottom: 1px solid var(--crm-border);
+}
 .summary {
   justify-content: space-between;
   min-height: 46px;
@@ -75,8 +103,10 @@
 .summary span:last-child {
   flex: none;
 }
-.dialog > .warning {
-  margin-bottom: var(--crm-sm);
+.body > .warning,
+.info > .warning {
+  flex: none;
+  padding-bottom: var(--crm-sm);
 }
 .messages {
   /* Keep the absolutely positioned direction labels inside this scroll area. */
@@ -88,17 +118,25 @@
   overscroll-behavior: contain;
   padding-bottom: var(--crm-md);
 }
-.messages:has(> button) {
+/* Keep a paged conversation bottom-aligned even when the last page removes the button. */
+.messages[data-paged="true"] {
   display: flex;
   flex-direction: column;
+}
+.messages[data-paged="true"] > :first-child {
+  margin-top: auto;
 }
 .messages > * {
   flex: none;
 }
 .messages > button {
   display: block;
-  margin: auto 0 0;
   align-self: center;
+}
+.dialog .messages:focus-visible,
+.dialog .messages > button:focus-visible,
+.dialog .empty:focus-visible {
+  outline-offset: -2px;
 }
 .dialog .messages .day {
   flex: none;
@@ -148,13 +186,13 @@
   color: #535a92;
 }
 .empty {
-  margin: auto;
+  margin: auto 0;
   overflow: auto;
   padding-bottom: 64px;
   text-align: center;
   color: var(--crm-muted);
 }
-.empty svg {
+.empty > svg {
   margin: 0 auto 12px;
   background: #e8f6f0;
   color: #21694f;
@@ -163,19 +201,18 @@
   height: 52px;
   padding: 13px;
 }
-.empty p {
+.empty > p {
   margin-top: 12px;
 }
 @media (max-height: 420px) {
-  .header,
-  .summary {
-    padding-block: var(--crm-xs);
-  }
   .summary {
     min-height: 0;
+    padding-block: var(--crm-xs);
   }
-  .dialog > .warning {
-    margin-bottom: var(--crm-xs);
+  .detail,
+  .body > .warning,
+  .info > .warning {
+    padding-bottom: var(--crm-xs);
   }
   .empty {
     padding-bottom: var(--crm-md);

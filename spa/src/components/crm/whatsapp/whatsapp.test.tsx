@@ -38,7 +38,7 @@ const button = (name: string) =>
   screen.getByRole("button", { name: new RegExp("WhatsApp history for " + name) });
 const dialog = () => within(screen.getByRole("dialog"));
 
-it("follows the latest message through resize, then holds a reading position until dismissal", async () => {
+function trackResizes() {
   const observers = new Map<Element, () => void>();
   vi.stubGlobal("ResizeObserver", class {
     constructor(private resize: () => void) {}
@@ -49,10 +49,23 @@ it("follows the latest message through resize, then holds a reading position unt
       });
     }
   });
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  return observers;
+}
+
+it("follows the latest message through resize, then holds a reading position until dismissal", async () => {
+  const observers = trackResizes();
   const props = wedding();
-  const { rerender } = render(<ContactSection {...props} />);
+  const view = (checking = false) => (
+    <div role="tabpanel">
+      <ContactSection {...props} checkingHistory={checking} stale={checking} />
+    </div>
+  );
+  const { rerender } = render(view());
+  const panel = screen.getByRole("tabpanel");
   const trigger = button("Meera");
+  panel.scrollTop = 545;
+  trigger.getBoundingClientRect = () => new DOMRect(20, 684 - panel.scrollTop, 280, 106);
   fireEvent.click(trigger); // A tap can activate a button without focusing it.
   expect(document.activeElement).toBe(dialog().getByRole("heading", { name: "Meera Iyer" }));
   const list = dialog().getByRole("region", { name: "Messages" });
@@ -86,14 +99,40 @@ it("follows the latest message through resize, then holds a reading position unt
   bubbleTop = 97;
   resize();
   expect(list.scrollTop).toBe(115);
-  rerender(<ContactSection {...props} checkingHistory stale />);
+  rerender(view(true));
   expect(observers.has(list)).toBe(false);
+  panel.scrollTop = 0;
   list.scrollTop = 0;
-  rerender(<ContactSection {...props} />);
+  rerender(view());
   expect(list.scrollTop).toBe(115);
   await userEvent.click(dialog().getByRole("button", { name: "Back" }));
   expect(observers.has(list)).toBe(false);
   expect(document.activeElement).toBe(trigger);
+  expect(panel.scrollTop).toBe(545);
+});
+
+it("keeps Back and a shared-number warning above the transcript when details no longer fit", async () => {
+  const observers = trackResizes();
+  render(<ContactSection {...wedding(1)} />);
+  await userEvent.click(button("Asha"));
+  const region = dialog().getByRole("region", { name: "Messages" });
+  const area = region.parentElement!;
+  // React moves the notices between two parents and creates a fresh element.
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(220);
+  onTestFinished(() => { height.mockRestore(); });
+  function resize(height: number) {
+    Object.defineProperty(area, "clientHeight", { configurable: true, value: height });
+    act(() => observers.get(area)!());
+  }
+  resize(250);
+  expect(region.contains(dialog().getByRole("button", { name: "Back" }))).toBe(false);
+  expect(region.contains(dialog().getByText("Shared number"))).toBe(false);
+  expect(within(region).getByText("Partial history")).toBeTruthy();
+  expect(within(region).getByText(/can’t tell who sent/)).toBeTruthy();
+  expect(within(region).getByText(/Recipient unconfirmed/)).toBeTruthy();
+  resize(600);
+  expect(within(region).queryByText("Partial history")).toBeNull();
+  expect(dialog().getByText("Partial history")).toBeTruthy();
 });
 
 it("shows only the chosen thread, paging across a day, with independent dialing and focus return", async () => {

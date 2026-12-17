@@ -47,9 +47,15 @@ function HistoryCaption({ summary }: { summary: HistorySummary }) {
 }
 
 function HistoryButton({ checking, ...props }: Props & { checking: boolean }) {
-  const [open, setOpen] = useState(false);
+  const [opener, setOpener] = useState<{ row: HTMLButtonElement; top: number }>();
   const visible = React.useContext(ModalVisibility);
   const { status, warning } = props.summary;
+  function close() {
+    // A staff recheck detaches the event panel, which can reset its scroll position.
+    const panel = opener?.row.closest<HTMLElement>('[role="tabpanel"]');
+    if (panel && opener) panel.scrollTop += opener.row.getBoundingClientRect().top - opener.top;
+    setOpener(undefined);
+  }
   return (
     <>
       <button
@@ -65,15 +71,16 @@ function HistoryButton({ checking, ...props }: Props & { checking: boolean }) {
           .join(" · ")}
         onClick={(event) => {
           // A tap doesn't focus a button in every browser. Modal returns here on close.
-          event.currentTarget.focus({ preventScroll: true });
-          setOpen(true);
+          const row = event.currentTarget;
+          row.focus({ preventScroll: true });
+          setOpener({ row, top: row.getBoundingClientRect().top });
         }}
       >
         <FiChevronRight aria-hidden />
       </button>
-      {open && (
+      {opener && (
         <ModalVisibility.Provider value={visible && !checking}>
-          <ConversationScreen {...props} onBack={() => setOpen(false)} />
+          <ConversationScreen {...props} onBack={close} />
         </ModalVisibility.Provider>
       )}
     </>
@@ -91,17 +98,46 @@ function ConversationScreen({ name, detail, summary, onBack }: Props & { onBack:
     >
       <header className={s.header}>
         <IconButton icon="back" label="Back" onClick={onBack} />
-        <div>
-          <h1 tabIndex={-1} ref={heading}>
-            {name}
-          </h1>
-          <span>{detail}</span>
-        </div>
+        <h1 tabIndex={-1} ref={heading}>
+          {name}
+        </h1>
         <span className={s.brand}>
           <FaWhatsapp aria-hidden />
-          WhatsApp demo
+          <span>
+            <span className={s.channel}>WhatsApp </span>demo
+          </span>
         </span>
       </header>
+      <ConversationBody summary={summary} detail={detail} />
+    </ContactDialog>
+  );
+}
+
+function watchSize(measure: () => void, ...elements: HTMLElement[]) {
+  measure();
+  if (typeof ResizeObserver === "undefined") return;
+  const observer = new ResizeObserver(measure);
+  elements.forEach((element) => observer.observe(element));
+  return () => observer.disconnect();
+}
+
+function ConversationBody({ summary, detail }: Pick<Props, "summary" | "detail">) {
+  const body = useRef<HTMLDivElement>(null);
+  const info = useRef<HTMLDivElement>(null);
+  const [inline, setInline] = useState(false);
+  const shown = React.useContext(ModalVisibility);
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const area = body.current!;
+    const context = info.current!;
+    // Keep room for a message even with enlarged text or a long relationship.
+    return watchSize(() => {
+      if (area.clientHeight) setInline(area.clientHeight - context.offsetHeight < 96);
+    }, area, context);
+  }, [inline, shown]);
+  const notices = (
+    <div className={s.info} ref={info}>
+      <p className={s.detail}>{detail}</p>
       <div className={s.summary}>
         <span>{summary.messages.length ? summary.status : !summary.warning && "No outgoing messages"}</span>
         <span>
@@ -111,21 +147,34 @@ function ConversationScreen({ name, detail, summary, onBack }: Props & { onBack:
       </div>
       {summary.warning && <p className={s.warning}>{summary.warning}</p>}
       {summary.shared && <p className={s.warning}>Shared number · We can’t tell who sent a reply.</p>}
+    </div>
+  );
+  return (
+    <div ref={body} className={s.body}>
+      {inline && summary.shared && <p className={s.warning}>Shared number</p>}
+      {!inline && notices}
       {summary.messages.length ? (
-        <Messages summary={summary} />
+        <Messages summary={summary}>{inline && notices}</Messages>
       ) : (
-        <div className={s.empty} tabIndex={0}>
+        <div className={s.empty} tabIndex={0} role="region" aria-label="Conversation status">
+          {inline && notices}
           <FaWhatsapp aria-hidden />
           <h2>{summary.warning ? "No history available" : "No messages yet"}</h2>
           <p>This demo only shows synthetic messages.</p>
         </div>
       )}
-    </ContactDialog>
+    </div>
   );
 }
 
 const pageSize = 6;
-function Messages({ summary: { messages, multipleLines } }: { summary: HistorySummary }) {
+function Messages({
+  summary: { messages, multipleLines },
+  children,
+}: {
+  summary: HistorySummary;
+  children: React.ReactNode;
+}) {
   const list = useRef<HTMLDivElement>(null);
   const shown = React.useContext(ModalVisibility);
   const anchor = useRef<{ bubble: HTMLElement; top: number } | null>(null);
@@ -140,26 +189,23 @@ function Messages({ summary: { messages, multipleLines } }: { summary: HistorySu
     // A resize can clamp scrollTop and emit scroll before the observer runs.
     if (el.clientWidth !== size.current.width || el.clientHeight !== size.current.height) return;
     const atEnd = el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
-    const bubble = !atEnd && Array.from(el.querySelectorAll<HTMLElement>("[data-direction]"))
-      .find((row) => row.offsetTop + row.offsetHeight > el.scrollTop);
+    const bubble = !atEnd && Array.from(el.querySelectorAll<HTMLElement>("[data-direction]")).find(
+      (row) => row.offsetTop + row.offsetHeight > el.scrollTop,
+    );
     anchor.current = bubble ? { bubble, top: bubble.offsetTop - el.scrollTop } : null;
   }
   useLayoutEffect(() => {
     if (!shown) return;
     const el = list.current!;
-    function restore() {
+    return watchSize(() => {
       if (!el.clientHeight) return;
       size.current = { width: el.clientWidth, height: el.clientHeight };
       const saved = anchor.current;
-      if (el.querySelector("button:focus")) el.scrollTop = 0;
+      const focused = el.querySelector("button:focus");
+      if (focused instanceof HTMLElement) el.scrollTop = focused.offsetTop;
       else if (saved) el.scrollTop = saved.bubble.offsetTop - saved.top;
       else el.scrollTop = el.scrollHeight - el.clientHeight;
-    }
-    restore();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(restore);
-    observer.observe(el);
-    return () => observer.disconnect();
+    }, el);
   }, [shown, count]);
   function earlier() {
     remember();
@@ -171,10 +217,12 @@ function Messages({ summary: { messages, multipleLines } }: { summary: HistorySu
       className={s.messages}
       role="region"
       aria-label="Messages"
+      data-paged={messages.length > pageSize}
       tabIndex={0}
       ref={list}
       onScroll={remember}
     >
+      {children}
       {count < messages.length && <TextAction onClick={earlier}>Load earlier messages</TextAction>}
       {visible.map((message, index) => {
         const day = messageDay(message.at);

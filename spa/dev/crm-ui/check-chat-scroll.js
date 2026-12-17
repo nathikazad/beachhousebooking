@@ -21,7 +21,9 @@
     dialog.scrollTop = dialog.scrollHeight;
     check(dialog.scrollTop === 0 && dialog.scrollHeight <= dialog.clientHeight + 1, "Dialog scrolls");
     check(panel.scrollTop === panelTop, "Contact position changed");
-    check(box(back).top >= 0 && box(back).bottom <= innerHeight, "Back left the viewport");
+    const button = box(back);
+    check(button.top >= 0 && button.bottom <= innerHeight, "Back left the viewport");
+    check(back.contains(document.elementFromPoint(button.x + button.width / 2, button.y + button.height / 2)), "Back covered");
     check(box(messages).height > 0 && box(messages).bottom <= innerHeight + 1, "Transcript clipped");
     for (const area of [dialog, messages]) {
       check(area.scrollWidth <= area.clientWidth + 1, "Horizontal overflow");
@@ -35,7 +37,8 @@
     if (count !== 6) messages.scrollTop = messages.scrollHeight;
     await frame();
     const last = box(bubbles[bubbles.length - 1]);
-    check(last.bottom <= box(messages).bottom + 1 && last.bottom > box(messages).top, "Latest message lost");
+    const gap = box(messages).bottom - last.bottom;
+    check(gap >= -1 && gap <= 16, "Latest message lost or space below it");
     counts.push(count);
     const earlier = messages.querySelector("button");
     if (count === 14) {
@@ -43,8 +46,10 @@
       break;
     }
     messages.scrollTop = 0;
+    earlier?.focus();
     await frame();
-    check(earlier && box(earlier).top >= box(messages).top - 1, "Paging control clipped");
+    check(earlier && box(earlier).top >= box(messages).top - 1 &&
+      box(earlier).bottom <= box(messages).bottom + 1, "Paging control clipped");
     const anchor = bubbles[0];
     const top = box(anchor).top;
     earlier.click();
