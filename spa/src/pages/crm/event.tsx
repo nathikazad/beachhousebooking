@@ -1,12 +1,11 @@
 import { ReopenSheet } from "../../components/crm/reopen";
 import type { DecisionChange } from "../../components/crm/outcomes/submit";
 import { QuoteOutcomeSheet, LostDecision, OutcomeToast, dismissOutcome } from "../../components/crm/outcomes";
-import { Bookings, dismissBookingDialog, useBookingLinks } from "../../components/crm/bookings/Bookings";
+import { dismissBookingDialog, useBookingLinks } from "../../components/crm/bookings/useBookingLinks";
 import { useReservationPanel } from "../../components/crm/bookings/useReservationPanel";
 import { MarkQuoteSent, dismissSentQuote } from "../../components/crm/quote-sent";
 import { SiteVisits, dismissVisitDialog, useVisitHistory } from "../../components/crm/visits";
 import { ModalVisibility } from "../../components/crm/ui/feedback";
-import { BookingHandoff } from "../../components/crm/events/BookingHandoff";
 import { isOpenStage } from "../../utils/lib/crm/contracts";
 import { ended } from "../../utils/lib/crm/bookingLinks";
 import { dismissContactScreen } from "../../components/crm/contacts/controls";
@@ -131,7 +130,6 @@ function Details({
   const trigger = useRef<HTMLButtonElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const visible = React.useContext(ModalVisibility);
-  const [handoff, setHandoff] = useState<"open" | "suspended">();
   const [contactDraft, setContactDraft] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
   const [section, setSection] = useState<EditableSection | "loss" | "reopen">();
@@ -151,18 +149,18 @@ function Details({
   );
 
   useEffect(() => {
-    if (section || handoff || refresh === "loading") return;
+    if (section || refresh === "loading") return;
     if (refresh === "failed") {
       alert.current?.focus();
       alert.current?.scrollIntoView?.({ block: "center" });
     } else {
       if (trigger.current) {
-        // A newly lost or converted inquiry no longer has a handoff button.
+        // The triggering action can disappear when the event stage changes.
         (trigger.current.isConnected ? trigger.current : heading.current)?.focus();
       }
       trigger.current = null;
     }
-  }, [section, refresh, handoff]);
+  }, [section, refresh]);
 
   // Keep all sections mounted during a refresh so their local state survives.
   const readLatest = useCallback(
@@ -173,7 +171,7 @@ function Details({
         // RLS can hide the row instead of returning a permission error.
         if (!latest) throw Object.assign(Error("Missing event"), { code: "42501" });
         if (latest.revision < Math.max(minimumRevision, reservationRevision.current)) throw Error("Event still out of date");
-        // A Booking save may only link a function. Suppress the visit warning
+        // A partial hold leaves the inquiry open. Suppress the visit warning
         // only if the revision confirmed by that save also closed the event.
         const change = bookingChange.current;
         if (change && latest.revision >= change.revision) {
@@ -246,23 +244,6 @@ function Details({
   const [progress, setProgress] = useState<ProgressLeaveState>("clean");
   // Refresh on verified return. Keep an open editor on its original revision.
   useEffect(() => {
-    // A retry after failed staff verification can restore the private tree
-    // without advancing listVersion. Don't expose the old handoff on return.
-    if (handoff && !visible) {
-      setHandoff("suspended");
-      return;
-    }
-    // Either read can trigger staff verification. Resume a failed handoff
-    // at Try again, even if verification also advanced the list version.
-    if (handoff && (refresh === "failed" || bookings === null)) {
-      if (handoff === "suspended") setHandoff("open");
-      return;
-    }
-    if (handoff === "suspended") {
-      setHandoff("open");
-      reloadSection();
-      return;
-    }
     // A retry can resume the same list version. Don't show the last
     // availability check or a sample transcript on an unverified return.
     if (!visible && (reservationOpen || bookings?.availability || process.env.CRM_CHAT_DEMO_ENABLED === "1")) {
@@ -283,7 +264,7 @@ function Details({
       return;
     setConfirmed(false);
     reloadSection();
-  }, [contactsOpen, section, draft, refresh, listVersion, lastVersion, reloadSection, handoff, visible, bookings, reservationOpen]);
+  }, [contactsOpen, section, draft, refresh, listVersion, lastVersion, reloadSection, visible, bookings, reservationOpen]);
   const dirty = draft !== null && draft.text !== (record.notes ?? "");
   const mayLeave = useCallback(() => {
     if (pending || progress === "posting") return false;
@@ -311,11 +292,6 @@ function Details({
     window.addEventListener("beforeunload", warn);
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
-      if (handoff) {
-        setHandoff(undefined);
-        history.forward();
-        return false;
-      }
       // The private document is detached during a staff check. The form
       // still owns its draft and any in-flight save while it is hidden.
       if (assignment !== "closed" || section === "owner") {
@@ -347,7 +323,7 @@ function Details({
       router.beforePopState(() => true);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection, handoff, unresolvedVisit, visitEditorOpen, assignment, visible, reservationOpen]);
+  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection, unresolvedVisit, visitEditorOpen, assignment, visible, reservationOpen]);
   async function save() {
     if (pending || draft === null) return;
     // A function refresh can advance the record while a notes draft is open.
@@ -502,8 +478,8 @@ function Details({
       )}
       onBack={() => back(mayLeave)}
     >
-      {!handoff && refresh === "loading" && <p role="status">Refreshing event…</p>}
-      {!handoff && refresh === "failed" && (
+      {refresh === "loading" && <p role="status">Refreshing event…</p>}
+      {refresh === "failed" && (
         <div role="alert" ref={alert} tabIndex={-1}>
           <p>{confirmed && "Changes saved. "}Couldn’t refresh. Showing the previous record.</p>
           <Button onClick={reloadSection}>Try again</Button>
@@ -606,47 +582,11 @@ function Details({
               availability={availability}
               removal={reservation.removal}
             />
-            {!bookings?.actions && isOpenStage(record.stage) && (
-              <Button
-                tone="secondary"
-                disabled={draft !== null || refresh !== "ready"}
-                onClick={(e) => {
-                  trigger.current = e.currentTarget;
-                  setConfirmed(false);
-                  setHandoff("open");
-                  reloadSection();
-                }}
-              >
-                Prepare a hold in Booking
-              </Button>
-            )}
-            {bookings?.actions ? reservation.notices : <Bookings
-              event={record}
-              session={session}
-              data={bookings}
-              disabled={draft !== null || refresh !== "ready"}
-              onChanged={(committed) => {
-                // bookings/request accepts a save only at the submitted revision + 1.
-                if (committed && appointmentId && isOpenStage(record.stage))
-                  bookingChange.current = { appointmentId, revision: record.revision + 1 };
-                refreshAfterEdit(committed);
-              }}
-            />}
+            {reservation.notices}
           </>
         }
       />
       {reservation.sheet}
-      {handoff && (
-        <BookingHandoff
-          event={record}
-          bookings={
-            handoff === "suspended" || refresh === "loading" ? undefined :
-              refresh === "failed" ? null : bookings
-          }
-          onRetry={reloadSection}
-          onDismiss={() => setHandoff(undefined)}
-        />
-      )}
       <OriginalPhotos eventId={record.id} revision={record.revision} session={session} />
       {!appointmentId && siteVisits}
       {section === "pricing" && (

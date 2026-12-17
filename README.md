@@ -96,7 +96,7 @@ and file count do not determine reviewer count.
   validation feedback. Local route or state changes are fine if they cannot
   alter writes, discard drafts, expose data or bypass a business rule.
 - **Standard (2)** by default for most bugs, small features, minor logic changes, validation, uploads, history reads, draft protection,
-  shared behavior or Booking handoff guidance without reservation mutations.
+  shared behavior or availability guidance without reservation mutations.
 - **Deep (6 or 8)** for large features, architectural changes, authentication, permissions, migrations, financial or
   reservation writes, destructive operations or credible irreversible loss.
   Use six for bounded changes and eight for broad cross-system risks.

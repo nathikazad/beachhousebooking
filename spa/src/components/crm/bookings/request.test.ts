@@ -4,7 +4,7 @@ import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import type { Session } from "../follow-ups/model";
 import { request } from "./request";
-import { useBookingLinks } from "./Bookings";
+import { useBookingLinks } from "./useBookingLinks";
 
 const auth = { data: { session: { user: { id: "rep" }, access_token: "fixture" } } };
 const getSession = vi.fn(async () => auth);
@@ -139,6 +139,7 @@ it.each([
 ])("rejects a review that does not represent only the requested hold %j", async (change) => {
   fetcher.mockResolvedValueOnce(Response.json({ ...review, ...change }));
   const { event_id, revision, function_id } = command;
-  await expect(request(session, { event_id, revision, function_id, action: "review_hold", fill: {} }))
-    .rejects.toMatchObject({ kind: "retry" });
+  await expect(
+    request(session, { event_id, revision, function_id, action: "review_hold", fill: {} }),
+  ).rejects.toMatchObject({ kind: "retry" });
 });

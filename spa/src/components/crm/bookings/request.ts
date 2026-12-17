@@ -1,12 +1,6 @@
 import type { Session } from "../follow-ups/model";
 import type { Command, HoldReview, ReviewPeriod, Uncommitted } from "../../../utils/lib/crm/holds";
-import {
-  bookingProblems,
-  type BookingCommand,
-  type BookingList,
-  type BookingProblem,
-  type Preview,
-} from "../../../utils/lib/crm/bookingLinks";
+import { bookingProblems, type BookingList, type BookingProblem } from "../../../utils/lib/crm/bookingLinks";
 
 type Identity = { client: Session["client"]; staff: Pick<Session["staff"], "auth_user_id"> };
 export type Problem = BookingProblem | "unexpected" | "session";
@@ -21,7 +15,7 @@ export class RequestProblem extends Error {
 // after authentication so a late session can never start a timed-out write.
 export async function request(
   session: Identity,
-  command: BookingCommand | Command,
+  command: Command,
   signal?: AbortSignal,
   beforeSend?: () => void,
 ) {
@@ -88,15 +82,6 @@ export async function request(
         result.committed === undefined
       )
         return result as { revision: number };
-    } else if (command.action === "preview") {
-      if (
-        typeof result?.proof === "string" &&
-        result.proof &&
-        typeof result.converts === "boolean" &&
-        result.booking?.id === command.booking_id &&
-        Array.isArray(result.booking.periods)
-      )
-        return result as Preview;
     } else if (command.action === "list") {
       if (
         typeof result?.review === "string" &&

@@ -1,11 +1,9 @@
 import moment from "moment-timezone";
-import { array, mixed, number, object, string, ValidationError } from "yup";
-import { CrmInputError, normalizePhone, replacementSchema } from "./contracts";
+import { string } from "yup";
+import { normalizePhone } from "./contracts";
 import { VENUES } from "./functionChoices";
 import type { HoldAction } from "./holds";
 
-const id = string().uuid().lowercase().required();
-const base = { event_id: id, revision: number().integer().positive().max(2147483647).required() };
 const bookingId = string()
   .required()
   .matches(/^[1-9]\d{0,18}$/)
@@ -15,81 +13,6 @@ export function isBookingId(value: unknown): value is string {
   return bookingId.isValidSync(value, { strict: true });
 }
 
-// Only the CRM field accepts staff detail links. Compare the literal path before
-// any URL normalization and discard Booking's return filters, which can include a name or phone.
-const returnFilters = new Set([
-  "returnTo", "searchText", "dateMode", "dateFrom", "dateTo", "dateMonth", "dateYear",
-  "properties", "starred", "paymentPending", "status", "createdBy",
-]);
-export function bookingNumber(input: string, origin: string) {
-  let value = input.trim();
-  const prefix = origin + "/protected/booking/";
-  if (value.startsWith(prefix)) {
-    const detail = /^(\d+)(?:\?([^\s?#]+))?$/.exec(value.slice(prefix.length));
-    if (!detail) return null;
-    const query = new URLSearchParams(detail[2]);
-    if (Array.from(query.keys()).some((key) => !returnFilters.has(key))) return null;
-    value = detail[1];
-  }
-  return isBookingId(value) ? value : null;
-}
-
-const signature = string()
-  .required()
-  .matches(/^[a-f0-9]{64}$/);
-const reviewed = { ...base, request_id: id, review: signature };
-const selection = {
-  ...base,
-  booking_id: bookingId,
-  functions: array(id)
-    .required()
-    .min(1)
-    .test("unique", "Repeated function", (ids) => new Set(ids).size === ids.length),
-};
-const commands = {
-  list: object({ ...base, action: mixed<"list">().oneOf(["list"]).required() }),
-  preview: object({ ...selection, action: mixed<"preview">().oneOf(["preview"]).required() }),
-  link: object({
-    ...selection,
-    action: mixed<"link">().oneOf(["link"]).required(),
-    proof: signature,
-    request_id: id,
-  }),
-  release: object({
-    ...reviewed,
-    action: mixed<"release">().oneOf(["release"]).required(),
-    booking_id: bookingId,
-  }),
-  convert: object({ ...reviewed, action: mixed<"convert">().oneOf(["convert"]).required() }),
-  reopen: object({
-    ...reviewed,
-    action: mixed<"reopen">().oneOf(["reopen"]).required(),
-    owner: id,
-    item: replacementSchema,
-  }),
-};
-
-export function parseBookingCommand(input: unknown) {
-  if (!input || typeof input !== "object" || !("action" in input)) throw new CrmInputError("action");
-  const { action } = input;
-  if (
-    action !== "list" &&
-    action !== "preview" &&
-    action !== "link" &&
-    action !== "reopen" &&
-    action !== "release" &&
-    action !== "convert"
-  )
-    throw new CrmInputError("action");
-  try {
-    return commands[action].noUnknown().required().validateSync(input, { strict: true });
-  } catch (error) {
-    if (error instanceof ValidationError) throw new CrmInputError(error.path || "input");
-    throw error;
-  }
-}
-
-export type BookingCommand = ReturnType<typeof parseBookingCommand>;
 export type Reservation = {
   id: string;
   revision?: number;
@@ -131,19 +54,13 @@ export type BookingList = {
   linkedPeriods?: Record<string, LinkedPeriod>;
   removal?: { function_id: string; proof: string | null };
 };
-export type Preview = { booking: Reservation; proof: string; converts: boolean };
 export const bookingProblems = {
   conflict: "This time is no longer available. Check who has it in Booking.",
   uncertain: "Couldn’t verify availability. Refresh the event to check again.",
   scope: "Check the entire reservation in Booking. Some dates or venues aren’t covered by this event.",
-  invalid: "Check the Booking number and all required fields.",
+  invalid: "Check the reservation details and required fields.",
   denied: "Couldn’t verify staff access. Check your access and try again.",
-  missing: "Booking not found. Check the number and try again.",
-  duplicate: "This booking or function is already linked. Refresh the event to check its links.",
-  release_first: "Review and release the invalid coverage before linking this function again.",
-  ineligible: "Only Preconfirmed holds and Confirmed reservations can be linked.",
-  customer: "The customer’s name and phone must match the same event contact.",
-  schedule: "Check the date, times and venues for each selected function against Booking.",
+  customer: "Check the primary customer before holding this date.",
   changed: "Booking changed. Check the latest details again.",
   stale: "This event changed. Refresh the event and check the latest details.",
   retry: "Couldn’t verify the result. Try again or refresh the event.",

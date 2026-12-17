@@ -96,13 +96,7 @@ type Reference = Pick<Link, "id" | "functions" | "current" | "names" | "verified
 };
 export type EventState = { actor: string; revision: number; stage: string };
 
-export async function readCoverage(
-  db: QueryExecutor,
-  id: string,
-  event: EventState,
-  lock: boolean,
-  proposed?: string,
-) {
+export async function readCoverage(db: QueryExecutor, id: string, event: EventState, lock: boolean) {
   const refs: Reference[] = (
     await db.query(
       `
@@ -116,7 +110,6 @@ export async function readCoverage(
     )
   ).rows;
   const ids = refs.map((r) => r.id);
-  if (proposed && !ids.includes(proposed)) ids.push(proposed);
   const live = await reservations(db, ids, lock);
   const functions: ScheduledFunction[] = (
     await db.query(
@@ -135,7 +128,7 @@ export async function readCoverage(
     where c.event_id=$1 order by p.id for share of p`,
     [id],
   );
-  // Old and proposed mappings have identical eligibility rules. Re-evaluate
+  // Older links have the same eligibility rules as new holds. Re-evaluate
   // each independently so a changed period doesn't invalidate its siblings.
   const links: Link[] = refs.map(({ id, current, functions: history, names, verified_status }) => {
     const booking = live.get(id) ?? null;
@@ -156,7 +149,7 @@ export async function readCoverage(
   });
   const covered = links.flatMap((link) => link.covered);
   const review = sign(["list", id, event, functions, contacts, links]);
-  return { links, covered, review, live, contacts, functions, previous: refs.at(-1)?.previous_stage };
+  return { links, covered, review, contacts, functions, previous: refs.at(-1)?.previous_stage };
 }
 
 export type Coverage = Awaited<ReturnType<typeof readCoverage>>;
