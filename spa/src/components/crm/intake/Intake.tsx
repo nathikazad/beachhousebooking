@@ -394,7 +394,17 @@ export function Intake({
                   {saved ? "Event saved. Open Events to view it." : error}
                 </p>
               )}
-              <Button type="submit" form="intake" disabled={!valid[step]} pending={pending}>
+              <Button
+                type={step === "follow" ? "button" : "submit"}
+                form="intake"
+                disabled={!valid[step]}
+                pending={pending}
+                onClick={(e) => {
+                  // Enter in a picker can activate a form's default submit button.
+                  // Require explicit Save activation and keep native date/time validation.
+                  if (step === "follow" && e.currentTarget.form?.reportValidity()) void advance();
+                }}
+              >
                 {action}
               </Button>
             </>
@@ -407,7 +417,7 @@ export function Intake({
         id="intake"
         onSubmit={(e) => {
           e.preventDefault();
-          void advance();
+          if (step !== "follow") void advance();
         }}
       >
         <fieldset disabled={locked} className={s.stack}>
