@@ -10,7 +10,7 @@ import { editSection } from "../src/utils/lib/crm/section.server";
 import { presentActivity, presentProgress } from "../src/utils/lib/crm/activity";
 import { getEvent as getDetails, type getCurrentStaff } from "../src/utils/lib/crm/reads";
 import { readProgress } from "../src/utils/lib/crm/progress";
-import type { CreateEvent } from "../src/utils/lib/crm/contracts";
+import { type CreateEvent, PROGRESS_LIMIT } from "../src/utils/lib/crm/contracts";
 
 type Account = {
   client: SupabaseClient;
@@ -52,7 +52,10 @@ export async function checkProgress(
   assert.equal(record.history[1].actor_staff_id, owner.staff.id);
   assert.equal(record.notes, draft.notes);
 
-  const command = { event_id: id, request_id: randomUUID(), body: "Team only" };
+  const ending = "\n💬 No deposit yet.";
+  const body = "x".repeat(PROGRESS_LIMIT - ending.length) + ending;
+  const command = { event_id: id, request_id: randomUUID(), body };
+  await assert.rejects(postProgress(editor.token, { ...command, body: body + "!" }), { code: "invalid_input" });
   await assert.rejects(postProgress(outsider.token, command), {
     code: "42501",
   });
@@ -85,6 +88,7 @@ export async function checkProgress(
     [editor.staff.id, editor.staff.id, owner.staff.id],
   );
   assert.equal(updated.history[2].id, post.id);
+  assert.deepEqual(updated.history[2].details, { body, request_id: command.request_id });
   assert(updated.history.every((h) => Number.isFinite(Date.parse(h.occurred_at))));
   await editNotes(editor.token, id, record.revision, "Edited by colleague");
   const edited = await getEvent(owner.client, id);

@@ -125,6 +125,8 @@ const postErrors = {
   uncertain: "Couldn’t confirm the update. Retry to check the same post.",
 };
 
+const limitLabel = PROGRESS_LIMIT.toLocaleString("en-IN");
+
 function Composer({
   client,
   staff,
@@ -137,12 +139,17 @@ function Composer({
   refresh: () => void;
 }) {
   const [body, setBody] = useState("");
+  const [wasTooLong, setWasTooLong] = useState(false);
   const [post, setPost] = useState<"idle" | "posting" | Awaited<ReturnType<typeof sendProgress>>>("idle");
+  const countId = React.useId();
   const busy = post === "posting";
   const error = post === "idle" || post === "posting" || post === "saved" ? "" : postErrors[post];
-  const canPost = hasProgressText(body);
+  const hasText = hasProgressText(body);
+  // Native maxLength silently drops the end of a paste before onChange sees it.
+  const tooLong = body.length > PROGRESS_LIMIT;
+  const canPost = hasText && !tooLong;
   // Erasing text doesn't resolve a failed request or discard its retry ID.
-  const leaveState = post === "posting" || post === "uncertain" ? post : error || canPost ? "draft" : "clean";
+  const leaveState = post === "posting" || post === "uncertain" ? post : error || hasText ? "draft" : "clean";
   useLayoutEffect(() => {
     onLeaveStateChange?.(leaveState);
   }, [leaveState, onLeaveStateChange]);
@@ -187,18 +194,26 @@ function Composer({
     <form onSubmit={submit} className={s.form}>
       {error && <p role="alert">{error}</p>}
       <span role="status" className="sr-only">
+        {tooLong && `Over the ${limitLabel}-character limit. Shorten your update to post.`}
+        {wasTooLong && canPost && "Your update is within the character limit."}
         {post === "saved" && "Update saved"}
       </span>
+      <p id={countId} className={s.count} data-invalid={tooLong}>
+        {body.length.toLocaleString("en-IN")} of {limitLabel} characters
+        {tooLong && ` · Remove ${(body.length - PROGRESS_LIMIT).toLocaleString("en-IN")}`}
+      </p>
       <div className={s.composer}>
         <Portrait name={staff.display_name} />
         <textarea
           aria-label="Private update for staff"
+          aria-describedby={countId}
+          aria-invalid={tooLong}
           placeholder="Write an update…"
           rows={1}
-          maxLength={PROGRESS_LIMIT}
           readOnly={busy}
           value={body}
           onChange={(e) => {
+            setWasTooLong(tooLong);
             setBody(e.target.value);
             if (post === "saved") setPost("idle");
           }}
