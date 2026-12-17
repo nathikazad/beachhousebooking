@@ -157,12 +157,11 @@ it("holds prices, overnight answers and unlabelled paper marks even when OpenAI 
   });
   expect(reading.inquiry).not.toHaveProperty("received_on");
   const flagged = { ...price, uncertain: true };
-  expect(reading.inquiry.form_number).toEqual({ ...flagged, raw: "001/B" });
+  expect(reading.inquiry).not.toHaveProperty("form_number");
   expect(reading.quotes).toEqual([{ amount: flagged, deposit: flagged }, { revision: flagged }]);
   expect(startScannedIntake(newIntake(new Date(), "staff"), reading, 0)).toMatchObject({
     budget: "",
     estimate: "",
-    form_number: "",
     functions: [
       {
         guest_count: "",

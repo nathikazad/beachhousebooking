@@ -142,13 +142,9 @@ it("omits unknown inquiry details and preserves text without inferring a person"
   const blank = toInquiryCommand(draft);
   expect(blank).not.toHaveProperty("bride_name");
   expect(blank).not.toHaveProperty("form_number");
-  expect(toInquiryCommand({ ...draft, bride_name: "  ", form_number: "\t" })).toEqual(blank);
+  expect(toInquiryCommand({ ...draft, bride_name: "  " })).toEqual(blank);
   const bride = { ...draft, bride_name: "  மீரா  R.  " };
   expect(toInquiryCommand(bride)).toEqual({ ...blank, bride_name: "மீரா  R." });
-  expect(toInquiryCommand({ ...draft, form_number: " 0042 " })).toEqual({ ...blank, form_number: "0042" });
-  expect(toInquiryCommand({ ...bride, form_number: " 00/A-12 #B " })).toEqual({
-    ...blank,
-    bride_name: "மீரா  R.",
-    form_number: "00/A-12 #B",
-  });
+  const legacy = { ...bride, form_number: "0042" };
+  expect(toInquiryCommand(legacy)).toEqual(toInquiryCommand(bride));
 });

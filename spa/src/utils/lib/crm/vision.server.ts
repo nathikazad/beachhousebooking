@@ -28,7 +28,7 @@ Channel is call, whatsapp, walk_in or other.
 For ${ticks.join(", ")} use yes, no or unsure only if explicitly marked. A blank pair is unanswered.
 Venues are comma-separated, known labels are ${VENUES.join(", ")}. Do not guess a match.
 Front: Today's Date is received_on. How did you learn about us is referral_source, not channel.
-Keep leading zeros on form_number. Flag unlabeled corner references as uncertain. Ignore fully masked answers.
+Ignore handwritten corner numbers and paper form references. Do not transcribe them into any field. Ignore fully masked answers.
 For a partly covered number, keep visible digits and put ? at each gap. Never bridge a gap
 or fill a covered digit from the surrounding digits. Do not use printed examples as answers.
 Read the two Event Name panels independently, top to bottom. Skip unused panels. The planning

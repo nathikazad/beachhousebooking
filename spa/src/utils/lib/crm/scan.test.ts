@@ -122,7 +122,7 @@ it("trims raw text before validation and removes blank cells and rows without lo
     progress: [{ notes: front("\n") }],
   };
   const result = parseReading(input, photos);
-  expect(result.inquiry).toEqual({ form_number: front("001"), received_on: front("2028-02-29") });
+  expect(result.inquiry).toEqual({ received_on: front("2028-02-29") });
   expect(result.contacts).toEqual([{ full_name: front("Demo  Guest") }]);
   expect(result.functions).toEqual([
     { stays: [{ property: back("Sample") }] },
@@ -131,6 +131,9 @@ it("trims raw text before validation and removes blank cells and rows without lo
   expect(result.quotes).toEqual([{ amount: back("0") }]);
   expect(result.next_steps).toEqual([]);
   expect(result.progress).toEqual([]);
+  expect(() =>
+    parseReading({ ...input, inquiry: { ...input.inquiry, unexpected: front("A") } }, photos),
+  ).toThrow();
   expect(input.inquiry.form_number.raw).toBe("  001 ");
   expect(parseScanResponse(result, photos)).toEqual(result);
 });

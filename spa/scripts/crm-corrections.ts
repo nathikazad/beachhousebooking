@@ -88,7 +88,6 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
     assert.equal(evening.choices.stay_requested, null);
     assert.equal(evening.stays?.length, 1);
     evening.choices.stay_requested = "yes";
-    draft.form_number = "Test " + path;
     draft.bride_name = "Bride " + path;
     draft.progress_note = "Checked " + path;
     draft.budget = "0";
@@ -164,7 +163,7 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
     const [one, two] = await Promise.all([save(), save()]);
     assert.equal(one.event_id, two.event_id);
     assert.deepEqual([one.replayed, two.replayed].sort(), [false, true]);
-    await assert.rejects(saveInquiry(a.token, { ...command, form_number: "Changed" }), { code: "CR002" });
+    await assert.rejects(saveInquiry(a.token, { ...command, bride_name: "Changed" }), { code: "CR002" });
     const saved = await read(one.event_id);
     assert(saved);
     if (previous && path === "update") {
@@ -177,7 +176,6 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
       const details = appended[0].details;
       assert(details && typeof details === "object" && "inquiry" in details);
       assert.deepEqual(details.inquiry, {
-        form_number: draft.form_number,
         bride_name: draft.bride_name,
         channel: draft.channel,
         received_on: draft.received_on,
@@ -189,7 +187,7 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
         );
     } else {
       assert.notEqual(saved.id, first);
-      assert.equal(saved.form_number, draft.form_number);
+      assert.equal(saved.form_number, null);
       assert.equal(saved.bride_name, draft.bride_name);
       if (previous) {
         assert.deepEqual(await read(first), previous);

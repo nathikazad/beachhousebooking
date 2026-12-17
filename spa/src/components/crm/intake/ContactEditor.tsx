@@ -32,7 +32,7 @@ export function ContactEditor({
     <>
       <EventContactsForm value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
       {editingContacts ? (
-        <PaperDetails value={value} onChange={onChange} />
+        <BrideName value={value} onChange={onChange} />
       ) : (
         <InquiryFields value={value} onChange={onChange} />
       )}
@@ -51,7 +51,7 @@ export function InquiryFields({
 }) {
   return (
     <>
-      <PaperDetails value={value} onChange={onChange} />
+      <BrideName value={value} onChange={onChange} />
       <SourceField
         value={value}
         triggerRef={inquiryRef}
@@ -69,32 +69,15 @@ export function InquiryFields({
   );
 }
 
-// Keep the optional paper fields available from both review shortcuts.
+// Both review shortcuts let staff correct the bride’s name.
 // Contact corrections do not require a date or inquiry source to be entered first.
-function PaperDetails({
-  value,
-  onChange,
-}: {
-  value: IntakeDraft;
-  onChange: (next: IntakeDraft) => void;
-}) {
+function BrideName({ value, onChange }: { value: IntakeDraft; onChange: (next: IntakeDraft) => void }) {
   return (
-    <>
-      <TextField
-        label="Bride’s name · If different"
-        autoComplete="off"
-        value={value.bride_name}
-        onChange={(e) => onChange({ ...value, bride_name: e.target.value })}
-      />
-      <TextField
-        label="Paper form number · Optional"
-        autoComplete="off"
-        autoCapitalize="none"
-        autoCorrect="off"
-        spellCheck={false}
-        value={value.form_number}
-        onChange={(e) => onChange({ ...value, form_number: e.target.value })}
-      />
-    </>
+    <TextField
+      label="Bride’s name · If different"
+      autoComplete="off"
+      value={value.bride_name}
+      onChange={(e) => onChange({ ...value, bride_name: e.target.value })}
+    />
   );
 }

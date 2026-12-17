@@ -76,7 +76,6 @@ export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV1, p
     ...initial,
     channel: CHANNELS.find((channel) => channel === answer(inquiry.channel)) ?? (referral ? "other" : null),
     received_on: answer(inquiry.received_on),
-    form_number: answer(inquiry.form_number),
     bride_name: answer(inquiry.bride_name),
     referral_source: referral || null,
     budget: answer(inquiry.budget),

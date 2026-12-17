@@ -101,7 +101,7 @@ async function toReview(click: (name: string) => Promise<void>) {
   await click("Review");
 }
 const bride = "Bride’s name · If different";
-const paper = "Paper form number · Optional";
+const paper = /form number/i;
 const privateUpdate = "Private progress update · Optional";
 const ending = "\nFINAL LINE: DO NOT INCLUDE ALCOHOL.";
 const fullUpdate = "a".repeat(PROGRESS_LIMIT - ending.length) + ending;
@@ -128,7 +128,7 @@ it("keeps a long private paste through section edits and requires correction bef
   await click("Review");
   expect(field(privateUpdate).value).toBe(draft);
   await click("Edit inquiry");
-  change(paper, "Cancelled");
+  change(bride, "Cancelled");
   await click("Back");
   await click("Edit budget");
   change("Event notes · Optional", "Separate event notes");
@@ -202,22 +202,20 @@ it("counts typed line breaks and emoji at the boundary and lets staff clear an o
 it("reviews inquiry text in saved sections, cancels and clears it independently", async () => {
   const { click, post, router } = start();
   expect(screen.getAllByLabelText(bride)).toHaveLength(1);
-  expect(screen.getAllByLabelText(paper)).toHaveLength(1);
+  expect(screen.queryByLabelText(paper)).toBeNull();
   change(bride, "  மீரா  ");
-  change(paper, "  0007/A-26  ");
   await toReview(click);
   const checkSections = () => {
     expect(screen.getByText("மீரா").closest("section")?.textContent).toContain("Contacts · 1");
-    expect(screen.getByText("0007/A-26").closest("section")?.textContent).toContain("Inquiry details");
+    expect(screen.queryByText(paper)).toBeNull();
   };
   checkSections();
   await click("Edit inquiry");
   expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Inquiry source" }));
   expect(screen.queryByLabelText("Full name")).toBeNull();
   expect(screen.getAllByLabelText(bride)).toHaveLength(1);
-  expect(screen.getAllByLabelText(paper)).toHaveLength(1);
+  expect(screen.queryByLabelText(paper)).toBeNull();
   change(bride, "Discard me");
-  change(paper, "");
   act(() => {
     expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
   });
@@ -225,20 +223,16 @@ it("reviews inquiry text in saved sections, cancels and clears it independently"
   expect(document.activeElement).toBe(button("Edit inquiry"));
   await click("Edit contact");
   expect(screen.getAllByLabelText(bride)).toHaveLength(1);
-  expect(screen.getAllByLabelText(paper)).toHaveLength(1);
+  expect(screen.queryByLabelText(paper)).toBeNull();
   change(bride, "New bride");
-  change(paper, "0042");
   await click("Done");
   expect(document.activeElement).toBe(button("Edit contact"));
   expect(screen.getByText("New bride")).toBeTruthy();
-  expect(screen.getByText("0042")).toBeTruthy();
   await click("Edit contact");
   change(bride, "  ");
   await click("Done");
   expect(screen.queryByText("Bride")).toBeNull();
-  expect(screen.getByText("0042")).toBeTruthy();
   await click("Edit inquiry");
-  change(paper, "");
   await click("Done");
   expect(screen.queryByText("Form number")).toBeNull();
   await click("Continue");
@@ -612,7 +606,6 @@ it("rechecks approval on a denied lookup and never treats it as no matches", asy
 it("requires new decisions on a late match and retains the follow-up through an exact retry", async () => {
   const { click, post, lookup, onSaved } = start();
   change(bride, "Ira");
-  change(paper, "0003-X");
   await toBudget(click);
   change("Quoted amount (₹)", "945");
   await click("₹945 · Quote details");
@@ -681,7 +674,6 @@ it("requires new decisions on a late match and retains the follow-up through an 
   expect(payload.contacts[0].phone).toBe("+919876543210");
   expect(payload).toMatchObject({
     bride_name: "Ira",
-    form_number: "0003-X",
     estimate_paise: null,
     progress_note: fullUpdate,
   });
@@ -942,7 +934,6 @@ it("keeps a malformed lookup editable, then retries without skipping review", as
 it("keeps the chosen namesake, event and update effects clear through Save", async () => {
   const { click, lookup, post } = start();
   change(bride, "Nila");
-  change(paper, "0042/B");
   await toReview(click);
   await click("Edit budget");
   change("Customer budget (₹)", "0");
@@ -963,7 +954,8 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
   fireEvent.click(target);
   expect(target.checked).toBe(true);
   function expectUpdate() {
-    expect(screen.getByText(/paper form number you entered will appear in Progress updates/)).toBeTruthy();
+    expect(screen.getByText(/bride’s name you entered will appear in Progress updates/)).toBeTruthy();
+    expect(screen.queryByText(paper)).toBeNull();
     expect(screen.getByText(/We’ll use Maya · aaaaaa2. Saved contacts won’t be renamed/)).toBeTruthy();
     expect(screen.getByText("Existing event · Ref bbbbbb2")).toBeTruthy();
     expect(screen.getByText("Reception · 3 May 2027 · Annex")).toBeTruthy();
@@ -995,7 +987,6 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
   expect(JSON.parse(post.mock.calls[0][1].body).progress_note).toBe("Staff only");
   expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
     bride_name: "Nila",
-    form_number: "0042/B",
     budget_paise: 0,
     estimate_paise: 10005,
     next_promise: "Call back",
@@ -1010,7 +1001,6 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
 it("uses the saved name but keeps the incoming budget when creating a separate event", async () => {
   const { click, lookup, post } = start();
   change(bride, "Nila");
-  change(paper, "0042/B");
   await toReview(click);
   await click("Edit budget");
   change("Customer budget (₹)", "1234.50");
@@ -1031,7 +1021,6 @@ it("uses the saved name but keeps the incoming budget when creating a separate e
   await click("Save event");
   expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
     bride_name: "Nila",
-    form_number: "0042/B",
     budget_paise: 123450,
     match: { event: { kind: "create" }, people: [{ kind: "existing", personId: sharedNumber[0].id }] },
   });
@@ -1119,7 +1108,6 @@ it("saves only the confirmed Back with manual details after an unreadable Front"
     .mockResolvedValueOnce(Response.json({ draft_id: fresh }))
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
     .mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
-  change(paper, "043/B");
   await click("Scan a paper form");
   fireEvent.change(screen.getByLabelText("Choose photo"), {
     target: { files: [new File(["text"], "corrupt.png", { type: "image/png" })] },
@@ -1129,7 +1117,7 @@ it("saves only the confirmed Back with manual details after an unreadable Front"
   fireEvent.change(screen.getByLabelText("Choose photo"), { target: { files: [back] } });
   await screen.findByText("Front needs replacing · Back uploaded");
   await click("Enter details instead");
-  expect(field(paper).value).toBe("043/B");
+  expect(screen.queryByLabelText(paper)).toBeNull();
   await toReview(click);
   expect(screen.getByText("Front needs replacing · Back uploaded")).toBeTruthy();
   // Move past the temporary double-tap guard so only unresolved photos block Save.
@@ -1162,7 +1150,7 @@ it("saves only the confirmed Back with manual details after an unreadable Front"
   const submits = post.mock.calls.filter(([url]) => url === "/api/crm/events");
   expect(submits).toHaveLength(1);
   const command = JSON.parse(submits[0][1].body);
-  expect(command.form_number).toBe("043/B");
+  expect(command).not.toHaveProperty("form_number");
   expect(command.photos).toEqual({ draft_id: fresh, back: 3 });
 });
 
@@ -1198,7 +1186,6 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   await click("Enter details instead");
   expect(field("Full name").value).toBe("Demo Caller");
   change(bride, "Paper bride");
-  change(paper, "001/A");
   await click("+ Add contact");
   change("Full name", "Paper planner", 1);
   await click("View both photos");
@@ -1237,11 +1224,11 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   expect(screen.queryByText("Read both pages")).toBeNull();
   await click("Continue to details");
   await click("Edit inquiry");
-  change(paper, "Discard");
+  change(bride, "Discard");
   await click("Back");
-  expect(screen.getByText("001/A")).toBeTruthy();
+  expect(screen.getByText("Paper bride")).toBeTruthy();
   await click("Edit inquiry");
-  change(paper, "002/A");
+  change(bride, "Corrected bride");
   await click("Done");
   expect(field(privateUpdate).value).toBe(longUpdate);
   await click("Shorten private update");
@@ -1256,8 +1243,7 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   expect(submits[0][1].body).toEqual(submits[1][1].body);
   expect(JSON.parse(submits[0][1].body)).toMatchObject({
     functions: [{ name: "Wedding" }, { name: "Reception" }],
-    bride_name: "Paper bride",
-    form_number: "002/A",
+    bride_name: "Corrected bride",
     budget_paise: 12000000,
     estimate_paise: 13000005,
     next_promise: "Share menu",
@@ -1437,11 +1423,10 @@ it("imports only clear answers once, then compares without overwriting clears, i
   await click("Close");
   await click("Continue");
   await click("Edit inquiry");
-  expect(screen.getAllByLabelText(/form number/i)).toHaveLength(1);
+  expect(screen.queryByLabelText(paper)).toBeNull();
   expect(screen.getAllByLabelText(/Bride’s name/)).toHaveLength(1);
-  expect(field(paper).value).toBe("024");
+  expect(screen.queryByText("024")).toBeNull();
   expect(field(bride).value).toBe("Sample Bride");
-  change(paper, "");
   change(bride, "Corrected Bride");
   await click("Done");
   await click("Edit contact");
@@ -1464,7 +1449,6 @@ it("imports only clear answers once, then compares without overwriting clears, i
   await screen.findByText(/For comparison only/);
   await click("Return to details");
   await click("Edit inquiry");
-  expect(field(paper).value).toBe("");
   expect(field(bride).value).toBe("Corrected Bride");
   await click("Done");
   await click("Edit budget");
@@ -1599,7 +1583,7 @@ it("can replace discarded originals without importing over corrected details", a
   await click("Edit inquiry");
   change("Date received", "2026-12-14");
   source();
-  change(paper, "0002/A");
+  change(bride, "Corrected bride");
   await click("Done");
   await click("Review photos");
   await click("Discard");
@@ -1612,7 +1596,7 @@ it("can replace discarded originals without importing over corrected details", a
     .mockResolvedValueOnce(Response.json({ draft_id: photos.draft_id, scan_available: true }))
     .mockImplementationOnce(put)
     .mockImplementationOnce(put)
-    .mockResolvedValueOnce(Response.json({ ...result, photos, inquiry: { form_number: cell("New") } }));
+    .mockResolvedValueOnce(Response.json({ ...result, photos, inquiry: { bride_name: cell("New") } }));
   choose();
   await screen.findByText("Front uploaded");
   await click("Add back page");
@@ -1621,7 +1605,7 @@ it("can replace discarded originals without importing over corrected details", a
   await click("Read both pages");
   await screen.findByText(/For comparison only/);
   await click("Return to details");
-  expect(screen.getByText("0002/A")).toBeTruthy();
+  expect(screen.getByText("Corrected bride")).toBeTruthy();
   expect(screen.queryByText("New")).toBeNull();
   confirmPaper();
   expect(button("Continue").hasAttribute("disabled")).toBe(true);
@@ -1661,7 +1645,7 @@ it("withholds reading after a rejected retake and reads only the reconfirmed ver
   await click("Edit inquiry");
   change("Date received", "2026-12-14");
   source();
-  change(paper, "001/C");
+  change(bride, "Saved bride");
   await click("Done");
   await click("Review photos");
   await click("Retake");
@@ -1678,7 +1662,7 @@ it("withholds reading after a rejected retake and reads only the reconfirmed ver
   await screen.findByText(/For comparison only/);
   expect(JSON.parse(post.mock.calls.at(-1)![1].body)).toEqual(accepted);
   await click("Return to details");
-  expect(screen.getByText("001/C")).toBeTruthy();
+  expect(screen.getByText("Saved bride")).toBeTruthy();
 });
 
 it("requires a new comparison and match decision when staff replace imported originals", async () => {
@@ -1692,7 +1676,7 @@ it("requires a new comparison and match decision when staff replace imported ori
   change("Date received", "2026-12-14");
   expect((button("Done") as HTMLButtonElement).disabled).toBe(true);
   source("WhatsApp");
-  change(paper, "Correction");
+  change(bride, "Correction");
   await click("Done");
   confirmPaper();
   lookup.mockImplementation(() =>
@@ -1733,7 +1717,7 @@ it("requires a new comparison and match decision when staff replace imported ori
     photos: { ...photos, front: 3 },
     channel: "whatsapp",
     received_on: "2026-12-14",
-    form_number: "Correction",
+    bride_name: "Correction",
     match: { event: { kind: "create" } },
   });
 }, 15000);
@@ -1760,11 +1744,9 @@ it("renews rejected uploads then offers manual paper fields after provider failu
   }
   expect(post.mock.calls.some(([, req]) => req.method === "DELETE")).toBe(false);
   await click("Enter details instead");
-  change(paper, "Manual");
   change(bride, "Sample");
   await click("Review photos");
   await click("Enter details instead");
-  expect(field(paper).value).toBe("Manual");
   expect(field(bride).value).toBe("Sample");
 });
 
@@ -2215,7 +2197,7 @@ it("returns to each section, cancelling only the current correction before a man
   const { click, post, lookup } = start();
   await toReview(click);
   await click("Edit inquiry");
-  change(paper, "Paper 41");
+  expect(screen.queryByLabelText(paper)).toBeNull();
   change(bride, "Test Bride");
   await click("Done");
   expect(document.activeElement).toBe(button("Edit inquiry"));
@@ -2241,7 +2223,8 @@ it("returns to each section, cancelling only the current correction before a man
   post.mockResolvedValue(Response.json({ event_id: id, replayed: false }));
   await click("Save event");
   const command = JSON.parse(post.mock.calls[0][1].body);
-  expect(command).toMatchObject({ form_number: "Paper 41", bride_name: "Test Bride" });
+  expect(command).toMatchObject({ bride_name: "Test Bride" });
+  expect(command).not.toHaveProperty("form_number");
   expect(command.follow_ups).toEqual([
     expect.objectContaining({
       assignee_staff_id: other.id,

@@ -25,7 +25,7 @@ original and explicitly enter any confirmed value. Leaving either blank is valid
 | Location | What to read | Interpretation |
 | --- | --- | --- |
 | Front header | Name, Phone Number, Today's Date, How did you learn about us? | First two are contact values. The date is received_on. The source is referral_source. Do not use referral as channel. Additional people, roles, channel and bride require explicit writing. |
-| Front upper corner | Handwritten reference | Unassigned. Show the possible form_number as uncertain, retaining leading zeroes. Staff decide whether to enter a paper reference. |
+| Front upper corner | Handwritten reference | Ignore. Do not infer or transcribe corner numbers. |
 | Events Information | Which events are you planning? | Planning summary only. Ignore printed examples. Do not duplicate the detailed functions. |
 | What are the event details? | Two panels, upper then lower | Each left column has Event Name, Number of People, Date and Time and Which venues? Keep checked Blue House, Glass House, Annex, Meadow Lane, Le Chalet and Villa Armati with that panel. |
 | Each panel, right side | DJ and overnight accommodation, then kitchen and beach setup, then valet | Read each Yes/No pair independently. An empty pair is unknown. A strike, double mark or unclear tick needs review. Stay details need explicit writing beyond the accommodation answer. |
@@ -52,7 +52,7 @@ functions by their array index across two reads.
 
 | Form question or intended field | Draft path | What Continue does |
 | --- | --- | --- |
-| Number, inquiry date, channel, referral, bride | inquiry.form_number, received_on, channel, referral_source, bride_name | Prepares inquiry fields. The source picker preserves explicit channel and referral pairs. A confident referral alone uses the neutral other channel. Staff supplies any missing date or source. |
+| Inquiry date, channel, referral, bride | inquiry.received_on, channel, referral_source, bride_name | Prepares inquiry fields. The source picker preserves explicit channel and referral pairs. A confident referral alone uses the neutral other channel. Staff supplies any missing date or source. |
 | Each person, mobile, role | contacts[].full_name, phone, relationship | Creates local keys. Staff chooses the primary when multiple people appear. Shared phones require the normal match decision. |
 | Each function, schedule and guests | functions[].name, event_date, start_time, end_time, guest_count, notes | One keyed function per row. Zero guests stays zero. Times are local IST. |
 | Venues, tick boxes and notes | functions[].venues, dj, kitchen, valet, beach_setup, stay_requested, service_notes | Imports exact comma-separated venue labels and explicit yes, no or unsure. Unknown labels and doubtful marks stay visible in review and leave the editor unset. |
@@ -79,11 +79,10 @@ Only explicit event save attaches the selected originals.
 **OpenAI review safeguards** — During testing the reader marked an obscured
 amount and a disputed overnight tick as clear. The OpenAI adapter therefore
 marks every budget, estimate, option price, deposit, revised amount and
-overnight Yes/No answer uncertain. It also holds all form references and service
-notes because the reader cannot reliably distinguish the two unlabelled areas
-from confirmed entries. Staff compare with the original and enter confirmed
-details in the editor. Independently legible stay details
-stay with their function. This overrides the prefill behavior above for OpenAI.
+overnight Yes/No answer uncertain. Service notes also require review because
+unlabelled marks may be ambiguous. Staff compare these answers with the
+original and enter confirmed details in the editor. Ignore corner numbers
+entirely. Independently legible stay details stay with their function. This overrides the prefill behavior above for OpenAI.
 A flagged transcription can still be wrong.
 
 After staff reopen an inquiry, reading or comparing a new form does not

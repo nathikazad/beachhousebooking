@@ -23,7 +23,6 @@ export type IntakeDraft = PricingDraft &
   SourceDraft &
   Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on"> & {
     bride_name: string;
-    form_number: string;
     contacts: ContactDraft[];
     progress_note: string;
     functions: FunctionDraft[];
@@ -54,7 +53,6 @@ export function newIntake(now: Date, staffId: string): IntakeDraft {
     channel: null,
     referral_source: null,
     bride_name: "",
-    form_number: "",
     contacts: [{ key: primaryKey, full_name: "", phone: "", is_primary: true, relationship: "" }],
     functions: [],
     progress_note: "",
@@ -88,12 +86,7 @@ export function removeIntakeOption(draft: IntakeDraft, optionId: string, replace
 // Omit unanswered fields from review, the update notice and the existing blank submission.
 export function inquiryDetails(draft: IntakeDraft) {
   const bride = draft.bride_name.trim();
-  const form = draft.form_number.trim();
-  if (!bride && !form) return undefined;
-  return {
-    ...(bride && { bride_name: bride }),
-    ...(form && { form_number: form }),
-  };
+  return bride ? { bride_name: bride } : undefined;
 }
 
 export function toCreateEvent(draft: IntakeDraft): CreateEvent {

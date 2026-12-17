@@ -104,8 +104,7 @@ export function UpdateEffects({
       </p>
       {hasInquiryDetails && (
         <p>
-          Any bride’s name or paper form number you entered will appear in Progress updates. The original
-          inquiry stays unchanged, even where those fields are blank.
+          The bride’s name you entered will appear in Progress updates. The original inquiry stays unchanged.
         </p>
       )}
       {pricing.quotes && <p>New options are added as alternatives if an offer is already saved.</p>}
