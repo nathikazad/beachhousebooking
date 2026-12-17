@@ -2,6 +2,7 @@ import moment from "moment-timezone";
 import { array, mixed, number, object, string, ValidationError } from "yup";
 import { CrmInputError, normalizePhone, replacementSchema } from "./contracts";
 import { VENUES } from "./functionChoices";
+import type { HoldAction } from "./holds";
 
 const id = string().uuid().lowercase().required();
 const base = { event_id: id, revision: number().integer().positive().max(2147483647).required() };
@@ -91,6 +92,7 @@ export function parseBookingCommand(input: unknown) {
 export type BookingCommand = ReturnType<typeof parseBookingCommand>;
 export type Reservation = {
   id: string;
+  revision?: number;
   status: string | null;
   name: string;
   phone: string;
@@ -118,9 +120,13 @@ export type BookingList = {
   links: Link[];
   covered: string[];
   availability?: Availability | null;
+  actions?: Record<string, HoldAction>;
 };
 export type Preview = { booking: Reservation; proof: string; converts: boolean };
 export const bookingProblems = {
+  conflict: "This time is no longer available. Check who has it in Booking.",
+  uncertain: "Couldn’t verify availability. Refresh the event to check again.",
+  scope: "Check the entire reservation in Booking. Some dates or venues aren’t covered by this event.",
   invalid: "Check the Booking number and all required fields.",
   denied: "Couldn’t verify staff access. Check your access and try again.",
   missing: "Booking not found. Check the number and try again.",

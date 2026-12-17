@@ -26,17 +26,22 @@ type Snapshot = Pick<Reservation, "id" | "periods" | "status"> & {
   holder: string | null;
 };
 
+export function requestedTime(item: RequestedFunction) {
+  if (!item.day || !item.start || !item.end) return;
+  if (![item.start, item.end].every((time) => /^(?:[01]\d|2[0-3]):[0-5]\d(?::00)?$/.test(time))) return;
+  const at = (time: string) => moment.tz(item.day + "T" + time, moment.ISO_8601, true, "Asia/Kolkata");
+  const start = at(item.start);
+  const end = at(item.end);
+  // Only a single date is saved. An earlier or equal end does not tell
+  // us which day the rep intended. Never manufacture an overnight slot.
+  if (start.isBefore(end)) return { start: start.toISOString(), end: end.toISOString() };
+}
+
 function requestedSlots(items: RequestedFunction[], result: Availability) {
   const slots: Slot[] = [];
   for (const item of items) {
-    if (!item.day || !item.start || !item.end) continue;
-    if (![item.start, item.end].every((time) => /^(?:[01]\d|2[0-3]):[0-5]\d(?::00)?$/.test(time))) continue;
-    const at = (time: string) => moment.tz(item.day + "T" + time, moment.ISO_8601, true, "Asia/Kolkata");
-    const start = at(item.start);
-    const end = at(item.end);
-    // Only a single date is saved. An earlier or equal end does not tell
-    // us which day the rep intended. Never manufacture an overnight slot.
-    if (!start.isBefore(end)) continue;
+    const time = requestedTime(item);
+    if (!time) continue;
     result[item.id] = {};
     for (const venue of item.venues) {
       try {
@@ -45,8 +50,8 @@ function requestedSlots(items: RequestedFunction[], result: Availability) {
           functionId: item.id,
           venue,
           property,
-          startsAt: start.toISOString(),
-          endsAt: end.toISOString(),
+          startsAt: time.start,
+          endsAt: time.end,
           status: "preconfirmed",
         });
       } catch {
