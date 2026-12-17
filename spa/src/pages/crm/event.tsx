@@ -432,6 +432,7 @@ function Details({
     />
   );
   const availability = {
+    linkedPeriods: canCheck && bookings?.availability ? bookings.linkedPeriods : undefined,
     actions: reservation.actions,
     onAction: reservation.onAction,
     data: offline ? "offline" as const

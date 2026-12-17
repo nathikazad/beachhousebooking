@@ -124,7 +124,7 @@ export function SavedFunctions(props: SavedProps) {
       apply={apply}
       disabled={props.disabled}
       linked={props.linked}
-      availability={props.availability}
+      availability={props.availability && { ...props.availability, locked: props.linked }}
       converted={event.stage === "converted"}
       refresh={onChanged}
     />

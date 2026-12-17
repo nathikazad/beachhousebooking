@@ -1,5 +1,6 @@
 import { convertStringOnlyToProperty, defaultForm, type BookingForm } from "../bookingType";
 import { isOpenStage } from "./contracts";
+import { india } from "./today";
 import { requestedTime } from "./availability.server";
 import {
   matchesPeriod,
@@ -11,6 +12,38 @@ import {
 import type { HoldAction, MissingDetails, ReviewPeriod } from "./holds";
 
 export type ScheduledFunction = RequestedFunction & { name: string; guests: number | null };
+
+// Older staff-verified links could contain only a date. Show the actual
+// Booking slot only if one live linked period unambiguously covers it.
+// Never backfill the inquiry from a similar contact or an unlinked booking.
+export function linkedSchedule(item: ScheduledFunction, links: Link[]): ScheduledFunction {
+  if (!item.day || (item.start && item.end && (item.venues.length || !requestedTime(item)))) return item;
+  const current = links.filter((link) => link.current.includes(item.id));
+  if (current.length !== 1 || !current[0].covered.includes(item.id)) return item;
+  const booking = current[0].booking;
+  if (booking?.inventory !== "verified") return item;
+  const matches = booking.periods.filter((period) => matchesPeriod(item, period));
+  if (matches.length !== 1) return item;
+  const { start, end, properties, guests } = matches[0];
+  const venues = item.venues.length ? item.venues : properties.map(propertyName);
+  if (!item.venues.length && venues.length !== 1) return item;
+  const count =
+    item.guests ?? (typeof guests === "number" && Number.isInteger(guests) && guests >= 0 ? guests : null);
+  return { ...item, venues, guests: count, linkedPeriod: { start, end, venues, guests: count } };
+}
+
+function everyDateMapped(period: { start: string; end: string }, affected: ScheduledFunction[]) {
+  const days = new Set(affected.map((item) => item.day));
+  const start = india(period.start).startOf("day");
+  const last = india(period.end).subtract(1, "ms").startOf("day");
+  if (!start.isValid() || !last.isValid() || last.isBefore(start) || last.diff(start, "days") >= days.size)
+    return false;
+  while (!start.isAfter(last)) {
+    if (!days.has(start.format("YYYY-MM-DD"))) return false;
+    start.add(1, "day");
+  }
+  return true;
+}
 
 export function completeFunction(item: ScheduledFunction, fill: MissingDetails): ScheduledFunction | null {
   if (
@@ -73,6 +106,7 @@ export function releasePeriods(
     if (
       !affected.length ||
       !venues.length ||
+      !everyDateMapped(period, affected) ||
       venues.some((venue) => !affected.some((item) => item.venues.includes(venue)))
     )
       return null;

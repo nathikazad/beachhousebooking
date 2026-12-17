@@ -121,12 +121,14 @@ export type VenueAvailability =
 // Keyed by saved function ID, then the exact CRM venue. An absent check
 // (including an older server response) never means the time is free.
 export type Availability = Record<string, Record<string, VenueAvailability>>;
+export type LinkedPeriod = { start: string; end: string; venues: string[]; guests: number | null };
 export type BookingList = {
   review: string;
   links: Link[];
   covered: string[];
   availability?: Availability | null;
   actions?: Record<string, HoldAction>;
+  linkedPeriods?: Record<string, LinkedPeriod>;
 };
 export type Preview = { booking: Reservation; proof: string; converts: boolean };
 export const bookingProblems = {
@@ -169,6 +171,7 @@ export type RequestedFunction = {
   start: string | null;
   end: string | null;
   venues: string[];
+  linkedPeriod?: LinkedPeriod;
 };
 type Customer = { name: string; phone: string };
 const normalized = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();

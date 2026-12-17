@@ -1,5 +1,6 @@
 import { StaySummary } from "../stays/StayEditor";
 import { serviceLine } from "../../../utils/lib/crm/functionChoices";
+import { india } from "../../../utils/lib/crm/today";
 import React from "react";
 import { FiCalendar, FiClock, FiEdit2, FiMapPin, FiRefreshCw, FiUsers } from "react-icons/fi";
 import { Button, TextAction } from "../ui";
@@ -30,7 +31,16 @@ function FunctionRow({
   pending,
   availability,
 }: Pick<Props, "onEdit" | "pending" | "availability"> & { item: FunctionItem; number: number }) {
+  const linked = availability?.linkedPeriods?.[item.key];
+  const guests = linked?.guests?.toString() ?? item.guest_count;
   const schedule = availability && scheduleParts(item);
+  if (linked && schedule) {
+    const start = india(linked.start);
+    const end = india(linked.end);
+    const date = "ddd D MMM YYYY";
+    schedule.date = start.format(date) + (start.isSame(end, "day") ? "" : " – " + end.format(date));
+    schedule.time = start.format("h:mm a") + " – " + end.format("h:mm a") + " IST";
+  }
   return (
     <li className={s.card} data-saved={availability ? "" : undefined}>
       <div className={s.title}>
@@ -56,13 +66,11 @@ function FunctionRow({
       <div className={s.details}>
         <p>
           <FiMapPin aria-hidden />
-          {item.choices.venues.join(", ") || "Venue pending"}
+          {(linked?.venues ?? item.choices.venues).join(", ") || "Venue pending"}
         </p>
         <p>
           <FiUsers aria-hidden />
-          {item.guest_count === ""
-            ? "Guests pending"
-            : item.guest_count + (item.guest_count === "1" ? " guest" : " guests")}
+          {guests === "" ? "Guests pending" : guests + (guests === "1" ? " guest" : " guests")}
         </p>
       </div>
       {availability && schedule && (
@@ -75,6 +83,7 @@ function FunctionRow({
             <FiClock aria-hidden />
             {schedule.time}
           </p>
+          {linked && <p>Schedule from the linked reservation</p>}
           <FunctionAvailability item={item} {...availability} />
         </>
       )}

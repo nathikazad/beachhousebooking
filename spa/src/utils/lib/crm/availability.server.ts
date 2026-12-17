@@ -27,6 +27,10 @@ type Snapshot = Pick<Reservation, "id" | "periods" | "status"> & {
 };
 
 export function requestedTime(item: RequestedFunction) {
+  if (item.linkedPeriod) {
+    const { start, end } = item.linkedPeriod;
+    return Date.parse(start) < Date.parse(end) ? { start, end } : undefined;
+  }
   if (!item.day || !item.start || !item.end) return;
   if (![item.start, item.end].every((time) => /^(?:[01]\d|2[0-3]):[0-5]\d(?::00)?$/.test(time))) return;
   const at = (time: string) => moment.tz(item.day + "T" + time, moment.ISO_8601, true, "Asia/Kolkata");

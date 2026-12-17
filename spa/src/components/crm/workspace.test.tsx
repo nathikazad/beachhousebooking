@@ -216,6 +216,23 @@ const heldHere: BookingList = {
   availability: { f: { "Blue House": { kind: "held_here", holder: "Tejas", ...reservedPeriod } } },
 };
 
+it.each(["held", "confirmed"])("keeps work open after removing the last uncovered function (%s)", async (status) => {
+  const confirmed = status === "confirmed";
+  vi.mocked(getEvent).mockResolvedValue(scheduled);
+  vi.mocked(readLinks).mockResolvedValue(confirmed ? { ...heldHere, actions: {},
+    availability: { f: { "Blue House": { kind: "booked", bookingId: "35" } } },
+  } : heldHere);
+  render(<EventPage />);
+  await screen.findByText(/This inquiry and its follow-ups are still open/);
+  screen.getByText("Add function");
+  screen.getByText(/Sample · Demo One/);
+  expect(screen.queryByText(/Review conversion|Confirm conversion/)).toBeNull();
+  if (confirmed) {
+    expect(screen.queryByText("Release hold")).toBeNull();
+    expect(screen.getByRole("link", { name: /View booking/ }).getAttribute("href")).toBe("/protected/booking/35");
+  } else screen.getByText("Release hold");
+});
+
 it("connects the saved function to its own reviewed hold and updates the card on success", async () => {
   stubDialog();
   vi.mocked(getEvent).mockResolvedValueOnce(scheduled).mockResolvedValue({ ...scheduled, revision: 2, stage: "converted" });

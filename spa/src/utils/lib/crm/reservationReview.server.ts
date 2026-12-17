@@ -7,6 +7,7 @@ import {
   completeFunction,
   holdActions,
   holdPeriod,
+  linkedSchedule,
   releasePeriods,
   type ScheduledFunction,
 } from "./holdReview.server";
@@ -22,13 +23,15 @@ export async function listReservations(
 ): Promise<BookingList> {
   const { links, covered, review, functions } = coverage;
   const active = links.filter((link) => !ended(link));
-  const availability = await readAvailability(db, id, functions, active);
+  const items = functions.map((f) => linkedSchedule(f, active));
+  const availability = await readAvailability(db, id, items, active);
   return {
     links,
     covered,
     review,
     availability,
-    actions: holdActions(event.stage, functions, active, availability),
+    actions: holdActions(event.stage, items, active, availability),
+    linkedPeriods: Object.fromEntries(items.flatMap((f) => (f.linkedPeriod ? [[f.id, f.linkedPeriod]] : []))),
   };
 }
 
@@ -64,18 +67,23 @@ export async function reviewReservation(
     const item = completeFunction(selected, command.fill);
     const period = item && holdPeriod(item);
     if (!item || !period) throw new BookingError("invalid");
-    const availability = await readAvailability(db, event_id, [item], active);
+    const reviewed = functions.map((f) => f.id === function_id ? item : linkedSchedule(f, active));
+    const availability = await readAvailability(db, event_id, reviewed, active);
     for (const venue of item.venues) {
       const status = availability?.[item.id]?.[venue]?.kind;
       if (status === "available") continue;
       if (!status || status === "review" || status === "unsupported") throw new BookingError("uncertain");
       throw new BookingError("conflict");
     }
-    const converts = functions.every(
-      (f) =>
-        f.id === function_id ||
-        active.some((r) => r.booking?.inventory === "verified" && r.covered.includes(f.id)),
-    );
+    const converts = reviewed.every((f) => {
+      if (f.id === function_id) return true;
+      if (!f.venues.length || !active.some((r) => r.booking?.inventory === "verified" && r.covered.includes(f.id)))
+        return false;
+      return f.venues.every((v) => {
+        const status = availability?.[f.id]?.[v]?.kind;
+        return status === "held_here" || status === "booked";
+      });
+    });
     const client = { name: primary.name, phone: primary.phone };
     return {
       item,
@@ -91,7 +99,7 @@ export async function reviewReservation(
   }
 
   if (!link?.booking || link.booking.status !== "preconfirmed") throw new BookingError("changed");
-  const affected = functions.filter((f) => link.current.includes(f.id));
+  const affected = functions.filter((f) => link.current.includes(f.id)).map((f) => linkedSchedule(f, active));
   const availability = await readAvailability(db, event_id, affected, active);
   if (!availability) throw new BookingError("uncertain");
   const periods = releasePeriods(link, affected, availability);

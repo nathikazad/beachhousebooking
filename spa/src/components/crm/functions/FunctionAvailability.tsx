@@ -1,6 +1,11 @@
 import React, { useState } from "react";
 import { FiCheck, FiClock, FiInfo, FiLock } from "react-icons/fi";
-import { isBookingId, type Availability, type VenueAvailability } from "../../../utils/lib/crm/bookingLinks";
+import {
+  isBookingId,
+  type Availability,
+  type LinkedPeriod,
+  type VenueAvailability,
+} from "../../../utils/lib/crm/bookingLinks";
 import type { FunctionDraft } from "../../../utils/lib/crm/functions";
 import type { HoldAction } from "../../../utils/lib/crm/holds";
 import { india } from "../../../utils/lib/crm/today";
@@ -12,6 +17,8 @@ export type AvailabilityView = {
   data: Availability | "offline" | null | undefined;
   refresh?: () => void;
   actions?: Record<string, HoldAction>;
+  linkedPeriods?: Record<string, LinkedPeriod>;
+  locked?: readonly string[];
   onAction?: (id: string, action: HoldAction) => void;
 };
 
@@ -161,12 +168,15 @@ export function FunctionAvailability({
   item,
   data,
   actions,
+  linkedPeriods,
+  locked,
   onAction,
   refresh,
 }: {
   item: FunctionDraft;
 } & AvailabilityView) {
-  const prompt = guidance(item);
+  const period = linkedPeriods?.[item.key];
+  const prompt = !period && guidance(item);
   const action = actions?.[item.key];
   function open() {
     if (action) onAction?.(item.key, action);
@@ -174,7 +184,11 @@ export function FunctionAvailability({
   if (prompt)
     return (
       <>
-        <Status>{prompt}</Status>
+        <Status>
+          {locked?.includes(item.key)
+            ? "Check the linked reservation in Booking. The exact slot is unclear."
+            : prompt}
+        </Status>
         {data && data !== "offline" && action === "complete" && onAction && (
           <Button tone="secondary" onClick={open}>
             Check availability
@@ -186,7 +200,7 @@ export function FunctionAvailability({
   if (data === undefined) return <Status>Checking availability…</Status>;
   const results = data?.[item.key];
   if (!results) return <Status>Couldn’t check availability.</Status>;
-  const venues = item.choices.venues;
+  const venues = period?.venues ?? item.choices.venues;
   return (
     <>
       {venues.map((venue) => (

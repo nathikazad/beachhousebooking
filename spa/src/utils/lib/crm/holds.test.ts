@@ -5,6 +5,7 @@ import {
   completeFunction,
   holdActions,
   holdPeriod,
+  linkedSchedule,
   preconfirmedForm,
   releasePeriods,
   type ScheduledFunction,
@@ -165,6 +166,47 @@ const availability: Availability = Object.fromEntries(
     },
   ]),
 );
+
+it("uses a single unambiguous linked period without guessing older missing answers", () => {
+  const partial = { ...wedding, venues: [], start: null, end: null, guests: null };
+  const actual = linkedSchedule(partial, [link]);
+  expect(actual.linkedPeriod).toEqual({ ...availabilityPeriod(), guests: null, venues: ["Blue House"] });
+  expect(releasePeriods(link, [actual, reception], availability)?.length).toBe(2);
+  expect(partial.venues).toEqual([]);
+  for (const links of [
+    [],
+    [{ ...link, covered: [] }],
+    [link, link],
+    [{ ...link, booking: { ...booking, periods: [...booking.periods, booking.periods[0]] } }],
+    [
+      {
+        ...link,
+        booking: {
+          ...booking,
+          periods: [{ ...booking.periods[0], properties: ["Glasshouse", "Bluehouse"] }],
+        },
+      },
+    ],
+  ])
+    expect(linkedSchedule(partial, links).linkedPeriod).toBeUndefined();
+  function availabilityPeriod() {
+    const { start, end } = booking.periods[0];
+    return { start, end };
+  }
+});
+
+it("does not release an extra day merely because the requested function fits inside it", () => {
+  const extended = { ...booking.periods[0], end: "2027-02-13T10:30:00Z" };
+  const changed = { ...link, booking: { ...booking, periods: [extended, booking.periods[1]] } };
+  expect(
+    releasePeriods(changed, functions, {
+      ...availability,
+      [wedding.id]: {
+        "Blue House": { kind: "held_here", holder: "Demo Rep", start: extended.start, end: extended.end },
+      },
+    }),
+  ).toBeNull();
+});
 
 it("reviews every date and function of a shared hold, including an earlier or later actual boundary", () => {
   expect(releasePeriods(link, functions, availability)).toEqual(functions.map(holdPeriod));
