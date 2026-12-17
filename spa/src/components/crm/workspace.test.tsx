@@ -1644,8 +1644,12 @@ it("uses inquiry wording, discards the draft on Back and blocks duplicate taps o
   expect(getEvent).toHaveBeenCalledTimes(2);
 });
 
-it("keeps the opening decision and a copyable note when an Undo read changes the event", async () => {
+it.each([
+  "Changed plans",
+  "a".repeat(2000) + "\nNo calls until March.",
+])("keeps the full note copyable when an Undo read changes the event (case %#)", async (draft) => {
   stubDialog();
+  const user = userEvent.setup();
   const haldi = { ...record.functions[0], id: crypto.randomUUID(), name: "Haldi", position: 2 };
   const initial = {
     ...record,
@@ -1664,15 +1668,16 @@ it("keeps the opening decision and a copyable note when an Undo read changes the
     .mockResolvedValueOnce(Response.json({ revision: 3 }));
   vi.stubGlobal("fetch", post);
   render(<EventPage />);
-  await userEvent.click(await screen.findByLabelText("Edit Haldi, function 1"));
-  await userEvent.click(screen.getByText("Delete"));
-  await userEvent.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!);
-  await userEvent.click(await screen.findByText("Undo"));
+  await user.click(await screen.findByLabelText("Edit Haldi, function 1"));
+  await user.click(screen.getByText("Delete"));
+  await user.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!);
+  await user.click(await screen.findByText("Undo"));
   await waitFor(() => expect(getEvent).toHaveBeenCalledTimes(3));
-  fireEvent.click(screen.getByRole("button", { name: "New" }));
-  fireEvent.click(screen.getByText("Inquiry declined"));
-  fireEvent.click(screen.getByRole("radio", { name: "Other" }));
-  fireEvent.change(screen.getByLabelText("Reason · Required"), { target: { value: "Changed plans" } });
+  await user.click(screen.getByRole("button", { name: "New" }));
+  await user.click(screen.getByText("Inquiry declined"));
+  await user.click(screen.getByRole("radio", { name: "Other" }));
+  await user.click(screen.getByLabelText("Reason · Required"));
+  await user.paste(draft);
   await act(async () => restored.resolve({
     ...initial,
     revision: 4,
@@ -1685,9 +1690,11 @@ it("keeps the opening decision and a copyable note when an Undo read changes the
   const sheet = within(screen.getByRole("dialog", { name: "Inquiry declined" }));
   expect(sheet.getByText("Sample")).toBeTruthy();
   expect(sheet.getByRole("alert").textContent).toMatch(/reloading discards your changes/i);
-  const note = sheet.getByDisplayValue("Changed plans") as HTMLTextAreaElement;
+  const note = sheet.getByLabelText("Reason · Required") as HTMLTextAreaElement;
   expect(note.readOnly).toBe(true);
   expect(note.disabled).toBe(false);
+  note.select();
+  expect(note.value.slice(note.selectionStart, note.selectionEnd)).toBe(draft);
   expect(sheet.queryByText("Mark as lost")).toBeNull();
   expect(sheet.getByText("Reload event")).toBeTruthy();
   expect(post).toHaveBeenCalledTimes(2);
