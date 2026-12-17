@@ -2660,7 +2660,7 @@ it("confirms an earlier save without claiming the inquiry is open after a later 
 
 it("preserves unsaved inquiry and contact fields when Back closes a dropdown", async () => {
   stubDialog();
-  vi.mocked(getEvent).mockResolvedValueOnce(record);
+  vi.mocked(getEvent).mockResolvedValueOnce({ ...record, form_number: "0095/Z" });
   vi.spyOn(history, "forward").mockImplementation(() => {});
   const back = () => act(() => {
     expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
@@ -2675,17 +2675,23 @@ it("preserves unsaved inquiry and contact fields when Back closes a dropdown", a
     view.rerender(page(true));
   }
   await userEvent.click(await screen.findByLabelText("Edit inquiry"));
-  await userEvent.type(screen.getByLabelText("Form number"), "Draft");
+  expect(screen.queryByLabelText(/form number/i)).toBeNull();
+  expect(screen.queryByText("0095/Z")).toBeNull();
+  await userEvent.type(screen.getByLabelText("Bride’s name"), "Meera");
+  fireEvent.change(screen.getByLabelText("Date received"), { target: { value: "2026-12-14" } });
   await userEvent.click(screen.getByLabelText("Inquiry source"));
+  expect(screen.getByRole("listbox")).toBeTruthy();
   back();
   expect(screen.queryByRole("listbox")).toBeNull();
   duringRecheck();
-  expect(screen.getByDisplayValue("Draft")).toBeTruthy();
+  expect(screen.getByDisplayValue("Meera")).toBeTruthy();
+  expect(screen.getByDisplayValue("2026-12-14")).toBeTruthy();
   back();
   await userEvent.click(screen.getByLabelText("Edit contacts"));
   await userEvent.click(screen.getByLabelText("Edit Sample"));
   await userEvent.type(screen.getByLabelText("Full name"), " draft");
   await userEvent.click(screen.getByLabelText("Relationship or role"));
+  expect(screen.getByRole("listbox")).toBeTruthy();
   back();
   expect(screen.queryByRole("listbox")).toBeNull();
   duringRecheck();
