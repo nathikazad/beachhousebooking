@@ -92,7 +92,7 @@ export function UpdateEffects({
   hasInquiryDetails,
 }: {
   pricing: PricingDraft;
-  hasInquiryDetails?: boolean;
+  hasInquiryDetails: boolean;
 }) {
   const { budget_paise, estimate_paise, next_promise } = pricingAnswers(pricing);
   return (

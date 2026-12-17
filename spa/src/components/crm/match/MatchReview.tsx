@@ -19,7 +19,7 @@ type Props = {
   matches: Matches;
   functions: { name: string; event_date?: string | null }[];
   pricing: PricingDraft;
-  hasInquiryDetails?: boolean;
+  hasInquiryDetails: boolean;
   onBack: () => void;
   onCorrect: (key: string) => void;
   onContinue: (choice: MatchDecision) => void;

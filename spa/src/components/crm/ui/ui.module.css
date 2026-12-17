@@ -382,8 +382,8 @@
   line-height: 1.375;
 }
 .field :is(input, textarea, select) {
-  /* Allow enlarged CRM text despite the global 16px input rule. */
-  font-size: var(--crm-field) !important;
+  /* Keep the global 16px minimum when the CRM field size changes. */
+  font-size: max(16px, var(--crm-field)) !important;
   flex: 1;
   min-height: 22px;
   padding: 0;

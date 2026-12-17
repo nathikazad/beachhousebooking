@@ -108,9 +108,11 @@ export function Intake({
   const title = useRef<HTMLHeadingElement>(null);
   const returnTo = useRef<Section>();
   const inquiry = useRef<HTMLInputElement>(null);
-  const contactAction = useRef<HTMLButtonElement>(null);
-  const inquiryAction = useRef<HTMLButtonElement>(null);
-  const budgetAction = useRef<HTMLButtonElement>(null);
+  const [reviewActions] = useState(() => ({
+    contact: React.createRef<HTMLButtonElement>(),
+    inquiry: React.createRef<HTMLButtonElement>(),
+    budget: React.createRef<HTMLButtonElement>(),
+  }));
   const layout = useRef<HTMLDivElement>(null);
   useEffect(() => {
     active.current = true;
@@ -140,7 +142,7 @@ export function Intake({
   }, [client, staff.id, refresh, recheck, listVersion]);
   useEffect(() => {
     if (step === "review" && returnTo.current) {
-      const action = { contact: contactAction, inquiry: inquiryAction, budget: budgetAction }[returnTo.current];
+      const action = reviewActions[returnTo.current];
       returnTo.current = undefined;
       action.current?.focus({ preventScroll: true });
       action.current?.scrollIntoView?.({ block: "center" });
@@ -154,7 +156,7 @@ export function Intake({
     if (correction) phone.current?.focus({ preventScroll: true });
     else title.current?.focus({ preventScroll: true });
     if (layout.current) layout.current.scrollTop = 0;
-  }, [step, review, correction, camera]);
+  }, [step, review, correction, camera, reviewActions]);
 
   const index = steps.indexOf(step);
   const progress = step !== "follow" && <StepProgress current={index + 1} total={steps.indexOf("follow")} />;
@@ -342,7 +344,8 @@ export function Intake({
         hasInquiryDetails={!!inquiryDetails(draft)}
         onBack={back}
         onCorrect={(key) => {
-          edit("contact");
+          setBeforeEdit(draft);
+          go("contact");
           setCorrection(key);
         }}
         onContinue={(decision) => {
@@ -442,7 +445,7 @@ export function Intake({
                 editorHost={layout}
                 value={draft}
                 onEdit={edit}
-                actions={{ contact: contactAction, inquiry: inquiryAction, budget: budgetAction }}
+                actions={reviewActions}
                 onFunctionsChange={updateFunctions}
               />
               <TextAreaField

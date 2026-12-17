@@ -98,7 +98,7 @@ it("reviews inquiry text in saved sections, cancels and clears it independently"
   };
   checkSections();
   await click("Edit inquiry");
-  expect(document.activeElement).toBe(field(bride));
+  expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Call", checked: true }));
   change(bride, "Discard me");
   change(paper, "");
   act(() => {
@@ -165,6 +165,7 @@ it("checks matches, handles failure and cancellation, and saves only as a new pe
   expect(field("Mobile number").value).toBe("00447911123456");
   expect(document.activeElement).toBe(field("Mobile number"));
   await click("Done");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Review the event" }));
   await click("Continue");
   fireEvent.click(screen.getByText("Add Demo Caller as a different person"));
   await click("Create a separate event");
@@ -295,6 +296,8 @@ it("rechecks approval on a denied lookup and never treats it as no matches", asy
 
 it("requires new decisions on a late match and retains the follow-up through an exact retry", async () => {
   const { click, post, lookup, onSaved } = start();
+  change(bride, "Ira");
+  change(paper, "0003-X");
   await toReview(click);
   await click("Continue");
   change("Note · Optional", "Call tomorrow");
@@ -343,6 +346,7 @@ it("requires new decisions on a late match and retains the follow-up through an 
     event: { kind: "update", eventId: id, revision: 3 },
   });
   expect(payload.contacts[0].phone).toBe("+919876543210");
+  expect(payload).toMatchObject({ bride_name: "Ira", form_number: "0003-X" });
   expect(lookup).toHaveBeenCalledTimes(2);
   expect(onSaved).toHaveBeenCalledWith(id);
 });

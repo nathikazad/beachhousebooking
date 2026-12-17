@@ -40,6 +40,7 @@ const props = () => ({
   contacts: [meera, nisha],
   matches,
   functions: [{ name: "Reception" }],
+  hasInquiryDetails: false,
   pricing: { budget: "", estimate: "", next_promise: "", notes: "" },
   onBack: vi.fn(),
   onCorrect: vi.fn(),
@@ -53,6 +54,7 @@ it("shows all candidates, requires independent decisions and submits only the ch
   const review = props();
   render(<MatchReview {...review} />);
   expect(screen.queryByRole("radio", { checked: true })).toBeNull();
+  expect(screen.queryByText(/paper form number/)).toBeNull();
   expect(screen.getByText("Wedding · 14 Feb 2027 · Glass House, Annex")).toBeTruthy();
   expect(screen.getByText("Sangeet · Date unknown · Venue unknown")).toBeTruthy();
   expect(screen.queryByText(/9876543210/)).toBeNull();

@@ -14,7 +14,7 @@ export function ContactEditor({
 }: {
   contact?: IntakeDraft["contacts"][number];
   phoneRef: React.Ref<HTMLInputElement>;
-  inquiryRef: React.Ref<HTMLInputElement>;
+  inquiryRef: React.RefObject<HTMLInputElement>;
   value: IntakeDraft;
   onChange: (next: IntakeDraft) => void;
 }) {
@@ -33,6 +33,7 @@ export function ContactEditor({
       <EventContactsForm value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
       <SegmentedControl
         label="How did they contact us?"
+        selectedRef={inquiryRef}
         value={value.channel}
         options={Object.entries(channelLabels).map(([value, label]) => ({
           value: value as IntakeDraft["channel"],
@@ -61,7 +62,6 @@ export function ContactEditor({
         onChange={(e) => onChange({ ...value, received_on: e.target.value })}
       />
       <TextField
-        ref={inquiryRef}
         label="Bride’s name · If different"
         autoComplete="off"
         value={value.bride_name}

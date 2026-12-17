@@ -65,7 +65,7 @@ export function newIntake(now: Date, staffId: string): IntakeDraft {
   };
 }
 
-// Keep blank inquiries identical to earlier submissions, including their retry fingerprint.
+// Omit unanswered fields from review, the update notice and the existing blank submission.
 export function inquiryDetails(draft: IntakeDraft) {
   const bride = draft.bride_name.trim();
   const form = draft.form_number.trim();
