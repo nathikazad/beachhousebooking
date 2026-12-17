@@ -19,6 +19,7 @@ const titles = {
   complete: "Complete visit",
 };
 const actions = { ...titles, edit: "Save changes", complete: "Mark complete" };
+const noteLimit = VISIT_NOTE_LIMIT.toLocaleString("en-IN");
 
 function initialFields(mode: VisitMode) {
   if (mode.kind === "edit")
@@ -89,14 +90,20 @@ export function VisitSheet({
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
   const disabled = pending || !!submitted || conflict;
+  // Native maxLength drops the end of a paste before we can validate the draft.
+  const excess = fields.note.length - VISIT_NOTE_LIMIT;
+  const tooLong = excess > 0;
+  const count = `${fields.note.length.toLocaleString("en-IN")} of ${noteLimit} characters`;
+  const [wasTooLong, setWasTooLong] = useState(false);
   function change(key: keyof typeof fields, value: string) {
+    if (key === "note") setWasTooLong(tooLong);
     setError("");
     setFields({ ...fields, [key]: value });
   }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (busy.current || conflict) return;
+    if (busy.current || conflict || tooLong) return;
     const instant = visitInstant(fields.date, fields.time);
     if (!submitted) {
       const future = Date.parse(instant) > Date.now();
@@ -108,8 +115,8 @@ export function VisitSheet({
             : "Choose the actual visit time, now or earlier.",
         );
     }
-    if (fields.note.includes("\u0000") || fields.note.length > VISIT_NOTE_LIMIT) {
-      setError("Check the note for invalid characters or shorten it to 2,000 characters.");
+    if (fields.note.includes("\u0000")) {
+      setError("Check the note for invalid characters.");
       return;
     }
     const command =
@@ -180,21 +187,28 @@ export function VisitSheet({
             onChange={(e) => change("time", e.target.value)}
           />
         </DateTimeRow>
-        <TextAreaField
-          label="Notes · Optional"
-          maxLength={VISIT_NOTE_LIMIT}
-          rows={2}
-          placeholder="Add a note…"
-          value={fields.note}
-          disabled={disabled}
-          onChange={(e) => change("note", e.target.value)}
-        />
+        <div data-sheet-field="">
+          <TextAreaField
+            label="Notes · Optional"
+            hint={count}
+            error={tooLong ? `${count} · Remove ${excess.toLocaleString("en-IN")}` : undefined}
+            rows={2}
+            placeholder="Add a note…"
+            value={fields.note}
+            disabled={disabled}
+            onChange={(e) => change("note", e.target.value)}
+          />
+          <span role="status" className="sr-only">
+            {tooLong && `Over the ${noteLimit}-character limit. Shorten your note to save.`}
+            {wasTooLong && !tooLong && "Your note is within the character limit."}
+          </span>
+        </div>
         {error && (
           <p className={s.error} role="alert">
             {error}
           </p>
         )}
-        <Button type="submit" pending={pending} disabled={conflict}>
+        <Button type="submit" pending={pending} disabled={conflict || tooLong}>
           {pending ? "Saving…" : retry ? "Retry visit" : actions[mode.kind]}
         </Button>
       </form>
