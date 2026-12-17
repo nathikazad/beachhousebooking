@@ -165,3 +165,30 @@ points. Preserve rows and history. Back up and verify a restore before any
 destructive repair. Apply a forward corrective migration, regenerate types,
 run the clean suites and restore only intended grants. Never drop shared schemas,
 reset Booking, or archive a developer database to run these tests.
+
+### CRM upgrade rehearsal
+
+Run `node scripts/crm-db.mjs upgrade` from the repository root for BH-101.
+The command owns a disposable database. It applies the earlier migrations,
+loads synthetic prior offers, sends, overnight answers, details and Undo,
+then runs [the inventory](audits/pre_migration_crm_event_quote.sql). The
+report contains only counts and catalog metadata. Use the separate `test`
+and `types` commands above for fresh installs and generated types.
+
+Migration `20261217190000` takes exclusive locks and copies the affected rows
+into `crm_private.bh101_recovery` inside the migration transaction. It compares
+the copy in both directions before retirement. No API role has access.
+The rehearsal checks recovery against independent typed temporary tables,
+rolls the migration back after the drops, compares the earlier state, then
+applies it through the ordinary ledger twice. It verifies sent history,
+answers, Booking records, reconciled amounts and flagged events.
+
+For recovery in a restricted isolated copy, use the earlier table definitions
+and the owner-only `jsonb_populate_record` procedure in
+[the rehearsal](../scripts/crm-upgrade.mjs). Sources `stay`, `option` and
+`version` retain entire original rows. `event` holds pricing and the original
+pointer. `undo` identifies the affected function and revision. Compare both
+directions against a pre-change inventory before using recovered data.
+Keep payloads out of application reads, logs and source control. A transaction
+rollback restores the old schema before commit. After commit, reconcile any
+new revisions separately before restoring a historical database.

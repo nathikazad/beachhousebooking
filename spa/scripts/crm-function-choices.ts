@@ -1,3 +1,4 @@
+import { plainQuote } from "../src/utils/lib/crm/quotes";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { FixtureSession, Race } from "./crm-integration";
@@ -37,7 +38,7 @@ export async function testFunctionChoices(
   };
   const request: CreateEvent = {
     ...input,
-    estimate_paise: 12500000,
+    quote: plainQuote(12500000),
     next_promise: "Send menu",
     notes: "Original inquiry",
     request_id: randomUUID(),
@@ -96,7 +97,7 @@ export async function testFunctionChoices(
   );
   const append = {
     ...request,
-    estimate_paise: 30000000,
+    quote: plainQuote(30000000),
     next_promise: "Send stage layout",
     notes: "Reception inquiry",
     progress_note: "Private update for staff",
@@ -106,7 +107,7 @@ export async function testFunctionChoices(
     match: {
       snapshot: match.snapshot,
       people: [{ key: "a", kind: "existing", personId: match.people[0].id }],
-      event: { kind: "update", eventId: record.id, revision: record.revision },
+      event: { kind: "update", eventId: record.id, revision: record.revision, keep_quote: true },
     },
   };
   assert.deepEqual(await saveInquiry(writer.token, append), saved);
@@ -114,7 +115,7 @@ export async function testFunctionChoices(
   const updated = await getEvent(reader.client, record.id);
   assert(updated);
   assert.equal(updated.budget_paise, append.budget_paise);
-  assert.equal(updated.estimate_paise, request.estimate_paise);
+  assert.equal(updated.estimate_paise, request.quote!.amount_paise);
   assert.equal(updated.next_promise, request.next_promise);
   assert.equal(updated.notes, request.notes);
   assert.deepEqual(
@@ -244,7 +245,7 @@ export async function testFunctionChoices(
     final.functions.slice(-2).map((item) => functionChoices(item.choices)),
     [sangeet, haldi],
   );
-  assert.equal(final.estimate_paise, request.estimate_paise);
+  assert.equal(final.estimate_paise, request.quote!.amount_paise);
   assert.equal(final.notes, request.notes);
   console.log("Function choices, matching, notes, replay, access, Undo and competing edits passed");
 }

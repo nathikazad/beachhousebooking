@@ -89,7 +89,7 @@ export async function verifyFullRelease(
   assert.equal(partial.functions[0].notes, "Preserve the DJ request");
   assert.equal(partial.functions[0].choices?.dj, "yes");
   assert.equal(partial.functions[0].choices?.service_notes, "Private notes");
-  assert.deepEqual(partial.functions[0].stays, first.functions[0].stays);
+  assert.deepEqual(partial.functions[0].choices, { ...first.functions[0].choices, venues: fill.venues });
   assert.deepEqual(partial.functions[1], first.functions[1]);
   assert.deepEqual(partial.follow_ups, first.follow_ups);
   const { links, availability } = await list(b, partial);

@@ -10,7 +10,7 @@ import { createEvent } from "../src/utils/lib/crm/events.server";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 
-export async function verifyStays(
+export async function verifyOvernightAnswers(
   input: CreateEvent,
   writer: FixtureSession,
   other: FixtureSession,
@@ -20,85 +20,70 @@ export async function verifyStays(
   const { token, staff } = writer;
   assert(staff);
   const reader = other.client;
-  const choices = { ...functionChoices(), stay_requested: "yes" as const, kitchen: "no" as const };
-  const stays = [
-    {
-      property: "Glass House",
-      guest_count: 15,
-      notes: "Family",
-      arrival_date: "2027-02-14",
-      arrival_time: "23:30",
-      departure_date: "2027-02-15",
-      departure_time: "00:15",
-    },
-    { property: "Blue House", guest_count: 0 },
-  ];
+  const answers = ["yes", "no", "unsure", null] as const;
+  const choices = { ...functionChoices(), stay_requested: "no" as const, kitchen: "no" as const };
   const event = {
     ...input,
     request_id: randomUUID(),
     contacts: [{ key: "a", is_primary: true, full_name: "Stay fixture", phone: "9876500109" }],
     follow_ups: [input.follow_ups[0]],
-    functions: [
-      { name: "Wedding", event_date: "2027-02-15" },
-      { name: "Wedding", event_date: "2027-02-14", choices, stays },
-      { name: "Wedding", stays: [{ property: "Blue House", guest_count: 8 }] },
-    ],
+    notes: "Overall event notes",
+    functions: answers.map((stay_requested, i) => ({
+      name: "Wedding",
+      event_date: "2027-02-1" + (5 - i),
+      guest_count: 50 + i,
+      notes: "Saved schedule " + i,
+      choices: { ...choices, stay_requested },
+    })),
   };
   const [one, two] = await Promise.all([createEvent(token, event), createEvent(token, event)]);
   assert.equal(one.event_id, two.event_id);
   assert.notEqual(one.replayed, two.replayed);
-  const changed = event.functions.map((item, i) => (i === 1 ? { ...item, stays: [stays[0]] } : item));
+  const changed = event.functions.map((item, i) =>
+    i === 1 ? { ...item, choices: { ...choices, stay_requested: null } } : item,
+  );
   await assert.rejects(createEvent(token, { ...event, functions: changed }), { code: "CR002" });
   const saved = await getEvent(reader, one.event_id);
   assert(saved);
   assert.deepEqual(
-    saved.functions.map((fn) => fn.stays.map((s) => [s.property, s.guest_count])),
-    [
-      [],
-      [
-        ["Glass House", 15],
-        ["Blue House", 0],
-      ],
-      [["Blue House", 8]],
-    ],
+    saved.functions.map((fn) => fn.choices?.stay_requested),
+    answers,
   );
+  assert(saved.functions.every((fn) => !("stays" in fn)));
+  assert.equal(saved.notes, event.notes);
+  assert.equal(saved.quote, undefined);
   const fn = saved.functions[1];
-  assert.deepEqual(fn.stays[0], {
-    ...stays[0],
-    function_id: fn.id,
-    position: 1,
-    arrival_time: "23:30:00",
-    departure_time: "00:15:00",
-  });
-  const hidden = await outsider.from("crm_stays").select("*").eq("function_id", fn.id);
+  assert.equal(fn.guest_count, 51);
+  const hidden = await outsider.from("crm_function_choices").select("*").eq("function_id", fn.id);
   assert.equal(hidden.error, null);
   assert.deepEqual(hidden.data, []);
-  const write = await reader.from("crm_stays").delete().eq("function_id", fn.id);
-  assert.equal(write.error?.code, "42501");
   const eventId = saved.id;
   const target = { eventId, functionId: fn.id };
   const value = functionInput(functionDraft(fn));
   const change = { ...target, revision: saved.revision, action: "edit", value };
-  const hiddenRevision = await changeFunction(other.token, {
+  const editedRevision = await changeFunction(other.token, {
     ...change,
     value: { ...value, choices: { ...choices, stay_requested: "unsure" } },
   });
   const retained = await getEvent(reader, eventId);
   assert(retained);
   assert.equal(retained.functions[1].choices?.stay_requested, "unsure");
-  assert.deepEqual(retained.functions[1].stays, fn.stays);
+  assert.equal(retained.functions[1].notes, fn.notes);
+  assert.equal(retained.functions[1].guest_count, fn.guest_count);
   assert.deepEqual(retained.functions[2], saved.functions[2]);
   await assert.rejects(changeFunction(token, change), { code: "CR003" });
 
-  // A service-only edit from an older client omits stays. Both SQL entry points
-  // must use the same private snapshot, including after a competing writer.
-  const { stays: omitted, ...schedule } = value;
-  const params = [eventId, hiddenRevision, fn.id];
+  // The stale function editor cannot reintroduce retired data.
+  await assert.rejects(
+    changeFunction(token, { ...change, revision: editedRevision, value: { ...value, stays: [] } }),
+    { code: "invalid_input" },
+  );
+  const params = [eventId, editedRevision, fn.id];
   const [edited, conflict] = await race(
     staff.auth_user_id,
     "select crm_private.change_function($1,$2,'edit',$3,$4) as result",
-    [...params, JSON.stringify(schedule)],
-    [...params, JSON.stringify({ ...value, stays: [] })],
+    [...params, JSON.stringify(value)],
+    [...params, JSON.stringify({ ...value, choices: { ...choices, stay_requested: "yes" } })],
   );
   assert.equal(conflict, "CR003");
   const removed = await changeFunction(token, { ...target, revision: edited, action: "delete" });
@@ -114,7 +99,7 @@ export async function verifyStays(
   const append = {
     ...event,
     request_id: randomUUID(),
-    functions: [{ name: "Wedding" }, { name: "Wedding", choices, stays }],
+    functions: [{ name: "Wedding" }, { name: "Wedding", choices }],
     match: {
       snapshot: match.snapshot,
       people: [{ key: "a", kind: "existing", personId: match.people[0].id }],
@@ -126,36 +111,31 @@ export async function verifyStays(
   const result = await getEvent(reader, eventId);
   assert(result);
   assert.deepEqual(
-    result.functions.map((f) => [f.position, f.stays.length]),
+    result.functions.map((f) => [f.position, f.choices?.stay_requested]),
     [
-      [1, 0],
-      [3, 1],
-      [4, 0],
-      [5, 2],
+      [1, "yes"],
+      [3, "unsure"],
+      [4, null],
+      [5, undefined],
+      [6, "no"],
     ],
   );
   assert.deepEqual(result.functions[1], saved.functions[2]);
-  const last = result.functions[3];
-  assert.deepEqual(
-    last.stays,
-    fn.stays.map((row) => ({ ...row, function_id: last.id })),
-  );
   const added = await changeFunction(token, { eventId, action: "add", revision: result.revision, value });
   const newFunction = (await getEvent(reader, eventId))?.functions.at(-1);
   assert(newFunction);
-  assert.deepEqual(
-    newFunction.stays,
-    fn.stays.map((row) => ({ ...row, function_id: newFunction.id })),
-  );
+  assert.equal(newFunction.choices?.stay_requested, "no");
   await changeFunction(token, {
     eventId,
     functionId: newFunction.id,
     revision: added,
     action: "edit",
-    value: { ...value, stays: [] },
+    value: { ...value, choices: { ...choices, stay_requested: null } },
   });
   const cleared = await getEvent(reader, eventId);
-  assert.deepEqual(cleared?.functions.at(-1)?.stays, []);
+  assert.equal(cleared?.functions.at(-1)?.choices?.stay_requested, null);
   assert.deepEqual(cleared?.functions.slice(0, -1), result.functions);
-  console.log("Stays, concurrent replay, access, competing edits, Undo and matched append after gaps passed");
+  console.log(
+    "Overnight answers, concurrent replay, access, competing edits, Undo and matched append after gaps passed",
+  );
 }

@@ -1,10 +1,11 @@
+import { functionChoices } from "../src/utils/lib/crm/functionChoices";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { asStaff, createEvent, editPricing } from "../src/utils/lib/crm/events.server";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
-import { offerSnapshot, plainOption, putOption } from "../src/utils/lib/crm/quotes";
+import { offerSnapshot, plainQuote } from "../src/utils/lib/crm/quotes";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { getEventWithHistory as getEvent } from "./crm-record";
 
@@ -13,7 +14,7 @@ type Rep = { token: string; client: Parameters<typeof getEvent>[0] };
 export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep, rep: Rep, outsider: Rep) {
   const create = async (fields: Partial<CreateEvent>) =>
     (await createEvent(owner.token, { ...input, request_id: randomUUID(), ...fields })).event_id;
-  const empty = await create({ estimate_paise: null });
+  const empty = await create({ quote: undefined });
   const target = { mode: "preview", eventId: empty, revision: 1 };
   await assert.rejects(recordSentQuote(outsider.token, target), { code: "42501" });
   assert.deepEqual(await recordSentQuote(rep.token, target), { kind: "missing" });
@@ -34,30 +35,38 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
     return { mode: "confirm", eventId, revision, request_id: randomUUID(), fingerprint: review.fingerprint };
   };
   const act = (command: unknown) => recordSentQuote(rep.token, command);
-  const plain = await create({ estimate_paise: 0 });
+  const plain = await create({ quote: plainQuote(0) });
   await act(await preview(plain, 1));
-  const sentPlain = (await getEvent(owner.client, plain))?.history.at(-1)?.details;
-  assert.deepEqual((sentPlain as { snapshot: unknown }).snapshot, offerSnapshot(0));
+  const zero = await getEvent(owner.client, plain);
+  assert(zero?.current_quote_version_id);
+  assert.deepEqual(
+    (zero.history.at(-1)?.details as { snapshot: unknown }).snapshot,
+    offerSnapshot({ ...plainQuote(0), id: zero.current_quote_version_id }),
+  );
 
   const first = {
-    ...plainOption(32500001, "Reception"),
+    ...plainQuote(32500001),
     gst: "extra_18" as const,
     inclusions: "Valet",
     extras: [{ name: "Room", price_paise: 650000 }],
     deposit_paise: 2500000,
     deposit_terms: "Return after check-out",
+    other_terms: "Valid this week",
     revision_note: "Private correction",
   };
-  const quotes = putOption(putOption(undefined, plainOption(85000000, "Other")), first);
-  quotes.current_option_id = first.option_id;
   const pricing = { budget_paise: 123456, next_promise: "Private promise" };
-  const stayNote = "Staff only · check late arrival with the night manager";
+  const serviceNote = "Staff only · confirm kitchen setup";
   const eventId = await create({
     ...pricing,
-    functions: [{ name: "Reception", stays: [{ property: "Glass House", guest_count: 8, notes: stayNote }] }],
+    functions: [
+      {
+        name: "Reception",
+        choices: { ...functionChoices(), stay_requested: "yes", service_notes: serviceNote },
+      },
+      { name: "Welcome" },
+    ],
     notes: "Private notes",
-    quotes,
-    estimate_paise: first.amount_paise,
+    quote: first,
   });
   const read = async () => {
     const event = await getEvent(owner.client, eventId);
@@ -65,10 +74,14 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
     return event;
   };
   const initial = await read();
-  assert.equal(initial.functions[0].stays[0].notes, stayNote);
+  assert.equal(initial.functions[0].choices?.service_notes, serviceNote);
   const shown = await recordSentQuote(rep.token, { mode: "preview", eventId, revision: initial.revision });
   assert.equal(shown.kind, "preview");
-  assert(!JSON.stringify(shown).includes(stayNote));
+  assert.doesNotMatch(JSON.stringify(shown), /Staff only|Private/);
+  assert.deepEqual(
+    shown.terms.map((term) => term.label),
+    ["Tax", "Includes", "Optional extra", "Refundable deposit", "Deposit terms", "Other terms"],
+  );
   const confirm = await preview(eventId, initial.revision);
   await assert.rejects(recordSentQuote(owner.token, confirm), { code: "CR003" });
   // Knowing the event, actor and exact terms cannot replace a signed preview.
@@ -79,7 +92,7 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
         eventId,
         initial.owner_staff_id,
         initial.revision,
-        offerSnapshot(null, { ...first, id: initial.current_quote_version_id }),
+        offerSnapshot({ ...first, id: initial.current_quote_version_id }),
       ]),
     )
     .digest("hex");
@@ -118,12 +131,12 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
   assert.deepEqual(entry.details, {
     quote_id: entry.id,
     amount_paise: first.amount_paise,
-    snapshot: offerSnapshot(null, { ...first, id: initial.current_quote_version_id }),
+    snapshot: offerSnapshot({ ...first, id: initial.current_quote_version_id }),
     previous_stage: "new_inquiry",
     stage: "quote_sent",
     revision: saved.revision,
     terms:
-      "Option · Reception\nTax · 18% GST extra\nIncludes · Valet\nOptional extra · Room · ₹6,500\nRefundable deposit · ₹25,000\nDeposit terms · Return after check-out",
+      "Tax · 18% GST extra\nIncludes · Valet\nOptional extra · Room · ₹6,500\nRefundable deposit · ₹25,000\nDeposit terms · Return after check-out\nOther terms · Valid this week",
     fingerprint: confirm.fingerprint,
     request_id: confirm.request_id,
   });
@@ -154,16 +167,27 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
     false,
   );
   const stale = await preview(eventId, saved.revision);
-  const revised = { ...first, gst: "included" as const };
+  const revised = {
+    ...first,
+    gst: "included" as const,
+    extras: [{ name: "Sound", price_paise: null }],
+    other_terms: "New validity",
+  };
   const edit = async (revision: number, amount_paise: number) =>
     editPricing(owner.token, {
       ...pricing,
       eventId,
       revision,
-      estimate_paise: amount_paise,
-      quotes: putOption(quotes, { ...revised, amount_paise }),
+      quote: { ...revised, amount_paise },
     });
   const samePrice = await edit(saved.revision, first.amount_paise);
+  const unsent = await read();
+  assert.deepEqual(
+    unsent.history.filter((entry) => entry.kind === "quote_sent"),
+    [entry],
+  );
+  assert.deepEqual(unsent.sentPrice, saved.sentPrice);
+  assert.equal(unsent.stage, saved.stage);
   await assert.rejects(act(stale), { code: "CR003" });
   await assert.rejects(act({ ...stale, revision: samePrice }), { code: "CR003" });
   const commands = await Promise.all([preview(eventId, samePrice), preview(eventId, samePrice, owner)]);
@@ -178,12 +202,12 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
   const final = await read();
   const sends = final.history.filter((h) => h.kind === "quote_sent");
   assert.equal(sends.length, 3);
-  assert(!JSON.stringify(sends).includes(stayNote));
+  assert(!JSON.stringify(sends).includes(serviceNote));
   assert.deepEqual(final.functions, initial.functions);
   assert.deepEqual(sends[0], entry);
   assert.deepEqual(
     (sends[1].details as { snapshot: unknown }).snapshot,
-    offerSnapshot(null, { ...revised, id: version }),
+    offerSnapshot({ ...revised, id: version }),
   );
   assert.equal((sends[2].details as { amount_paise: number }).amount_paise, 35000000);
   assert.deepEqual(final.follow_ups, initial.follow_ups);

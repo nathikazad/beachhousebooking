@@ -8,8 +8,9 @@ import { functionChoices } from "../src/utils/lib/crm/functionChoices";
 import { asStaff, createEvent } from "../src/utils/lib/crm/events.server";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import { getCurrentStaff } from "../src/utils/lib/crm/reads";
-import { plainOption, putOption } from "../src/utils/lib/crm/quotes";
-import { editQuotePricing, readCurrentOffer } from "../src/utils/lib/crm/quotes.server";
+import { plainQuote } from "../src/utils/lib/crm/quotes";
+import { editQuotePricing } from "../src/utils/lib/crm/pricing.server";
+import { readCurrentOffer } from "../src/utils/lib/crm/quotes.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { logVisit } from "../src/utils/lib/crm/visits.server";
 import { loadVisitIndicators, readVisits } from "../src/utils/lib/crm/visits";
@@ -28,11 +29,11 @@ export async function verifyVisits(
 ) {
   const staff = await getCurrentStaff(rep.client);
   assert(staff);
-  const offer = plainOption(25000000, "Annex");
+  const offer = plainQuote(25000000);
   const { event_id } = await createEvent(owner.token, {
     ...input,
     request_id: randomUUID(),
-    quotes: putOption(undefined, offer),
+    quote: offer,
     functions: [
       { ...input.functions[0], choices: { ...functionChoices(), venues: ["Annex"], dj: "yes" } },
       ...input.functions.slice(1),
@@ -48,13 +49,12 @@ export async function verifyVisits(
       revision: createdEvent.revision,
       budget_paise: null,
       next_promise: null,
-      estimate_paise: offer.amount_paise,
-      quotes: putOption(createdEvent.quotes, { ...offer, inclusions: "DJ", revision_note: "Staff only" }),
+      quote: { ...offer, inclusions: "DJ", revision_note: "Staff only" },
     }),
   );
   const initial = await getEvent(owner.client, event_id);
   assert(initial);
-  assert.equal(initial.packages[0].versions.length, 2);
+  assert.equal(initial.previous_quotes.length, 1);
   const currentOffer = () => asStaff(rep.token, (tx) => readCurrentOffer(tx, event_id));
   const selected = await currentOffer();
   assert.equal(selected?.inclusions, "DJ");
@@ -173,7 +173,8 @@ export async function verifyVisits(
   }
   const final = await getEvent(owner.client, event_id);
   assert.equal(final?.revision, initial.revision + 5);
-  assert.deepEqual(final?.packages, initial.packages);
+  assert.deepEqual(final?.previous_quotes, initial.previous_quotes);
+  assert.deepEqual(final?.quote, initial.quote);
   assert.deepEqual(await currentOffer(), selected);
   assert.equal(final?.history.filter((h) => h.kind === "visit_logged").length, 5);
   assert.deepEqual(await summary(), { completed: 5, scheduled: false });

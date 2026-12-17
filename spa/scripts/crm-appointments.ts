@@ -1,3 +1,5 @@
+import { functionChoices } from "../src/utils/lib/crm/functionChoices";
+import { plainQuote } from "../src/utils/lib/crm/quotes";
 import type { Race } from "./crm-integration";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
@@ -43,8 +45,10 @@ export async function verifyAppointments(
     });
   const { event_id } = await create();
   const other = await create({
-    estimate_paise: 32500000,
-    functions: [{ name: "Reception", stays: [{ property: "Glass House", guest_count: 8 }] }],
+    quote: plainQuote(32500000),
+    functions: [
+      { name: "Reception", guest_count: 8, choices: { ...functionChoices(), stay_requested: "yes" } },
+    ],
   });
   const event = async () => (await getEvent(owner.client, event_id))!;
   const initial = await event();
@@ -300,7 +304,7 @@ export async function verifyAppointments(
   });
   const sent = await quoted();
   assert.equal(sent.history.at(-1)?.kind, "quote_sent");
-  assert.equal(sent.functions[0].stays[0].guest_count, 8);
+  assert.equal(sent.functions[0].choices?.stay_requested, "yes");
   const appointment = await changeAppointment(owner.token, {
     ...plan,
     event_id: eventId,

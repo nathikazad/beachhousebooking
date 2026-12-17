@@ -1,3 +1,4 @@
+import { plainQuote } from "../src/utils/lib/crm/quotes";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -19,7 +20,7 @@ export async function checkEventSearch(
   const save = (
     contacts: CreateEvent["contacts"],
     functions: CreateEvent["functions"],
-    estimate_paise: number,
+    paise: number,
   ) =>
     createEvent(token, {
       request_id: randomUUID(),
@@ -28,7 +29,7 @@ export async function checkEventSearch(
       received_on: "2026-12-17",
       contacts,
       functions,
-      estimate_paise,
+      quote: plainQuote(paise),
       budget_paise: 89765400,
       next_promise: "Example private promise",
       follow_ups: [
