@@ -177,7 +177,7 @@ it("replaces the whole field with only the pasted ID and keeps confirmation sepa
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(Response.json(preview))
-    .mockResolvedValueOnce(Response.json({ revision: 5 }));
+    .mockResolvedValueOnce(Response.json({ revision: 5, replayed: false }));
   vi.stubGlobal("fetch", fetch);
   const saved = openLink();
   const field = screen.getByLabelText("Booking number");
@@ -206,7 +206,7 @@ it("requires explicit review and retries a lost response with the exact selectio
     .fn()
     .mockResolvedValueOnce(Response.json(preview))
     .mockRejectedValueOnce(Error("offline"))
-    .mockResolvedValueOnce(Response.json({ revision: 5 }));
+    .mockResolvedValueOnce(Response.json({ revision: 5, replayed: false }));
   vi.stubGlobal("fetch", fetch);
   const saved = show();
   await screen.findByText("Blue House");
@@ -296,7 +296,7 @@ it("bounds authentication and never sends a late POST after timing out", async (
   vi.useFakeTimers();
   const slow = Promise.withResolvers<typeof auth>();
   getSession.mockReturnValueOnce(slow.promise);
-  const fetch = vi.fn().mockResolvedValue(Response.json({ revision: 5 }));
+  const fetch = vi.fn().mockResolvedValue(Response.json({ revision: 5, replayed: false }));
   vi.stubGlobal("fetch", fetch);
   const saved = openConversion();
   await act(async () => {
@@ -386,7 +386,7 @@ it("preserves the reopen draft across Back, Close and a changed review, requirin
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(Response.json({ kind: "changed" }, { status: 409 }))
-    .mockResolvedValueOnce(Response.json({ revision: 5 }));
+    .mockResolvedValueOnce(Response.json({ revision: 5, replayed: false }));
   vi.stubGlobal("fetch", fetch);
   const onChanged = vi.fn();
   const props = { event: { ...event, stage: "converted" as const }, session, disabled: false, onChanged };

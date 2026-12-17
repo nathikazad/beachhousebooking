@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import type { Session } from "../follow-ups/model";
@@ -300,4 +300,126 @@ it("drops a proven uncommitted retry when the rep reviews another revision", asy
   await waitFor(() => expect(props.close).toHaveBeenCalledWith(true));
   expect(calls()[4]).toMatchObject({ action: "hold", revision: 5, proof: "c".repeat(64) });
   expect(calls()[4].request_id).not.toBe(calls()[1].request_id);
+});
+
+const changedCoverage = {
+  ...data,
+  links: [
+    {
+      id: "53",
+      booking: { id: "53", name: "Demo Customer", phone: "9000000103", status: "inquiry", periods: [] },
+      verified_status: "preconfirmed",
+      names: { w: "Wedding" },
+      functions: ["w"],
+      current: ["w"],
+      covered: [],
+      retired: false,
+    },
+  ],
+};
+function reopen() {
+  const selection: Selection = {
+    event: { ...event, stage: "converted" },
+    data: changedCoverage,
+    mode: "reopen",
+  };
+  const props = { selection, session, close: vi.fn(), stale: false, refresh: vi.fn() };
+  return { ...props, ...render(<HoldSheet {...props} />) };
+}
+
+it("preserves the owner and follow-up draft across Back, Close and an updated cancellation review", async () => {
+  const discard = vi.spyOn(window, "confirm").mockReturnValue(false);
+  fetcher.mockResolvedValueOnce(response({ kind: "changed" }, 409)).mockResolvedValueOnce(response(saved));
+  const props = reopen();
+  screen.getByText("Booking #53 · Inquiry");
+  screen.getByText("Check coverage for Wedding.");
+  screen.getByText(/won’t free any dates in Booking/);
+  fireEvent.change(await screen.findByLabelText("Event owner"), { target: { value: "a" } });
+  fireEvent.change(screen.getByLabelText(/Who will follow up/), { target: { value: "b" } });
+  fireEvent.change(screen.getByLabelText(/Note/), { target: { value: "Check the other dates" } });
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  click("Close");
+  expect(discard).toHaveBeenCalledTimes(2);
+  expect(props.close).not.toHaveBeenCalled();
+  click("Reopen with follow-up");
+  await screen.findByText(/Booking changed/);
+  expect(calls()[0]).toMatchObject({
+    action: "reopen",
+    review: "first",
+    owner: "a",
+    item: { assignee_staff_id: "b", note: "Check the other dates" },
+  });
+  click("Refresh event");
+  expect(props.refresh).toHaveBeenCalledOnce();
+  const latest = vi.fn();
+  props.rerender(<HoldSheet {...props} stale latest={latest} />);
+  expect(screen.queryByText("Reopen with follow-up")).toBeNull();
+  click("Review latest");
+  expect(latest).toHaveBeenCalledOnce();
+  props.rerender(
+    <HoldSheet
+      {...props}
+      selection={{ ...props.selection, data: { ...changedCoverage, review: "fresh" } }}
+    />,
+  );
+  await screen.findByDisplayValue("Check the other dates");
+  expect(screen.getByLabelText("Event owner")).toHaveProperty("value", "a");
+  expect(screen.getByLabelText(/Who will follow up/)).toHaveProperty("value", "b");
+  expect(fetcher).toHaveBeenCalledOnce();
+  click("Reopen with follow-up");
+  await waitFor(() => expect(props.close).toHaveBeenCalledWith(true));
+  expect(calls()[1]).toMatchObject({
+    action: "reopen",
+    review: "fresh",
+    owner: "a",
+    item: { assignee_staff_id: "b", note: "Check the other dates" },
+  });
+  expect(calls()[0].request_id).not.toBe(calls()[1].request_id);
+});
+
+it.each(["hold", "release_hold", "reopen"] as const)(
+  "pins %s to the reviewed revision through delayed authentication and a newer event read",
+  async (mode) => {
+    const pending = Promise.withResolvers<typeof auth>();
+    if (mode !== "reopen") fetcher.mockResolvedValueOnce(response(mode === "hold" ? hold : release));
+    const props = mode === "reopen" ? reopen() : sheet(mode);
+    if (mode === "reopen") await screen.findByLabelText("Event owner");
+    else await screen.findByText("Wedding · Blue House");
+    getSession.mockReturnValueOnce(pending.promise);
+    fetcher.mockResolvedValueOnce(response({ kind: "stale" }, 409));
+    click(mode === "hold" ? "Confirm hold" : mode === "reopen" ? "Reopen with follow-up" : "Release hold");
+    props.rerender(<HoldSheet {...props} stale session={{ ...session, listVersion: 2 }} />);
+    expect(calls().filter((c) => c.action === mode)).toHaveLength(0);
+    await act(async () => pending.resolve(auth));
+    await screen.findByText(/This event changed/);
+    expect(calls().filter((c) => c.action === mode)).toEqual([
+      expect.objectContaining({
+        action: mode,
+        revision: 4,
+        event_id: "event",
+        ...(mode === "reopen" ? { review: "first" } : { proof: hold.proof, function_id: "w" }),
+      }),
+    ]);
+    expect(props.close).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps guest changes editable after a rejected request with no retry of the rejected write", async () => {
+  fetcher
+    .mockResolvedValueOnce(response(hold))
+    .mockResolvedValueOnce(response({ kind: "invalid" }, 400))
+    .mockResolvedValueOnce(response({ ...hold, proof: "f".repeat(64) }))
+    .mockResolvedValueOnce(response(saved));
+  const props = sheet("hold", { ...event, functions: [{ ...event.functions[0], guest_count: null }] });
+  fireEvent.change(screen.getByLabelText(/Guests/), { target: { value: "250" } });
+  await screen.findByText("Wedding · Blue House");
+  click("Confirm hold");
+  await screen.findByText(/Check the details/);
+  expect(screen.queryByText("Retry hold")).toBeNull();
+  fireEvent.change(screen.getByLabelText(/Guests/), { target: { value: "251" } });
+  await screen.findByText("Wedding · Blue House");
+  expect(calls().map((c) => c.action)).toEqual(["review_hold", "hold", "review_hold"]);
+  click("Confirm hold");
+  await waitFor(() => expect(props.close).toHaveBeenCalledWith(true));
+  expect(calls()[3]).toMatchObject({ action: "hold", fill: { guest_count: 251 }, proof: "f".repeat(64) });
 });

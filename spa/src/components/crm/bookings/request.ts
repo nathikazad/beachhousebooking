@@ -71,16 +71,22 @@ export async function request(
         typeof result.reopens === "boolean" &&
         Array.isArray(result.periods) &&
         result.periods.every(validPeriod) &&
+        (action === "hold"
+          ? !result.reopens && result.periods.length === 1 && result.periods[0].functions.length === 1
+          : !result.converts) &&
         result.periods.some((p: ReviewPeriod) => p.functions.some((f) => f.id === command.function_id))
       )
         return result as HoldReview;
-    } else if (command.action === "removal_result") {
-      if (result?.committed === false && result.revision === undefined) return result as Uncommitted;
-      if (Number.isSafeInteger(result?.revision) && result.revision > 1 && result.replayed === true)
-        return result as { revision: number };
-    } else if (command.action === "reconcile") {
-      if (result?.committed === false && result.revision === undefined) return result as Uncommitted;
-      if (result?.revision === command.decision.revision + 1 && result.replayed === true)
+    } else if (command.action === "removal_result" || command.action === "reconcile") {
+      if (result?.committed === false && result.revision === undefined && result.replayed === undefined)
+        return result as Uncommitted;
+      if (
+        Number.isSafeInteger(result?.revision) &&
+        result.revision > 1 &&
+        (command.action === "removal_result" || result.revision === command.decision.revision + 1) &&
+        result.replayed === true &&
+        result.committed === undefined
+      )
         return result as { revision: number };
     } else if (command.action === "preview") {
       if (
@@ -99,7 +105,12 @@ export async function request(
         Array.isArray(result.links)
       )
         return result as BookingList;
-    } else if (result?.revision === command.revision + 1) return result as { revision: number };
+    } else if (
+      result?.revision === command.revision + 1 &&
+      typeof result.replayed === "boolean" &&
+      result.committed === undefined
+    )
+      return result as { revision: number };
     throw new RequestProblem("retry");
   }
   try {
@@ -124,7 +135,9 @@ function validPeriod(p: ReviewPeriod) {
     p.functions.length &&
     p.functions.every(
       (f) =>
-        typeof f?.name === "string" &&
+        typeof f?.id === "string" &&
+        f.id &&
+        typeof f.name === "string" &&
         f.name.trim() &&
         (f.guests === null || (Number.isInteger(f.guests) && f.guests >= 0)),
     )
