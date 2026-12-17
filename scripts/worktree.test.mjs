@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -38,7 +39,7 @@ function scratch(t) {
 }
 
 function installedSpa(t) {
-  const spa = scratch(t);
+  const spa = join(scratch(t), "spa");
   const packages = {
     "": { dependencies: { next: "latest", sharp: "0.34.5" }, devDependencies: { "@test/tool": "^1" } },
     "node_modules/next": { version: "14.2.4" },
@@ -60,16 +61,32 @@ function installedSpa(t) {
   return { spa, write };
 }
 
-test("Dev checks this checkout even when Next and npm's install record look current", t => {
-  const { spa, write } = installedSpa(t);
-  const other = installedSpa(t);
+test("Dev rejects missing sharp before startup even when Next and npm's install record look current", t => {
+  const { spa } = installedSpa(t);
   rmSync(join(spa, "node_modules/sharp"), { recursive: true });
-  assert.throws(() => checkDevInstall(spa), /sharp@0\.34\.5.*Setup.*node scripts\/worktree\.mjs setup.*Dev/);
-  checkDevInstall(other.spa);
 
-  write("node_modules/sharp/package.json", '{"version":"0.34.5"}');
+  // Run the real entry point without sharing Git state, Docker config or a server.
+  const cwd = dirname(spa);
+  const env = { HOME: cwd, PATH: process.env.PATH };
+  execFileSync("git", ["init", "--quiet"], { cwd, env });
+  mkdirSync(join(cwd, "scripts"));
+  for (const file of ["worktree.mjs", "worktree-dev.mjs", "worktree-db.mjs", "worktree-archive.mjs"]) {
+    copyFileSync(join(import.meta.dirname, file), join(cwd, "scripts", file));
+  }
+  const result = spawnSync(process.execPath, ["scripts/worktree.mjs", "dev", "--whatsapp"], {
+    cwd, env, encoding: "utf8", timeout: 10000,
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /sharp@0\.34\.5.*Setup.*node scripts\/worktree\.mjs setup.*Dev/);
+  assert.doesNotMatch(result.stdout, /Starting|Applying/);
+  assert.ok(!existsSync(join(cwd, ".worktree/dev.sock")));
+});
+
+test("a broken native sharp install blocks only its own checkout until repaired", t => {
+  const { spa, write } = installedSpa(t);
   write("node_modules/sharp/index.js", 'throw Error("missing native binary")');
   assert.throws(() => checkDevInstall(spa), /load sharp.*Setup/);
+  checkDevInstall(installedSpa(t).spa);
   write("node_modules/sharp/index.js", "module.exports = {}");
   checkDevInstall(spa);
 });
