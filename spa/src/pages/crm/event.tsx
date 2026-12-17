@@ -510,7 +510,7 @@ function Details({
         visit: visits.indicator,
         ownerPhotoUrl: null,
       }}
-      onEditQuote={draft === null && refresh === "ready" ? editQuote : undefined}
+      onEditQuote={editLocked ? undefined : editQuote}
       onOwner={isOpenStage(record.stage) ? (e) => {
         trigger.current = e.currentTarget;
         setConfirmed(false);
@@ -617,7 +617,7 @@ function Details({
         pricing={
           <>
             <PricingSummary
-              onEditQuote={draft === null && refresh === "ready" ? editQuote : undefined}
+              onEditQuote={editLocked ? undefined : editQuote}
               value={record}
               action={edit("pricing")}
               showNotes={false}

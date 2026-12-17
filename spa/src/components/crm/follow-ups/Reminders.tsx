@@ -25,7 +25,7 @@ export function useReminders(
   const [editing, edit] = useState(options.initial);
   const [revealed, reveal] = useState<string>();
   const [undo, setUndo] = useState<FollowUpChange>();
-  const [retry, setRetry] = useState<FollowUpChange>();
+  const [retry, setRetry] = useState<{ command: FollowUpChange; attemptedAt: Date }>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const busy = useRef(false);
@@ -57,7 +57,7 @@ export function useReminders(
     focus.afterSave(receipt);
     onChange(receipt);
   }
-  async function send(command: FollowUpChange) {
+  async function send(command: FollowUpChange, attemptedAt = new Date()) {
     if (busy.current) return;
     busy.current = true;
     setPending(true);
@@ -66,9 +66,9 @@ export function useReminders(
     const result = await saveFollowUp(session, command);
     busy.current = false;
     setPending(false);
-    if (typeof result === "object") return saved({ command, revision: result.revision });
+    if (typeof result === "object") return saved({ command, revision: result.revision, attemptedAt });
     if (result === "retry") {
-      setRetry(command);
+      setRetry({ command, attemptedAt });
       return;
     }
     setRetry(undefined);
@@ -124,7 +124,7 @@ export function useReminders(
           <div role="alert" data-assignment="">
             Couldn’t confirm this change. Retry to check it or refresh your list.
           </div>
-          <TextAction onClick={() => void send(retry)} disabled={pending}>
+          <TextAction onClick={() => void send(retry.command, retry.attemptedAt)} disabled={pending}>
             Retry
           </TextAction>
           <TextAction disabled={pending} onClick={refresh}>

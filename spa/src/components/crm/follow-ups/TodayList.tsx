@@ -105,8 +105,13 @@ function useToday({ client, staff, recheck, listVersion }: Session) {
               return row.event.revision === command.revision ? [{ ...row, event }] : [row];
             }
             if (command.operation === "delete") return [];
-            if (command.operation === "complete")
+            if (command.operation === "complete") {
+              // A receipt confirms the change, not the day of a lost response.
+              // Across India midnight only the stored timestamp can place it.
+              if (!row.completed_at && receipt.attemptedAt && dayEnd(receipt.attemptedAt) !== dayEnd(at))
+                return [];
               return [{ ...row, event, completed_at: row.completed_at ?? at.toISOString() }];
+            }
             if (command.operation === "edit") {
               if (Date.parse(command.item.due_at) >= dayEnd(at)) return [];
               return [{ ...row, event, ...command.item }];

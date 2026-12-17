@@ -2841,15 +2841,19 @@ it("locks other section editors until an inline completion and its refresh settl
   stubDialog();
   const saving = Promise.withResolvers<Response>();
   vi.stubGlobal("fetch", vi.fn(() => saving.promise));
-  vi.mocked(getEvent).mockResolvedValueOnce(record).mockResolvedValue({ ...record, follow_ups: [], revision: 2 });
+  const quoted = { ...record, ...price(105) };
+  vi.mocked(getEvent).mockResolvedValueOnce(quoted).mockResolvedValue({ ...quoted, follow_ups: [], revision: 2 });
   render(<EventPage />);
+  await expectQuote("₹1.05");
   await userEvent.click(await screen.findByLabelText("Complete Call Sample"));
+  expect(screen.queryAllByRole("button", { name: /^₹1\.05/ })).toHaveLength(0);
   const pricing = screen.getByLabelText("Edit budget and quote");
   expect(pricing).toHaveProperty("disabled", true);
   expect(screen.getByLabelText("Edit inquiry")).toHaveProperty("disabled", true);
   await act(async () => saving.resolve(Response.json({ revision: 2 })));
   await screen.findByText("No reminders yet");
   expect(pricing).toHaveProperty("disabled", false);
+  await expectQuote("₹1.05");
 });
 
 it.each([false, true])("offers the saved event only after successful navigation (opened %s)", async (opened) => {

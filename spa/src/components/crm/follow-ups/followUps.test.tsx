@@ -693,6 +693,20 @@ it("retries an unconfirmed completion without asking for another task", async ()
   expect(postedChange().item).toBeNull();
 });
 
+it("does not date a recovered completion by its retry after India midnight", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-17T18:29:59Z"));
+  vi.mocked(listToday).mockResolvedValueOnce([row]).mockRejectedValue(Error("offline"));
+  post.mockRejectedValueOnce(Error("response lost")).mockResolvedValueOnce(ok());
+  await act(async () => { render(<TodayList session={session} />); });
+  await act(async () => { click("Complete " + work.task); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+  await act(async () => { click("Retry"); });
+  expect(postedChange(1)).toEqual(postedChange());
+  expect(screen.queryByText("Completed today · 1")).toBeNull();
+  expect(screen.queryByLabelText("Complete " + work.task)).toBeNull();
+});
+
 it("opens the current India month for a long-overdue task and ignores the restored Today entry", async () => {
   vi.mocked(listToday).mockResolvedValue([{ ...row, due_at: "2012-01-02T10:30:00+05:30" }]);
   await selectToday();

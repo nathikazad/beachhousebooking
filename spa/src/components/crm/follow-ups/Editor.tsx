@@ -12,7 +12,7 @@ import { Schedule } from "./Schedule";
 import s from "./reminders.module.css";
 
 export type EditingState = "closed" | "open" | "dirty" | "pending";
-export type SavedFollowUp = { command: FollowUpChange; revision: number };
+export type SavedFollowUp = { command: FollowUpChange; revision: number; attemptedAt?: Date };
 export type Task = { id: string; task: string; due_at: string };
 export type Selection = { eventId: string; revision: number; work?: Task; automatic?: boolean };
 function fields(work?: Task) {
