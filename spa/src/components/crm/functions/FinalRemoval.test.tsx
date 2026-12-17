@@ -184,6 +184,22 @@ it.each(["staff", "hidden", "slow"])(
   },
 );
 
+it("keeps a cancellation for the next verified view when a native leave prompt restores focus", async () => {
+  const mounted = render(view());
+  start();
+  fireEvent(window, new Event("beforeunload"));
+  fireEvent(window, new Event("focus"));
+  mounted.rerender(view({ enabled: false }));
+  mounted.rerender(view());
+  fireEvent(window, new Event("pagehide"));
+  mounted.unmount();
+  await advance(10000);
+  render(view());
+  expect(fetch).not.toHaveBeenCalled();
+  expect(screen.getByText(/Deletion cancelled/)).toBeTruthy();
+  expect(sessionStorage.length).toBe(0);
+});
+
 it("reads a lost response by receipt, with no automatic second mutation", async () => {
   fetch.mockRejectedValueOnce(Error("lost")).mockResolvedValueOnce(ok({ revision: 7, replayed: true }));
   render(view());

@@ -54,6 +54,7 @@ export function useFinalRemoval(context: RemovalContext | undefined, revision: n
     ? ["crm-removal", context.session.staff.id, context.session.staff.auth_user_id, context.eventId].join(":")
     : "";
   const active = useRef<Attempt>();
+  const departing = useRef(false);
   const [step, setStep] = useState<Step>();
   const enabled = visible && context?.enabled;
   const proof = enabled && context?.plan?.proof;
@@ -80,26 +81,36 @@ export function useFinalRemoval(context: RemovalContext | undefined, revision: n
     function leave() {
       cancel(true);
     }
+    // The native leave prompt can restore focus to the departing document.
+    // Keep its cancellation for the next view, even across a staff recheck.
+    function navigate() {
+      departing.current = true;
+      leave();
+    }
+    function show() {
+      departing.current = false;
+      returned();
+    }
     function interrupt() {
       cancel();
     }
     function returned() {
-      if (!document.hidden && !active.current && marker(key) === "waiting") {
+      if (!departing.current && !document.hidden && !active.current && marker(key) === "waiting") {
         remember(key);
         setStep("cancelled");
       }
     }
-    window.addEventListener("pagehide", leave);
-    window.addEventListener("beforeunload", leave);
-    window.addEventListener("pageshow", returned);
+    window.addEventListener("pagehide", navigate);
+    window.addEventListener("beforeunload", navigate);
+    window.addEventListener("pageshow", show);
     window.addEventListener("blur", leave);
     window.addEventListener("focus", returned);
     window.addEventListener("offline", interrupt);
     document.addEventListener("visibilitychange", hide);
     return () => {
-      window.removeEventListener("pagehide", leave);
-      window.removeEventListener("beforeunload", leave);
-      window.removeEventListener("pageshow", returned);
+      window.removeEventListener("pagehide", navigate);
+      window.removeEventListener("beforeunload", navigate);
+      window.removeEventListener("pageshow", show);
       window.removeEventListener("blur", leave);
       window.removeEventListener("focus", returned);
       window.removeEventListener("offline", interrupt);
@@ -145,6 +156,7 @@ export function useFinalRemoval(context: RemovalContext | undefined, revision: n
     if (!enabled || !key || active.current) return;
     const value = marker(key);
     if (value === "waiting") {
+      if (departing.current) return;
       remember(key);
       setStep("cancelled");
     } else if (value) void check(value);
@@ -167,6 +179,7 @@ export function useFinalRemoval(context: RemovalContext | undefined, revision: n
     const { signal } = controller;
     const request_id = crypto.randomUUID();
     const attempt: Attempt = { controller, sent: false };
+    departing.current = false;
     active.current = attempt;
     const until = Date.now() + 5000;
     remember(key, "waiting");
@@ -219,6 +232,7 @@ export function useFinalRemoval(context: RemovalContext | undefined, revision: n
     message: step && messages[step],
     clear() {
       if (!active.current && step !== "unknown") {
+        departing.current = false;
         if (step === "cancelled") remember(key);
         setStep(undefined);
       }
