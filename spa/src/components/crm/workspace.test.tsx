@@ -1457,6 +1457,88 @@ it("prevents owner edits during a notes draft and removes the control after clos
   expect(screen.queryByRole("button", { name: /Change event owner/ })).toBeNull();
 });
 
+it.each([
+  ["New", "Other"],
+  ["New", "Date unavailable"],
+  ["New", null],
+  ["Quote sent", "Other"],
+  ["Quote sent", "Price too high"],
+  ["Quote sent", null],
+])("keeps the entire %s outcome paste for reason %s until corrected", async (stage, reason) => {
+  stubDialog();
+  const user = userEvent.setup();
+  const sentPrice = stage === "Quote sent" ? { id: crypto.randomUUID(), amount_paise: 500000, gst: null } : undefined;
+  const event = sentPrice ? { ...record, stage: "quote_sent", sentPrice } : record;
+  const post = vi.fn().mockResolvedValue(Response.json({ id: "saved" }));
+  vi.stubGlobal("fetch", post);
+  const changed = vi.fn();
+  render(<QuoteOutcomeSheet event={event} onDismiss={vi.fn()} onPending={vi.fn()} onChanged={changed} />);
+  await user.click(screen.getByText(reason ? (sentPrice ? "Quote declined" : "Inquiry declined") : "No response"));
+  if (reason) await user.click(screen.getByRole("radio", { name: reason }));
+  const label = reason === "Other" ? "Reason · Required" : "Note · Optional";
+  const note = screen.getByRole("textbox", { name: label }) as HTMLTextAreaElement;
+  const save = screen.getByRole("button", { name: "Mark as lost" }) as HTMLButtonElement;
+  expect(save.disabled).toBe(reason === "Other");
+
+  const start = "QA family decision. 💬\n";
+  const end = "\nFINAL: Family wants a call only after March.";
+  const corrected = start + "a".repeat(2000 - start.length - end.length) + end;
+  const draft = start + "b".repeat(197) + corrected.slice(start.length);
+  await user.click(note);
+  await user.paste(draft);
+  expect(note.value).toBe(draft);
+  expect(note.getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByRole("textbox", { description: /2,197 of 2,000 characters.*Remove 197/ })).toBe(note);
+  expect(save.disabled).toBe(true);
+  await user.click(save);
+  expect(post).not.toHaveBeenCalled();
+  expect(changed).not.toHaveBeenCalled();
+
+  await user.click(note);
+  note.setSelectionRange(start.length, start.length + 197);
+  await user.keyboard("{Backspace}");
+  expect(note.value).toBe(corrected);
+  expect(note.getAttribute("aria-invalid")).not.toBe("true");
+  expect(screen.getByRole("textbox", { description: "2,000 of 2,000 characters" })).toBe(note);
+  expect(save.disabled).toBe(false);
+  expect(post).not.toHaveBeenCalled();
+  await user.tab();
+  await user.tab();
+  expect(document.activeElement).toBe(save);
+  await user.keyboard("{Enter}");
+  expect(post).toHaveBeenCalledOnce();
+  expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
+    decision: reason ? "declined" : "no_response", reason, note: corrected, quote_id: sentPrice?.id ?? null,
+  });
+});
+
+it("keeps a long note across reason changes and counts trailing line breaks before trimming", async () => {
+  stubDialog();
+  const user = userEvent.setup();
+  render(<QuoteOutcomeSheet event={record} onDismiss={vi.fn()} onPending={vi.fn()} onChanged={vi.fn()} />);
+  await user.click(screen.getByText("Inquiry declined"));
+  const note = screen.getByRole("textbox") as HTMLTextAreaElement;
+  const save = screen.getByRole("button", { name: "Mark as lost" }) as HTMLButtonElement;
+  await user.click(note);
+  const text = "a".repeat(1997) + "💬";
+  await user.paste(text);
+  expect(save.disabled).toBe(true);
+  await user.click(screen.getByRole("radio", { name: "Other" }));
+  await user.click(note);
+  await user.keyboard("{End}{Enter}");
+  expect(save.disabled).toBe(false);
+  await user.keyboard("{Enter}");
+  expect(note.value).toBe(text + "\n\n");
+  expect(screen.getByRole("textbox", { description: /Remove 1$/ })).toBe(note);
+  expect(save.disabled).toBe(true);
+  await user.click(screen.getByRole("radio", { name: "Event cancelled" }));
+  expect(screen.getByLabelText("Note · Optional")).toBe(note);
+  expect(note.value).toBe(text + "\n\n");
+  expect(save.disabled).toBe(true);
+  await user.clear(note);
+  expect(save.disabled).toBe(false);
+});
+
 it("keeps a negotiation open, retries the exact loss once and refreshes without another write", async () => {
   stubDialog();
   const user = userEvent.setup();
