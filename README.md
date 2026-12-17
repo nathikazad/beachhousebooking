@@ -29,7 +29,7 @@ Run from the repository root. Outside T3, start with **Setup** followed by **Dev
 | T3 action | Command | Purpose |
 | --- | --- | --- |
 | Setup | `node scripts/worktree.mjs setup` | Install dependencies, migrate and seed the database. |
-| Dev | `node scripts/worktree.mjs dev` | Apply pending migrations and start Next.js. |
+| Dev | `node scripts/worktree.mjs dev` | Check installed packages, apply pending migrations and start Next.js. |
 | WhatsApp demo | `node scripts/worktree.mjs dev --whatsapp` | Add two synthetic local weddings and preview [read-only history](spa/src/components/crm/README.md#read-only-whatsapp-demo). |
 | Local PWA | `node scripts/worktree.mjs dev --pwa` | Build and serve on loopback with this checkout’s synthetic database. See [CRM verification](spa/src/components/crm/README.md). |
 | Check | `node scripts/worktree.mjs check` | Run lifecycle tests, Vitest, TypeScript and lint. |
@@ -99,6 +99,11 @@ ls "$(git rev-parse --path-format=absolute --git-common-dir)/booking-local/archi
 
 ## Troubleshooting
 
+- **Missing or outdated packages after switching branches** — Stop this checkout's
+  Dev if it's running. Run **Setup** (`node scripts/worktree.mjs setup`), then
+  retry Dev with the same flags. Setup reinstalls packages and keeps your local
+  data. If `sharp` still fails to load, check that you're using Node.js 24 and
+  that npm can install the optional binaries for your platform.
 - **Port busy** — Pick a free port with `WORKTREE_PORT=18234 node scripts/worktree.mjs dev`.
 - **Setup or cleanup in progress** — Retry after the running action finishes.
 - **After reboot** — The next project action in any worktree resumes cleanup
