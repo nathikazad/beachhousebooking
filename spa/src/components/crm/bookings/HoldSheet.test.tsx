@@ -165,7 +165,8 @@ it("explains unsupported venues and only offers properties recognized by Booking
   };
   fetcher.mockResolvedValueOnce(response(hold));
   sheet("hold", single);
-  screen.getByText("Booking has no matching venue for Annex.");
+  screen.getByText("Booking has no matching venue for Annex, Daffodil.");
+  expect(screen.queryByLabelText("Daffodil")).toBeNull();
   expect(screen.queryByLabelText("Annex")).toBeNull();
   expect(screen.queryByText("Check again")).toBeNull();
   expect(fetcher).not.toHaveBeenCalled();

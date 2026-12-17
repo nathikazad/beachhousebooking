@@ -289,3 +289,17 @@ it("requires all requested venues, an open inquiry and a successful read before 
   expect(holdActions("new_inquiry", [item], [link], slots)).toEqual({});
   expect(holdActions("new_inquiry", [{ ...item, day: null }], [], {})).toEqual({ [item.id]: "complete" });
 });
+
+it("never offers a partial hold or completion for a function requesting Daffodil", () => {
+  const slots = {
+    [wedding.id]: {
+      "Blue House": { kind: "available" },
+      Daffodil: { kind: "unsupported" },
+    },
+  } as const;
+  for (const venues of [["Daffodil"], ["Blue House", "Daffodil"]]) {
+    const item = { ...wedding, venues };
+    expect(holdActions("new_inquiry", [item], [], slots)).toEqual({});
+    expect(holdActions("new_inquiry", [{ ...item, day: null }], [], {})).toEqual({});
+  }
+});

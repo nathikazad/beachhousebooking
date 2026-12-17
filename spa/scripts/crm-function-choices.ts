@@ -21,7 +21,7 @@ export async function testFunctionChoices(
   assert(writer.staff);
   const haldi: FunctionChoices = {
     ...functionChoices(),
-    venues: ["Blue House", "Annex"],
+    venues: ["Blue House", "Annex", "Daffodil"],
     dj: "no",
     kitchen: "yes",
     valet: "unsure",
@@ -132,7 +132,7 @@ export async function testFunctionChoices(
     revision: updated.revision,
     value: functionInput({
       ...functionDraft(second),
-      choices: { ...sangeet, venues: ["Annex"], valet: "no" },
+      choices: { ...sangeet, venues: ["Daffodil"], valet: "no" },
     }),
   };
   await assert.rejects(changeFunction(outsider.token, change), { code: "42501" });
@@ -140,7 +140,7 @@ export async function testFunctionChoices(
   const edited = await getEvent(writer.client, record.id);
   assert(edited);
   assert.deepEqual(edited.functions[0], first);
-  assert.deepEqual(edited.functions[1].choices, { ...second.choices, venues: ["Annex"], valet: "no" });
+  assert.deepEqual(edited.functions[1].choices, { ...second.choices, venues: ["Daffodil"], valet: "no" });
   assert.equal(edited.functions[1].notes, second.notes);
   assert.deepEqual(edited.functions.slice(2), updated.functions.slice(2));
   assert.equal(edited.history.at(-1)?.kind, "function_edited");

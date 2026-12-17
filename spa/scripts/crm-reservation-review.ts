@@ -72,10 +72,15 @@ export async function verifyFullRelease(
     guest_count: 0,
   };
   const prepared = await prepare(a, first, 0, fill);
-  await assert.rejects(prepare(a, first, 0, { ...fill, venues: ["Annex"] }), { kind: "uncertain" });
-  await assert.rejects(bookingLinks(a.token, { ...prepared.command, fill: { ...fill, venues: ["Annex"] } }), {
-    kind: "uncertain",
-  });
+  for (const venues of [["Annex"], ["Daffodil"], ["Blue House", "Daffodil"]] as const) {
+    const unsupported = { ...fill, venues: [...venues] };
+    await assert.rejects(prepare(a, first, 0, unsupported), {
+      kind: "uncertain",
+    });
+    await assert.rejects(bookingLinks(a.token, { ...prepared.command, fill: unsupported }), {
+      kind: "uncertain",
+    });
+  }
   assert.equal(prepared.preview.periods[0].functions[0].guests, 0);
   assert.deepEqual(await read(a, first.id), first);
   await assert.rejects(bookingLinks(a.token, { ...prepared.command, fill: { ...fill, guest_count: 40 } }), {

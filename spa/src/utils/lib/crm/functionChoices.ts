@@ -8,6 +8,7 @@ export const VENUES = [
   "Meadow Lane",
   "Le Chalet",
   "Villa Armati",
+  "Daffodil",
 ] as const;
 export const SERVICES = [
   { key: "dj", label: "DJ" },
