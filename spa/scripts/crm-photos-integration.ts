@@ -8,6 +8,7 @@ import sharp from "sharp";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
 import { asStaff, createEvent } from "../src/utils/lib/crm/events.server";
+import { maxPhotoBytes } from "../src/utils/lib/crm/photos";
 import {
   beginPhotos,
   discardPhotos,
@@ -85,6 +86,14 @@ export async function photoIntegration(
   const badRetake = await request(token, "PUT", { draft, side: "front", version: "3" }, corrupt);
   assert.equal(badRetake.status, 400);
   assert.deepEqual(badRetake.body, { kind: "invalid", path: "image" });
+  const oversized = await request(
+    token,
+    "PUT",
+    { draft, side: "front", version: "4" },
+    Buffer.alloc(maxPhotoBytes + 1),
+  );
+  assert.equal(oversized.status, 413);
+  assert.deepEqual(oversized.body, { kind: "invalid", path: "image" });
   assert.equal((await read(token)).version, 2);
   assert.deepEqual((await request(token, "GET", { draft, side: "back" })).body, back);
   await assert.rejects(read(colleague), invalid);
