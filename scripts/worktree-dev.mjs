@@ -11,26 +11,27 @@ function readPackage(file) {
   }
 }
 
-export function checkDevInstall(spa) {
-  const recovery = "Run Setup (node scripts/worktree.mjs setup), then retry Dev.";
+export function checkDevInstall(spa, action = "dev") {
+  const retryDev = action === "dev" ? " Run Setup (node scripts/worktree.mjs setup), then retry Dev." : "";
+  const recovery = retryDev || " npm ci finished but validation failed. Check npm warnings and settings for omitted packages.";
   if (!existsSync(join(spa, "node_modules/next/dist/bin/next"))) {
-    throw Error(`Next.js is missing in this worktree. ${recovery}`);
+    throw Error(`Next.js is missing in this worktree.${recovery}`);
   }
 
-  // npm's hidden lockfile can outlive an installed package. Check the direct
-  // dependencies on disk against the exact versions selected for this branch.
+  // An older lockfile can omit a new direct dependency. Take names from the
+  // manifest and exact versions from the lockfile, then check files on disk.
+  const manifest = readPackage(join(spa, "package.json"));
+  if (!manifest?.dependencies) throw Error("Restore spa/package.json from this branch.");
+  const direct = { ...manifest.dependencies, ...manifest.devDependencies };
   const packages = readPackage(join(spa, "package-lock.json"))?.packages;
-  const root = packages?.[""];
-  if (!root?.dependencies) throw Error("Restore spa/package-lock.json before running Setup.");
-  const direct = { ...root.dependencies, ...root.devDependencies };
+  const restoreLock = `Restore the spa/package-lock.json that matches spa/package.json.${retryDev}`;
+  if (!packages?.[""]) throw Error(restoreLock);
   for (const name of Object.keys(direct)) {
     const path = `node_modules/${name}`;
     const expected = packages[path]?.version;
-    if (!expected) {
-      throw Error(`Missing ${name} in spa/package-lock.json. Restore the lockfile before running Setup.`);
-    }
+    if (!expected) throw Error(`Missing locked version for ${name}. ${restoreLock}`);
     if (readPackage(join(spa, path, "package.json"))?.version !== expected) {
-      throw Error(`This worktree needs ${name}@${expected}. ${recovery}`);
+      throw Error(`This worktree needs ${name}@${expected}.${recovery}`);
     }
   }
 
@@ -39,8 +40,13 @@ export function checkDevInstall(spa) {
     const probe = spawnSync(process.execPath, ["-e", "require('./node_modules/sharp')"], {
       cwd: spa, env: { HOME: process.env.HOME, PATH: process.env.PATH }, stdio: "ignore", timeout: 10000,
     });
+    if (probe.error?.code === "ETIMEDOUT") {
+      throw Error(`The sharp load check timed out after 10 seconds.${recovery}`);
+    }
+    if (probe.error) throw Error("Could not start Node.js to check sharp. Check process limits and permissions.");
     if (probe.status !== 0) {
-      throw Error(`Cannot load sharp in this worktree. ${recovery} If this persists, see README.md troubleshooting.`);
+      const hint = `Use Node.js 24 and verify npm installed the optional binaries for ${process.platform}-${process.arch}.`;
+      throw Error(`Cannot load sharp in this worktree.${retryDev} ${hint}`);
     }
   }
 }

@@ -154,7 +154,7 @@ async function main() {
         if (existsSync(socket)) throw Error("Stop this worktree's server before reinstalling.");
         run("npm", "ci", "--include=dev", "--include=optional", "--prefer-offline", "--no-audit", "--no-fund");
         if (!process.exitCode) {
-          checkDevInstall("spa");
+          checkDevInstall("spa", action);
           startDatabase(db);
           console.log("Local database ready. Run Dev to start the app.");
         }

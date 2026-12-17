@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -51,6 +51,7 @@ function installedSpa(t) {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, contents);
   }
+  write("package.json", JSON.stringify(packages[""]));
   write("package-lock.json", JSON.stringify({ packages }));
   write("node_modules/.package-lock.json", JSON.stringify({ packages }));
   for (const [path, pkg] of Object.entries(packages)) {
@@ -58,7 +59,7 @@ function installedSpa(t) {
   }
   write("node_modules/next/dist/bin/next", "");
   write("node_modules/sharp/index.js", "module.exports = {}");
-  return { spa, write };
+  return { spa, write, packages };
 }
 
 test("Dev rejects missing sharp before startup even when Next and npm's install record look current", t => {
@@ -70,7 +71,7 @@ test("Dev rejects missing sharp before startup even when Next and npm's install 
   const env = { HOME: cwd, PATH: process.env.PATH };
   execFileSync("git", ["init", "--quiet"], { cwd, env });
   mkdirSync(join(cwd, "scripts"));
-  for (const file of ["worktree.mjs", "worktree-dev.mjs", "worktree-db.mjs", "worktree-archive.mjs"]) {
+  for (const file of globSync("worktree*.mjs", { cwd: import.meta.dirname })) {
     copyFileSync(join(import.meta.dirname, file), join(cwd, "scripts", file));
   }
   const result = spawnSync(process.execPath, ["scripts/worktree.mjs", "dev", "--whatsapp"], {
@@ -82,10 +83,31 @@ test("Dev rejects missing sharp before startup even when Next and npm's install 
   assert.ok(!existsSync(join(cwd, ".worktree/dev.sock")));
 });
 
+test("Dev catches a new manifest dependency missing from both the lockfile and disk", t => {
+  const { spa, write, packages } = installedSpa(t);
+  delete packages[""].dependencies.sharp;
+  delete packages["node_modules/sharp"];
+  write("package-lock.json", JSON.stringify({ packages }));
+  write("node_modules/.package-lock.json", JSON.stringify({ packages }));
+  rmSync(join(spa, "node_modules/sharp"), { recursive: true });
+  assert.throws(() => checkDevInstall(spa), /sharp.*Restore.*package-lock\.json.*package\.json/);
+});
+
+test("an unreadable lockfile calls for restoring the matching lockfile", t => {
+  const { spa, write } = installedSpa(t);
+  write("package-lock.json", "{");
+  assert.throws(() => checkDevInstall(spa), /Restore.*package-lock\.json.*package\.json/);
+});
+
 test("a broken native sharp install blocks only its own checkout until repaired", t => {
   const { spa, write } = installedSpa(t);
   write("node_modules/sharp/index.js", 'throw Error("missing native binary")');
-  assert.throws(() => checkDevInstall(spa), /load sharp.*Setup/);
+  assert.throws(() => checkDevInstall(spa), /load sharp.*Run Setup.*retry Dev/);
+  assert.throws(() => checkDevInstall(spa, "setup"), error => {
+    assert.match(error.message, /load sharp.*Node\.js 24.*optional binaries/);
+    assert.doesNotMatch(error.message, /Run Setup|worktree\.mjs setup|missing native binary/);
+    return true;
+  });
   checkDevInstall(installedSpa(t).spa);
   write("node_modules/sharp/index.js", "module.exports = {}");
   checkDevInstall(spa);
@@ -101,6 +123,7 @@ test("Dev requires the Next executable and exact locked direct versions, includi
   checkDevInstall(spa);
   unlinkSync(join(spa, "node_modules/next/dist/bin/next"));
   assert.throws(() => checkDevInstall(spa), /Next.*Setup/);
+  assert.throws(() => checkDevInstall(spa, "setup"), /Next.*npm ci.*npm warnings/);
 });
 
 test("a busy worktree blocks cleanup only for itself and releases the lock on failure", async t => {
