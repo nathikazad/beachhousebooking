@@ -66,16 +66,16 @@ it("resets the same scroll container and focuses each new step heading", async (
   expect(screen.getByLabelText("Glass House")).toHaveProperty("checked", true);
   await navigate("Save function", "Budget and quote");
   await navigate("Review", "Review the event");
-  await navigate("Edit budget and quotes", "Budget and quote");
+  await navigate("Edit budget and quote", "Budget and quote");
 });
 
 function showRecord({ failOnce = false, draft = "New terms" } = {}) {
   stubDialog();
   render(<SavedEvent back={() => {}} failOnce={failOnce} />);
-  const edit = screen.getByRole("button", { name: "Edit budget and quotes" });
+  const edit = screen.getByRole("button", { name: "Edit budget and quote" });
   edit.focus();
   fireEvent.click(edit);
-  const sheet = screen.getByRole("dialog", { name: "Budget and quotes" });
+  const sheet = screen.getByRole("dialog", { name: "Budget and quote" });
   fireEvent.change(within(sheet).getByLabelText("Notes"), {
     target: { value: draft },
   });

@@ -1,6 +1,6 @@
 import { functionInput } from "./functions";
 import { newIntake } from "./intake";
-import { startScannedIntake } from "./scanIntake";
+import { paperQuote, startScannedIntake } from "./scanIntake";
 import { expect, it } from "vitest";
 import { needsCheck, parseReading, parseScanResponse, parseSelection, validReading } from "./scan";
 
@@ -12,7 +12,6 @@ const form = {
   inquiry: {
     form_number: front("001"),
     budget: back("0"),
-    estimate: front("3,50,00"),
     received_on: front("2027-02-29"),
   },
   contacts: [{ full_name: front("Example"), phone: front("98?") }],
@@ -23,37 +22,45 @@ const form = {
       guest_count: front("0"),
       dj: front("no"),
       kitchen: front("?"),
-      stays: [],
     },
     {
       name: front("Dinner"),
       venues: front("Lawn"),
       valet: front("yes"),
-      stays: [{ property: front("Sample House"), guest_count: front("15") }],
+      guest_count: front("15"),
     },
   ],
-  quotes: [{ amount: front("1,20,000.50"), revision: front("3.5L") }],
+  prices: [{ amount: front("1,20,000.50") }, { amount: front("3.5L") }],
+  quote: {},
   next_steps: [{ note: back("Send sample menu") }],
   progress: [{ notes: back("Asked for a call") }],
 };
 
 it("validates legacy schedule notes without seeding hidden values or empty functions", () => {
-  const reading = parseReading({
-    ...form,
-    functions: [
-      { notes: front("Legacy"), stays: [] },
-      { name: front("Lunch"), notes: { ...front("Maybe"), uncertain: true }, stays: [] },
-    ],
-  }, photos);
-  expect(reading.functions).toEqual([{ name: front("Lunch"), stays: [] }]);
-  expect(() => parseReading({
-    ...form,
-    pages: { front: "read", back: "unreadable" },
-    inquiry: {},
-    progress: [],
-    next_steps: [],
-    functions: [{ notes: back("Invalid page"), stays: [] }],
-  }, photos)).toThrow("Invalid reading");
+  const reading = parseReading(
+    {
+      ...form,
+      functions: [
+        { notes: front("Legacy") },
+        { name: front("Lunch"), notes: { ...front("Maybe"), uncertain: true } },
+      ],
+    },
+    photos,
+  );
+  expect(reading.functions).toEqual([{ name: front("Lunch") }]);
+  expect(() =>
+    parseReading(
+      {
+        ...form,
+        pages: { front: "read", back: "unreadable" },
+        inquiry: {},
+        progress: [],
+        next_steps: [],
+        functions: [{ notes: back("Invalid page") }],
+      },
+      photos,
+    ),
+  ).toThrow("Invalid reading");
 });
 
 it("rejects retired contact fields before creating a scanned draft", () => {
@@ -64,26 +71,25 @@ it("rejects retired contact fields before creating a scanned draft", () => {
 it("retains two pages, ordered rows, provenance, zero, No, blanks and ambiguous fragments", () => {
   const result = parseReading(form, photos);
   expect(result.functions.map((f) => f.name?.raw)).toEqual(["Lunch", "Dinner"]);
-  expect(result.functions[1].stays[0].guest_count?.raw).toBe("15");
+  expect(result.functions[1].guest_count?.raw).toBe("15");
   expect(result.functions[0].guest_count?.raw).toBe("0");
   expect(result.functions[0].dj?.raw).toBe("no");
   expect(result.functions[0].valet).toBeUndefined();
   expect(result.inquiry.budget).toEqual(back("0"));
-  expect(result.quotes[0].amount?.uncertain).toBe(false);
-  expect(needsCheck("amount", result.quotes[0].amount!)).toBe(true);
+  expect(result.prices[0].amount?.uncertain).toBe(true);
+  expect(needsCheck("amount", result.prices[0].amount!)).toBe(true);
   for (const field of [
-    result.inquiry.estimate,
     result.inquiry.received_on,
     result.contacts[0].phone,
     result.functions[0].kitchen,
     result.functions[0].event_date,
-    result.quotes[0].revision,
+    result.prices[1].amount,
   ])
     expect(field?.uncertain).toBe(true);
-  expect(form.inquiry.estimate.uncertain).toBe(false);
+  expect(form.prices[0].amount.uncertain).toBe(false);
   expect(parseScanResponse(result, photos)).toEqual(result);
   expect(() => parseScanResponse(result, { ...photos, back: 3 })).toThrow();
-  expect(() => parseScanResponse({ ...result, version: 2 }, photos)).toThrow();
+  expect(() => parseScanResponse({ ...result, version: 1 }, photos)).toThrow();
 });
 
 it("keeps ambiguous lower-right marks separate from both panels' labelled answers", () => {
@@ -92,8 +98,8 @@ it("keeps ambiguous lower-right marks separate from both panels' labelled answer
     {
       ...form,
       functions: [
-        { guest_count: front("85"), valet: front("no"), service_notes: note, stays: [] },
-        { service_notes: note, stay_requested: front("yes"), stays: [] },
+        { guest_count: front("85"), valet: front("no"), service_notes: note },
+        { service_notes: note, stay_requested: front("yes") },
       ],
     },
     photos,
@@ -109,7 +115,7 @@ it("keeps ambiguous lower-right marks separate from both panels' labelled answer
     guest_count: "",
     choices: { valet: null, stay_requested: "yes", service_notes: null },
   });
-  expect(draft.functions[1].stays).toBeUndefined();
+  expect(draft.functions[1]).not.toHaveProperty("stays");
 });
 
 it("keeps a readable half without accepting text from an unreadable side", () => {
@@ -123,20 +129,20 @@ it("keeps a readable half without accepting text from an unreadable side", () =>
   expect(parseReading(partial, photos).pages.back).toBe("unreadable");
   expect(() => parseReading({ ...form, pages: partial.pages }, photos)).toThrow();
   expect(() => parseReading({ ...partial, inquiry: { notes: back(" ") } }, photos)).toThrow();
-  expect(() => parseReading({ ...partial, functions: [], quotes: [], contacts: [] }, photos)).toThrow();
+  expect(() => parseReading({ ...partial, functions: [], prices: [], contacts: [] }, photos)).toThrow();
 });
 
-it("trims raw text before validation and removes blank cells and rows without losing nested stays", () => {
+it("trims raw text before validation and removes blank cells and rows without losing service answers", () => {
   const input = {
     ...form,
     inquiry: { form_number: front("  001 "), received_on: front(" 2028-02-29\n"), budget: back("  ") },
     contacts: [{ phone: front("") }, { full_name: front("  Demo  Guest "), phone: back("\t") }],
     functions: [
-      { name: front(" "), stays: [{ property: back("") }] },
-      { name: front("\t"), stays: [{ notes: back(" ") }, { property: back("  Sample "), notes: back("") }] },
-      { name: front(" Dinner "), dj: front(" yes "), valet: front("  "), stays: [] },
+      { name: front(" ") },
+      { name: front(" "), stay_requested: back(" unsure ") },
+      { name: front(" Dinner "), dj: front(" yes "), valet: front("  ") },
     ],
-    quotes: [{ name: front(" "), amount: back(" 0 ") }],
+    prices: [{ amount: front(" ") }, { amount: back(" 0 ") }],
     next_steps: [{ action: front(" ") }],
     progress: [{ notes: front("\n") }],
   };
@@ -144,10 +150,10 @@ it("trims raw text before validation and removes blank cells and rows without lo
   expect(result.inquiry).toEqual({ received_on: front("2028-02-29") });
   expect(result.contacts).toEqual([{ full_name: front("Demo  Guest") }]);
   expect(result.functions).toEqual([
-    { stays: [{ property: back("Sample") }] },
-    { name: front("Dinner"), dj: front("yes"), stays: [] },
+    { stay_requested: back("unsure") },
+    { name: front("Dinner"), dj: front("yes") },
   ]);
-  expect(result.quotes).toEqual([{ amount: back("0") }]);
+  expect(result.prices).toEqual([{ amount: back("0") }]);
   expect(result.next_steps).toEqual([]);
   expect(result.progress).toEqual([]);
   expect(() =>
@@ -163,9 +169,9 @@ it("rejects a reading that contains only blank cells", () => {
       {
         ...form,
         inquiry: { budget: front(" ") },
-        functions: [{ stays: [{ notes: back("\t") }] }],
+        functions: [{ service_notes: back("\t") }],
         contacts: [],
-        quotes: [],
+        prices: [],
         next_steps: [],
         progress: [],
       },
@@ -178,31 +184,22 @@ it("flags legible sensitive fields for staff review while keeping clear answers 
   const result = parseReading(
     {
       ...form,
-      inquiry: { budget: front("0"), estimate: front("0.01"), received_on: front("2028-02-29") },
+      inquiry: { budget: front("0"), received_on: front("2028-02-29") },
       contacts: [{ phone: front("9876543210") }],
-      functions: [{ name: front("Lunch"), dj: front("no"), venues: front("Annex"), stays: [] }],
-      quotes: [
-        {
-          amount: back("3.50"),
-          deposit: back("1"),
-          gst: back("GST included"),
-          extras: back("Coffee ₹50"),
-          revision: { ...back("3.5"), uncertain: true },
-        },
-      ],
+      functions: [{ name: front("Lunch"), dj: front("no"), venues: front("Annex") }],
+      prices: [{ amount: back("3.50") }],
+      quote: { deposit: back("1"), gst: back("GST included"), extras: back("Coffee ₹50") },
     },
     photos,
   );
   const { dj, venues, name } = result.functions[0];
-  const { revision, ...terms } = result.quotes[0];
+  const terms = { ...result.quote, ...result.prices[0] };
   const clear = { ...result.inquiry, ...result.contacts[0], dj, venues, ...terms };
   for (const [key, cell] of Object.entries(clear)) {
     expect(cell?.uncertain).toBe(false);
     expect(needsCheck(key, cell!)).toBe(true);
   }
   expect(needsCheck("name", name!)).toBe(false);
-  expect(revision?.uncertain).toBe(true);
-  expect(needsCheck("revision", revision!)).toBe(true);
 });
 
 it("rejects malformed, excessive or unrecognized data and non-versioned selections", () => {
@@ -229,7 +226,13 @@ it("rejects malformed, excessive or unrecognized data and non-versioned selectio
     { inquiry: { notes: { ...front(""), raw: [] } } },
     { inquiry: { notes: front("x".repeat(2001)) } },
     { functions: Array(13).fill(form.functions[0]) },
-    { functions: [{ name: front("sample") }] },
+    { functions: [{}] },
+    { functions: [{ name: front("Lunch"), stays: [] }] },
+    { quotes: [] },
+    { price: front("0") },
+    { prices: [{ amount: front("0"), name: front("Old name") }] },
+    { inquiry: { estimate: front("10") } },
+    { quote: undefined },
     { progress: undefined },
     { inquiry: { notes: null } },
   ])
@@ -238,64 +241,70 @@ it("rejects malformed, excessive or unrecognized data and non-versioned selectio
   expect(validReading("event_date", "2028-02-29")).toBe(true);
 });
 
-it("keeps stays with their own function without inferring a request or choosing conflicting dates", () => {
+it("keeps only each function’s overnight answer and leaves missing or doubtful ticks blank", () => {
   const scan = parseReading(
     {
       ...form,
-      functions: [
-        {
-          name: front("Dinner"),
-          stay_requested: front("yes"),
-          stays: [
-            {
-              property: front("Annex"),
-              guest_count: front("0"),
-              arrival_date: front("2028-03-01"),
-              departure_date: front("2028-02-29"),
-              notes: back("Ground floor"),
-            },
-            {
-              property: front("Glass House"),
-              arrival_date: front("2028-02-29"),
-              departure_date: front("2028-02-29"),
-              arrival_time: front("18:00"),
-              departure_time: front("17:59"),
-            },
-            { guest_count: front("?") },
-          ],
-        },
-        ...["no", "unsure", "?", ""].map((mark) => ({
-          name: front("Dinner"),
-          ...(mark && { stay_requested: front(mark) }),
-          stays: [{ property: front("Second"), arrival_time: front("23:00"), departure_time: back("06:05") }],
-        })),
-      ],
+      functions: ["yes", "no", "unsure", "?", ""].map((mark, i) => ({
+        name: front("Dinner " + i),
+        guest_count: front(String(i)),
+        venues: front("Annex"),
+        ...(mark && { stay_requested: front(mark) }),
+      })),
     },
     photos,
   );
-  const [first, second] = scan.functions[0].stays;
-  expect(first.arrival_date).toEqual({ ...front("2028-03-01"), uncertain: true });
-  expect(first.departure_date?.uncertain).toBe(true);
-  expect(second.arrival_time?.uncertain).toBe(true);
-  expect(second.departure_time?.uncertain).toBe(true);
   expect(parseScanResponse(scan, photos)).toEqual(scan);
   const draft = startScannedIntake(newIntake(new Date(), "staff"), scan, 0);
   expect(draft.functions.map((f) => f.choices.stay_requested)).toEqual(["yes", "no", "unsure", null, null]);
-  const rows = draft.functions.flatMap((f) => f.stays ?? []);
-  expect(new Set(rows.map((r) => r.key)).size).toBe(6);
-  const [active, ...inactive] = draft.functions.map(functionInput);
-  expect(active.stays).toMatchObject([
-    { property: "Annex", guest_count: 0, arrival_date: null, departure_date: null, notes: "Ground floor" },
+  draft.functions.map(functionInput).forEach((row, index) => {
+    expect(row).toMatchObject({ guest_count: index, choices: { venues: ["Annex"] } });
+    expect(row).not.toHaveProperty("stays");
+  });
+});
+
+it("can suggest one clear total with terms, without adding it on import or treating a budget as a quote", () => {
+  const reading = parseReading(
     {
-      property: "Glass House",
-      arrival_date: "2028-02-29",
-      departure_date: "2028-02-29",
-      arrival_time: null,
-      departure_time: null,
+      ...form,
+      inquiry: { budget: back("50000") },
+      prices: [{ amount: front("0") }],
+      quote: {
+        gst: back("GST included"),
+        deposit: front("10.05"),
+        extras: back("Tea 60"),
+        inclusions: front("Lunch"),
+        other_terms: back("Valid until May"),
+      },
     },
-  ]);
-  for (const fn of inactive) {
-    expect(fn.stays).toMatchObject([{ property: "Second", arrival_time: "23:00", departure_time: "06:05" }]);
+    photos,
+  );
+  expect(paperQuote(reading)).toMatchObject({
+    amount_paise: 0,
+    gst: "included",
+    deposit_paise: 1005,
+    extras: [],
+    inclusions: "Lunch",
+    other_terms: "Valid until May",
+  });
+  const draft = startScannedIntake(newIntake(new Date(), "staff"), reading, 0);
+  expect(draft.budget).toBe("50000");
+  expect(draft.quote).toBeUndefined();
+  expect(paperQuote({ ...reading, prices: [] })).toBeUndefined();
+});
+
+it("keeps uncertain and conflicting totals on their own pages without suggesting one, even for equal amounts", () => {
+  for (const prices of [
+    [{ amount: { ...front("125"), uncertain: true } }],
+    [{ amount: front("1?5") }],
+    [{ amount: front("125") }, { amount: back("150") }],
+    [{ amount: front("125") }, { amount: back("125") }],
+  ]) {
+    const reading = parseReading({ ...form, prices, quote: { gst: front("Plus GST") } }, photos);
+    expect(paperQuote(reading)).toBeUndefined();
+    expect(reading.prices.map((p) => p.amount?.side)).toEqual(prices.map((p) => p.amount.side));
+    expect(reading.prices.every((p) => p.amount?.uncertain)).toBe(true);
+    if (prices.length > 1) expect(reading.quote.gst?.uncertain).toBe(true);
   }
 });
 

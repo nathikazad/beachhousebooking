@@ -8,7 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { readImages, scanAvailable } from "./vision.server";
 import { parseReading } from "./scan";
 import { newIntake } from "./intake";
-import { paperQuotes, startScannedIntake } from "./scanIntake";
+import { paperQuote, startScannedIntake } from "./scanIntake";
 
 vi.mock("node:https", () => ({
   request: vi.fn(() => {
@@ -89,12 +89,15 @@ it("requests structured, detailed OpenAI readings without storing completions", 
         schema: {
           additionalProperties: false,
           properties: {
-            functions: { items: { required: expect.arrayContaining(["stays", "guest_count"]) } },
+            functions: { items: { required: expect.arrayContaining(["stay_requested", "guest_count"]) } },
           },
         },
       },
     },
   });
+  expect(
+    JSON.parse(sent).response_format.json_schema.schema.properties.functions.items.properties,
+  ).not.toHaveProperty("stays");
   const [instructions, front, back] = JSON.parse(sent).messages[0].content;
   expect(instructions.text).toContain("A blank pair is unanswered");
   expect(instructions.text).toContain("Use null for each missing or unanswered field");
@@ -113,7 +116,7 @@ it("holds prices, overnight answers and unlabelled paper marks even when OpenAI 
   const price = { raw: "32000", side: "front", uncertain: false };
   const content = JSON.stringify({
     pages: { front: "read", back: "unreadable" },
-    inquiry: { budget: price, estimate: price, received_on: null, form_number: { ...price, raw: "001/B" } },
+    inquiry: { budget: price, received_on: null, form_number: { ...price, raw: "001/B" } },
     contacts: [],
     functions: [
       {
@@ -122,10 +125,10 @@ it("holds prices, overnight answers and unlabelled paper marks even when OpenAI 
         stay_requested: { ...price, raw: "yes" },
         service_notes: { ...price, raw: "7 · Yes" },
         dj: null,
-        stays: [],
       },
     ],
-    quotes: [{ amount: price, deposit: price }, { revision: price }],
+    prices: [{ amount: price }],
+    quote: { deposit: price },
     next_steps: [],
     progress: [],
   });
@@ -153,15 +156,14 @@ it("holds prices, overnight answers and unlabelled paper marks even when OpenAI 
     valet: { ...price, raw: "yes", uncertain: true },
     stay_requested: { ...price, raw: "yes", uncertain: true },
     service_notes: { ...price, raw: "7 · Yes", uncertain: true },
-    stays: [],
   });
   expect(reading.inquiry).not.toHaveProperty("received_on");
   const flagged = { ...price, uncertain: true };
   expect(reading.inquiry).not.toHaveProperty("form_number");
-  expect(reading.quotes).toEqual([{ amount: flagged, deposit: flagged }, { revision: flagged }]);
+  expect(reading.prices).toEqual([{ amount: flagged }]);
+  expect(reading.quote).toEqual({ deposit: flagged });
   expect(startScannedIntake(newIntake(new Date(), "staff"), reading, 0)).toMatchObject({
     budget: "",
-    estimate: "",
     functions: [
       {
         guest_count: "",
@@ -169,7 +171,7 @@ it("holds prices, overnight answers and unlabelled paper marks even when OpenAI 
       },
     ],
   });
-  expect(paperQuotes(reading)[0]).toMatchObject({ amount_paise: null, deposit_paise: null });
+  expect(paperQuote(reading)).toBeUndefined();
 });
 
 it("sends two stripped copies over loopback, bounds the response and rejects redirects and incomplete JSON", async () => {

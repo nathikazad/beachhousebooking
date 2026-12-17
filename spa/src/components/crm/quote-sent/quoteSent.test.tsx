@@ -35,7 +35,7 @@ const preview = {
   amount: "₹3,25,000.01",
   fingerprint: "a".repeat(64),
   terms: [
-    { label: "Option", value: "Wedding" },
+    { label: "Includes", value: "Wedding" },
     { label: "Tax", value: "18% GST extra" },
   ],
 };
@@ -60,7 +60,7 @@ async function review() {
   await screen.findByText(preview.amount);
   return view;
 }
-it("previews the option, tax, owner and first open reminder in India time before any write", async () => {
+it("previews the inclusions, tax, owner and first open reminder in India time before any write", async () => {
   await review();
   expect(screen.getByText("Wedding")).toBeTruthy();
   expect(screen.getByText("18% GST extra")).toBeTruthy();
@@ -193,7 +193,7 @@ it("distinguishes missing, failed and zero offers, and rechecks denied access", 
     .mockResolvedValueOnce(new Response(null, { status: 403 }));
   render(<MarkQuoteSent event={{ ...event, stage: "quote_sent" }} onChanged={changed} />);
   await click("Record revised quote");
-  await screen.findByText(/Save an estimate/);
+  await screen.findByText(/Confirm and save the event quote/);
   expect(screen.queryByText("Mark as sent")).toBeNull();
   await click("Cancel");
   await click("Record revised quote");

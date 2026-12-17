@@ -10,6 +10,7 @@ import s from "./quoteSent.module.css";
 type Props = {
   event: Pick<EventRecord, "id" | "stage" | "revision" | "owner" | "follow_ups">;
   disabled?: boolean;
+  onEdit?: (button: HTMLButtonElement) => void;
   onChanged: (committed: boolean, trigger: HTMLButtonElement | null) => void;
 };
 type Session = ReturnType<typeof useCrmSession>;
@@ -67,7 +68,7 @@ function Offer({ event, preview }: Pick<Props, "event"> & { preview: Preview }) 
   return (
     <div className={s.offer}>
       <p>Confirm what you already shared with the customer. This won’t send a message.</p>
-      <strong>{preview.amount}</strong>
+      <ReviewRow label="Event quote" value={<strong>{preview.amount}</strong>} />
       {preview.terms.map(({ label, value }, i) => (
         <ReviewRow key={i} label={label} value={value} />
       ))}
@@ -107,6 +108,7 @@ export function MarkQuoteSent(props: Props) {
 function QuoteAction({
   event,
   onChanged,
+  onEdit,
   session,
   disabled,
   scope,
@@ -221,7 +223,7 @@ function QuoteAction({
             <Button onClick={open}>Try again</Button>
           </>
         )}
-        {sheet?.kind === "missing" && <p>Save an estimate or select a quote option first.</p>}
+        {sheet?.kind === "missing" && <p>Confirm and save the event quote in Budget and quote first.</p>}
         {sheet?.kind === "denied" && <p role="alert">Check your staff access and try again.</p>}
         {sheet?.kind === "invalid" && (
           <p role="alert">Request rejected. Review the quote before trying again.</p>
@@ -232,6 +234,14 @@ function QuoteAction({
         {sheet?.kind === "review" && (
           <>
             <Offer event={original.current} preview={sheet.preview} />
+            {onEdit && !retryId && !disabled && !pending && (
+              <TextAction onClick={() => {
+                close();
+                if (trigger.current) onEdit(trigger.current);
+              }}>
+                Edit quote
+              </TextAction>
+            )}
             {retryId && !pending && (
               <p role="alert">Couldn’t confirm the save. Review the quote above before retrying.</p>
             )}

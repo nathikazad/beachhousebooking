@@ -1,6 +1,6 @@
 import moment from "moment-timezone";
 import { array, boolean, mixed, number, object, string, type InferType } from "yup";
-import { CHANNELS, CrmInputError, normalizePhone, parseStay } from "./contracts";
+import { CHANNELS, CrmInputError, normalizePhone } from "./contracts";
 import { SERVICES, ANSWERS, VENUES } from "./functionChoices";
 import { parseRupees } from "./pricing";
 import { sides, type PhotoSelection } from "./photos";
@@ -29,7 +29,6 @@ export const fields = {
     referral_source: "Source",
     bride_name: "Bride",
     budget: "Budget",
-    estimate: "Estimate",
     next_promise: "Next step",
     notes: "Handwritten notes",
   },
@@ -53,25 +52,15 @@ export const fields = {
     service_notes: "Service notes",
     notes: "Schedule notes",
   },
-  stays: {
-    property: "Property",
-    guest_count: "Guests",
-    arrival_date: "Arrival",
-    arrival_time: "Arrival time",
-    departure_date: "Departure",
-    departure_time: "Departure time",
-    notes: "Stay notes",
-  },
-  quotes: {
-    name: "Option",
-    amount: "Price",
+  // Distinct marks are comparison evidence, never a list of offers.
+  prices: { amount: "Quoted amount" },
+  quote: {
     gst: "GST",
     inclusions: "Includes",
     extras: "Extras and prices",
     deposit: "Refundable deposit",
     deposit_terms: "Deposit terms",
-    revision: "Revised price",
-    notes: "Terms",
+    other_terms: "Other terms",
   },
   next_steps: {
     action: "Action",
@@ -120,22 +109,16 @@ const form = object({
   pages: object({ front: page, back: page }).noUnknown().required(),
   inquiry: object(shape("inquiry")).noUnknown().required(),
   contacts: rows("contacts"),
-  functions: array(
-    object({ ...shape("functions"), stays: rows("stays") })
-      .noUnknown()
-      .required()
-      .test("function", "Empty function", (v) => !!v.stays?.length || Object.keys(v).length > 1),
-  )
-    .max(12)
-    .required(),
-  quotes: rows("quotes"),
+  functions: rows("functions").max(12),
+  prices: rows("prices"),
+  quote: object(shape("quote")).noUnknown().required(),
   next_steps: rows("next_steps"),
   progress: rows("progress"),
 })
   .noUnknown()
   .required();
 
-export type ScanDraftV1 = InferType<typeof form> & { version: 1; photos: ScanSelection };
+export type ScanDraftV2 = InferType<typeof form> & { version: 2; photos: ScanSelection };
 
 export const ticks: string[] = SERVICES.map((s) => s.key);
 export function readVenues(raw: string) {
@@ -143,7 +126,7 @@ export function readVenues(raw: string) {
   const matches = VENUES.filter((venue) => names.includes(venue.toLowerCase()));
   return names.length === matches.length ? matches : null;
 }
-export const priceFields = ["budget", "estimate", "amount", "revision", "deposit"];
+export const priceFields = ["budget", "amount", "deposit"];
 const dateField = (key: string) => key === "received_on" || key === "date" || key.endsWith("_date");
 
 export function validReading(key: string, text: string) {
@@ -175,29 +158,7 @@ export function needsCheck(key: string, value: Reading) {
   );
 }
 
-// Each cell can be legible while the pair contradicts the stay rules.
-// Neither endpoint is more trustworthy. Keep both available for comparison.
-function checkStayOrder(stay: ScanDraftV1["functions"][number]["stays"][number]) {
-  const { arrival_date, departure_date, arrival_time, departure_time } = stay;
-  if (!arrival_date || arrival_date.uncertain || !departure_date || departure_date.uncertain) return;
-  try {
-    parseStay({
-      arrival_date: arrival_date.raw,
-      departure_date: departure_date.raw,
-      arrival_time: arrival_time?.uncertain ? null : arrival_time?.raw,
-      departure_time: departure_time?.uncertain ? null : departure_time?.raw,
-    });
-  } catch (error) {
-    if (!(error instanceof CrmInputError)) throw error;
-    if (error.path === "departure_date") {
-      arrival_date.uncertain = departure_date.uncertain = true;
-    } else if (error.path === "departure_time" && arrival_time && departure_time) {
-      arrival_time.uncertain = departure_time.uncertain = true;
-    } else throw error;
-  }
-}
-
-export function parseReading(input: unknown, photos: ScanSelection): ScanDraftV1 {
+export function parseReading(input: unknown, photos: ScanSelection): ScanDraftV2 {
   // Older readers can still send a corner reference. Discard only that key
   // before strict validation so it never becomes a required paper check.
   if (input && typeof input === "object" && !Array.isArray(input) && "inquiry" in input) {
@@ -224,31 +185,38 @@ export function parseReading(input: unknown, photos: ScanSelection): ScanDraftV1
   }
   normalize(value.inquiry);
   value.contacts = value.contacts.filter(normalize);
-  value.quotes = value.quotes.filter(normalize);
+  normalize(value.quote);
+  value.prices = value.prices.filter(normalize);
+  if (value.prices.length > 1) {
+    // Even equal amounts can describe different terms. Keep every mark
+    // and its original page for staff, without choosing a current price.
+    for (const { amount } of value.prices) if (amount) amount.uncertain = true;
+    for (const cell of Object.values(value.quote)) if (cell) cell.uncertain = true;
+  }
   value.next_steps = value.next_steps.filter(normalize);
   value.progress = value.progress.filter(normalize);
-  value.functions = value.functions.flatMap(({ stays, ...fn }) => {
-    const kept = stays.filter(normalize);
-    kept.forEach(checkStayOrder);
+  value.functions = value.functions.filter((fn) => {
     normalize(fn);
     // Validate legacy v1 schedule notes, but never import a value staff can't review.
     delete fn.notes;
-    return Object.keys(fn).length || kept.length ? [{ ...fn, stays: kept }] : [];
+    return Object.keys(fn).length > 0;
   });
   if (
     !Object.keys(value.inquiry).length &&
     !value.contacts.length &&
     !value.functions.length &&
-    !value.quotes.length &&
+    !value.prices.length &&
+    !Object.keys(value.quote).length &&
     !value.next_steps.length &&
     !value.progress.length
-  ) throw Error("Unreadable form");
-  return { ...value, version: 1, photos };
+  )
+    throw Error("Unreadable form");
+  return { ...value, version: 2, photos };
 }
 
 export function parseScanResponse(input: unknown, selected: ScanSelection) {
   if (!input || typeof input !== "object") throw Error();
   const { version, photos, ...reading } = input as Record<string, unknown>;
-  if (version !== 1 || !sameSelection(selected, parseSelection(photos))) throw Error();
+  if (version !== 2 || !sameSelection(selected, parseSelection(photos))) throw Error();
   return parseReading(reading, selected);
 }

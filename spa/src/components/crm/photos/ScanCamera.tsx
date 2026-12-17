@@ -1,5 +1,5 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
-import { parseSelection, type ScanDraftV1 } from "../../../utils/lib/crm/scan";
+import { parseSelection, type ScanDraftV2 } from "../../../utils/lib/crm/scan";
 import { DraftRejected, type PhotoSession } from "./requests";
 import { requestScan, ScanError } from "./requestScan";
 import { IntakeCamera } from "./IntakeCamera";
@@ -12,9 +12,9 @@ type Props = {
   draft: PhotoDraft;
   onManual: () => void;
   onExit: () => void;
-  reading?: ScanDraftV1;
-  onRead: (reading: ScanDraftV1) => void;
-  onImport?: (reading: ScanDraftV1, primary: number) => void;
+  reading?: ScanDraftV2;
+  onRead: (reading: ScanDraftV2) => void;
+  onImport?: (reading: ScanDraftV2, primary: number) => void;
 };
 
 export function ScanCamera({ session, backRef, draft, reading, onRead, onImport, ...navigation }: Props) {

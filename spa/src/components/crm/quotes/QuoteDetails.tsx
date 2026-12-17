@@ -1,7 +1,7 @@
 import { ViewOriginals } from "../photos/DraftOriginals";
 import React, { useId, useRef, useState } from "react";
 import { parseRupees, formatRupees } from "../../../utils/lib/crm/pricing";
-import { GST_LABELS, type Gst, type QuoteOption, type QuoteSeed } from "../../../utils/lib/crm/quotes";
+import { GST_LABELS, type Gst, type Quote } from "../../../utils/lib/crm/quotes";
 import { Modal } from "../ui/feedback";
 import {
   Button,
@@ -37,36 +37,40 @@ export function dismissQuoteDialog() {
 }
 
 type Props = {
-  option?: QuoteSeed;
-  number: number;
-  onDone: (item: QuoteOption) => void;
+  quote?: Quote;
+  firstInput?: string;
+  onDone: (item: Quote) => void;
+  onClear?: () => void;
   onCancel: () => void;
 };
 
-// Keep the budget and any surrounding edit sheet mounted and inert. Only
-// Done can replace this one option in the working draft.
-export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
+// The surrounding budget and notes remain mounted and inert. Only the
+// explicit action at the bottom can commit this editor's local changes.
+export function QuoteDetails({ quote, firstInput, onDone, onCancel, onClear }: Props) {
   // An unmatched form ID keeps native controls independent of the surrounding
   // intake form so Enter on GST can keep its native selection behavior.
   const detached = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [name, setName] = useState(option?.name ?? "");
-  const [price, setPrice] = useState(inputAmount(option?.amount_paise ?? null));
-  const [gst, setGst] = useState(option?.gst ?? "");
-  const [included, setIncluded] = useState(option?.inclusions ?? "");
+  const amountField = useRef<HTMLInputElement>(null);
+  const [price, setPrice] = useState(firstInput ?? inputAmount(quote?.amount_paise ?? null));
+  const [gst, setGst] = useState(quote?.gst ?? "");
+  const [included, setIncluded] = useState(quote?.inclusions ?? "");
   const [extras, setExtras] = useState(() =>
-    (option?.extras ?? []).map((extra) => ({
+    (quote?.extras ?? []).map((extra) => ({
       key: crypto.randomUUID(),
       name: extra.name,
       price: inputAmount(extra.price_paise),
     })),
   );
-  const [deposit, setDeposit] = useState(inputAmount(option?.deposit_paise ?? null));
-  const [terms, setTerms] = useState(option?.deposit_terms ?? "");
-  const [note, setNote] = useState(option?.revision_note ?? "");
+  const [deposit, setDeposit] = useState(inputAmount(quote?.deposit_paise ?? null));
+  const [terms, setTerms] = useState(quote?.deposit_terms ?? "");
+  const [other, setOther] = useState(quote?.other_terms ?? "");
+  const [note, setNote] = useState(quote?.revision_note ?? "");
   const [submitted, setSubmitted] = useState(false);
 
+  const clearing = !!onClear && !price.trim();
   function done() {
+    if (clearing) return onClear();
     setSubmitted(true);
     const amount_paise = amount(price);
     const deposit_paise = amount(deposit);
@@ -81,14 +85,13 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
       return;
     }
     onDone({
-      option_id: option?.option_id ?? crypto.randomUUID(),
-      name: name.trim() || "Option " + number,
       amount_paise,
       gst: gst ? (gst as Gst) : null,
       inclusions: included.trim() || null,
       extras: extras.map((extra) => ({ name: extra.name.trim(), price_paise: amount(extra.price)! })),
       deposit_paise,
       deposit_terms: terms.trim() || null,
+      other_terms: other.trim() || null,
       revision_note: note.trim() || null,
     });
   }
@@ -96,9 +99,9 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
   return (
     <Modal
       data-quote-editor=""
-      initialFocus={heading}
+      initialFocus={firstInput === undefined ? heading : amountField}
       className={styles.editor}
-      aria-label="Quote option"
+      aria-label="Quote details"
       onCancel={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -108,33 +111,28 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
       <MobileLayout
         header={
           <Header
-            title="Quote option"
+            title="Quote details"
             titleRef={heading}
             onBack={onCancel}
             actions={<TextAction onClick={onCancel}>Cancel</TextAction>}
           />
         }
-        bottom={<Button onClick={done}>Done</Button>}
+        bottom={<Button onClick={done}>{clearing ? "Clear quote" : quote ? "Done" : "Save"}</Button>}
       >
         <ViewOriginals />
         <TextField
           form={detached}
-          label="Option name"
-          value={name}
-          placeholder={"Option " + number}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <TextField
-          form={detached}
+          ref={amountField}
           label="Quoted amount (₹)"
           inputMode="decimal"
           placeholder="Not quoted yet"
+          hint={clearing ? "Clearing the quote also clears its terms from this draft." : undefined}
           value={price}
           onChange={(e) => setPrice(e.target.value)}
           error={
             amount(price) === undefined
               ? invalid
-              : submitted && !price.trim()
+              : submitted && !price.trim() && !clearing
                 ? "Enter the quoted amount."
                 : undefined
           }
@@ -213,11 +211,17 @@ export function QuoteOptionForm({ option, number, onDone, onCancel }: Props) {
         />
         <TextAreaField
           form={detached}
-          label="Revision note · Staff only"
+          label="Other terms"
+          rows={2}
+          value={other}
+          onChange={(e) => setOther(e.target.value)}
+        />
+        <TextAreaField
+          form={detached}
+          label="Notes from the quote · Staff only"
           rows={2}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          hint="Change the amount above to revise the price."
         />
         <FormHint>Record payments in the booking app.</FormHint>
       </MobileLayout>

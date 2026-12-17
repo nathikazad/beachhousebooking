@@ -15,7 +15,9 @@ export async function applyInquiryPricing(db: QueryExecutor, event: CreateEvent,
 export async function editQuotePricing(db: QueryExecutor, edit: ReturnType<typeof parsePricingEdit>) {
   const { eventId, revision, ...answers } = edit;
   const { rows } = await db.query("select crm_private.save_event_pricing($1,$2,$3) as revision", [
-    eventId, revision, JSON.stringify(answers),
+    eventId,
+    revision,
+    JSON.stringify(answers),
   ]);
   return rows[0].revision as number;
 }

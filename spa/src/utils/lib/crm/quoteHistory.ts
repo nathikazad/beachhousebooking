@@ -6,11 +6,16 @@ export type QuoteVersion = CrmRows["crm_quote_versions"] &
 
 // History order never determines the current terms. A migrated event can
 // point to an earlier revision, or await review with no selected price.
-export function currentQuote(versions: QuoteVersion[], id: string | null, price: number | null): Quote | undefined {
+export function currentQuote(
+  versions: QuoteVersion[],
+  id: string | null,
+  price: number | null,
+): Quote | undefined {
   if (id === null && price === null) return;
   const version = versions.find((item) => item.id === id);
   if (!version || version.amount_paise !== price) throw Error("Incomplete quote. Reload the event.");
-  const { amount_paise, gst, inclusions, extras, deposit_paise, deposit_terms, other_terms, revision_note } = version;
+  const { amount_paise, gst, inclusions, extras, deposit_paise, deposit_terms, other_terms, revision_note } =
+    version;
   return { amount_paise, gst, inclusions, extras, deposit_paise, deposit_terms, other_terms, revision_note };
 }
 

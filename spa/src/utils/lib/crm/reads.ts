@@ -97,7 +97,11 @@ type Counts = {
   work_total: { count: number }[];
 };
 
-export async function getEvent(client: SupabaseClient, id: string, signal?: AbortSignal): Promise<EventRecord | null> {
+export async function getEvent(
+  client: SupabaseClient,
+  id: string,
+  signal?: AbortSignal,
+): Promise<EventRecord | null> {
   const query = client
     .from("crm_events")
     .select(
@@ -132,14 +136,19 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     .order("id", { referencedTable: "follow_ups" })
     .limit(100, { referencedTable: "follow_ups" });
   if (signal) query.abortSignal(signal);
-  const { data, error } = await query.maybeSingle<Omit<EventRecord, "previous_quotes" | "quote"> & Counts & Page>();
+  const { data, error } = await query.maybeSingle<
+    Omit<EventRecord, "previous_quotes" | "quote"> & Counts & Page
+  >();
   if (error) throw error;
   if (!data) return null;
   const { sent, losses, contact_total, work_total, version_total, versions, ...record } = data;
   // Embedded lists can stop at the API row limit. Never splice two event
   // revisions together or offer an incomplete quote for editing.
-  while (record.contacts.length < contact_total[0].count || record.follow_ups.length < work_total[0].count ||
-    versions.length < version_total[0].count) {
+  while (
+    record.contacts.length < contact_total[0].count ||
+    record.follow_ups.length < work_total[0].count ||
+    versions.length < version_total[0].count
+  ) {
     const page = client
       .from("crm_events")
       .select(
@@ -160,7 +169,10 @@ export async function getEvent(client: SupabaseClient, id: string, signal?: Abor
     if (signal) page.abortSignal(signal);
     const next = await page.maybeSingle<Page>();
     if (next.error) throw next.error;
-    if (!next.data || (!next.data.contacts.length && !next.data.follow_ups.length && !next.data.versions.length))
+    if (
+      !next.data ||
+      (!next.data.contacts.length && !next.data.follow_ups.length && !next.data.versions.length)
+    )
       throw Error("Incomplete event. Reload to see the latest details.");
     record.contacts.push(...next.data.contacts);
     record.follow_ups.push(...next.data.follow_ups);

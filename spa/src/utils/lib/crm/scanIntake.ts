@@ -1,10 +1,10 @@
-import { GST_LABELS, type Gst, type QuoteSeed } from "./quotes";
+import { GST_LABELS, type Gst, type Quote } from "./quotes";
 import { parseRupees } from "./pricing";
 import { CHANNELS } from "./contracts";
 import { functionDraft } from "./functions";
 import type { IntakeDraft } from "./intake";
 import { SERVICES, ANSWERS, functionChoices } from "./functionChoices";
-import { readVenues, type Reading, type ScanDraftV1 } from "./scan";
+import { readVenues, type Reading, type ScanDraftV2 } from "./scan";
 
 // Apply once on Continue, never on arrival of a model response. After any
 // manual edit (including clearing a field), rereads are for comparison only.
@@ -12,26 +12,27 @@ function answer(cell?: Reading) {
   return cell && !cell.uncertain ? cell.raw : "";
 }
 
-// A paper option is only a suggestion. Never infer a current price from
-// multiple revisions, split free text into charges or invent a revision.
-export function paperQuotes(reading: ScanDraftV1): QuoteSeed[] {
-  return reading.quotes.map((q) => {
-    const gst = answer(q.gst).toLowerCase();
-    return {
-      option_id: crypto.randomUUID(),
-      name: answer(q.name),
-      amount_paise: q.revision ? null : parseRupees(answer(q.amount), "estimate_paise"),
-      gst: (Object.keys(GST_LABELS) as Gst[]).find((key) => GST_LABELS[key].toLowerCase() === gst) ?? null,
-      inclusions: answer(q.inclusions) || null,
-      extras: [],
-      deposit_paise: parseRupees(answer(q.deposit), "estimate_paise"),
-      deposit_terms: answer(q.deposit_terms) || null,
-      revision_note: null,
-    };
-  });
+// A single fully legible amount can open a draft for staff to check.
+// Neither Continue nor a reread adds a quote. Free text is not an extras list.
+export function paperQuote(reading: ScanDraftV2): Quote | undefined {
+  if (reading.prices.length !== 1) return;
+  const amount_paise = parseRupees(answer(reading.prices[0].amount), "estimate_paise");
+  if (amount_paise === null) return;
+  const q = reading.quote;
+  const gst = answer(q.gst).toLowerCase();
+  return {
+    amount_paise,
+    gst: (Object.keys(GST_LABELS) as Gst[]).find((key) => GST_LABELS[key].toLowerCase() === gst) ?? null,
+    inclusions: answer(q.inclusions) || null,
+    extras: [],
+    deposit_paise: parseRupees(answer(q.deposit), "estimate_paise"),
+    deposit_terms: answer(q.deposit_terms) || null,
+    other_terms: answer(q.other_terms) || null,
+    revision_note: null,
+  };
 }
 
-function choicesFromPaper(f: ScanDraftV1["functions"][number]) {
+function choicesFromPaper(f: ScanDraftV2["functions"][number]) {
   const choices = functionChoices();
   choices.venues = readVenues(answer(f.venues)) ?? [];
   choices.service_notes = answer(f.service_notes) || null;
@@ -41,33 +42,7 @@ function choicesFromPaper(f: ScanDraftV1["functions"][number]) {
   return choices;
 }
 
-type PaperStay = ScanDraftV1["functions"][number]["stays"][number];
-
-// A wholly unclear row still needs review but has no editable stay. Key the
-// other rows by their original position, before filtering or staff edits.
-export function scannedStayKey(functionKey: string, row: PaperStay, index: number) {
-  return Object.values(row).some(answer) ? `${functionKey}:paper:${index}` : null;
-}
-
-function staysFromPaper(functionKey: string, rows: PaperStay[]) {
-  const stays = rows.flatMap((row, index) => {
-    const key = scannedStayKey(functionKey, row, index);
-    if (!key) return [];
-    return {
-      key,
-      property: answer(row.property),
-      guest_count: answer(row.guest_count),
-      arrival_date: answer(row.arrival_date),
-      arrival_time: answer(row.arrival_time),
-      departure_date: answer(row.departure_date),
-      departure_time: answer(row.departure_time),
-      notes: answer(row.notes),
-    };
-  });
-  return stays.length ? stays : undefined;
-}
-
-export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV1, primary: number): IntakeDraft {
+export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV2, primary: number): IntakeDraft {
   const { inquiry, contacts, functions } = reading;
   const referral = answer(inquiry.referral_source).trim();
   const primaryKey = initial.contacts[0].key;
@@ -79,7 +54,6 @@ export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV1, p
     bride_name: answer(inquiry.bride_name),
     referral_source: referral || null,
     budget: answer(inquiry.budget),
-    estimate: answer(inquiry.estimate),
     next_promise: answer(inquiry.next_promise),
     notes: answer(inquiry.notes),
     contacts: contacts.length
@@ -97,7 +71,6 @@ export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV1, p
         ...draft,
         name: answer(f.name),
         choices: choicesFromPaper(f),
-        stays: staysFromPaper(draft.key, f.stays),
         event_date: answer(f.event_date),
         guest_count: answer(f.guest_count),
         start_time: answer(f.start_time),

@@ -1,11 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { matchesQuotes } from "../../../utils/lib/crm/quoteHistory";
+import { sameTerms } from "../../../utils/lib/crm/quoteHistory";
 import type { Pricing } from "../../../utils/lib/crm/pricing";
 import { getEvent } from "../../../utils/lib/crm/reads";
 
-export type PricingEdit = Omit<Pricing, "notes" | "packages"> & {
+export type PricingEdit = Pick<Pricing, "quote" | "budget_paise" | "next_promise"> & {
   eventId: string;
-  estimate_option_id?: string;
+  confirm_quote?: boolean;
   revision: number;
 };
 type Outcome =
@@ -24,7 +24,7 @@ export async function savePricing(
   } = await client.auth.getSession();
   if (error || !session || session.user.id !== subject) return { kind: "denied" };
   // Intake also collects notes. Only the notes editor can change them on a saved event.
-  const { eventId, revision, budget_paise, estimate_paise, next_promise } = edit;
+  const { eventId, revision, budget_paise, next_promise } = edit;
   const response = await fetch("/api/crm/events/pricing", {
     method: "POST",
     headers: {
@@ -35,10 +35,9 @@ export async function savePricing(
       eventId,
       revision,
       budget_paise,
-      estimate_paise,
       next_promise,
-      quotes: edit.quotes,
-      estimate_option_id: edit.estimate_option_id,
+      quote: edit.quote,
+      confirm_quote: edit.confirm_quote,
     }),
     signal,
   });
@@ -53,9 +52,8 @@ export async function savePricing(
     // An earlier response may have been lost after commit.
     if (
       current.budget_paise === budget_paise &&
-      current.estimate_paise === estimate_paise &&
       current.next_promise === next_promise &&
-      matchesQuotes(current.quotes, edit.quotes)
+      sameTerms(current.quote, edit.quote)
     )
       return { kind: "saved" };
     return { kind: "conflict", current };

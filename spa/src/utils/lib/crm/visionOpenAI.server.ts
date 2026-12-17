@@ -8,8 +8,8 @@ function answers(group: keyof typeof fields) {
   return Object.fromEntries(Object.keys(fields[group]).map((key) => [key, { $ref: "#/$defs/answer" }]));
 }
 
-function rows(group: keyof typeof fields, nested = {}) {
-  return { type: "array", items: record({ ...answers(group), ...nested }) };
+function rows(group: keyof typeof fields) {
+  return { type: "array", items: record(answers(group)) };
 }
 
 const page = { type: "string", enum: ["read", "unreadable"] };
@@ -31,8 +31,9 @@ export const openAIFormat = {
         pages: record({ front: page, back: page }),
         inquiry: record(answers("inquiry")),
         contacts: rows("contacts"),
-        functions: rows("functions", { stays: rows("stays") }),
-        quotes: rows("quotes"),
+        functions: rows("functions"),
+        prices: rows("prices"),
+        quote: record(answers("quote")),
         next_steps: rows("next_steps"),
         progress: rows("progress"),
       }),

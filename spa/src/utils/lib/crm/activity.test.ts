@@ -59,7 +59,10 @@ it("keeps server order across Indian midnight and attributes changes to the edit
 
 it("attributes an attached form without exposing its private references", () => {
   const [item] = presentActivity(event, [entry("photos_attached", { draft_id: "private" })], names);
-  expect(item.content).toMatchObject({ title: "Original photos", description: "Yasmin attached a paper form." });
+  expect(item.content).toMatchObject({
+    title: "Original photos",
+    description: "Yasmin attached a paper form.",
+  });
   expect(JSON.stringify(item)).not.toContain("private");
 });
 
@@ -114,6 +117,28 @@ it("uses the same format for decisions, distinguishing zero from unknown", () =>
     "Yasmin · ₹3,25,000.01",
     "Yasmin · ₹9,00,71,99,25,47,409.91 · Tax · GST included",
   ]);
+});
+
+it("shows historical sent terms without displaying the retired label or changing the record", () => {
+  const body = "Tax · GST included\nOptional extra · Tea · ₹50\nDeposit terms · On arrival";
+  const stored = {
+    amount_paise: 35000,
+    snapshot: { name: "Old package" },
+    terms: "Option · Old package\n" + body,
+  };
+  const [old, current, literal] = presentActivity(
+    event,
+    [
+      entry("quote_sent", stored),
+      entry("quote_sent", { amount_paise: 35000, terms: body }),
+      entry("quote_sent", { amount_paise: 35000, terms: "Includes · Option · Old package" }),
+    ],
+    names,
+  );
+  expect(old.content).toEqual(current.content);
+  expect(old.content).toMatchObject({ description: "Yasmin · ₹350 · " + body });
+  expect(literal.content).toMatchObject({ description: "Yasmin · ₹350 · Includes · Option · Old package" });
+  expect(stored.terms).toBe("Option · Old package\n" + body);
 });
 
 it("uses the assignment snapshot and separates closed appointments from completed visits", () => {
@@ -271,9 +296,17 @@ it("attributes contact changes without displaying phone snapshots, roles or tran
 });
 
 it("names both people when a task changes rep and due time together", () => {
-  const [entryView] = presentActivity(event, [entry("follow_up_rescheduled", {
-    follow_up_id: "abc12345", before: { ...work, assignee_staff_id: "two" }, after: work,
-  })], names);
+  const [entryView] = presentActivity(
+    event,
+    [
+      entry("follow_up_rescheduled", {
+        follow_up_id: "abc12345",
+        before: { ...work, assignee_staff_id: "two" },
+        after: work,
+      }),
+    ],
+    names,
+  );
   expect(entryView.content).toMatchObject({
     title: "Follow-up rescheduled",
     description: expect.stringMatching(/Yasmin.*Due.*Assigned to Tejas.*Previously assigned to Yasmin/),
@@ -281,24 +314,34 @@ it("names both people when a task changes rep and due time together", () => {
 });
 
 it("keeps the verified hold distinct from a release of its CRM coverage", () => {
-  const entries = presentActivity(event, [
-    entry("booking_linked", { booking_id: "37", status: "preconfirmed" }),
-    entry("booking_released", { booking_id: "37" }),
-  ], names);
+  const entries = presentActivity(
+    event,
+    [
+      entry("booking_linked", { booking_id: "37", status: "preconfirmed" }),
+      entry("booking_released", { booking_id: "37" }),
+    ],
+    names,
+  );
   expect(entries[0].content).toMatchObject({
-    title: "Booking linked", description: expect.stringMatching(/Yasmin.*#37.*Preconfirmed.*Hold/),
+    title: "Booking linked",
+    description: expect.stringMatching(/Yasmin.*#37.*Preconfirmed.*Hold/),
   });
   expect(entries[1].content).toMatchObject({
-    title: "Booking coverage released", description: expect.stringMatching(/Yasmin.*#37/),
+    title: "Booking coverage released",
+    description: expect.stringMatching(/Yasmin.*#37/),
   });
 });
 
 it("credits real holds and releases separately from changed coverage", () => {
-  const entries = presentActivity(event, [
-    entry("hold_placed", { booking_id: "81" }),
-    entry("hold_released", { booking_id: "81" }),
-    entry("booking_coverage_ended", { booking_id: "17", status: "cancelled" }),
-  ], names);
+  const entries = presentActivity(
+    event,
+    [
+      entry("hold_placed", { booking_id: "81" }),
+      entry("hold_released", { booking_id: "81" }),
+      entry("booking_coverage_ended", { booking_id: "17", status: "cancelled" }),
+    ],
+    names,
+  );
   expect(entries.map((item) => item.content)).toMatchObject([
     { title: "Hold placed", description: "Yasmin · #81 · Preconfirmed" },
     { title: "Hold released", description: "Yasmin · #81 · Returned to Inquiry" },
@@ -308,19 +351,29 @@ it("credits real holds and releases separately from changed coverage", () => {
 
 it("credits an appointment note edit without reporting a time change", () => {
   const at = "2026-12-17T18:35:00Z";
-  const edited = entry("visit_rescheduled", { scheduled_at: at, previous_scheduled_at: at, note: "East gate" });
+  const edited = entry("visit_rescheduled", {
+    scheduled_at: at,
+    previous_scheduled_at: at,
+    note: "East gate",
+  });
   expect(presentActivity(event, [edited], names)[0].content).toMatchObject({
-    title: "Visit plan edited", description: "Yasmin · 18 Dec 2026, 12:05 am · East gate", visit: true,
+    title: "Visit plan edited",
+    description: "Yasmin · 18 Dec 2026, 12:05 am · East gate",
+    visit: true,
   });
 });
 
 it("describes silence separately from a pre-quote decline and shows the sent tax treatment", () => {
-  const entries = presentActivity(event, [
-    entry("inquiry_declined", { reason: "Date unavailable", amount_paise: null }),
-    entry("no_response", { amount_paise: 32500001, gst: "extra_18", note: "Two calls" }),
-    entry("quote_declined", { amount_paise: 0, gst: "included", reason: "Other", note: "Travel" }),
-  ], names);
-  expect(entries.map(e => e.content)).toMatchObject([
+  const entries = presentActivity(
+    event,
+    [
+      entry("inquiry_declined", { reason: "Date unavailable", amount_paise: null }),
+      entry("no_response", { amount_paise: 32500001, gst: "extra_18", note: "Two calls" }),
+      entry("quote_declined", { amount_paise: 0, gst: "included", reason: "Other", note: "Travel" }),
+    ],
+    names,
+  );
+  expect(entries.map((e) => e.content)).toMatchObject([
     { title: "Inquiry declined", description: "Yasmin · Date unavailable" },
     { title: "No response", description: "Yasmin · ₹3,25,000.01 · 18% GST extra · Two calls" },
     { title: "Quote declined", description: "Yasmin · ₹0 · GST included · Other · Travel" },
@@ -329,7 +382,14 @@ it("describes silence separately from a pre-quote decline and shows the sent tax
 
 it("keeps the additional inquiry summary limited to the supplied source, bride and paper reference", () => {
   const history = [
-    { channel: "call", referral_source: "Expo", bride_name: "Meera", form_number: "001-A/5", notes: "Private", other: "Private" },
+    {
+      channel: "call",
+      referral_source: "Expo",
+      bride_name: "Meera",
+      form_number: "001-A/5",
+      notes: "Private",
+      other: "Private",
+    },
     { bride_name: "  ", form_number: "002" },
     { bride_name: "Nila" },
     { bride_name: { name: "Private" }, form_number: 42 },
@@ -337,9 +397,18 @@ it("keeps the additional inquiry summary limited to the supplied source, bride a
   ].map((inquiry) => entry("inquiry_added", { inquiry, reported_roles: ["Private"] }));
   const message = "Yasmin added another inquiry.";
   expect(presentActivity(event, history, names).map((row) => row.content)).toEqual(
-    [" · Inquiry source · Phone call · Expo · Bride · Meera · Form number · 001-A/5", " · Form number · 002", " · Bride · Nila", "", ""].map(
-      (suffix) => ({ type: "change", title: "Inquiry added", description: message + suffix, visit: false }),
-    ),
+    [
+      " · Inquiry source · Phone call · Expo · Bride · Meera · Form number · 001-A/5",
+      " · Form number · 002",
+      " · Bride · Nila",
+      "",
+      "",
+    ].map((suffix) => ({
+      type: "change",
+      title: "Inquiry added",
+      description: message + suffix,
+      visit: false,
+    })),
   );
 });
 
@@ -348,15 +417,17 @@ const father = { id: "father", person: { full_name: "Arun", phone_e164: "private
 const record = { ...event, id: "e", contacts: [father, planner] };
 
 it("only needs the event revision that introduced the latest real membership", () => {
-  expect(linkedContactRevision("e", [
-    entry("inquiry_added", { contact_ids: ["first"], revision: 2 }),
-    entry("inquiry_added", { contact_ids: ["second"], revision: 4 }),
-    entry("inquiry_added", { contact_ids: [], revision: 5 }),
-    entry("inquiry_added", { contact_ids: [null, " "], revision: 6 }),
-    entry("inquiry_added", { contact_ids: ["broken"], revision: "7" }),
-    entry("inquiry_added", null),
-    { ...entry("inquiry_added", { contact_ids: ["foreign"], revision: 8 }), event_id: "other" },
-  ])).toBe(4);
+  expect(
+    linkedContactRevision("e", [
+      entry("inquiry_added", { contact_ids: ["first"], revision: 2 }),
+      entry("inquiry_added", { contact_ids: ["second"], revision: 4 }),
+      entry("inquiry_added", { contact_ids: [], revision: 5 }),
+      entry("inquiry_added", { contact_ids: [null, " "], revision: 6 }),
+      entry("inquiry_added", { contact_ids: ["broken"], revision: "7" }),
+      entry("inquiry_added", null),
+      { ...entry("inquiry_added", { contact_ids: ["foreign"], revision: 8 }), event_id: "other" },
+    ]),
+  ).toBe(4);
 });
 
 it("projects only the note and linked reports into full Progress, even for a broader legacy payload", () => {
@@ -371,7 +442,12 @@ it("projects only the note and linked reports into full Progress, even for a bro
       other: "private extension",
     },
     reported_roles: [
-      { contact_id: "planner", relationship: " Planner ", responsibilities: "Book rehearsal", phone: "private" },
+      {
+        contact_id: "planner",
+        relationship: " Planner ",
+        responsibilities: "Book rehearsal",
+        phone: "private",
+      },
       { contact_id: "father", responsibilities: "Approve menu", full_name: "private" },
     ],
     contact_ids: ["unrelated"],
@@ -413,7 +489,10 @@ it("uses the name at each call across corrections, removal and reuse of a number
 });
 
 it("distinguishes same-name contacts by the record’s short references, even on one phone", () => {
-  const contacts = ["a", "b"].map((key) => ({ ...planner, id: "123456" + key + "0-aba0-414b-9e06-fc2088a11501" }));
+  const contacts = ["a", "b"].map((key) => ({
+    ...planner,
+    id: "123456" + key + "0-aba0-414b-9e06-fc2088a11501",
+  }));
   const added = entry("inquiry_added", {
     reported_roles: [
       { contact_id: contacts[1].id, relationship: "Mother" },

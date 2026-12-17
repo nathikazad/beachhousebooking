@@ -95,7 +95,16 @@ export function MatchReview(props: Props) {
   return <Review key={props.matches.snapshot} {...props} />;
 }
 
-function Review({ contacts, matches, functions, pricing, hasInquiryDetails, onBack, onCorrect, onContinue }: Props) {
+function Review({
+  contacts,
+  matches,
+  functions,
+  pricing,
+  hasInquiryDetails,
+  onBack,
+  onCorrect,
+  onContinue,
+}: Props) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     title.current?.focus();
@@ -140,7 +149,10 @@ function Review({ contacts, matches, functions, pricing, hasInquiryDetails, onBa
                 name={group}
                 disabled={!canUpdate(event)}
                 checked={target?.id === event.id}
-                onChange={() => { setTarget(event); setKeepQuote(false); }}
+                onChange={() => {
+                  setTarget(event);
+                  setKeepQuote(false);
+                }}
               />
               <EventDetails event={event} matches={matches} />
             </label>
@@ -160,8 +172,13 @@ function Review({ contacts, matches, functions, pricing, hasInquiryDetails, onBa
           <Button
             disabled={!people || !target || (existingQuote && !keepQuote)}
             onClick={() =>
-              target && proceed({ kind: "update", eventId: target.id, revision: target.revision,
-                ...(existingQuote && { keep_quote: true }) })
+              target &&
+              proceed({
+                kind: "update",
+                eventId: target.id,
+                revision: target.revision,
+                ...(existingQuote && { keep_quote: true }),
+              })
             }
           >
             Update existing event

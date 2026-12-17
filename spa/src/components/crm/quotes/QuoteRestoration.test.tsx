@@ -55,7 +55,7 @@ async function hideWithDraft() {
     owner: { display_name: staff.display_name },
     follow_ups: [],
     functions: [{ id: "f", name: "Wedding", event_date: null }],
-    packages: [],
+    previous_quotes: [],
     budget_paise: null,
     estimate_paise: null,
     next_promise: null,
@@ -71,10 +71,10 @@ async function hideWithDraft() {
   await user.click(await screen.findByRole("button", { name: "Edit budget and quote" }));
   const sheet = screen.getByRole<HTMLDialogElement>("dialog", { name: "Budget and quote" });
   expect(reloadBlocked()).toBe(false);
-  const trigger = within(sheet).getByRole("button", { name: "+ Add option" });
-  await user.click(trigger);
-  const editor = screen.getByRole<HTMLDialogElement>("dialog", { name: "Quote option" });
-  await user.type(within(editor).getByLabelText("Option name"), "Lawn");
+  const trigger = within(sheet).getByLabelText("Quoted amount (₹)");
+  await user.type(trigger, "9");
+  const editor = screen.getByRole<HTMLDialogElement>("dialog", { name: "Quote details" });
+  await user.type(within(editor).getByLabelText("What’s included"), "Lawn");
   expect(reloadBlocked()).toBe(true);
 
   act(() => window.dispatchEvent(new Event("pagehide")));
@@ -91,11 +91,11 @@ it("restores the draft above the budget sheet and handles browser Back only in t
   const openEditor = vi.spyOn(editor, "showModal");
   vi.spyOn(history, "forward").mockImplementation(() => {});
   act(() => window.dispatchEvent(new Event("pageshow")));
-  expect(await screen.findByRole("dialog", { name: "Quote option" })).toBe(editor);
+  expect(await screen.findByRole("dialog", { name: "Quote details" })).toBe(editor);
   expect(openSheet).toHaveBeenCalledBefore(openEditor);
   expect(sheet.open).toBe(true);
   expect(editor.open).toBe(true);
-  expect(document.activeElement).toBe(within(editor).getByLabelText("Option name"));
+  expect(document.activeElement).toBe(within(editor).getByLabelText("What’s included"));
   expect(within(editor).getByDisplayValue("Lawn")).toBeTruthy();
   expect(reloadBlocked()).toBe(true);
 
@@ -103,7 +103,7 @@ it("restores the draft above the budget sheet and handles browser Back only in t
     expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
   });
   expect(history.forward).toHaveBeenCalledOnce();
-  expect(screen.queryByRole("dialog", { name: "Quote option" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "Quote details" })).toBeNull();
   expect(screen.getByRole("dialog", { name: "Budget and quote" })).toBe(sheet);
   expect(document.activeElement).toBe(trigger);
   expect(reloadBlocked()).toBe(false);

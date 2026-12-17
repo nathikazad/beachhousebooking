@@ -28,9 +28,9 @@ original and explicitly enter any confirmed value. Leaving either blank is valid
 | Front upper corner | Handwritten reference | Ignore. Do not infer or transcribe corner numbers. |
 | Events Information | Which events are you planning? | Planning summary only. Ignore printed examples. Do not duplicate the detailed functions. |
 | What are the event details? | Two panels, upper then lower | Each left column has Event Name, Number of People, Date and Time and Which venues? Keep checked Blue House, Glass House, Annex, Meadow Lane, Le Chalet and Villa Armati with that panel. |
-| Each panel, right side | DJ and overnight accommodation, then kitchen and beach setup, then valet | Read each Yes/No pair independently. An empty pair is unknown. A strike, double mark or unclear tick needs review. Stay details need explicit writing beyond the accommodation answer. |
-| Each panel, bottom right | How many people and a separate Yes/No pair without a clear label | Unassigned. Retain marked text in that panel's uncertain service_notes for comparison only. Do not change event guests, stay counts or valet. |
-| Lower front | Quote and handwritten terms | Separate individual charges, tax, deposits and revised amounts from any event estimate. Omit a total unless written. |
+| Each panel, right side | DJ and overnight accommodation, then kitchen and beach setup, then valet | Read each Yes/No pair independently. An empty pair is unknown. A strike, double mark or unclear tick needs review. Read only the overnight tick for that function. |
+| Each panel, bottom right | How many people and a separate Yes/No pair without a clear label | Unassigned. Retain marked text in that panel's uncertain service_notes for comparison only. Do not change event guests, overnight answers or valet. |
+| Lower front | Quote and handwritten terms | Separate individual charges, tax, deposits and revised amounts from the total for the event. Omit a total unless written. |
 | Reverse upper area | What's your general budget? and What are next steps? | Separate the customer's budget from prices. Ignore instructional text. Keep written actions separate from the actual reminder. |
 | Reverse lower area | Four Progress Updates blocks with Date, Sales Associate Name and Notes | Preserve populated rows in order. No reassignment or automatic history writes. |
 
@@ -43,7 +43,7 @@ Use [scan.ts](../../../utils/lib/crm/scan.ts) and
 The server checks creator, expiry, unattached state and versions inside staff
 transactions before and after inference. Inference holds no database lock.
 
-A successful response is a `ScanDraftV1` with `version: 1`, `photos` bound to the
+A successful response is a `ScanDraftV2` with `version: 2`, `photos` bound to the
 exact selection, `pages` with front/back readability, an inquiry and ordered
 arrays. Use `parseScanResponse` with that selection. A present answer has
 `raw`, `side` and `uncertain`. Missing means unknown. An illegible page
@@ -56,9 +56,9 @@ functions by their array index across two reads.
 | Each person, mobile, role | contacts[].full_name, phone, relationship | Creates local keys. Staff chooses the primary when multiple people appear. Shared phones require the normal match decision. |
 | Each function, schedule and guests | functions[].name, event_date, start_time, end_time, guest_count | One keyed function per row. Legacy v1 functions[].notes are validated and ignored. Zero guests stays zero. Times are local IST. |
 | Venues, tick boxes and notes | functions[].venues, dj, kitchen, valet, beach_setup, stay_requested, service_notes | Imports exact comma-separated venue labels and explicit yes, no or unsure. Unknown labels and doubtful marks stay visible in review and leave the editor unset. |
-| Each overnight property | functions[].stays[].property, guest_count, arrival_date, arrival_time, departure_date, departure_time, notes | One editable row per stay with clear details under that function. Keep zero and partial rows. Only an explicit Yes requests a stay. No, Unsure or unanswered keeps details inactive. |
-| General budget (reverse), estimate | inquiry.budget, estimate | INR strings through the shared currency parser. No quote stage changes. |
-| Options, charges, deposits and revisions | quotes[].name, amount, gst, inclusions, extras, deposit, deposit_terms, revision, notes | Offers each original option in the quote editor. Done adds a checked option. An existing estimate remains a separate current option. Only exact GST labels, legible amounts, inclusions and deposit fields prefill. A revision leaves price blank. Free-text extras, notes and revisions stay in comparison. No sent status or history is inferred. |
+| General budget (reverse) | inquiry.budget | Keep the customer budget separate from the quote. |
+| Each written total or fragment | prices[].amount | Compare each mark with its original page. Multiple totals, even equal ones, leave the quote blank. Never use a charge, deposit or customer budget as the total. |
+| Terms | quote.gst, inclusions, extras, deposit, deposit_terms, other_terms | A single clear total offers a draft for staff to check. Only exact GST labels and clear inclusions and terms prefill. Staff enter extras and prices. Continue and reread never save a quote or record a send. |
 | What are next steps? (reverse) | inquiry.next_promise and next_steps[].action, recipient, assignee, due_date, due_time, note | Imports a clear promise. Written actions remain for comparison. Set the actual reminder date, time and recipient in intake. |
 | Handwriting and progress rows (reverse Date, Sales Associate Name, Notes) | inquiry.notes and progress[].date, author, notes | General handwriting, including schedule annotations, goes into event notes for review. Historical progress remains for comparison. No impersonation or backdating. |
 
@@ -78,11 +78,11 @@ Only explicit event save attaches the selected originals.
 
 **OpenAI review safeguards** — During testing the reader marked an obscured
 amount and a disputed overnight tick as clear. The OpenAI adapter therefore
-marks every budget, estimate, option price, deposit, revised amount and
+marks every budget, written price, deposit and
 overnight Yes/No answer uncertain. Service notes also require review because
 unlabelled marks may be ambiguous. Staff compare these answers with the
 original and enter confirmed details in the editor. Ignore corner numbers
-entirely. Independently legible stay details stay with their function. This overrides the prefill behavior above for OpenAI.
+entirely. These fields remain blank for OpenAI readings.
 A flagged transcription can still be wrong.
 
 After staff reopen an inquiry, reading or comparing a new form does not
@@ -90,11 +90,10 @@ change its owner, recipient, reminders or attachments. Confirm the person
 and the current event again before updating. A stale match must return to
 review. Saving an update keeps the restored owner and existing reminders.
 
-The stay editor owns check-in and check-out rules. If a date range is reversed,
-both dates stay in review as unclear. For an invalid same-day time range, both
-times stay unclear. Staff can still edit the other fields. A row with no clear
-values remains in review only. Do not copy a function's venue or date into a
-stay, infer a request from a property, or create a Booking hold from the scan.
+The overnight answer belongs to its function. Leave unanswered ticks blank
+and never infer a request from a property, headcount or date. A scan cannot
+create a Booking hold. Older response versions and unexpected nested rows
+fail validation. Staff can retry or enter the information manually.
 
 ## Local provider and verification
 
@@ -144,7 +143,7 @@ answer keys, transcriptions, screenshots or database exports.
    not use the test responder for this evaluation.
 3. Upload both sides of the multi-function example in order. Compare the
    reading with the answer key before editing. Check contact digits, dates,
-   guests, every tick and each stay's parent function. Compare quotes, actions
+   guests and each tick against its parent function. Compare totals, terms, actions
    and handwritten notes separately. Check for missing and extra rows.
 4. For the ambiguous amount, confirm that the original mark is available,
    the amount is flagged and the editor leaves it blank. Correct it, reread
