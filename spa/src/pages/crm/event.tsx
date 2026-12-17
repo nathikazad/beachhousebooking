@@ -43,6 +43,9 @@ import {
 import { FiEdit2 } from "react-icons/fi";
 import s from "../../components/crm/workspace.module.css";
 
+// How long a tap held behind a Notes save may wait before it is dropped.
+const HELD_TAP_MS = 3000;
+
 function routeId(value: string | string[] | undefined) {
   return typeof value === "string" && /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value)
     ? value.toLowerCase()
@@ -379,7 +382,7 @@ function Details({
   const hasDraft = useRef(false);
   hasDraft.current = draft !== null;
   // Keep the click's detail so gesture-aware rows can still ignore the end of a swipe.
-  const [heldTap, setHeldTap] = useState<{ button: HTMLButtonElement; detail: number } | null>(null);
+  const [heldTap, setHeldTap] = useState<{ button: HTMLButtonElement; detail: number; at: number } | null>(null);
   useEffect(() => {
     function hold(event: MouseEvent) {
       const field = notesField.current;
@@ -396,7 +399,7 @@ function Details({
       if (!held) return;
       event.preventDefault();
       event.stopPropagation();
-      setHeldTap({ button, detail: event.detail });
+      setHeldTap({ button, detail: event.detail, at: Date.now() });
     }
     document.addEventListener("click", hold, true);
     return () => document.removeEventListener("click", hold, true);
@@ -413,7 +416,9 @@ function Details({
     if (pending || !heldTap) return;
     setHeldTap(null);
     if (leaveAfterSave || !visible || refresh !== "ready" || lastVersion !== listVersion) return;
-    const { button, detail } = heldTap;
+    const { button, detail, at } = heldTap;
+    // A tap shouldn't act seconds after the rep made it, e.g. on a slow save.
+    if (Date.now() - at > HELD_TAP_MS) return;
     if (!button.isConnected || button.disabled || button.closest("[hidden], [inert]")) return;
     button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, detail }));
   }, [pending, heldTap, leaveAfterSave, visible, refresh, lastVersion, listVersion]);
@@ -463,6 +468,8 @@ function Details({
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
         body: JSON.stringify({ id: record.id, revision: record.revision, notes }),
+        // A hung save fails like any other, keeping the draft and dropping a held tap.
+        signal: AbortSignal.timeout(15000),
       });
       if (response.status === 401 || response.status === 403) {
         recheck();
@@ -472,7 +479,9 @@ function Details({
       if (response.status === 409 && (await response.json()).kind === "stale") {
         const latest = await readLatest();
         if (latest.notes === notes) {
-          // A successful commit can outlive the first HTTP response.
+          // A successful commit can outlive the first HTTP response. The
+          // record was re-read, so don't replay a tap made on the old one.
+          setHeldTap(null);
           setDraft(null);
           setSaved(true);
           return;

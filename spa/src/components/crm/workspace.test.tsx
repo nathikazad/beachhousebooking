@@ -247,6 +247,44 @@ it("opens a tapped reminder once the notes save it started is confirmed", async 
   expect(post).toHaveBeenCalledOnce();
 });
 
+it("recovers from an interrupted notes save without replaying the dropped tap", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValue(record);
+  const post = vi
+    .fn()
+    .mockRejectedValueOnce(new DOMException("The operation timed out.", "TimeoutError"))
+    .mockResolvedValueOnce(Response.json({ revision: 2 }));
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  await userEvent.type(await screen.findByLabelText("Notes"), "Garden gate");
+  await userEvent.click(screen.getByRole("button", { name: /^Call Sample/ }));
+  await screen.findByText("Not saved");
+  expect(screen.queryByText("Edit reminder")).toBeNull();
+  expect(screen.getByRole("button", { name: /^Call Sample/ })).toHaveProperty("disabled", true);
+  await userEvent.click(screen.getByText("Retry save"));
+  await screen.findByText("Saved");
+  expect(JSON.parse(post.mock.calls[1][1].body).notes).toBe("Garden gate");
+  expect(screen.queryByText("Edit reminder")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /^Call Sample/ }));
+  await screen.findByText("Edit reminder");
+});
+
+it("drops a tap that waited too long behind a slow notes save", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValueOnce(record);
+  const result = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", vi.fn().mockReturnValue(result.promise));
+  render(<EventPage />);
+  await userEvent.type(await screen.findByLabelText("Notes"), "Garden gate");
+  await userEvent.click(screen.getByRole("button", { name: "Edit inquiry" }));
+  const later = Date.now() + 4000;
+  vi.spyOn(Date, "now").mockReturnValue(later);
+  await act(async () => result.resolve(Response.json({ revision: 2 })));
+  await screen.findByText("Saved");
+  expect(screen.queryByText("Edit inquiry details")).toBeNull();
+  vi.mocked(Date.now).mockRestore();
+});
+
 it("drops a tap held behind a failed notes save and keeps the draft in charge", async () => {
   vi.mocked(getEvent).mockResolvedValueOnce(record);
   const post = vi.fn().mockRejectedValueOnce(Error("offline"));
