@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { maxPhotoBytes } from "../../../utils/lib/crm/photos";
 
 export type PhotoSession = {
   client: SupabaseClient;
@@ -6,8 +7,11 @@ export type PhotoSession = {
   recheck: () => void;
 };
 
-export class PhotoError extends Error {}
-export class DraftRejected extends PhotoError {}
+export class ImageRejected extends Error {}
+export class DraftRejected extends Error {}
+
+const limitMB = maxPhotoBytes / (1024 * 1024);
+export const photoSizeError = `This photo is too large. Choose one up to ${limitMB} MB or use the camera.`;
 
 export async function requestPhotos(
   { client, staff, recheck }: PhotoSession,
@@ -32,12 +36,15 @@ export async function requestPhotos(
   });
   if (result.status === 401 || result.status === 403) recheck();
   if (!result.ok) {
-    if (result.status === 400) {
+    if (method === "PUT" && result.status === 413) {
+      throw new ImageRejected(photoSizeError);
+    }
+    if (method === "PUT" && result.status === 400) {
       const failure = await result.json();
-      if (failure?.path === "image") {
-        throw new PhotoError("This image couldn’t be read. Choose another photo.");
+      if (failure?.kind === "invalid" && failure.path === "image") {
+        throw new ImageRejected("This photo couldn’t be read.");
       }
-      if (method === "PUT" && failure?.kind === "invalid" && failure.path === "photos.draft") {
+      if (failure?.kind === "invalid" && failure.path === "photos.draft") {
         throw new DraftRejected("This draft is no longer available. Retry to upload your photos again.");
       }
     }
