@@ -108,6 +108,14 @@ to its functions. A current mapping has a restrictive same-event foreign key.
 It protects the schedule and venues while allowing service or stay edits.
 Retiring a mapping preserves the function ID and name even after removal.
 
+Prepare a hold and Link existing booking use
+[`handoffFunctions`](../../spa/src/utils/lib/crm/handoff.ts) to decide which
+functions staff can select. Booking number checks still apply when linking.
+After a successful read, only a function without a current mapping can be
+selected. A current mapping outside verified coverage needs review, even if
+the reservation is unavailable. Its dates may still be reserved. Releasing
+the CRM link or reopening the event leaves the reservation in Booking unchanged.
+
 On confirmation, lock the event and relevant Booking rows, then compare
 the signed review with current facts. Recheck all links, including their
 customers. A partial link leaves work open. Full coverage converts the event
@@ -196,7 +204,7 @@ Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
   `inquiry_reopened` history row doubles as a receipt scoped to the event,
   actor and request UUID, even after another loss. The database enforces
   receipt uniqueness and immutability and snapshots the new reminder.
-  Any partial Booking coverage stays linked. Reopening a cancelled conversion
+  Any partial Booking coverage stays linked. Reopening a converted event
   is a separate operation with its own coverage review.
 - Map failures with `classifyCrmError`. Return only its safe category and
   optional field path. Distinguish invalid input, denied access, changed retry,
