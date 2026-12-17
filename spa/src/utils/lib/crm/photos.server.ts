@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import type { QueryExecutor } from "../helper";
 import { CrmInputError, type SaveResult } from "./contracts";
-import { maxPhotoBytes, type PhotoSelection, type SavedForm, type Side } from "./photos";
+import { maxPhotoBytes, maxPhotoPixels, type PhotoSelection, type SavedForm, type Side } from "./photos";
 
 // All queries run in staff transactions. Scope drafts to the verified creator
 // even on server connections which bypass RLS.
@@ -31,7 +31,7 @@ export async function preparePage(bytes: Buffer) {
     const webp = bytes.toString("hex", 0, 4) === "52494646" && bytes.toString("hex", 8, 12) === "57454250";
     if (!jpeg && !png && !webp) throw Error();
     const image = sharp(bytes, {
-      limitInputPixels: 50000000,
+      limitInputPixels: maxPhotoPixels,
       failOn: "warning",
     });
     const meta = await image.metadata();
