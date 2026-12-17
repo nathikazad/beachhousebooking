@@ -54,21 +54,23 @@ function Steps({ event, session, onChanged, onEditingChange, disabled }: StepsPr
                 ref={focus.rowRef(work.id)}
                 type="button"
                 disabled={disabled}
-                className={s.row}
+                className={s.step}
                 aria-haspopup="dialog"
                 onClick={({ currentTarget }) => {
                   focus.onOpen(currentTarget, work.id);
                   setEditing({ workId: work.id, revision: event.revision });
                 }}
               >
-                <span className={s.summary}>
-                  <strong>{actionName(work.action)}</strong>
-                  {!disabled && <span className={s.edit}>Edit</span>}
-                  <small>
-                    {recipient(work.recipient_contact_id)} · {label(work.assignee_staff_id)}
-                    <br />
-                    {india(work.due_at).format("D MMM YYYY · h:mm a")} IST
-                  </small>
+                <time dateTime={work.due_at}>
+                  {india(work.due_at).format("D MMM YYYY")}
+                  <small>{india(work.due_at).format("h:mm a")} IST</small>
+                </time>
+                <span>
+                  <span className={s.task}>
+                    {actionName(work.action)}
+                    {!disabled && <span className={s.edit}>Edit</span>}
+                  </span>
+                  <small>{recipient(work.recipient_contact_id)} · {label(work.assignee_staff_id)}</small>
                   {work.note && <span>{work.note}</span>}
                 </span>
               </button>

@@ -1,7 +1,7 @@
 import { SERVICES, serviceLine } from "../../../utils/lib/crm/functionChoices";
 import { india } from "../../../utils/lib/crm/today";
 import React from "react";
-import { FiCalendar, FiClock, FiEdit2, FiMapPin, FiRefreshCw, FiUsers } from "react-icons/fi";
+import { FiCalendar, FiClock, FiEdit2, FiMapPin, FiPlus, FiRefreshCw, FiUsers } from "react-icons/fi";
 import { Button, TextAction } from "../ui";
 import { FunctionAvailability, type AvailabilityView } from "./FunctionAvailability";
 import {
@@ -30,6 +30,15 @@ function FunctionRow({
   pending,
   availability,
 }: Pick<Props, "onEdit" | "pending" | "availability"> & { item: FunctionItem; number: number }) {
+  const card = React.useRef<HTMLLIElement>(null);
+  // On tab return the availability controls disappear until the fresh read
+  // finishes. Preserve their space without leaving stale actions on screen.
+  React.useLayoutEffect(() => {
+    const el = card.current;
+    if (el && availability?.data && el.offsetHeight) {
+      el.style.setProperty("--saved-height", el.offsetHeight + "px");
+    }
+  }, [availability?.data]);
   const linked = availability?.linkedPeriods?.[item.key];
   const bookingGuests = availability?.bookingGuests?.[item.key];
   const guests = linked?.guests?.toString() ?? item.guest_count;
@@ -42,11 +51,15 @@ function FunctionRow({
     schedule.time = start.format("h:mm a") + " – " + end.format("h:mm a") + " IST";
   }
   return (
-    <li className={s.card} data-saved={availability ? "" : undefined}>
+    <li
+      ref={card}
+      className={s.card}
+      data-saved={availability ? "" : undefined}
+      data-refreshing={availability && availability.data === undefined ? "" : undefined}
+    >
       <div className={s.title}>
-        {!availability && <span>{number}</span>}
+        <span aria-hidden>{number}</span>
         <h3 tabIndex={availability ? -1 : undefined}>
-          {availability && <span aria-hidden>{number}. </span>}
           {item.name.trim() || "Function name required"}
         </h3>
         {onEdit && (
@@ -59,7 +72,7 @@ function FunctionRow({
             }
             onClick={() => onEdit(item)}
           >
-            {!availability && <FiEdit2 aria-hidden />}
+            <FiEdit2 aria-hidden />
             Edit
           </TextAction>
         )}
@@ -69,6 +82,19 @@ function FunctionRow({
           <FiCalendar aria-hidden />
           {scheduleLabel(item)}
         </p>
+      )}
+      {availability && schedule && (
+        <>
+          <p>
+            <FiCalendar aria-hidden />
+            {schedule.date}
+          </p>
+          <p>
+            <FiClock aria-hidden />
+            {schedule.time}
+          </p>
+          {linked && <p>Schedule from the linked reservation</p>}
+        </>
       )}
       <div className={s.details}>
         <p>
@@ -85,42 +111,24 @@ function FunctionRow({
           Booking lists {bookingGuests} {bookingGuests === 1 ? "guest" : "guests"}.
         </p>
       )}
-      {availability && schedule && (
-        <>
-          <p>
-            <FiCalendar aria-hidden />
-            {schedule.date}
-          </p>
-          <p>
-            <FiClock aria-hidden />
-            {schedule.time}
-          </p>
-          {linked && <p>Schedule from the linked reservation</p>}
-          <FunctionAvailability item={item} {...availability} />
-        </>
-      )}
       {(!availability || SERVICES.some(({ key }) => item.choices[key] !== null)) && (
         <p className={s.note}>{serviceLine(item.choices)}</p>
       )}
       {item.choices.service_notes && <p className={s.note}>Service notes · {item.choices.service_notes}</p>}
+      {availability && <FunctionAvailability item={item} {...availability} />}
     </li>
   );
 }
 
 export function FunctionList({ value, onAdd, onEdit, pending, availability }: Props) {
   return (
-    <section className={s.list} aria-label="Functions">
+    <section className={s.list} aria-label="Functions" data-saved={availability ? "" : undefined}>
       {value.length ? (
         <>
           <div className={s.listHeading}>
             <h2>
-              {availability ? (
-                "Functions · " + value.length
-              ) : (
-                <>
-                  {value.length} {value.length === 1 ? "function" : "functions"} · {functionPeriod(value)}
-                </>
-              )}
+              {value.length} {value.length === 1 ? "function" : "functions"}
+              {!value.some((item) => availability?.linkedPeriods?.[item.key]) && " · " + functionPeriod(value)}
             </h2>
             {availability && (
               <TextAction
@@ -152,7 +160,8 @@ export function FunctionList({ value, onAdd, onEdit, pending, availability }: Pr
         </>
       )}
       {onAdd && (
-        <Button disabled={pending} onClick={onAdd}>
+        <Button tone={availability && value.length ? "secondary" : "primary"} disabled={pending} onClick={onAdd}>
+          {availability && value.length > 0 && <FiPlus aria-hidden />}
           Add function
         </Button>
       )}

@@ -30,6 +30,29 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("keeps a clear date compact and names an unchecked venue without offering a hold", async () => {
+  const venues: FunctionDraft["choices"]["venues"] = ["Blue House", "Glass House"];
+  const value = [{ ...item, choices: { ...item.choices, venues } }];
+  const onAction = vi.fn();
+  const card = (data: Availability) => (
+    <FunctionList value={value} availability={{ data, actions: { w: "hold" }, onAction }} />
+  );
+  const { rerender } = render(card({ w: {
+    "Blue House": { kind: "available" },
+    "Glass House": { kind: "available" },
+  } }));
+  screen.getByText("Blue House, Glass House");
+  expect(screen.queryByRole("group", { name: /availability/ })).toBeNull();
+  expect(screen.getByRole("status").classList.contains("sr-only")).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Hold date" }));
+  expect(onAction).toHaveBeenCalledWith("w", "hold", expect.any(HTMLElement));
+
+  rerender(card(check({ kind: "available" })));
+  const missing = screen.getByRole("group", { name: "Glass House availability" });
+  expect(missing.textContent).toContain("Glass House · Couldn’t check availability.");
+  expect(screen.queryByRole("button", { name: "Hold date" })).toBeNull();
+});
+
 it("shows the right result after chronological sorting, including a real zero guest count", () => {
   const data: Availability = {
     ...check({ kind: "available" }),
@@ -39,8 +62,9 @@ it("shows the right result after chronological sorting, including a real zero gu
   const [first, second] = screen.getAllByRole("listitem");
   within(first).getByText("Held for this event by Demo Priya");
   within(first).getByText("0 guests");
-  screen.getByText("Functions · 2");
-  expect(within(second).getByRole("heading").textContent).toBe("2. " + item.name);
+  screen.getByText("2 functions · February 2027");
+  within(second).getByText("2");
+  within(second).getByRole("heading", { name: item.name });
   within(second).getByText("Fri, 12 Feb 2027");
   within(second).getByText("10:00 am – 4:00 pm IST");
   within(second).getByText("250 guests");
@@ -97,7 +121,8 @@ it("keeps venue checks separate and the other event sheet read only with the act
   );
   const blue = within(screen.getByRole("group", { name: "Blue House availability" }));
   blue.getByText("Held for another event by Demo Priya");
-  within(screen.getByRole("group", { name: "Glass House availability" })).getByText("Available");
+  expect(screen.queryByRole("group", { name: "Glass House availability" })).toBeNull();
+  expect(screen.queryByText("All venues available")).toBeNull();
   within(screen.getByRole("group", { name: "Annex availability" })).getByText(/no matching venue/);
   const trigger = blue.getByRole("button", { name: "View details" });
   await user.click(trigger);

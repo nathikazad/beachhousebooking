@@ -74,6 +74,15 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+it("uses the verified profile photo and only the last four phone digits for Account", async () => {
+  const user = { ...session.user, phone: "919000000002", user_metadata: { picture: "https://example.com/p.jpg" } };
+  auth.getUser.mockResolvedValue({ data: { user } });
+  show();
+  await screen.findByText(staff.id);
+  expect(current.avatarUrl).toBe(user.user_metadata.picture);
+  expect(current.phoneEnding).toBe("0002");
+});
+
 it("requires a session before querying membership", async () => {
   auth.getSession.mockResolvedValue({ data: { session: null } });
   show();
@@ -93,7 +102,7 @@ async function login() {
 
 it("offers a labelled mobile login with a masked, revealable password and no private navigation", async () => {
   const { user, phone, password, submit } = await login();
-  expect(screen.getByRole("heading", { name: "Welcome back" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Sign in to Blue House CRM" })).toBeTruthy();
   expect(screen.queryByRole("navigation")).toBeNull();
   expect(screen.queryByText(staff.id)).toBeNull();
   expect(phone.type).toBe("tel");

@@ -18,6 +18,18 @@ export async function assertCurrentStaff(client: SupabaseClient, staffId: string
     throw Object.assign(new Error("Staff access changed"), { code: "42501" });
 }
 
+export async function readEventRevision(client: SupabaseClient, eventId: string, signal: AbortSignal) {
+  const { data, error } = await client
+    .from("crm_events")
+    .select("revision")
+    .eq("id", eventId)
+    .abortSignal(signal)
+    .maybeSingle<{ revision: number }>();
+  if (error) throw error;
+  if (!data) throw Object.assign(new Error("Event unavailable"), { code: "42501" });
+  return data.revision;
+}
+
 export async function findSubmission(client: SupabaseClient, requestId: string): Promise<string | null> {
   const { data, error } = await client.rpc("crm_find_submission", { submission: requestId });
   if (error) throw error;

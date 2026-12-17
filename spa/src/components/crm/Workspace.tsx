@@ -9,18 +9,17 @@ import { useRouter } from "next/router";
 import { TodayList } from "./follow-ups/TodayList";
 import { useFocusFallback } from "./ui/useFocusFallback";
 import { EmptyState } from "./ui/EmptyState";
-import { FiCamera, FiClipboard, FiUser } from "react-icons/fi";
+import { FiCamera, FiUser } from "react-icons/fi";
 import {
   BottomNav,
   BottomSheet,
-  Button,
   ChoiceCard,
   Header,
   MobileLayout,
-  TextAction,
   type Destination,
 } from "./ui";
-import { indiaDate, staffLabel } from "../../utils/lib/crm/workspace";
+import { indiaDate } from "../../utils/lib/crm/workspace";
+import { Account } from "./Account";
 import { useCrmSession } from "./session";
 import { SaveConfirmation } from "./intake/SaveConfirmation";
 
@@ -48,13 +47,12 @@ function Shell({
   action?: React.ReactNode;
   children: React.ReactNode | ((add: () => void) => React.ReactNode);
 }) {
-  const { staff, signOut } = useCrmSession();
+  const { staff } = useCrmSession();
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const navAdd = useRef<HTMLButtonElement>(null);
   useFocusFallback(adding, navAdd);
   const add = () => setAdding(true);
-  const [account, setAccount] = useState(false);
   return (
     <MobileLayout
       ref={scroll}
@@ -63,16 +61,8 @@ function Shell({
           title={tab === "today" ? "Today" : "Events"}
           actions={
             <>
-              {tab === "today" && (
-                <TextAction onClick={() => void router.push(paths.events)}>
-                  <FiClipboard aria-hidden />
-                  Team review
-                </TextAction>
-              )}
-              <TextAction aria-label="Account" onClick={() => setAccount(true)}>
-                {tab === "today" ? <FiUser aria-hidden /> : "Account"}
-              </TextAction>
               {action}
+              <Account />
             </>
           }
         />
@@ -90,12 +80,6 @@ function Shell({
     >
       {tab === "events" && <SaveConfirmation staffId={staff.id} />}
       {typeof children === "function" ? children(add) : children}
-      <BottomSheet title="Staff account" open={account} onDismiss={() => setAccount(false)}>
-        <p>{staffLabel(staff.display_name)}</p>
-        <Button tone="secondary" onClick={signOut}>
-          Sign out
-        </Button>
-      </BottomSheet>
       {adding && <NewEvent tab={tab} close={() => setAdding(false)} />}
     </MobileLayout>
   );

@@ -27,6 +27,38 @@
   padding: var(--crm-md) 0;
   border-bottom: 1px solid var(--crm-border);
 }
+.step.step {
+  display: grid;
+  grid-template-columns: 32% minmax(0, 1fr);
+  gap: var(--crm-md);
+  width: 100%;
+  min-height: var(--crm-target);
+  padding-block: var(--crm-sm);
+  border-radius: 0;
+  text-align: left;
+  line-height: 22px;
+  font-weight: 520;
+}
+.step.step:disabled {
+  background: transparent;
+}
+.step time,
+.step small {
+  color: var(--crm-muted);
+  font-weight: 440;
+}
+.step small,
+.step > span > span:not(.task) {
+  display: block;
+}
+.task {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--crm-sm);
+}
+.step small {
+  font-size: var(--crm-caption);
+}
 .summary {
   display: grid;
   flex: 1;
@@ -93,7 +125,7 @@
   border-radius: var(--crm-field-radius);
   padding: var(--crm-md);
 }
-.form > .callout:focus {
+.form > .callout:focus-visible {
   outline: 2px solid var(--crm-active);
   outline-offset: 1px;
 }

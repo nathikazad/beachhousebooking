@@ -39,7 +39,7 @@
   --crm-sm: 8px;
   --crm-gap: 10px;
   --crm-md: 12px;
-  --crm-edge: 20px;
+  --crm-edge: clamp(16px, 5vw, 20px);
   --crm-target: 44px;
   --crm-field-radius: 12px;
   --crm-button-radius: 13px;
@@ -69,22 +69,26 @@
 .root button {
   cursor: pointer;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+:where(.root) button {
+  border-radius: var(--crm-sm);
 }
 .root :is(button, [tabindex]):focus-visible,
-.field:focus-within,
+label.field:has(:focus-visible),
 .segment input:focus-visible + span,
-.tile:focus-within {
+.tile:has(:focus-visible) {
   outline: 2px solid var(--crm-active);
   outline-offset: 1px;
 }
-.root button:active:enabled {
-  filter: brightness(0.87);
-}
+/* Only raised actions get a hover tint. Navigation keeps its selected state. */
 @media (hover: hover) and (pointer: fine) {
-  .root button:hover:enabled {
-    color: var(--crm-pressed);
-    background: var(--crm-tint);
+  .root :is(.button, .add):enabled:hover {
+    background-image: linear-gradient(#20213c0d, #20213c0d);
   }
+}
+.root :is(.button, .add, .choice):enabled:active {
+  background-image: linear-gradient(#20213c14, #20213c14);
 }
 .root svg {
   flex: none;
@@ -119,7 +123,7 @@
 }
 .content {
   flex: 1 0 auto;
-  padding-block: 9px var(--crm-md);
+  padding-block: var(--crm-sm) var(--crm-md);
 }
 .content:last-child {
   padding-bottom: calc(var(--crm-md) + var(--crm-safe-bottom));
@@ -133,6 +137,9 @@
   padding-block: var(--crm-xs) calc(var(--crm-sm) + var(--crm-safe-bottom));
   position: sticky;
   bottom: 0;
+}
+.bottom:has(> .nav) {
+  padding-block: 0 var(--crm-safe-bottom);
 }
 .screen:focus-within {
   scroll-padding-block: 12px calc(95px + var(--crm-safe-bottom));
@@ -229,32 +236,42 @@
 }
 .nav {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: center;
   border-top: 1px solid var(--crm-border);
   margin-inline: calc(-1 * var(--crm-edge));
-  min-height: 60px;
+  padding-block: var(--crm-sm);
 }
 .nav button {
+  display: grid;
+  place-items: center;
+  min-height: var(--crm-target);
+}
+.destination > span {
   display: flex;
   align-items: center;
   flex-direction: column;
   justify-content: center;
   gap: 2px;
+  min-width: min(100%, 80px);
+  border-radius: var(--crm-button-radius);
   font-size: 12px;
+  min-height: var(--crm-target);
+}
+.nav .destination {
   font-weight: 510;
   color: var(--crm-muted);
-  min-height: var(--crm-target);
 }
 .nav svg {
   width: var(--crm-icon-nav);
   height: var(--crm-icon-nav);
 }
-.nav [aria-current] {
+.nav .destination[aria-current] {
   color: var(--crm-active);
   font-weight: 620;
 }
 .nav .add {
+  justify-self: center;
   width: var(--crm-target);
   border-radius: 50%;
   background: var(--crm-primary);
@@ -263,19 +280,37 @@
 }
 .tabs {
   display: flex;
-  border-bottom: 1px solid var(--crm-border);
+  box-shadow: inset 0 -1px #e4e6ed;
 }
 .tabs button {
+  position: relative;
   flex: 1;
+  border-radius: 0;
   min-height: var(--crm-target);
-  color: var(--crm-muted);
+  line-height: 20px;
+  color: #656977;
   font-weight: 500;
   letter-spacing: -0.016em;
 }
 .tabs [aria-selected="true"] {
-  box-shadow: inset 0 -2.5px var(--crm-primary);
-  color: var(--crm-active);
+  color: #4d54c1;
   font-weight: 610;
+}
+.tabs [aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2.5px;
+  border-radius: 3px;
+  background: var(--crm-primary);
+}
+.tabs button:focus-visible {
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .tabs [aria-selected="true"] {
+    border-bottom: 3px solid Highlight;
+  }
 }
 .panel[hidden] {
   display: none;
@@ -292,7 +327,7 @@
   min-height: var(--crm-target);
 }
 .root .choice {
-  min-height: 98px;
+  min-height: 76px;
   font-weight: 600;
 }
 .choice span {
@@ -322,6 +357,9 @@
 }
 .section > div:first-child {
   min-height: 52px;
+}
+.section > div:first-child > .action {
+  align-self: center;
 }
 .section h2 {
   letter-spacing: -0.025em;
@@ -613,11 +651,12 @@
   background: var(--crm-backdrop);
 }
 .sheet > div {
-  padding: 12px 24px calc(18px + var(--crm-safe-bottom));
+  padding: var(--crm-md) var(--crm-edge) calc(16px + var(--crm-safe-bottom));
 }
 .sheet > div::before {
   content: "";
   width: 38px;
+  flex: none;
   height: 4px;
   border-radius: 4px;
   background: var(--crm-border);

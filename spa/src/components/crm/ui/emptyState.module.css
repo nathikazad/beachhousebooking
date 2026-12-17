@@ -3,11 +3,12 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  margin-top: clamp(0px, 35dvh - 200px, 96px);
+  margin-block: auto;
+  padding-bottom: clamp(12px, 8dvh, 72px);
 }
 .empty[data-tab="events"] {
   /* Reserve the same space as Today's date. */
-  padding-top: 20px;
+  padding-top: calc(1.4 * var(--crm-field) + var(--crm-gap));
 }
 .empty[data-tab] > svg {
   width: min(180px, 100%);

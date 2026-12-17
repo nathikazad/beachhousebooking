@@ -4,15 +4,14 @@ button.trigger {
   flex: none;
   width: var(--crm-target);
   height: var(--crm-target);
-  margin-right: -5px;
   border-radius: var(--crm-field-radius);
 }
 .trigger > span {
   position: relative;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--crm-gap);
   background: var(--crm-subtle);
 }
@@ -37,9 +36,9 @@ button.trigger {
 }
 .groups {
   display: grid;
-  gap: var(--crm-md);
-  margin: -10px -16px 4px;
-  padding: 0 12px 14px;
+  gap: var(--crm-sm);
+  margin: calc(-1 * var(--crm-gap)) -4px 0;
+  padding: 0 4px 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-padding-block: 4px;
@@ -166,8 +165,21 @@ dialog > div > .groups {
   color: var(--crm-muted);
   font-size: var(--crm-caption);
 }
+.options:has(> :nth-child(4):last-child),
+.options:has(> :only-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 @media (max-width: 374px) {
   .options {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-height: 600px) {
+  .groups {
+    gap: var(--crm-xs);
+  }
+  .group > div:first-child:not(:has(button)) {
+    min-height: 32px;
   }
 }

@@ -25,7 +25,7 @@ type Props = {
   onEditQuote?: (button: HTMLButtonElement) => void;
   onOwner?: React.MouseEventHandler<HTMLButtonElement>;
   ownerDisabled?: boolean;
-  review?: (active: boolean) => ReactNode;
+  revisionCheck?: ReactNode;
   indicators: EventIndicators;
   titleRef?: React.Ref<HTMLHeadingElement>;
   onBack: () => void;
@@ -42,7 +42,7 @@ export function EventDetailsScreen({
   onOwner,
   onEditQuote,
   ownerDisabled,
-  review,
+  revisionCheck,
   indicators,
   onBack,
   children,
@@ -96,8 +96,8 @@ export function EventDetailsScreen({
           ) : amount}
         />
       </div>
-      {review?.(tab === "details")}
       {children}
+      {tab === "details" && revisionCheck}
     </>
   );
   return (

@@ -111,11 +111,3 @@
 .row[data-history="true"] > button:disabled {
   background: transparent;
 }
-.row[data-history="true"] > button:active:enabled {
-  background: #5057c910;
-}
-@media (hover: hover) and (pointer: fine) {
-  .row[data-history="true"] > button:hover:enabled {
-    background: #5057c910;
-  }
-}
