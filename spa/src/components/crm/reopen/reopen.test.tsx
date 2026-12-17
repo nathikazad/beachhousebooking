@@ -310,6 +310,24 @@ it("rechecks access instead of restoring an editable form for a different staff 
   expect(request).toHaveBeenCalledOnce();
 });
 
+it("does not erase an assignee if a second update arrives while staff are unavailable", async () => {
+  vi.mocked(listActiveStaff).mockResolvedValueOnce([staff, second]).mockRejectedValueOnce(Error("offline"));
+  readLatest.mockResolvedValueOnce(refreshed).mockResolvedValueOnce({ ...refreshed, revision: 11 });
+  request.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }));
+  const view = render(<ReopenSheet {...props} />);
+  const field = await screen.findByLabelText("Who will follow up?");
+  fireEvent.change(field, { target: { value: staff.id } });
+  date();
+  fireEvent.click(button());
+  fireEvent.click(await screen.findByRole("button", { name: "Refresh event" }));
+  await screen.findByText(/Couldn’t load active staff/);
+  view.rerender(<ReopenSheet {...props} event={{ ...refreshed, revision: 11 }} />);
+  fireEvent.click(button("Refresh event"));
+  const restored = (await screen.findByLabelText("Who will follow up?")) as HTMLSelectElement;
+  expect(restored.value).toBe(staff.id);
+  expect(request).toHaveBeenCalledOnce();
+});
+
 it("does not retry an uncertain command after another loss arrives", async () => {
   request.mockRejectedValueOnce(Error("offline"));
   const view = render(<ReopenSheet {...props} />);

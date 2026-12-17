@@ -127,8 +127,11 @@ export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, o
         return;
       }
       if (current.revision <= event.revision) throw Error("No newer revision");
-      const changes = reviewChanges(event, current, draft.recipient_contact_id);
-      setDraft(changes.contactWarning ? { ...draft, recipient_contact_id: "" } : draft);
+      // The displayed assignee can be blank while staff are unavailable.
+      // Carry the selection forward and validate it against the new roster.
+      const retained = edits ?? draft;
+      const changes = reviewChanges(event, current, retained.recipient_contact_id);
+      setDraft(changes.contactWarning ? { ...retained, recipient_contact_id: "" } : retained);
       setReview({ event: current, changes });
       setProblem(undefined);
       setRefresh(undefined);
