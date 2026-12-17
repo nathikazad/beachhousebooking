@@ -29,15 +29,18 @@ const confirm = { hold: "Confirm hold", release_hold: "Release hold", reopen: "R
 const retry = { hold: "Retry hold", release_hold: "Retry release", reopen: "Retry reopening" };
 
 type Check = Extract<ReservationCommand, { action: "review_hold" | "review_release" }>;
-function useReview(session: Session, input: Check | undefined) {
+function useReview(session: Session, input: Check | undefined, attempt: number) {
   const {
     client,
     staff: { auth_user_id },
     recheck,
   } = session;
   const [state, setState] = useState<{ input: Check; value?: HoldReview; error?: Problem }>();
+  // A staff check can detach and restore the private tree, rebuilding the
+  // same review. Repeated denials must wait for an explicit Check again.
+  const [denied, setDenied] = useState<number>();
   useEffect(() => {
-    if (!input) return;
+    if (!input || denied === attempt) return;
     const controller = new AbortController();
     const { signal } = controller;
     const timer = setTimeout(
@@ -50,7 +53,10 @@ function useReview(session: Session, input: Check | undefined) {
         } catch (error) {
           if (signal.aborted) return;
           const kind = problemKind(error);
-          if (kind === "denied") void recheck();
+          if (kind === "denied") {
+            setDenied(attempt);
+            void recheck();
+          }
           setState({ input, error: kind });
         }
       },
@@ -60,7 +66,8 @@ function useReview(session: Session, input: Check | undefined) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [input, client, auth_user_id, recheck]);
+  }, [input, client, auth_user_id, recheck, denied, attempt]);
+  if (input && denied === attempt) return { input, error: "denied" as const };
   return state?.input === input ? state : undefined;
 }
 
@@ -129,7 +136,7 @@ export function HoldSheet({ selection, session, stale, close, refresh, latest }:
     const fill = answersFor(item, answers);
     if (fill) return { ...target, action: "review_hold", fill };
   }, [event, item, mode, stale, answers, version]);
-  const review = useReview(session, input);
+  const review = useReview(session, input, version);
   const { submit, recovery, busy, problem, clear } = useReservationSave(session, () => close(true));
   const error = problem ?? review?.error;
   const needsCheck = error === "uncertain" || error === "denied" || error === "session";
@@ -180,7 +187,7 @@ export function HoldSheet({ selection, session, stale, close, refresh, latest }:
     reload();
     if (needsRefresh) {
       if (latest) latest();
-      else if (dirty && !stale) refresh();
+      else if (dirty) refresh();
       else dismiss(true);
     } else setVersion((n) => n + 1);
   }

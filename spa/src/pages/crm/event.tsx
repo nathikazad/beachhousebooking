@@ -265,10 +265,13 @@ function Details({
     }
     // A retry can resume the same list version. Don't show the last
     // availability check or a sample transcript on an unverified return.
-    if (!visible && (bookings?.availability || process.env.CRM_CHAT_DEMO_ENABLED === "1")) {
+    if (!visible && (reservationOpen || bookings?.availability || process.env.CRM_CHAT_DEMO_ENABLED === "1")) {
       setLastVersion(null);
       return;
     }
+    // A failed Booking read can itself trigger staff verification. Leave
+    // the draft frozen until the rep explicitly asks for another read.
+    if (reservationOpen && (refresh === "failed" || bookings === null)) return;
     if (
       contactsOpen ||
       section ||
@@ -280,7 +283,7 @@ function Details({
       return;
     setConfirmed(false);
     reloadSection();
-  }, [contactsOpen, section, draft, refresh, listVersion, lastVersion, reloadSection, handoff, visible, bookings]);
+  }, [contactsOpen, section, draft, refresh, listVersion, lastVersion, reloadSection, handoff, visible, bookings, reservationOpen]);
   const dirty = draft !== null && draft.text !== (record.notes ?? "");
   const mayLeave = useCallback(() => {
     if (pending || progress === "posting") return false;
