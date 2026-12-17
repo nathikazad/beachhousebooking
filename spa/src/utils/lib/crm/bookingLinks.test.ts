@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { mismatch, parseBookingCommand, type Reservation } from "./bookingLinks";
+import { bookingNumber, mismatch, parseBookingCommand, type Reservation } from "./bookingLinks";
 
 const contact = { name: "Meera Iyer", phone: "+919000000103" };
 const reception = {
@@ -52,6 +52,44 @@ it("matches the same customer and each actual venue period across India midnight
   expect(mismatch({ ...booking, status: "cancelled" }, [contact], [reception])).toBe("ineligible");
 });
 
+it("reads the exact Booking number from staff detail addresses and manual input", () => {
+  const origin = "https://booking.example";
+  const detail = origin + "/protected/booking/";
+  const max = "9223372036854775807";
+  expect(bookingNumber(" 4 ", origin)).toBe("4");
+  expect(bookingNumber(detail + "4?returnTo=%2Fprotected%2Flogs", origin)).toBe("4");
+  expect(bookingNumber(detail + "4?returnTo=/protected/booking/list&searchText=123", origin)).toBe("4");
+  expect(bookingNumber(detail + max, origin)).toBe(max);
+  expect(bookingNumber(max, origin)).toBe(max);
+  for (const bad of ["", "0", "04", "-4", "+4", "4.0", "4e1", "4\n5", "9223372036854775808"]) {
+    expect(bookingNumber(bad, origin)).toBeNull();
+    expect(bookingNumber(detail + bad, origin)).toBeNull();
+  }
+});
+
+it("rejects other origins, client links and ambiguous routes without normalizing them into details", () => {
+  const origin = "https://booking.example";
+  const path = "/protected/booking/4";
+  for (const input of [
+    path,
+    "//booking.example" + path,
+    "http://booking.example" + path,
+    origin + ":8080" + path,
+    origin + ".elsewhere.example" + path,
+    "https://user@booking.example" + path,
+    origin + "/client?id=4",
+    origin + "/protected/logs?returnTo=" + path,
+    origin + "/other/.." + path,
+    origin + "/protected/booking/3/%2e%2e/4",
+    origin + "/protected/booking/%34",
+    origin + path + "/edit",
+    origin + path + "/5",
+    origin + path + "?returnTo=/protected/logs&%69d=5",
+    origin + path + "#5",
+    origin + path + "\n" + origin + path,
+  ]) expect(bookingNumber(input, origin)).toBeNull();
+});
+
 it("accepts only distinct stable ids and a decimal Booking ID with no client-supplied authority", () => {
   const command = {
     action: "preview",
@@ -66,6 +104,7 @@ it("accepts only distinct stable ids and a decimal Booking ID with no client-sup
     { booking_id: "01" },
     { booking_id: 1 },
     { booking_id: "1e3" },
+    { booking_id: "https://booking.example/protected/booking/4" },
     { functions: [] },
     { functions: [reception.id, reception.id] },
     { status: "confirmed" },
