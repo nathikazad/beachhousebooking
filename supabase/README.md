@@ -131,8 +131,9 @@ node scripts/worktree.mjs check
 node scripts/worktree.mjs build
 ```
 
-Stop this checkout's Dev before Setup. Setup/Dev migrates and seeds this
-checkout once per fixture marker. The two approved synthetic phone accounts
+Stop this checkout's Dev before Setup. Setup leaves the database ready and
+idle. Dev starts it on fresh loopback ports. Both apply pending migrations
+and seed once per fixture marker. The two approved synthetic phone accounts
 end in 002 and 003 instead of the Booking demo's 001 and use the same public
 local password documented in the root README. The Booking demo remains
 unapproved for CRM. Do not use these fixtures outside the local runner.
@@ -144,6 +145,8 @@ Types regenerates the CRM PostgREST read rows in
 diff alongside the handwritten input schema. Test checks drift, repeats setup,
 runs every SQL suite under `supabase/tests/database` (including Booking),
 then exercises Auth, HTTP reads, server commands and two-connection races.
+It also checks demo identities and messages after releasing the network and
+restarting the database. Neither command needs Dev running.
 
 Before merging any CRM schema or interface change run the separate database
 test command as well as Check and Build. Check alone skips the database.
