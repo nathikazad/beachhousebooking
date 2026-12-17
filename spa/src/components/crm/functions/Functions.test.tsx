@@ -617,6 +617,41 @@ it.each(["No", "Unsure"])("returns focus to %s and accepts an immediate keyboard
   });
 });
 
+it.each([
+  { properties: [], exit: "Back", height: 360 },
+  { properties: ["Annex", "Glass House"], exit: "Escape", height: 390 },
+  { properties: ["Annex"], exit: "Back", height: 710 },
+  { properties: [], exit: "Escape", height: 844 },
+])("returns to a visible stay button after $exit at height $height", async ({ properties, exit, height }) => {
+  render(saved(overnightEvent(...properties)));
+  edit();
+  const editor = screen.getByRole("dialog", { name: "Edit function" });
+  const parent = editor.firstElementChild!;
+  const footer = screen.getByRole("button", { name: "Save changes" }).parentElement!;
+  const trigger = screen.getByRole("button", { name: /stay details/ });
+  let viewport = 844;
+  parent.scrollTop = 200;
+  parent.getBoundingClientRect = () => new DOMRect(0, 0, 390, viewport);
+  footer.getBoundingClientRect = () => new DOMRect(0, viewport - 86, 390, 86);
+  trigger.getBoundingClientRect = () => new DOMRect(20, 833 - parent.scrollTop, 350, 46);
+  expect(trigger.getBoundingClientRect().bottom).toBeLessThan(footer.getBoundingClientRect().top);
+
+  // A pointer activation need not give the opener focus.
+  if (exit === "Back") fireEvent.click(trigger);
+  else await userEvent.setup().click(trigger);
+  const stay = screen.getByRole("dialog", { name: "Overnight stay" });
+  expect(document.activeElement).toBe(within(stay).getByRole("heading", { name: "Overnight stay" }));
+  viewport = height;
+  if (exit === "Back") fireEvent.click(within(stay).getByRole("button", { name: "Back" }));
+  else fireEvent(stay, new Event("cancel", { cancelable: true }));
+
+  expect(document.activeElement).toBe(trigger);
+  expect(trigger.getBoundingClientRect().bottom).toBeLessThan(footer.getBoundingClientRect().top);
+  expect(trigger.getBoundingClientRect().top).toBeGreaterThan(0);
+  expect(editor.scrollTop).toBe(0);
+  if (height === 844) expect(parent.scrollTop).toBe(200);
+});
+
 it("cancels only the nested stay and returns focus to its trigger", async () => {
   render(saved(overnightEvent("Annex")));
   edit();

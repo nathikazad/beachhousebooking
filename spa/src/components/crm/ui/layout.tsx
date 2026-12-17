@@ -29,6 +29,29 @@ export const MobileLayout = forwardRef<HTMLDivElement, MobileLayoutProps>(
   },
 );
 
+// A covered screen can shrink or reflow. Reveal the destination only in
+// its own scroll area, without scrolling through a dialog to the page below.
+export function restoreFocus(target: HTMLElement | null | undefined) {
+  if (!target?.isConnected) return;
+  target.focus({ preventScroll: true });
+  if (document.activeElement !== target) return;
+
+  const area = target.closest<HTMLElement>(`.${s.screen}, .${s.panel}, dialog`);
+  if (!area || area.matches("dialog")) return; // Sheets manage their own focus.
+  const footer = area.querySelector<HTMLElement>(`:scope > .${s.bottom}`);
+  if (footer?.contains(target)) return;
+
+  const bounds = area.getBoundingClientRect();
+  const bottom = Math.min(bounds.bottom, footer?.getBoundingClientRect().top ?? bounds.bottom);
+  if (bottom <= bounds.top) return;
+  const box = (target.closest("label") ?? target).getBoundingClientRect();
+  const inset = 4; // Leave room for the focus outline.
+  const above = box.top - bounds.top - inset;
+  const below = box.bottom - bottom + inset;
+  if (above < 0 || box.height + 2 * inset > bottom - bounds.top) area.scrollTop += Math.floor(above);
+  else if (below > 0) area.scrollTop += Math.ceil(below);
+}
+
 const icons = {
   back: FiArrowLeft,
   more: FiMoreHorizontal,
