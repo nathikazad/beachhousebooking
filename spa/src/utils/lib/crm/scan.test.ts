@@ -75,7 +75,7 @@ it("keeps ambiguous lower-right marks separate from both panels' labelled answer
     photos,
   );
   expect(scan.functions[0].service_notes).toEqual(note);
-  expect(needsCheck("service_notes", note)).toBe(true);
+  expect(needsCheck("service_notes", scan.functions[0].service_notes!)).toBe(true);
   const draft = startScannedIntake(newIntake(new Date(), "staff"), scan, 0);
   expect(draft.functions[0]).toMatchObject({
     guest_count: "85",
