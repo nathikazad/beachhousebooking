@@ -182,7 +182,6 @@ it("reuses an unresolved command after dismissal even when the history read pred
   const { user, fetch, open } = await setup();
   const form = await open();
   await user.type(form.getByRole("textbox"), "Private draft");
-  expect(form.getByRole("textbox").getAttribute("maxlength")).toBe("2000");
   fetch.mockRejectedValueOnce(Error("timeout"));
   await user.click(form.getByRole("button", { name: "Log a visit" }));
   await form.findByRole("alert");
@@ -245,6 +244,76 @@ const planned = {
   note: "Meet early",
   scheduler: { display_name: "Thejas" },
 };
+
+it.each([
+  ["Log a visit", "Log a visit"],
+  ["Schedule a visit", "Schedule a visit"],
+  ["Edit visit", "Save changes"],
+  ["Mark complete", "Mark complete"],
+])("%s keeps the whole paste and saves only the corrected note", async (trigger, action) => {
+  vi.mocked(readAppointments).mockResolvedValueOnce([planned]);
+  const { user, fetch, onChanged } = await setup();
+  await user.click(screen.getByRole("button", { name: trigger }));
+  const dialog = within(screen.getByRole("dialog"));
+  const initialLength = trigger === "Edit visit" ? planned.note.length : 0;
+  const input = dialog.getByRole("textbox", {
+    name: "Notes · Optional",
+    description: `${initialLength} of 2,000 characters`,
+  }) as HTMLTextAreaElement;
+  const submit = dialog.getByRole("button", { name: action }) as HTMLButtonElement;
+  const ending = "\nFINAL: Guest needs wheelchair access by north door.";
+  const exact = "QA room walkthrough. 🌴\n".padEnd(2000 - ending.length, "Check the ramp. ") + ending;
+  const extra = "Walkthrough. ".repeat(10);
+  await user.click(input);
+  input.select();
+  await user.paste(extra + exact);
+  expect(input.value).toBe(extra + exact);
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(dialog.getByRole("textbox", { description: /2,130 of 2,000 characters.*Remove 130/ })).toBe(input);
+  expect(dialog.getByRole("status").textContent).toMatch(/over the 2,000-character limit/i);
+  expect(submit.disabled).toBe(true);
+  fireEvent.submit(input.form!);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(onChanged).not.toHaveBeenCalled();
+  expect(sessionStorage.length).toBe(0);
+
+  input.setSelectionRange(0, extra.length);
+  await user.keyboard("{Backspace}");
+  expect(input.value).toBe(exact);
+  expect(input.getAttribute("aria-invalid")).not.toBe("true");
+  expect(dialog.getByRole("textbox", { description: "2,000 of 2,000 characters" })).toBe(input);
+  expect(dialog.getByRole("status").textContent).toMatch(/within the character limit/i);
+  await user.tab();
+  expect(document.activeElement).toBe(submit);
+  const result =
+    trigger === "Log a visit" ? { visit_id: crypto.randomUUID() } : { appointment_id: planned.id };
+  fetch.mockResolvedValueOnce(Response.json(result));
+  await user.keyboard("{Enter}");
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(JSON.parse(fetch.mock.calls[0][1].body).note).toBe(exact);
+  expect(onChanged).toHaveBeenCalledOnce();
+});
+
+it("counts emoji and line breaks like the server and keeps typing past the limit", async () => {
+  const { user, open, fetch } = await setup();
+  const dialog = await open();
+  const input = dialog.getByRole("textbox") as HTMLTextAreaElement;
+  const prefix = "a".repeat(1997) + "🌴";
+  await user.click(input);
+  await user.paste(prefix);
+  expect(dialog.getByRole("textbox", { description: "1,999 of 2,000 characters" })).toBe(input);
+  await user.keyboard("{Enter}");
+  expect(dialog.getByRole("status").textContent).toBe("");
+  expect(dialog.getByRole("textbox", { description: "2,000 of 2,000 characters" })).toBe(input);
+  await user.keyboard("!");
+  expect(input.value).toBe(prefix + "\n!");
+  expect(dialog.getByRole("textbox", { description: /Remove 1$/ })).toBe(input);
+  await user.keyboard("{Backspace}{Enter}");
+  expect(input.value).toBe(prefix + "\n\n");
+  fireEvent.submit(input.form!);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 it("schedules for the future, retries the exact save, and keeps plans separate from the count", async () => {
   const { user, fetch, onChanged } = await setup();
   const trigger = screen.getByRole("button", { name: "Schedule a visit" });
