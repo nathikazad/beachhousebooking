@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { Writable } from "node:stream";
 import { createServer } from "node:http";
 import { request as https } from "node:https";
 import type { AddressInfo } from "node:net";
@@ -57,6 +58,27 @@ it("requires opt-in and only uses the configured HTTPS origin for a serverless r
   );
 });
 
+it("opts out of OpenAI completion storage without reading credentials from disk", async () => {
+  vi.stubEnv("CRM_VISION_MODE", "approved-https");
+  vi.stubEnv("CRM_VISION_LOCAL_PORT", undefined);
+  vi.stubEnv("CRM_VISION_HTTPS_ORIGIN", "https://api.openai.com");
+  vi.stubEnv("CRM_VISION_MODEL", "gpt-4.1");
+  vi.stubEnv("CRM_VISION_API_KEY", "test-only");
+  let sent = "";
+  vi.mocked(https).mockReturnValueOnce(
+    new Writable({
+      write(chunk, _, done) {
+        sent += chunk;
+        done(Error("test transport"));
+      },
+    }) as ReturnType<typeof https>,
+  );
+  const bytes = await picture("white");
+  await expect(readImages(bytes, bytes, new AbortController().signal)).rejects.toThrow("test transport");
+  expect(JSON.parse(sent)).toMatchObject({ store: false, model: "gpt-4.1" });
+  expect(sent).not.toContain("test-only");
+});
+
 it("sends two stripped copies over loopback, bounds the response and rejects redirects and incomplete JSON", async () => {
   const requests: { path?: string; auth?: string; body: string }[] = [];
   const reply = (finish_reason: string) =>
@@ -93,6 +115,10 @@ it("sends two stripped copies over loopback, bounds the response and rejects red
     expect(prompt.text).toContain("uncertain true only for genuine ambiguity");
     expect(prompt.text).toContain("unclear money units");
     expect(prompt.text).toContain("uncertain false for clear readings");
+    expect(prompt.text).toContain("two Event Name panels independently");
+    expect(prompt.text).toContain("service_notes with uncertain true");
+    expect(prompt.text).toContain("four Progress Updates rows");
+    expect(JSON.parse(requests[0].body)).not.toHaveProperty("store");
     for (const [field, channel] of [
       [a, 0],
       [b, 2],

@@ -62,6 +62,32 @@ it("retains two pages, ordered rows, provenance, zero, No, blanks and ambiguous 
   expect(() => parseScanResponse({ ...result, version: 2 }, photos)).toThrow();
 });
 
+it("keeps ambiguous lower-right marks separate from both panels' labelled answers", () => {
+  const note = { ...front("How many people: 7, lower-right: yes"), uncertain: true };
+  const scan = parseReading(
+    {
+      ...form,
+      functions: [
+        { guest_count: front("85"), valet: front("no"), service_notes: note, stays: [] },
+        { service_notes: note, stay_requested: front("yes"), stays: [] },
+      ],
+    },
+    photos,
+  );
+  expect(scan.functions[0].service_notes).toEqual(note);
+  expect(needsCheck("service_notes", note)).toBe(true);
+  const draft = startScannedIntake(newIntake(new Date(), "staff"), scan, 0);
+  expect(draft.functions[0]).toMatchObject({
+    guest_count: "85",
+    choices: { valet: "no", stay_requested: null, service_notes: null },
+  });
+  expect(draft.functions[1]).toMatchObject({
+    guest_count: "",
+    choices: { valet: null, stay_requested: "yes", service_notes: null },
+  });
+  expect(draft.functions[1].stays).toBeUndefined();
+});
+
 it("keeps a readable half without accepting text from an unreadable side", () => {
   const partial = {
     ...form,

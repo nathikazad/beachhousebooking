@@ -24,6 +24,17 @@ prices, GST, extras, venues and ticks. Use YYYY-MM-DD and 24-hour HH:mm only whe
 Channel is call, whatsapp, walk_in or other.
 For ${ticks.join(", ")} use yes, no or unsure only if explicitly marked. Blank means omit.
 Venues are comma-separated, known labels are ${VENUES.join(", ")}. Do not guess a match.
+Front: Today's Date is received_on. How did you learn about us is referral_source, not channel.
+Keep leading zeros on form_number. Flag unlabeled corner references as uncertain. Omit masked answers. Do not use printed examples as answers.
+Read the two Event Name panels independently, top to bottom. Skip unused panels. The planning
+summary is not an extra function. Number of People on the left is that function's guest_count.
+Each panel has its own venues and separate Yes/No boxes for DJ, overnight accommodation,
+kitchen, beach setup and valet. Two marks or an unclear stroke require uncertain true.
+Put any separate How many people value and the unlabeled lower-right Yes/No mark in
+service_notes with uncertain true. Do not assign either to valet, guests or stays.
+Keep Quote annotations apart from the general budget. Do not treat a line item as a total.
+Back: read general budget, next steps and four Progress Updates rows separately.
+Ignore printed guidance. Only record a row when it has an answer.
 Preserve handwritten text including progress notes separately from next steps.`;
 
 export class VisionFailure extends Error {
@@ -85,6 +96,7 @@ export async function readImages(front: Buffer, back: Buffer, signal: AbortSigna
   signal.throwIfAborted();
   const body = JSON.stringify({
     model: target.model,
+    ...(target.url.origin === "https://api.openai.com" && { store: false }),
     temperature: 0,
     response_format: { type: "json_object" },
     messages: [{ role: "user", content }],

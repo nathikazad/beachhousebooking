@@ -1,13 +1,26 @@
 # Reading an intake form
 
-**Verification status** — provisional mapping. No approved blank form, version
-list, redacted examples or model results were available in the project.
+**Verification status** — The owner identified the current form set. Local
+label and layout checks covered ten front and ten reverse images. No identifying
+answers are reproduced here. This establishes the printed layout only. Staff
+confirmation of the ambiguous fields below, approved redacted examples,
+independent expected answers and measured recognition results remain pending.
 Paper [A2 and A3](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa2)
-and [ScanReview](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa3)
-show the intended review. Only the reverse labels for budget, next steps and
-progress rows are legible enough to reference. The front and exact positions
-of questions still need confirmation against an approved blank form.
-Do not use the photos embedded in designs as fixtures.
+show the review journey.
+
+## Printed layout and open questions
+
+| Location | What to read | Interpretation |
+| --- | --- | --- |
+| Front header | Name, Phone Number, Today's Date, How did you learn about us? | First two are contact values. The date is received_on. The source is referral_source. Do not use referral as channel. Additional people, roles, channel and bride require explicit writing. |
+| Upper corner | Handwritten reference | Confirm with the form owner whether this is a form number. Flag an unlabelled or conflicting reference as uncertain. Preserve leading zeroes. |
+| Events Information | Which events are you planning? | Planning summary only. Ignore printed examples. Do not duplicate the detailed functions. |
+| What are the event details? | Two panels, upper then lower | Each left column has Event Name, Number of People, Date and Time and Which venues? Keep checked Blue House, Glass House, Annex, Meadow Lane, Le Chalet and Villa Armati with that panel. |
+| Each panel, right side | DJ and overnight accommodation, then kitchen and beach setup, then valet | Read each Yes/No pair independently. An empty pair is unknown. A strike, double mark or unclear tick needs review. Stay details need explicit writing beyond the accommodation answer. |
+| Each panel, bottom right | How many people and a separate Yes/No pair without a clear label | Pending staff clarification. Retain marked text in uncertain service_notes for comparison only. Do not change event guests, stay counts or valet. |
+| Lower front | Quote and handwritten terms | Separate individual charges, tax, deposits and revised amounts from any event estimate. Omit a total unless written. |
+| Reverse upper area | What's your general budget? and What are next steps? | Separate the customer's budget from prices. Ignore instructional text. Keep written actions separate from the actual reminder. |
+| Reverse lower area | Four Progress Updates blocks with Date, Sales Associate Name and Notes | Preserve populated rows in order. No reassignment or automatic history writes. |
 
 ## Contract for scanned review
 
@@ -64,7 +77,7 @@ stay, infer a request from a property, or create a Booking hold from the scan.
 
 ## Local provider and verification
 
-Reading defaults off. Use synthetic pictures only. Photo allocation reports
+Reading defaults off. Use synthetic pictures only in worktree Dev. Photo allocation reports
 `scan_available`. Without a configured reader the camera continues directly
 to manual entry. When a configured provider fails, keep both pages for retry
 or manual entry. Cancellation requests interrupt outstanding inference if
@@ -123,6 +136,23 @@ answer keys, transcriptions, screenshots or database exports.
    Record only the form and model revisions, aggregate correct, missed,
    extra and falsely certain values by field, recovery outcomes and reviewer
    sign-off. Keep release blocked until the owner accepts the results.
+
+## Private OpenAI evaluation
+
+Keep the normal app and tests disconnected from OpenAI. A separate server-side
+evaluation process can load the owner-only configuration outside the checkout.
+Use the approved HTTPS mode below with origin `https://api.openai.com` and
+`gpt-4.1`. OpenAI requests set `store: false`. This does not establish a
+retention agreement. Never load this file into Next.js Dev or a shared shell.
+Start with synthetic images. Stop on configuration, quota or transport failure.
+
+Before any external sample test, require explicit approval of the exact
+irreversibly redacted images, processor, retention and handling. Check both
+sides visually and with local OCR, flatten and remove metadata, and verify
+the approved image hashes immediately before sending. Never upload customer
+identifiers, original files or unapproved derivatives. Separate induced
+obscuration tests from naturally difficult readings in the report. Apply the
+same review and cleanup requirements as for the local evaluation above.
 
 ## Serverless deployment boundary
 
