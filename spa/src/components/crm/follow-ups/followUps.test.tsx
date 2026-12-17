@@ -22,7 +22,8 @@ vi.mock("../../../utils/lib/crm/today", async (original) => ({
   listToday: vi.fn(),
 }));
 const push = vi.fn();
-vi.mock("next/router", () => ({ useRouter: () => ({ push }) }));
+const beforePopState = vi.fn();
+vi.mock("next/router", () => ({ useRouter: () => ({ push, beforePopState, asPath: "/crm" }) }));
 const eventId = crypto.randomUUID();
 const brideId = crypto.randomUUID();
 const plannerId = crypto.randomUUID();
@@ -684,4 +685,26 @@ it("retries an unconfirmed completion without asking for another task", async ()
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(postedChange(1)).toEqual(postedChange());
   expect(postedChange().item).toBeNull();
+});
+
+it("opens the current India month for a long-overdue task and ignores the restored Today entry", async () => {
+  vi.mocked(listToday).mockResolvedValue([{ ...row, due_at: "2012-01-02T10:30:00+05:30" }]);
+  await selectToday();
+  click(/^Choose date/);
+  screen.getByText(india(new Date()).format("MMMM YYYY"));
+  expect(screen.getByRole("button", { name: "Previous month" })).toHaveProperty("disabled", true);
+  expect(beforePopState.mock.lastCall?.[0]({ as: "/crm" })).toBe(true);
+  expect(taskField()).toHaveProperty("value", work.task);
+});
+
+it("checks the current clock when selecting a date after leaving a blank sheet open", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2030-06-04T09:00:00+05:30"));
+  details();
+  setTask("Check menu");
+  vi.setSystemTime(new Date("2030-06-04T11:00:00+05:30"));
+  click("Choose date");
+  click("Tuesday, 4 June 2030");
+  screen.getByText(/Choose a future/);
+  expect(screen.getByRole("button", { name: "Add" })).toHaveProperty("disabled", true);
 });

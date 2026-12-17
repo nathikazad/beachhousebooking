@@ -60,7 +60,8 @@ export function Editor({
   const { date, time } = draft;
   const task = draft.task.trim();
   const due_at = date + "T" + time + "+05:30";
-  const [now, setNow] = useState(Date.now);
+  const [, refreshTime] = useState(0);
+  const now = Date.now();
   const due = Date.parse(due_at);
   // An unchanged retry can retrieve a receipt even after its due time. A
   // revised draft keeps the key, so a previous commit blocks a second add.
@@ -68,7 +69,7 @@ export function Editor({
   const valid = hasProgressText(task) && date && time && due > now && !picking && changed;
   useEffect(() => {
     if (!date || !time || due <= now) return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.min(due - now, 60000));
+    const timer = setTimeout(() => refreshTime((n) => n + 1), Math.min(due - now, 60000));
     return () => clearTimeout(timer);
   }, [date, time, due, now]);
   useEffect(() => {
@@ -93,10 +94,11 @@ export function Editor({
       }
     }
     window.addEventListener("beforeunload", warn);
-    router.beforePopState?.(() => {
+    router.beforePopState?.(({ as }) => {
+      if (as === router.asPath) return true;
       history.forward();
       if (visible && !pending && (!dirty || window.confirm("Discard unsaved reminder changes?")))
-        onDismiss(!!retry || !!problem);
+        onDismiss(!!retry || !!problem || reviewed);
       return false;
     });
     return () => {
@@ -142,7 +144,7 @@ export function Editor({
     if (pending || picking || (problem && problem !== "invalid")) return;
     if (retry && replay) return void save(retry);
     if (!valid || due <= Date.now()) {
-      setNow(Date.now());
+      refreshTime((n) => n + 1);
       return;
     }
     const item = { task, due_at };

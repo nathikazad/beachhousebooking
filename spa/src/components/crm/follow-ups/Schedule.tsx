@@ -5,7 +5,10 @@ import s from "./reminders.module.css";
 
 function Calendar({ date, onChoose }: { date: string; onChoose: (day: string) => void }) {
   const today = india(new Date()).startOf("day");
-  const [month, setMonth] = useState(() => india(date || new Date()).startOf("month"));
+  const [month, setMonth] = useState(() => {
+    const selected = date && india(date);
+    return (selected && selected.isAfter(today) ? selected : today.clone()).startOf("month");
+  });
   return (
     <div className={s.calendar}>
       <div>
