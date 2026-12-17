@@ -2,7 +2,7 @@
 
 One inquiry is one event, even for a three-day wedding. An Auth user, a staff
 member, a person and a person's role in a wedding have different identities.
-CRM never reserves a date or records a payment. See the
+CRM uses Booking’s guarded operations for holds. Booking owns payments. See the
 [local database guide](../../supabase/README.md#crm-development) for commands.
 
 ## Relationships
@@ -93,41 +93,104 @@ can recover the details. Never infer the answer from the number of rows.
 Compare dates when known. On the same day compare India-local times when both
 are known, without supplying a default time.
 
+### Availability on saved functions
+
+Event details requests a fresh [Booking check](../../spa/src/utils/lib/crm/availability.server.ts)
+with the staff-only coverage list. The server reads the saved event revision
+and checks each function ID and venue against `find_booking_conflicts`.
+India-local times include the start and exclude the end. A reservation
+ending at 4 pm leaves a 4 pm start free. A guest count never changes
+occupancy. A missing date, venue or time, an uncertain end day and an
+unmapped venue such as Annex cannot establish availability.
+Keep Annex in the inquiry editor. The hold form explains why it is
+unavailable and offers only properties recognized by Booking.
+
+Compare the conflict results with the actual Event or Stay periods staff
+can see in Booking. Missing backfill, mismatching periods, competing
+reservations or an unresolved link require review. A failed check clears the
+last result. A failed availability check never enables a new hold.
+It leaves existing coverage intact.
+Treat repeats of one property within a period as a single occupancy.
+Require timestamps with explicit offsets. Where neither a calendar
+window nor usable periods can bound a blocking reservation, every
+potentially affected check needs review. A valid, separate period
+still allows independent checks at other times.
+
+Only a verified current mapping supports “Held for this event”. A current
+mapping on another event supports “Held for another event”. An unassociated
+hold stays “Held in Booking”, even if the contact and schedule match. The
+holding rep comes from the Booking version that began the current
+Preconfirmed period. The read-only sheet omits customer and financial
+details. A confirmed reservation opens the protected staff route.
+
+This check never reserves inventory, changes coverage or closes work.
+Booking still owns all reservation writes.
+
 ### Verified Booking coverage
 
-The CRM server reads Booking as the signed-in staff member. A numeric Booking
-ID identifies the reservation. Match the normalized name and phone on one
-event contact. Each function needs a date. Its requested times and selected
-venues must fit one actual reservation period in India time. If no venue
-was requested, staff check the displayed property. A Stay uses its own
-properties. The combined property list can include unrelated events.
+Booking owns inventory and its reservation history. Event details calls
+[the CRM reservation endpoint](../../spa/src/pages/api/crm/booking-links.ts)
+as an active staff member. A review is read-only. It signs the event
+revision, staff identity, existing coverage, customer, exact functions,
+venues, periods and effects on open work. Submit that review only after
+the rep confirms. The server locks the event, locks linked reservations
+in numeric order and rechecks eligibility before calling Booking's
+in-transaction operation. Booking serializes competing saves and checks
+the original reservation revision. Use a READ COMMITTED transaction.
 
-The CRM-private `booking_references` table records the Booking number, event,
+**Hold date** reviews one saved function. Offer only unanswered fields and
+use the primary event contact. A zero guest count is an answer. Confirmation
+saves any missing answers with the hold. It creates one Preconfirmed Event
+covering all selected venues, verifies the returned ID and inventory, then
+associates that exact ID. It never copies the CRM quote, notes, scans or
+stay requests into a reservation. A partial hold leaves the inquiry and
+reminders open. Full verified coverage converts it and closes outstanding
+follow-ups and planned visits once.
+If the final hold would complete the mappings but another reservation
+cannot be verified, require a fresh check before accepting it. Do not
+close work on a later read or ordinary edit. If the requested guest
+count changes, show the different Booking count alongside the request.
+Changing the inquiry does not edit the reservation.
+
+**Release hold** lists every affected function, venue and date before the
+rep commits. Require current, unambiguous coverage of the whole reservation
+by the same event and a fresh Preconfirmed status. A name or phone match
+alone cannot establish ownership. Every occupied venue must be mapped
+on each India-local day it occupies. An end at midnight excludes the
+following day. Booking appends an Inquiry version that
+frees the dates and preserves reservation history and financial records.
+CRM retires only the reviewed coverage, records the actor and time, and
+retains inquiry notes and all unrelated mappings. When a converted inquiry
+loses coverage, reopening requires an owner and a new follow-up. Prior
+closed work stays closed. Keep hold discards the review.
+
+The CRM-private `booking_references` table records the Booking ID, event,
 verified status, staff member and time. `booking_coverage` maps each reference
-to its functions. A current mapping has a restrictive same-event foreign key.
-It protects the schedule and venues while allowing service or stay edits.
-Retiring a mapping preserves the function ID and name even after removal.
+to its functions. Current mappings protect their schedules and venues while
+allowing service or stay edits. Retired rows preserve the original function
+ID and name. Keep older references. Recheck a single event contact's name
+and phone and match the requested schedule against an actual Event or Stay
+period in India time. An older request without precise times can show its
+one clear verified period. Do not infer a release across ambiguous dates,
+unmapped venues, extra periods or shared reservations.
 
-Prepare a hold and Link existing booking use
-[`handoffFunctions`](../../spa/src/utils/lib/crm/handoff.ts) to decide which
-functions staff can select. Booking number checks still apply when linking.
-After a successful read, only a function without a current mapping can be
-selected. A current mapping outside verified coverage needs review, even if
-the reservation is unavailable. Its dates may still be reserved. Releasing
-the CRM link or reopening the event leaves the reservation in Booking unchanged.
+If Booking ends coverage outside CRM, flag the affected functions for
+review. A verified ended association on an open inquiry can be retired
+alongside a new hold or schedule change. A converted inquiry can reopen
+with a reviewed follow-up. Neither path releases unrelated inventory.
+Merely editing a function or refreshing an older link never closes work.
 
-On confirmation, lock the event and relevant Booking rows, then compare
-the signed review with current facts. Recheck all links, including their
-customers. A partial link leaves work open. Full coverage converts the event
-and retires outstanding reminders and appointments. `booking_receipts` makes a
-retry with the same staff, event, request ID and contents safe.
-
-Staff can release invalid coverage on an open inquiry or reopen a converted
-one with a new owner and follow-up. Both actions require review of the
-affected functions. Other mappings stay intact. A restored reservation
-can be verified again on its original event. Removing an uncovered function
-or restoring a hold can leave an open event fully covered. Staff review
-and confirm conversion separately in that case.
+The Booking mutation, coverage, history, event revision and
+`booking_receipts` share one commit. After an uncertain response, check
+the receipt under the event lock. A committed request returns its original
+revision. A request delayed in authentication may still be waiting for
+that lock. Before reporting a verified absence, record the old request ID
+as closed for this staff member and event. Neither a delayed original nor
+a replay can then write a reservation. Only after a fresh check of the
+review can the rep explicitly retry the same decision with a new ID.
+Repeated result checks use the original ID until the outcome is known.
+The Booking app reads committed inventory directly. Any configured
+background calendar synchronization starts only after commit.
 
 ## Planned tables and decisions
 
@@ -150,7 +213,7 @@ For example, Booking 501 is a verified Preconfirmed hold for Reception.
 Mehendi and Wedding are unresolved, so the inquiry stays open with reminders.
 A separate Confirmed booking 517 covers Mehendi and Wedding. Verify live
 status for both references before conversion. Missing or cancelled holds
-require review and preserve other links. An abandoned handoff changes nothing.
+require review and preserve other links. Closing a review changes nothing.
 Use the Booking ID, never the client link. Avoid a foreign key that would
 change Booking deletion behavior. Booking owns availability, holds, confirmation,
 cancellation, status and payments.
@@ -419,7 +482,7 @@ on separate calls. Keep each successful history read paired with its event
 context during a refresh. Load newer event details before using a newer
 inquiry to identify a contact.
 Older inquiries may have no role reports or contain extra private fields.
-Keep incoming notes and roles out of Latest updates, lists and handoffs.
+Keep incoming notes and roles out of Latest updates, lists and reservation reviews.
 
 `POST /api/crm/progress` accepts only event_id, request_id and body. The staff
 member's request UUID identifies one attempt across retries. Reusing it with
@@ -431,7 +494,7 @@ On intake, keep optional `progress_note` separate from event notes and from
 sales terms. Include it in the enclosing submission fingerprint. Call
 `saveIntakeProgress(db, saved, event.progress_note)` inside the existing
 transaction after applying pricing and before recording the receipt. Skip replays. Never copy the note into
-an inquiry snapshot, Booking summary, external message or customer response.
+an inquiry snapshot, reservation, external message or customer response.
 
 ### Individual functions
 
@@ -451,7 +514,7 @@ Never retry an add with a newer revision without checking the saved list.
 
 The private operation serializes on the event and changes one function,
 the event audit fields and history together. The last saved function cannot
-be removed. Draft Undo reinstates the same object. Saved Undo offers five
+be removed. Draft Undo reinstates the same object. Ordinary saved Undo offers five
 seconds after confirmation and restores the original UUID and position from
 a private snapshot. Only the deleting actor at that revision can restore it.
 The server allows a minute for delivery and refresh. Expired snapshots are
@@ -463,6 +526,14 @@ only if the actor, revision, ID and deadline checks succeed. The original
 `change_function` signature routes through the same operation for older servers.
 `change_function_schedule` is internal to that operation. Preserve Booking
 references independently of any change to a function.
+
+The one exception is removing the last uncovered function when all others
+are verified. The delete sheet explains conversion and gives five seconds
+to undo before sending a single removal and conversion request. Switching
+away, hiding the page, a staff or coverage change, or a delayed timer
+cancels the pending action. On return, show cancellation or check an
+already sent request by its staff-scoped receipt ID. Never send a stored
+decision on return. An uncertain result must be checked before retrying.
 
 The snapshot stores the composite row type of `crm_functions`. Keep
 per-function choices in child tables keyed by the function UUID. If changing

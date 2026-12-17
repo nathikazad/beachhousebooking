@@ -13,6 +13,7 @@ import { listToday } from "../src/utils/lib/crm/today";
 import { readProgress } from "../src/utils/lib/crm/progress";
 import { presentActivity } from "../src/utils/lib/crm/activity";
 import { getEventWithHistory } from "./crm-record";
+import { bookingSnapshot, bookingStatus, prepare, slots } from "./crm-reservation-fixtures";
 import type { FixtureSession, Race } from "./crm-integration";
 
 export async function verifyReview(
@@ -194,10 +195,7 @@ async function verifyOwnerChangeWithBookings(
   db: Client,
 ) {
   assert(a.staff && b.staff);
-  const functions = [
-    { name: "Reception", event_date: "2028-04-10" },
-    { name: "Wedding", event_date: "2028-04-12" },
-  ];
+  const functions = slots("2032-04-10", "2032-04-12");
   const { event_id } = await createEvent(a.token, { ...input, functions, request_id: randomUUID() });
   const read = async () => {
     const event = await getEventWithHistory(b.client, event_id);
@@ -218,87 +216,69 @@ async function verifyOwnerChangeWithBookings(
     assert("links" in result);
     return result;
   };
-  const link = async (booking_id: string, fn: string, revision: number, converts: boolean) => {
-    const selection = { event_id, revision, booking_id, functions: [fn] };
-    const preview = await bookingLinks(b.token, { ...selection, action: "preview" });
-    assert("proof" in preview);
-    assert.equal(preview.converts, converts);
-    const command = { ...selection, action: "link", proof: preview.proof, request_id: randomUUID() };
-    await bookingLinks(b.token, command);
-  };
   const ids: string[] = [];
-  const reservations = async () =>
-    (await db.query("select * from public.bookings where id=any($1) order by id", [ids])).rows;
-  try {
-    for (const { name, event_date } of functions) {
-      const start = event_date + "T04:30:00Z";
-      const end = event_date + "T14:30:00Z";
-      const period = { eventName: name, startDateTime: start, endDateTime: end, properties: ["bluehouse"] };
-      const { rows } = await db.query<{ id: string }>(
-        `insert into public.bookings(client_name,client_phone_number,status,check_in,check_out,properties,json)
-         values ('Demo Bride','9876543210','confirmed',$1,$2,array['bluehouse'::property],array[$3::jsonb])
-         returning id::text`,
-        [start, end, { bookingType: "Event", events: [period] }],
+  const reservations = () => bookingSnapshot(db, ids);
+  const first = await prepare(b, initial, 0);
+  assert(!first.preview.converts);
+  await bookingLinks(b.token, first.command);
+  const partial = await read();
+  ids.push((await list(partial.revision)).links[0].id);
+  await bookingStatus(b, ids[0], "Confirmed");
+  const original = await reservations();
+  assert.equal(partial.stage, "new_inquiry");
+  assert.equal(partial.owner_staff_id, a.staff.id);
+  const mapping = await list(partial.revision);
+  assert.deepEqual(mapping.covered, [reception]);
+  assert.deepEqual(
+    mapping.links.map((row) => [row.id, row.functions, row.verified_status, row.booking?.status]),
+    [[ids[0], [reception], "preconfirmed", "confirmed"]],
+  );
+  await changeOwner(b.token, {
+    event_id,
+    revision: partial.revision,
+    owner_staff_id: b.staff.id,
+    request_id: randomUUID(),
+  });
+  const moved = await read();
+  assert.equal(moved.revision, partial.revision + 1);
+  assert.equal(moved.owner_staff_id, b.staff.id);
+  assert.equal(moved.stage, "new_inquiry");
+  assert.deepEqual(moved.contacts, initial.contacts);
+  assert.deepEqual(moved.follow_ups, initial.follow_ups);
+  assert.deepEqual((await list(moved.revision)).links, mapping.links);
+  assert.deepEqual(await reservations(), original);
+
+  const last = await prepare(b, moved, 1);
+  assert(last.preview.converts);
+  await bookingLinks(b.token, last.command);
+  const converted = await read();
+  assert.equal(converted.revision, moved.revision + 1);
+  assert.equal(converted.stage, "converted");
+  assert.equal(converted.owner_staff_id, b.staff.id);
+  assert.deepEqual(
+    converted.follow_ups.map((item) => item.id),
+    initial.follow_ups.map((item) => item.id),
+  );
+  assert(converted.follow_ups.every((item) => item.closed_by_event && item.completed_at));
+  assert.deepEqual((await list(converted.revision)).covered, [reception, wedding]);
+  assert.deepEqual(await reservations(), original);
+
+  ids.push((await list(converted.revision)).links[1].id);
+  // Losing coverage permits an explicit reopen only. A transfer cannot revive or replace retired work.
+  const owner_staff_id = a.staff.id;
+  const rejectTransfers = async () => {
+    for (const revision of [moved.revision, converted.revision]) {
+      await assert.rejects(
+        changeOwner(a.token, { event_id, revision, owner_staff_id, request_id: randomUUID() }),
+        { code: "CR003" },
       );
-      ids.push(rows[0].id);
+      assert.deepEqual(await read(), converted);
     }
-    const original = await reservations();
-    await link(ids[0], reception, initial.revision, false);
-    const partial = await read();
-    assert.equal(partial.stage, "new_inquiry");
-    assert.equal(partial.owner_staff_id, a.staff.id);
-    const mapping = await list(partial.revision);
-    assert.deepEqual(mapping.covered, [reception]);
-    assert.deepEqual(
-      mapping.links.map((row) => [row.id, row.functions, row.verified_status, row.booking?.status]),
-      [[ids[0], [reception], "confirmed", "confirmed"]],
-    );
-    await changeOwner(b.token, {
-      event_id,
-      revision: partial.revision,
-      owner_staff_id: b.staff.id,
-      request_id: randomUUID(),
-    });
-    const moved = await read();
-    assert.equal(moved.revision, partial.revision + 1);
-    assert.equal(moved.owner_staff_id, b.staff.id);
-    assert.equal(moved.stage, "new_inquiry");
-    assert.deepEqual(moved.contacts, initial.contacts);
-    assert.deepEqual(moved.follow_ups, initial.follow_ups);
-    assert.deepEqual((await list(moved.revision)).links, mapping.links);
-    assert.deepEqual(await reservations(), original);
-
-    await link(ids[1], wedding, moved.revision, true);
-    const converted = await read();
-    assert.equal(converted.revision, moved.revision + 1);
-    assert.equal(converted.stage, "converted");
-    assert.equal(converted.owner_staff_id, b.staff.id);
-    assert.deepEqual(
-      converted.follow_ups.map((item) => item.id),
-      initial.follow_ups.map((item) => item.id),
-    );
-    assert(converted.follow_ups.every((item) => item.closed_by_event && item.completed_at));
-    assert.deepEqual((await list(converted.revision)).covered, [reception, wedding]);
-    assert.deepEqual(await reservations(), original);
-
-    // Losing coverage permits an explicit reopen only. A transfer cannot revive or replace retired work.
-    const owner_staff_id = a.staff.id;
-    const rejectTransfers = async () => {
-      for (const revision of [moved.revision, converted.revision]) {
-        await assert.rejects(
-          changeOwner(a.token, { event_id, revision, owner_staff_id, request_id: randomUUID() }),
-          { code: "CR003" },
-        );
-        assert.deepEqual(await read(), converted);
-      }
-    };
-    await rejectTransfers();
-    await db.query("update public.bookings set status='cancelled' where id=$1", [ids[1]]);
-    assert.deepEqual((await list(converted.revision)).covered, [reception]);
-    await rejectTransfers();
-  } finally {
-    await db.query("delete from public.bookings where id=any($1)", [ids]);
-  }
+  };
+  await rejectTransfers();
+  await bookingStatus(b, ids[1], "Inquiry");
+  assert.deepEqual((await list(converted.revision)).covered, [reception]);
+  await rejectTransfers();
 }
 
 async function verifyVisitTransfer(a: FixtureSession, b: FixtureSession, input: CreateEvent) {

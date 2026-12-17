@@ -1,12 +1,15 @@
 import { StaySummary } from "../stays/StayEditor";
-import { serviceLine } from "../../../utils/lib/crm/functionChoices";
+import { SERVICES, serviceLine } from "../../../utils/lib/crm/functionChoices";
+import { india } from "../../../utils/lib/crm/today";
 import React from "react";
-import { FiCalendar, FiEdit2, FiMapPin, FiUsers } from "react-icons/fi";
+import { FiCalendar, FiClock, FiEdit2, FiMapPin, FiRefreshCw, FiUsers } from "react-icons/fi";
 import { Button, TextAction } from "../ui";
+import { FunctionAvailability, type AvailabilityView } from "./FunctionAvailability";
 import {
   functionPeriod,
   orderFunctions,
   scheduleLabel,
+  scheduleParts,
   type FunctionDraft,
 } from "../../../utils/lib/crm/functions";
 import s from "./functions.module.css";
@@ -18,6 +21,7 @@ type Props = {
   onEdit?: (item: FunctionItem) => void;
   onAdd?: () => void;
   pending?: boolean;
+  availability?: AvailabilityView;
 };
 
 function FunctionRow({
@@ -25,40 +29,76 @@ function FunctionRow({
   number,
   onEdit,
   pending,
-}: Pick<Props, "onEdit" | "pending"> & { item: FunctionItem; number: number }) {
+  availability,
+}: Pick<Props, "onEdit" | "pending" | "availability"> & { item: FunctionItem; number: number }) {
+  const linked = availability?.linkedPeriods?.[item.key];
+  const bookingGuests = availability?.bookingGuests?.[item.key];
+  const guests = linked?.guests?.toString() ?? item.guest_count;
+  const schedule = availability && scheduleParts(item, "card");
+  if (linked && schedule) {
+    const start = india(linked.start);
+    const end = india(linked.end);
+    const date = "ddd, D MMM YYYY";
+    schedule.date = start.format(date) + (start.isSame(end, "day") ? "" : " – " + end.format(date));
+    schedule.time = start.format("h:mm a") + " – " + end.format("h:mm a") + " IST";
+  }
   return (
-    <li className={s.card}>
+    <li className={s.card} data-saved={availability ? "" : undefined}>
       <div className={s.title}>
-        <span>{number}</span>
-        <h3>{item.name}</h3>
+        {!availability && <span>{number}</span>}
+        <h3 tabIndex={availability ? -1 : undefined}>
+          {availability && <span aria-hidden>{number}. </span>}
+          {item.name}
+        </h3>
         {onEdit && (
           <TextAction
             disabled={pending}
             aria-label={`Edit ${item.name}, function ${number}`}
             onClick={() => onEdit(item)}
           >
-            <FiEdit2 aria-hidden />
+            {!availability && <FiEdit2 aria-hidden />}
             Edit
           </TextAction>
         )}
       </div>
-      <p>
-        <FiCalendar aria-hidden />
-        {scheduleLabel(item)}
-      </p>
+      {!availability && (
+        <p>
+          <FiCalendar aria-hidden />
+          {scheduleLabel(item)}
+        </p>
+      )}
       <div className={s.details}>
         <p>
           <FiMapPin aria-hidden />
-          {item.choices.venues.join(", ") || "Venue pending"}
+          {(linked?.venues ?? item.choices.venues).join(", ") || "Venue pending"}
         </p>
         <p>
           <FiUsers aria-hidden />
-          {item.guest_count === ""
-            ? "Guests pending"
-            : item.guest_count + (item.guest_count === "1" ? " guest" : " guests")}
+          {guests === "" ? "Guests pending" : guests + (guests === "1" ? " guest" : " guests")}
         </p>
       </div>
-      <p className={s.note}>{serviceLine(item.choices)}</p>
+      {bookingGuests !== undefined && String(bookingGuests) !== guests && (
+        <p>
+          Booking lists {bookingGuests} {bookingGuests === 1 ? "guest" : "guests"}.
+        </p>
+      )}
+      {availability && schedule && (
+        <>
+          <p>
+            <FiCalendar aria-hidden />
+            {schedule.date}
+          </p>
+          <p>
+            <FiClock aria-hidden />
+            {schedule.time}
+          </p>
+          {linked && <p>Schedule from the linked reservation</p>}
+          <FunctionAvailability item={item} {...availability} />
+        </>
+      )}
+      {(!availability || SERVICES.some(({ key }) => item.choices[key] !== null)) && (
+        <p className={s.note}>{serviceLine(item.choices)}</p>
+      )}
       {item.choices.service_notes && <p className={s.note}>Service notes · {item.choices.service_notes}</p>}
       <StaySummary answer={item.choices.stay_requested} stays={item.stays ?? []} />
       {item.notes && <p className={s.note}>{item.notes}</p>}
@@ -66,17 +106,41 @@ function FunctionRow({
   );
 }
 
-export function FunctionList({ value, onAdd, onEdit, pending }: Props) {
+export function FunctionList({ value, onAdd, onEdit, pending, availability }: Props) {
   return (
     <section className={s.list} aria-label="Functions">
       {value.length ? (
         <>
-          <h2>
-            {value.length} {value.length === 1 ? "function" : "functions"} · {functionPeriod(value)}
-          </h2>
+          <div className={s.listHeading}>
+            <h2>
+              {availability ? (
+                "Functions · " + value.length
+              ) : (
+                <>
+                  {value.length} {value.length === 1 ? "function" : "functions"} · {functionPeriod(value)}
+                </>
+              )}
+            </h2>
+            {availability && (
+              <TextAction
+                aria-label="Refresh availability"
+                onClick={availability.refresh}
+                disabled={!availability.refresh}
+              >
+                <FiRefreshCw aria-hidden />
+              </TextAction>
+            )}
+          </div>
           <ol>
             {orderFunctions(value).map((item, i) => (
-              <FunctionRow key={item.key} item={item} number={i + 1} onEdit={onEdit} pending={pending} />
+              <FunctionRow
+                key={item.key}
+                item={item}
+                number={i + 1}
+                onEdit={onEdit}
+                pending={pending}
+                availability={availability}
+              />
             ))}
           </ol>
         </>
