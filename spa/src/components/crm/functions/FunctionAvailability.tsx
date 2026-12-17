@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { FiCheck, FiClock, FiInfo, FiLock } from "react-icons/fi";
 import {
   isBookingId,
@@ -10,6 +10,7 @@ import type { FunctionDraft } from "../../../utils/lib/crm/functions";
 import type { HoldAction } from "../../../utils/lib/crm/holds";
 import { india } from "../../../utils/lib/crm/today";
 import { BottomSheet, Button, ReviewRow, ReviewSection } from "../ui";
+import { restoreFocus } from "../ui/layout";
 import ui from "../ui/ui.module.css";
 import s from "./functions.module.css";
 
@@ -19,8 +20,18 @@ export type AvailabilityView = {
   actions?: Record<string, HoldAction>;
   linkedPeriods?: Record<string, LinkedPeriod>;
   locked?: readonly string[];
-  onAction?: (id: string, action: HoldAction) => void;
+  onAction?: (id: string, action: HoldAction, trigger: HTMLElement) => void;
 };
+
+// A fresh check temporarily removes the original button. Keep keyboard
+// focus on the same saved function unless the rep has already moved on.
+export function functionFocus(trigger: HTMLElement) {
+  const heading = trigger.closest("[data-saved]")?.querySelector("h3");
+  return () =>
+    setTimeout(() => {
+      if (document.activeElement === document.body) restoreFocus(trigger.isConnected ? trigger : heading);
+    }, 0);
+}
 
 const list = new Intl.ListFormat("en-GB");
 
@@ -45,11 +56,13 @@ function validHold(hold: Hold) {
 
 function HoldDetails({ venue, hold, refresh }: { venue: string; hold: Hold; refresh?: () => void }) {
   const [open, setOpen] = useState(false);
+  const returnFocus = useRef<() => void>();
   const start = india(hold.start);
   const end = india(hold.end);
   const day = "ddd, D MMM YYYY";
   const date = start.isSame(end, "day") ? start.format(day) : start.format(day) + " – " + end.format(day);
   function close() {
+    returnFocus.current?.();
     setOpen(false);
     refresh?.();
   }
@@ -59,6 +72,7 @@ function HoldDetails({ venue, hold, refresh }: { venue: string; hold: Hold; refr
         tone="secondary"
         onClick={(event) => {
           event.currentTarget.focus({ preventScroll: true });
+          returnFocus.current = functionFocus(event.currentTarget);
           setOpen(true);
         }}
       >
@@ -178,8 +192,11 @@ export function FunctionAvailability({
   const period = linkedPeriods?.[item.key];
   const prompt = !period && guidance(item);
   const action = actions?.[item.key];
-  function open() {
-    if (action) onAction?.(item.key, action);
+  function open(event: React.MouseEvent<HTMLButtonElement>) {
+    if (action) {
+      event.currentTarget.focus({ preventScroll: true });
+      onAction?.(item.key, action, event.currentTarget);
+    }
   }
   if (prompt)
     return (

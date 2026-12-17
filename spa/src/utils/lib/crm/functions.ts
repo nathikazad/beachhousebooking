@@ -82,31 +82,41 @@ export function functionPeriod(items: readonly Schedule[]) {
   return month(firstDate) + " – " + month(lastDate);
 }
 
-function clock(value: string) {
+function clock(value: string, showMinutes = false) {
   const hours = Number(value.slice(0, 2));
   const minutes = value.slice(3, 5);
-  if (hours === 12 && minutes === "00") return "noon";
-  return (hours % 12 || 12) + (minutes === "00" ? "" : ":" + minutes) + (hours < 12 ? " am" : " pm");
+  if (!showMinutes && hours === 12 && minutes === "00") return "noon";
+  return (
+    (hours % 12 || 12) +
+    (!showMinutes && minutes === "00" ? "" : ":" + minutes) +
+    (hours < 12 ? " am" : " pm")
+  );
 }
 
-export function scheduleParts({ event_date, start_time, end_time }: FunctionDraft) {
+export function scheduleParts(
+  { event_date, start_time, end_time }: FunctionDraft,
+  format: "compact" | "card" = "compact",
+) {
   const date = event_date
     ? dateLabel(event_date, {
         weekday: "short",
         day: "numeric",
         month: "short",
         year: "numeric",
-      }).replace(",", "")
+      })
     : "Date pending";
   const time =
     start_time && end_time
-      ? clock(start_time) + " – " + clock(end_time)
+      ? clock(start_time, format === "card") + " – " + clock(end_time, format === "card")
       : start_time
         ? "From " + clock(start_time)
         : end_time
           ? "Until " + clock(end_time)
           : "Time pending";
-  return { date, time: time + (start_time || end_time ? " IST" : "") };
+  return {
+    date: format === "card" ? date : date.replace(",", ""),
+    time: time + (start_time || end_time ? " IST" : ""),
+  };
 }
 
 export function scheduleLabel(item: FunctionDraft) {

@@ -50,7 +50,7 @@
   font-size: 17px;
   letter-spacing: -0.025em;
 }
-.title span {
+.title > span {
   background: var(--crm-tint);
   color: var(--crm-active);
   font-weight: 600;
@@ -72,8 +72,23 @@
   color: var(--crm-muted);
 }
 .card[data-saved] {
+  border-color: #e4e5ec;
   border-radius: 17px;
   gap: var(--crm-md);
+  padding: 16px;
+}
+.card[data-saved] .title {
+  margin-block: -11px;
+}
+.card[data-saved] .title h3 {
+  font-weight: 620;
+  overflow-wrap: anywhere;
+}
+.card[data-saved] .title button {
+  font-weight: 540;
+}
+.card[data-saved] p {
+  gap: 8px;
 }
 .card[data-saved] .details {
   justify-content: flex-start;
@@ -81,6 +96,8 @@
 }
 .card[data-saved] p > svg {
   flex: none;
+  width: 17px;
+  height: 17px;
   margin-top: 2px;
 }
 .venue,

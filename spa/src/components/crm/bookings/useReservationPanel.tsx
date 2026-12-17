@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import { functionFocus } from "../functions/FunctionAvailability";
 import type { BookingList } from "../../../utils/lib/crm/bookingLinks";
 import { isOpenStage } from "../../../utils/lib/crm/contracts";
 import type { HoldAction } from "../../../utils/lib/crm/holds";
@@ -18,6 +19,7 @@ type Props = {
 
 export function useReservationPanel({ event, session, data, disabled, onChanged }: Props) {
   const [selection, select] = useState<Selection>();
+  const returnFocus = useRef<() => void>();
   const [conflict, setConflict] = useState(false);
   const needsReview = data?.links.some((link) => link.current.some((id) => !link.covered.includes(id)));
   const canReopen = event.stage === "converted" && needsReview;
@@ -35,13 +37,16 @@ export function useReservationPanel({ event, session, data, disabled, onChanged 
       );
     });
   const mode = (action: HoldAction) => (action === "release_hold" ? "release_hold" : "hold");
-  function open(functionId: string, action: HoldAction) {
+  function open(functionId: string, action: HoldAction, button: HTMLElement) {
     if (active && data && active[functionId] === action) {
+      returnFocus.current = functionFocus(button);
       setConflict(false);
       select({ event, data, functionId, mode: mode(action) });
     }
   }
   function close(saved?: boolean, competing = false) {
+    returnFocus.current?.();
+    returnFocus.current = undefined;
     select(undefined);
     setConflict(competing);
     if (saved !== undefined) onChanged(saved, saved && selection ? selection.event.revision + 1 : undefined);

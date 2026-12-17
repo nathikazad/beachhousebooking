@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Availability, VenueAvailability } from "../../../utils/lib/crm/bookingLinks";
@@ -39,8 +39,10 @@ it("shows the right result after chronological sorting, including a real zero gu
   const [first, second] = screen.getAllByRole("listitem");
   within(first).getByText("Held for this event by Demo Priya");
   within(first).getByText("0 guests");
-  within(second).getByText("Fri 12 Feb 2027");
-  within(second).getByText("10 am – 4 pm IST");
+  screen.getByText("Functions · 2");
+  expect(within(second).getByRole("heading").textContent).toBe("2. " + item.name);
+  within(second).getByText("Fri, 12 Feb 2027");
+  within(second).getByText("10:00 am – 4:00 pm IST");
   within(second).getByText("250 guests");
   within(second).getByText("Available");
   expect(screen.queryByRole("button", { name: /Hold date|Release hold|View details/i })).toBeNull();
@@ -98,6 +100,17 @@ it("keeps venue checks separate and the other event sheet read only with the act
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(trigger);
   expect(refresh).toHaveBeenCalledOnce();
+});
+
+it("returns focus to the same function when checking again replaces the trigger", async () => {
+  stubDialog();
+  const view = render(
+    list(check({ kind: "held_elsewhere", ...hold }), [item], () => view.rerender(list(undefined))),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "View details" }));
+  await userEvent.click(screen.getByRole("button", { name: "Done" }));
+  screen.getByText("Checking availability…");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Wedding" })));
 });
 
 it("keeps unlinked holds distinct from a verified association and removes stale details during a refresh", async () => {
