@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
+import { parseReservationCommand } from "../../../utils/lib/crm/holds";
 import type { Session } from "../follow-ups/model";
 import { stubDialog } from "../ui/stubDialog";
 import { HoldSheet, type Selection } from "./HoldSheet";
@@ -126,6 +127,53 @@ it("prefills a complete function and makes exactly one explicitly confirmed requ
   });
 });
 
+it.each(["hold", "release_hold"] as const)(
+  "submits server-parseable %s review, decision and recovery bodies",
+  async (mode) => {
+    const id = crypto.randomUUID();
+    const selection = {
+      event: { ...event, id: crypto.randomUUID(), functions: [{ ...event.functions[0], id }] },
+      mode,
+      functionId: id,
+      data,
+    };
+    const review = {
+      ...hold,
+      action: mode,
+      periods: [{ ...period, functions: [{ ...period.functions[0], id }] }],
+    };
+    fetcher
+      .mockResolvedValueOnce(response(review))
+      .mockRejectedValueOnce(Error("Lost response"))
+      .mockResolvedValueOnce(response({ revision: 5, replayed: true }));
+    const close = vi.fn();
+    render(
+      <HoldSheet session={session} selection={selection} stale={false} close={close} refresh={vi.fn()} />,
+    );
+    await screen.findByText("Wedding · Blue House");
+    click(mode === "hold" ? "Confirm hold" : "Release hold");
+    await waitFor(() => expect(close).toHaveBeenCalledWith({ revision: 5 }));
+    expect(calls()).toHaveLength(3);
+    for (const body of calls()) expect(parseReservationCommand(body)).toEqual(body);
+  },
+);
+
+it("explains unsupported venues and only offers properties recognized by Booking", async () => {
+  const single = {
+    ...event,
+    functions: [{ ...event.functions[0], choices: { ...event.functions[0].choices!, venues: [] } }],
+  };
+  fetcher.mockResolvedValueOnce(response(hold));
+  sheet("hold", single);
+  screen.getByText("Booking has no matching venue for Annex.");
+  expect(screen.queryByLabelText("Annex")).toBeNull();
+  expect(screen.queryByText("Check again")).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByLabelText("Blue House"));
+  await screen.findByText("Wedding · Blue House");
+  expect(calls()[0].fill).toEqual({ venues: ["Blue House"] });
+});
+
 it("only requests the unanswered guest count and invalidates a preview when that answer changes", async () => {
   const single = { ...event, functions: [{ ...event.functions[0], guest_count: null }] };
   fetcher.mockResolvedValueOnce(
@@ -162,6 +210,22 @@ it("shows every affected function and date and sends nothing when the rep keeps 
   click("Keep hold");
   expect(close).toHaveBeenCalledWith(undefined);
   expect(calls()).toEqual([{ action: "review_release", event_id: "event", revision: 4, function_id: "w" }]);
+});
+
+it("shows a changed request alongside the actual guest count when releasing", async () => {
+  fetcher.mockResolvedValueOnce(
+    response({
+      ...release,
+      periods: [{ ...period, functions: [{ ...period.functions[0], bookingGuests: 0 }] }],
+    }),
+  );
+  sheet("release_hold");
+  await screen.findByText("Guests in Booking");
+  screen.getByText("Requested guests");
+  screen.getByText("250");
+  screen.getByText("0");
+  click("Keep hold");
+  expect(calls()).toHaveLength(1);
 });
 
 it("reopens a converted inquiry with a visible owner and a real follow-up", async () => {

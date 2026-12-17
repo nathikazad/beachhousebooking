@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { request as sendReservation } from "../../../components/crm/bookings/request";
 import { BookingConflictError } from "../occupancy";
 import type { QueryExecutor } from "../helper";
 import { hash, inventoryState } from "./bookingCoverage.server";
 import { readAvailability } from "./availability.server";
+import { periods } from "./reservationPeriods.server";
 import { handleReservation } from "./holds.server";
 import type { HoldReview } from "./holds";
 
@@ -36,7 +38,7 @@ const row = {
   status: "preconfirmed",
   name: contact.name,
   phone: contact.phone,
-  periods: [{ start, end, name: item.name, guests: item.guests, properties: ["Bluehouse"] }],
+  periods: periods([{ start, end, name: item.name, guests: item.guests, properties: ["Bluehouse"] }]),
 };
 const occupancy = {
   id: row.id,
@@ -107,7 +109,68 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.resetAllMocks();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+it("round-trips hold and release reviews, acknowledgements and receipts through the browser contract", async () => {
+  items = [item, last];
+  const session = {
+    staff: { auth_user_id: "verified" },
+    client: {
+      auth: {
+        getSession: async () => ({
+          data: { session: { user: { id: "verified" }, access_token: "fixture" } },
+        }),
+      },
+    },
+  } as unknown as Parameters<typeof sendReservation>[0];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    expect(url).toBe("/api/crm/booking-links");
+    const { result } = await run(JSON.parse(String(init.body)));
+    return Response.json(result);
+  });
+  const list = await sendReservation(session, { action: "list", event_id: target.event_id, revision: 1 });
+  expect(list).toMatchObject({ actions: { [item.id]: "hold" } });
+  const preview = await sendReservation(session, { ...target, action: "review_hold", fill: {} });
+  if (!("proof" in preview)) throw Error("Missing hold review");
+  const create = {
+    ...target,
+    action: "hold" as const,
+    fill: {},
+    proof: preview.proof,
+    request_id: crypto.randomUUID(),
+  };
+  booking.createPreconfirmedInTransaction.mockResolvedValueOnce({ bookingId: 53 });
+  expect(await sendReservation(session, create)).toEqual({ revision: 2, replayed: false });
+  linked = true;
+  staff = { ...event, revision: 2, stage: "new_inquiry" };
+  read.mockResolvedValue(held);
+  expect(await sendReservation(session, { action: "reconcile", decision: create })).toEqual({
+    revision: 2,
+    replayed: true,
+  });
+  const next = { ...target, revision: 2 };
+  const release = await sendReservation(session, { ...next, action: "review_release" });
+  if (!("proof" in release)) throw Error("Missing release review");
+  const decision = {
+    ...next,
+    action: "release_hold" as const,
+    proof: release.proof,
+    request_id: crypto.randomUUID(),
+  };
+  booking.releasePreconfirmedInTransaction.mockImplementationOnce(async () => {
+    saved = { ...row, revision: 2, status: "inquiry" };
+    inventory = [];
+    return { bookingId: 53 };
+  });
+  expect(await sendReservation(session, decision)).toEqual({ revision: 3, replayed: false });
+  expect(await sendReservation(session, { action: "reconcile", decision })).toEqual({
+    revision: 3,
+    replayed: true,
+  });
+  expect(booking.createPreconfirmedInTransaction).toHaveBeenCalledOnce();
+  expect(booking.releasePreconfirmedInTransaction).toHaveBeenCalledOnce();
 });
 
 async function reviewed(release = false) {
@@ -129,6 +192,17 @@ it("rejects incomplete backfill, shadow dates and status mismatches even outside
   expect(inventoryState(row, [{ ...occupancy, status: "confirmed" }])).toBe("uncertain");
   expect(inventoryState({ ...row, status: "inquiry" }, [occupancy])).toBe("uncertain");
   expect(inventoryState({ ...row, status: "inquiry" }, [])).toBe("ended");
+});
+
+it("uses Booking's distinct properties and requires explicit unambiguous instants for coverage", () => {
+  const [period] = row.periods;
+  const legacy = periods([{ ...period, properties: ["Blue House", "Bluehouse"] }]);
+  expect(inventoryState({ ...row, periods: legacy }, [occupancy])).toBe("verified");
+  for (const value of [start.slice(0, -1), end, "2027-02-30T04:30:00Z", "2027-02-12T04:30:00+99:99"]) {
+    const invalid = periods([{ ...period, start: value }]);
+    expect(invalid).toEqual([]);
+    expect(inventoryState({ ...row, periods: invalid }, [occupancy])).toBe("uncertain");
+  }
 });
 
 it("binds exact customer, function, revision, actor and review to one consent", async () => {
@@ -277,6 +351,43 @@ const list = () =>
     if (!("links" in result)) throw Error("Expected a Booking list");
     return result.removal;
   });
+
+it("returns the server's full coverage and reopening decisions without changing older events", async () => {
+  const data = () => run({ action: "list", event_id: target.event_id, revision: 1 }).then((r) => r.result);
+  linked = true;
+  read.mockResolvedValue(held);
+  expect(await data()).toMatchObject({ fullyCovered: true, canReopen: false });
+  read.mockResolvedValueOnce(null);
+  expect(await data()).toMatchObject({ fullyCovered: false, canReopen: false });
+  staff = { ...event, stage: "converted" };
+  expect(await data()).toMatchObject({ fullyCovered: false, canReopen: false });
+  saved = { ...row, status: "inquiry" };
+  inventory = [];
+  read.mockResolvedValue(available);
+  expect(await data()).toMatchObject({ fullyCovered: false, canReopen: true });
+  linked = false;
+  expect(await data()).toMatchObject({ fullyCovered: false, canReopen: false });
+  expect(statements.some((sql) => sql.includes("update public.crm_events"))).toBe(false);
+});
+
+it("requires live coverage for the closing hold while leaving independent partial holds possible", async () => {
+  linked = true;
+  items = [item, last];
+  const input = { ...target, function_id: last.id, action: "review_hold", fill: {} };
+  const free = { [last.id]: { "Blue House": { kind: "available" as const } } };
+  const uncertain = { ...free, [item.id]: { "Blue House": { kind: "review" as const } } };
+  read.mockResolvedValue({ ...free, ...held });
+  const { result } = await run(input);
+  expect(result).toMatchObject({ converts: true });
+  read.mockResolvedValue(uncertain);
+  await expect(run(input)).rejects.toMatchObject({ kind: "uncertain" });
+  await expect(
+    run({ ...input, action: "hold", request_id: crypto.randomUUID(), proof: (result as HoldReview).proof }),
+  ).rejects.toMatchObject({ kind: "uncertain" });
+  expect(booking.createPreconfirmedInTransaction).not.toHaveBeenCalled();
+  items.push({ ...last, id: crypto.randomUUID(), day: "2027-02-14" });
+  expect((await run(input)).result).toMatchObject({ converts: false });
+});
 
 it("only offers conversion for the single uncovered function with verified surviving dates", async () => {
   linked = true;

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Session } from "../follow-ups/model";
 import { functionDraft } from "../../../utils/lib/crm/functions";
+import { parseReservationCommand } from "../../../utils/lib/crm/holds";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { ModalVisibility } from "../ui/feedback";
 import { stubDialog } from "../ui/stubDialog";
@@ -223,6 +224,7 @@ it("reads a lost response by receipt, with no automatic second mutation", async 
     request_id: expect.any(String),
   });
   expect(check).toEqual({ action: "removal_result", event_id: event.id, reference_id: cmd.request_id });
+  for (const body of [cmd, check]) expect(parseReservationCommand(body)).toEqual(body);
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(onChanged).toHaveBeenCalledWith(true, 7);
   expect(screen.getByText(/Function deleted/)).toBeTruthy();

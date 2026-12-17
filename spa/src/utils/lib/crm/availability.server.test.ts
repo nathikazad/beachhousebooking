@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { QueryExecutor } from "../helper";
 import type { Link, RequestedFunction } from "./bookingLinks";
 import { readAvailability } from "./availability.server";
@@ -46,7 +46,10 @@ function fixture(rows: object[], visible: object[], fail?: string) {
   const db: QueryExecutor = {
     async query(sql, values) {
       statements.push(sql);
-      if (fail && sql.includes(fail)) throw Error("Cannot read");
+      if (fail && sql.includes(fail))
+        throw Object.assign(Error("Private customer details"), {
+          code: fail === "current_data" ? "42501" : "unsafe diagnostic string",
+        });
       if (sql.includes("find_booking_conflicts")) {
         request = JSON.parse(values![0]);
         return { rows };
@@ -163,14 +166,55 @@ it("withholds availability on missing backfill, stale status, invalid or conflic
   expect(await shortened.read([slot], [linked])).toEqual(review);
 });
 
+it("normalizes duplicate venue labels once within a period, without merging different periods", async () => {
+  const repeated = { ...booking, periods: [{ ...period, properties: ["Bluehouse", "Blue House"] }] };
+  expect(await fixture([conflict], [repeated]).read([slot], [linked])).toEqual({
+    wedding: { "Blue House": { kind: "held_here", ...info } },
+  });
+  const duplicate = { ...booking, periods: [period, period] };
+  expect(await fixture([conflict], [duplicate]).read()).toEqual({
+    wedding: { "Blue House": { kind: "review" } },
+  });
+});
+
+it("fails closed only where a malformed calendar record could overlap", async () => {
+  const items = [slot, { ...slot, id: "later", day: "2027-02-14" }];
+  const unusable = { ...booking, periods: [] };
+  const review = { "Blue House": { kind: "review" } };
+  expect(await fixture([calendar], [unusable]).read(items)).toEqual({
+    wedding: review,
+    later: { "Blue House": { kind: "available" } },
+  });
+  // Neither a usable interval nor any snapshot dates establish an upper bound.
+  for (const change of [{ check_in: null }, { check_out: null }, { check_out: start }]) {
+    expect(await fixture([{ ...calendar, ...change }], [unusable]).read(items)).toEqual({
+      wedding: review,
+      later: review,
+    });
+  }
+  expect(await fixture([{ ...conflict, check_out: null }], [booking]).read(items)).toEqual({
+    wedding: { "Blue House": { kind: "held", ...info } },
+    later: { "Blue House": { kind: "available" } },
+  });
+});
+
 it("fails closed on hidden rows or a failed query and restores the transaction for existing coverage", async () => {
   expect(await fixture([conflict], []).read()).toBeNull();
-  for (const fail of ["current_data", "find_booking_conflicts"]) {
-    const db = fixture([conflict], [booking], fail);
-    expect(await db.read()).toBeNull();
-    expect(db.statements.slice(-2)).toEqual([
-      "rollback to savepoint crm_availability",
-      "release savepoint crm_availability",
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    for (const fail of ["current_data", "find_booking_conflicts"]) {
+      const db = fixture([conflict], [booking], fail);
+      expect(await db.read()).toBeNull();
+      expect(db.statements.slice(-2)).toEqual([
+        "rollback to savepoint crm_availability",
+        "release savepoint crm_availability",
+      ]);
+    }
+    expect(log.mock.calls).toEqual([
+      ["CRM Booking availability check failed", { code: "42501" }],
+      ["CRM Booking availability check failed", { code: "unknown" }],
     ]);
+  } finally {
+    log.mockRestore();
   }
 });

@@ -73,7 +73,7 @@ export type ReviewPeriod = {
   start: string;
   end: string;
   venues: string[];
-  functions: { id: string; name: string; guests: number | null }[];
+  functions: { id: string; name: string; guests: number | null; bookingGuests?: number }[];
 };
 export type HoldReview = {
   action: "hold" | "release_hold";

@@ -32,6 +32,7 @@ function FunctionRow({
   availability,
 }: Pick<Props, "onEdit" | "pending" | "availability"> & { item: FunctionItem; number: number }) {
   const linked = availability?.linkedPeriods?.[item.key];
+  const bookingGuests = availability?.bookingGuests?.[item.key];
   const guests = linked?.guests?.toString() ?? item.guest_count;
   const schedule = availability && scheduleParts(item, "card");
   if (linked && schedule) {
@@ -76,6 +77,11 @@ function FunctionRow({
           {guests === "" ? "Guests pending" : guests + (guests === "1" ? " guest" : " guests")}
         </p>
       </div>
+      {bookingGuests !== undefined && String(bookingGuests) !== guests && (
+        <p>
+          Booking lists {bookingGuests} {bookingGuests === 1 ? "guest" : "guests"}.
+        </p>
+      )}
       {availability && schedule && (
         <>
           <p>

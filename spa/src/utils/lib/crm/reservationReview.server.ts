@@ -29,8 +29,17 @@ export function lastUncovered(event: EventState, { functions, links, covered }: 
   return id;
 }
 
+// Reopening retires the invalid parts of existing mappings. Missing data
+// without an affected mapping is not sufficient to change a closed event.
+export function canReopen(event: EventState, { functions, covered, links }: Coverage) {
+  return (
+    event.stage === "converted" &&
+    functions.some((f) => !covered.includes(f.id) && links.some((link) => link.current.includes(f.id)))
+  );
+}
+
 function siblingsCovered(
-  selected: string,
+  selected: string | undefined,
   items: ScheduledFunction[],
   active: Link[],
   availability: Availability | null,
@@ -72,10 +81,16 @@ export async function listReservations(
     removal,
     links,
     covered,
+    canReopen: canReopen(event, coverage),
+    fullyCovered:
+      isOpenStage(event.stage) && items.length > 0 && siblingsCovered(undefined, items, active, availability),
     review,
     availability,
     actions: holdActions(event.stage, items, active, availability),
     linkedPeriods: Object.fromEntries(items.flatMap((f) => (f.linkedPeriod ? [[f.id, f.linkedPeriod]] : []))),
+    bookingGuests: Object.fromEntries(
+      items.flatMap((f) => (f.bookingGuests === undefined ? [] : [[f.id, f.bookingGuests]])),
+    ),
   };
 }
 
@@ -120,6 +135,10 @@ export async function reviewReservation(
       throw new BookingError("conflict");
     }
     const converts = siblingsCovered(function_id, reviewed, active, availability);
+    // A final hold also closes open work. Do not strand the inquiry with
+    // every function mapped but no way to verify or consent to that effect.
+    if (!converts && functions.every((f) => f.id === function_id || coverage.covered.includes(f.id)))
+      throw new BookingError("uncertain");
     const client = { name: primary.name, phone: primary.phone };
     return {
       item,

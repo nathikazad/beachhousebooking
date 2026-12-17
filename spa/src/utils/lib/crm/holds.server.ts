@@ -16,7 +16,7 @@ import {
 import { asStaff } from "./events.server";
 import { preconfirmedForm } from "./holdReview.server";
 import { parseReservationCommand, type HoldReview, type Saved, type Uncommitted } from "./holds";
-import { listReservations, reviewReservation } from "./reservationReview.server";
+import { canReopen, listReservations, reviewReservation } from "./reservationReview.server";
 import { saveReservationChange } from "./reservationChanges.server";
 
 type BookingOperations = {
@@ -115,8 +115,7 @@ export async function handleReservation(
     }
     if (command.action === "reopen") {
       checkReview(command.review, coverage.review);
-      if (event.stage !== "converted" || !coverage.functions.some((f) => !coverage.covered.includes(f.id)))
-        throw new BookingError("stale");
+      if (!canReopen(event, coverage)) throw new BookingError("stale");
       if (checking) return closeAttempt(db, event, command);
       return { result: await saveReservationChange(db, command, event, coverage, { action: "reopen" }) };
     }

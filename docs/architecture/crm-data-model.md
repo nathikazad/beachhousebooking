@@ -102,12 +102,19 @@ India-local times include the start and exclude the end. A reservation
 ending at 4 pm leaves a 4 pm start free. A guest count never changes
 occupancy. A missing date, venue or time, an uncertain end day and an
 unmapped venue such as Annex cannot establish availability.
+Keep Annex in the inquiry editor. The hold form explains why it is
+unavailable and offers only properties recognized by Booking.
 
 Compare the conflict results with the actual Event or Stay periods staff
 can see in Booking. Missing backfill, mismatching periods, competing
 reservations or an unresolved link require review. A failed check clears the
 last result. A failed availability check never enables a new hold.
 It leaves existing coverage intact.
+Treat repeats of one property within a period as a single occupancy.
+Require timestamps with explicit offsets. Where neither a calendar
+window nor usable periods can bound a blocking reservation, every
+potentially affected check needs review. A valid, separate period
+still allows independent checks at other times.
 
 Only a verified current mapping supports “Held for this event”. A current
 mapping on another event supports “Held for another event”. An unassociated
@@ -139,11 +146,18 @@ associates that exact ID. It never copies the CRM quote, notes, scans or
 stay requests into a reservation. A partial hold leaves the inquiry and
 reminders open. Full verified coverage converts it and closes outstanding
 follow-ups and planned visits once.
+If the final hold would complete the mappings but another reservation
+cannot be verified, require a fresh check before accepting it. Do not
+close work on a later read or ordinary edit. If the requested guest
+count changes, show the different Booking count alongside the request.
+Changing the inquiry does not edit the reservation.
 
 **Release hold** lists every affected function, venue and date before the
 rep commits. Require current, unambiguous coverage of the whole reservation
 by the same event and a fresh Preconfirmed status. A name or phone match
-alone cannot establish ownership. Booking appends an Inquiry version that
+alone cannot establish ownership. Every occupied venue must be mapped
+on each India-local day it occupies. An end at midnight excludes the
+following day. Booking appends an Inquiry version that
 frees the dates and preserves reservation history and financial records.
 CRM retires only the reviewed coverage, records the actor and time, and
 retains inquiry notes and all unrelated mappings. When a converted inquiry

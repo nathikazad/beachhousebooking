@@ -200,7 +200,9 @@ export async function verifyBookingLinks(
     }).matches.some((e) => e.id === id);
   assert(await visible(a.staff.id, "converted"));
 
-  const wedding = (await list(3)).links[1].id;
+  const verified = await list(3);
+  assert.equal(verified.canReopen, false);
+  const wedding = verified.links[1].id;
   const promoted = await coverage(b, second);
   assert.deepEqual(promoted.availability?.[second.functions[0].id]?.["Blue House"], {
     kind: "booked",
@@ -227,8 +229,10 @@ export async function verifyBookingLinks(
   // reviewing a cancellation. The old receipt cannot reopen new coverage.
   await bookingStatus(b, wedding, "Inquiry");
   const oldReview = await list(3);
+  assert.equal(oldReview.canReopen, true);
   reopen.review = oldReview.review;
   await bookingStatus(b, wedding, "Preconfirmed");
+  assert.equal((await list(3)).canReopen, false);
   await assert.rejects(bookingLinks(a.token, reopen), { kind: "changed" });
   await bookingStatus(b, wedding, "Inquiry");
   const review = await list(3);

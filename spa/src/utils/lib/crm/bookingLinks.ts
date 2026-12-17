@@ -1,5 +1,6 @@
 import moment from "moment-timezone";
 import { string } from "yup";
+import { convertStringOnlyToProperty } from "../bookingType";
 import { normalizePhone } from "./contracts";
 import { VENUES } from "./functionChoices";
 import type { HoldAction } from "./holds";
@@ -49,9 +50,12 @@ export type BookingList = {
   review: string;
   links: Link[];
   covered: string[];
+  fullyCovered?: boolean;
+  canReopen?: boolean;
   availability?: Availability | null;
   actions?: Record<string, HoldAction>;
   linkedPeriods?: Record<string, LinkedPeriod>;
+  bookingGuests?: Record<string, number>;
   removal?: { function_id: string; proof: string | null };
 };
 export const bookingProblems = {
@@ -97,16 +101,31 @@ const venueKey = (value: string) => normalized(value).replace(/ /g, "");
 export function propertyName(value: string) {
   return [...VENUES, "Castle"].find((name) => venueKey(name) === venueKey(value)) ?? value;
 }
+export function bookingProperty(venue: string) {
+  try {
+    return convertStringOnlyToProperty(venue);
+  } catch {
+    return undefined;
+  }
+}
 const zone = "Asia/Kolkata";
+
+// Bare timestamps would depend on the server's time zone. Require the
+// same unambiguous instants for inventory, availability and coverage.
+export function periodBounds({ start, end }: Pick<Reservation["periods"][number], "start" | "end">) {
+  if (![start, end].every((value) => typeof value === "string" && /(Z|[+-]\d\d:?\d\d)$/i.test(value))) return;
+  const from = moment.tz(start, moment.ISO_8601, true, zone);
+  const to = moment.tz(end, moment.ISO_8601, true, zone);
+  if (from.isBefore(to) && +from === Date.parse(start) && +to === Date.parse(end)) return { from, to };
+}
 
 // Test each period independently. An event spanning Friday and Sunday does
 // not reserve Saturday, or the other property's time slot.
 export function matchesPeriod(item: RequestedFunction, period: Reservation["periods"][number]) {
-  if (!item.day || !period.properties?.length || !period.start || !period.end) return false;
-  if (![period.start, period.end].every((value) => /(Z|[+-]\d\d:?\d\d)$/i.test(value))) return false;
-  const from = moment.tz(period.start, moment.ISO_8601, true, zone);
-  const to = moment.tz(period.end, moment.ISO_8601, true, zone);
-  if (!from.isBefore(to)) return false;
+  if (!item.day || !period.properties?.length) return false;
+  const bounds = periodBounds(period);
+  if (!bounds) return false;
+  const { from, to } = bounds;
   const day = moment.tz(item.day, "YYYY-MM-DD", true, zone);
   const at = (time: string) => moment.tz(item.day + "T" + time, moment.ISO_8601, true, zone);
   const start = item.start ? at(item.start) : day;

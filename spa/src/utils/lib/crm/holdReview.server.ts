@@ -3,6 +3,7 @@ import { isOpenStage } from "./contracts";
 import { india } from "./today";
 import { requestedTime } from "./availability.server";
 import {
+  bookingProperty,
   matchesPeriod,
   propertyName,
   type Availability,
@@ -11,13 +12,17 @@ import {
 } from "./bookingLinks";
 import type { HoldAction, MissingDetails, ReviewPeriod } from "./holds";
 
-export type ScheduledFunction = RequestedFunction & { name: string; guests: number | null };
+export type ScheduledFunction = RequestedFunction & {
+  name: string;
+  guests: number | null;
+  bookingGuests?: number;
+};
 
 // Older staff-verified links could contain only a date. Show the actual
 // Booking slot only if one live linked period unambiguously covers it.
 // Never backfill the inquiry from a similar contact or an unlinked booking.
 export function linkedSchedule(item: ScheduledFunction, links: Link[]): ScheduledFunction {
-  if (!item.day || (item.start && item.end && (item.venues.length || !requestedTime(item)))) return item;
+  if (!item.day || (item.start && item.end && !requestedTime(item))) return item;
   const current = links.filter((link) => link.current.includes(item.id));
   if (current.length !== 1 || !current[0].covered.includes(item.id)) return item;
   const booking = current[0].booking;
@@ -25,11 +30,16 @@ export function linkedSchedule(item: ScheduledFunction, links: Link[]): Schedule
   const matches = booking.periods.filter((period) => matchesPeriod(item, period));
   if (matches.length !== 1) return item;
   const { start, end, properties, guests } = matches[0];
+  // Guest edits in CRM do not amend Booking. Expose a difference without
+  // treating a count as authority to change a reservation or its coverage.
+  const bookingGuests =
+    typeof guests === "number" && Number.isInteger(guests) && guests >= 0 ? guests : undefined;
+  const counts = bookingGuests !== undefined && item.guests !== bookingGuests ? { bookingGuests } : {};
+  if (item.start && item.end && item.venues.length) return { ...item, ...counts };
   const venues = item.venues.length ? item.venues : properties.map(propertyName);
   if (!item.venues.length && venues.length !== 1) return item;
-  const count =
-    item.guests ?? (typeof guests === "number" && Number.isInteger(guests) && guests >= 0 ? guests : null);
-  return { ...item, venues, guests: count, linkedPeriod: { start, end, venues, guests: count } };
+  const count = item.guests ?? bookingGuests ?? null;
+  return { ...item, ...counts, venues, guests: count, linkedPeriod: { start, end, venues, guests: count } };
 }
 
 function everyDateMapped(period: { start: string; end: string }, affected: ScheduledFunction[]) {
@@ -66,8 +76,13 @@ export function completeFunction(item: ScheduledFunction, fill: MissingDetails):
   return value.venues.length && value.guests !== null && requestedTime(value) ? value : null;
 }
 
-function summary({ id, name, guests }: ScheduledFunction) {
-  return { id, name, guests };
+function summary({ id, name, guests, bookingGuests }: ScheduledFunction) {
+  return {
+    id,
+    name,
+    guests,
+    ...(bookingGuests !== undefined && guests !== bookingGuests && { bookingGuests }),
+  };
 }
 
 export function holdPeriod(item: ScheduledFunction): ReviewPeriod | null {
@@ -138,6 +153,7 @@ export function holdActions(
   if (isOpenStage(stage)) {
     for (const item of functions) {
       if (links.some((link) => link.current.includes(item.id))) continue;
+      if (item.venues.some((venue) => !bookingProperty(venue))) continue;
       if (!item.day || !item.start || !item.end || !item.venues.length) {
         actions[item.id] = "complete";
       } else if (item.venues.every((v) => availability[item.id]?.[v]?.kind === "available")) {

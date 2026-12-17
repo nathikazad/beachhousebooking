@@ -1,7 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { periods, reservationPeriods } from "./reservationPeriods.server";
 import type { QueryExecutor } from "../helper";
-import { convertPropertiesForDb, convertStringOnlyToProperty } from "../bookingType";
+import { convertPropertiesForDb } from "../bookingType";
 import { mismatch, type BookingProblem, type Link, type Reservation } from "./bookingLinks";
 import type { ScheduledFunction } from "./holdReview.server";
 import type { Decision, ReservationCommand, Uncommitted } from "./holds";
@@ -26,15 +26,17 @@ type Occupancy = { id: string; property: string; status: string; start: Date; en
 
 // The conflict check sees only intersections with requested dates. Compare
 // the entire inventory too, including any unexpected date outside that window.
-export function inventoryState(booking: Reservation, rows: Occupancy[]): Reservation["inventory"] {
+export function inventoryState(
+  booking: Pick<Reservation, "status"> & { periods: ReturnType<typeof periods> },
+  rows: Occupancy[],
+): Reservation["inventory"] {
   if (["cancelled", "inquiry", "quotation"].includes(booking.status ?? ""))
     return rows.length === 0 ? "ended" : "uncertain";
   if (booking.status !== "preconfirmed" && booking.status !== "confirmed") return "uncertain";
   const remaining = [...rows];
   if (!booking.periods.length) return "uncertain";
   for (const period of booking.periods) {
-    if (!period.properties.length) return "uncertain";
-    for (const venue of convertPropertiesForDb(period.properties.map(convertStringOnlyToProperty))) {
+    for (const venue of convertPropertiesForDb(period.properties)) {
       const index = remaining.findIndex(
         (row) =>
           row.status === booking.status &&

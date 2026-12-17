@@ -124,6 +124,7 @@ function validPeriod(p: ReviewPeriod) {
         f.id &&
         typeof f.name === "string" &&
         f.name.trim() &&
+        (f.bookingGuests === undefined || (Number.isInteger(f.bookingGuests) && f.bookingGuests >= 0)) &&
         (f.guests === null || (Number.isInteger(f.guests) && f.guests >= 0)),
     )
   );

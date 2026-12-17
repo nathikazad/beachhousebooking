@@ -61,6 +61,18 @@ it("prompts only for the missing fields, and never invents an end date", () => {
   expect(screen.queryByText("Available")).toBeNull();
 });
 
+it("labels a different guest count from Booking and drops it with a stale read", () => {
+  const data = check({ kind: "held_here", ...hold });
+  const { rerender } = render(
+    <FunctionList value={[item]} availability={{ data, bookingGuests: { w: 0 } }} />,
+  );
+  screen.getByText("250 guests");
+  screen.getByText("Booking lists 0 guests.");
+  rerender(list(null));
+  screen.getByText("250 guests");
+  expect(screen.queryByText(/Booking lists/)).toBeNull();
+});
+
 it("keeps venue checks separate and the other event sheet read only with the actual India-local hold times", async () => {
   stubDialog();
   const user = userEvent.setup();

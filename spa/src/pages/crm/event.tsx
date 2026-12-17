@@ -414,6 +414,7 @@ function Details({
     />
   );
   const availability = {
+    bookingGuests: canCheck && bookings?.availability ? bookings.bookingGuests : undefined,
     linkedPeriods: canCheck && bookings?.availability ? bookings.linkedPeriods : undefined,
     actions: reservation.actions,
     onAction: reservation.onAction,

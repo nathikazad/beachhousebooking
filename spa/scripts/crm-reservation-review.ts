@@ -72,6 +72,10 @@ export async function verifyFullRelease(
     guest_count: 0,
   };
   const prepared = await prepare(a, first, 0, fill);
+  await assert.rejects(prepare(a, first, 0, { ...fill, venues: ["Annex"] }), { kind: "uncertain" });
+  await assert.rejects(bookingLinks(a.token, { ...prepared.command, fill: { ...fill, venues: ["Annex"] } }), {
+    kind: "uncertain",
+  });
   assert.equal(prepared.preview.periods[0].functions[0].guests, 0);
   assert.deepEqual(await read(a, first.id), first);
   await assert.rejects(bookingLinks(a.token, { ...prepared.command, fill: { ...fill, guest_count: 40 } }), {
@@ -391,9 +395,32 @@ export async function verifyLegacyReservations(
   const restored = await read(a, absent.id);
   assert.deepEqual(restored.functions, absent.functions);
   await bookingLinks(a.token, (await prepare(a, restored, 0)).command);
-  const reheld = await list(a, await read(a, absent.id));
+  const replacement = await read(a, absent.id);
+  const reheld = await list(a, replacement);
   assert.deepEqual(reheld.covered, [removed]);
   assert.equal(reheld.links.length, 2);
+  const reservation = reheld.links[1].id;
+  const beforeGuests = await bookingSnapshot(db, [reservation]);
+  const changed = functionDraft(replacement.functions[0]);
+  changed.guest_count = "135";
+  await changeFunction(b.token, {
+    action: "edit",
+    eventId: absent.id,
+    revision: replacement.revision,
+    functionId: removed,
+    value: functionInput(changed),
+  });
+  const revised = await read(a, absent.id);
+  const revisedList = await list(a, revised);
+  assert.equal(revised.functions[0].guest_count, 135);
+  assert.deepEqual(revisedList.bookingGuests, { [removed]: 120 });
+  assert.deepEqual(revisedList.covered, [removed]);
+  assert.deepEqual(revised.follow_ups, replacement.follow_ups);
+  assert.equal(revised.stage, "new_inquiry");
+  assert.deepEqual((await release(a, revised, 0)).preview.periods[0].functions, [
+    { id: removed, name: "Reception", guests: 135, bookingGuests: 120 },
+  ]);
+  assert.deepEqual(await bookingSnapshot(db, [reservation]), beforeGuests);
   console.log(
     "Verified Stay, unmapped venues, old links, multiple dates, missing reservations, protected scope and scoped Undo",
   );

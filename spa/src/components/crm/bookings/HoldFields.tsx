@@ -1,12 +1,15 @@
 import React from "react";
 import type { MissingDetails, HoldReview } from "../../../utils/lib/crm/holds";
 import { VENUES } from "../../../utils/lib/crm/functionChoices";
+import { bookingProperty } from "../../../utils/lib/crm/bookingLinks";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { india } from "../../../utils/lib/crm/today";
 import { CheckboxTile, FormHint, ReviewRow, ReviewSection, TextField } from "../ui";
 import s from "./bookings.module.css";
 
 type Item = EventRecord["functions"][number];
+const bookable = VENUES.filter(bookingProperty);
+const unavailable = VENUES.filter((venue) => !bookable.includes(venue));
 export type Answers = Omit<MissingDetails, "guest_count"> & { guest_count?: string };
 
 export function answersFor(item: Item, answers: Answers) {
@@ -53,7 +56,7 @@ export function MissingFields({
       <legend>{item.name} · Missing details</legend>
       {!item.choices?.venues.length && (
         <div className={s.venues} role="group" aria-label="Venues">
-          {VENUES.map((venue) => (
+          {bookable.map((venue) => (
             <CheckboxTile
               key={venue}
               label={venue}
@@ -67,6 +70,9 @@ export function MissingFields({
             />
           ))}
         </div>
+      )}
+      {!item.choices?.venues.length && unavailable.length > 0 && (
+        <FormHint>Booking has no matching venue for {unavailable.join(", ")}.</FormHint>
       )}
       {!item.event_date && (
         <TextField
@@ -130,7 +136,13 @@ export function ReviewedSlots({ review }: { review: HoldReview }) {
             <ReviewRow label="Date" value={date} />
             <ReviewRow label="Time" value={start.format("h:mm a") + " – " + end.format("h:mm a") + " IST"} />
             <ReviewRow label="Customer" value={review.customer} />
-            <ReviewRow label="Guests" value={item.guests ?? "Not recorded"} />
+            <ReviewRow
+              label={item.bookingGuests === undefined ? "Guests" : "Requested guests"}
+              value={item.guests ?? "Not recorded"}
+            />
+            {item.bookingGuests !== undefined && (
+              <ReviewRow label="Guests in Booking" value={item.bookingGuests} />
+            )}
           </ReviewSection>
         ));
       })}

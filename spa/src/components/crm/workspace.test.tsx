@@ -220,9 +220,9 @@ const heldHere: BookingList = {
 it.each(["held", "confirmed"])("keeps an earlier fully covered open inquiry editable without silent conversion (%s)", async (status) => {
   const confirmed = status === "confirmed";
   vi.mocked(getEvent).mockResolvedValue(scheduled);
-  vi.mocked(readLinks).mockResolvedValue(confirmed ? { ...heldHere, actions: {},
+  vi.mocked(readLinks).mockResolvedValue(confirmed ? { ...heldHere, fullyCovered: true, actions: {},
     availability: { f: { "Blue House": { kind: "booked", bookingId: "35" } } },
-  } : heldHere);
+  } : { ...heldHere, fullyCovered: true });
   render(<EventPage />);
   await screen.findByText(/This inquiry and its follow-ups are still open/);
   screen.getByText("Add function");

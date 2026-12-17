@@ -1,7 +1,14 @@
 import moment from "moment-timezone";
-import { convertPropertiesForDb, convertStringOnlyToProperty } from "../bookingType";
+import { convertPropertiesForDb } from "../bookingType";
 import type { QueryExecutor } from "../helper";
-import type { Availability, Link, RequestedFunction, Reservation, VenueAvailability } from "./bookingLinks";
+import {
+  bookingProperty,
+  type Availability,
+  type Link,
+  type RequestedFunction,
+  type Reservation,
+  type VenueAvailability,
+} from "./bookingLinks";
 import { periods, reservationPeriods } from "./reservationPeriods.server";
 import { staffLabel } from "./workspace";
 
@@ -48,8 +55,9 @@ function requestedSlots(items: RequestedFunction[], result: Availability) {
     if (!time) continue;
     result[item.id] = {};
     for (const venue of item.venues) {
-      try {
-        const [property] = convertPropertiesForDb([convertStringOnlyToProperty(venue)]);
+      const mapped = bookingProperty(venue);
+      if (mapped) {
+        const [property] = convertPropertiesForDb([mapped]);
         slots.push({
           functionId: item.id,
           venue,
@@ -58,7 +66,7 @@ function requestedSlots(items: RequestedFunction[], result: Availability) {
           endsAt: time.end,
           status: "preconfirmed",
         });
-      } catch {
+      } else {
         result[item.id][venue] = { kind: "unsupported" };
       }
     }
@@ -134,14 +142,6 @@ function evidence(candidate: Candidate, snapshot: Snapshot) {
     for (const item of latest) {
       const start = new Date(item.start);
       const end = new Date(item.end);
-      if (
-        !item.properties.length ||
-        !(start < end) ||
-        ![item.start, item.end].every((v) => /(Z|[+-]\d\d:?\d\d)$/i.test(v))
-      ) {
-        expected.length = 0;
-        break;
-      }
       for (const property of convertPropertiesForDb(item.properties)) {
         expected.push({ id, property, status, start, end });
       }
@@ -223,8 +223,13 @@ export async function readAvailability(
     const rows = found.map((row) => evidence(row, byId.get(row.id)!));
     for (const slot of slots) result[slot.functionId][slot.venue] = classify(slot, rows, links);
     return result;
-  } catch {
+  } catch (error) {
     await db.query("rollback to savepoint crm_availability");
+    const code = error && typeof error === "object" && "code" in error ? error.code : null;
+    // Never log customer data, SQL, query parameters or the error message.
+    console.error("CRM Booking availability check failed", {
+      code: typeof code === "string" && /^[A-Z0-9]{5}$/.test(code) ? code : "unknown",
+    });
     return null;
   } finally {
     await db.query("release savepoint crm_availability");

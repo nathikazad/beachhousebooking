@@ -1,13 +1,16 @@
 import { convertStringOnlyToProperty } from "../bookingType";
-import type { Reservation } from "./bookingLinks";
+import { periodBounds, type Reservation } from "./bookingLinks";
 
 // Use the actual occupancy periods, never the union of Stay and Event properties.
 // Incomplete or unknown snapshots cannot cover a function.
 export function periods(items: Reservation["periods"]) {
   try {
     return items.map((item) => {
-      if (!Array.isArray(item.properties) || !item.start || !item.end) throw new Error("Incomplete period");
-      return { ...item, properties: item.properties.map(convertStringOnlyToProperty) };
+      if (!Array.isArray(item.properties) || !item.properties.length || !periodBounds(item))
+        throw new Error("Incomplete period");
+      // Booking creates only one occupancy per property per period.
+      const properties = Array.from(new Set(item.properties.map(convertStringOnlyToProperty)));
+      return { ...item, properties };
     });
   } catch {
     return [];

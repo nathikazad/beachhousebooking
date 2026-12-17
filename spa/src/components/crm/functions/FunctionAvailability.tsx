@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import { FiCheck, FiClock, FiInfo, FiLock } from "react-icons/fi";
 import {
+  bookingProperty,
   isBookingId,
   type Availability,
   type LinkedPeriod,
@@ -19,6 +20,7 @@ export type AvailabilityView = {
   refresh?: () => void;
   actions?: Record<string, HoldAction>;
   linkedPeriods?: Record<string, LinkedPeriod>;
+  bookingGuests?: Record<string, number>;
   locked?: readonly string[];
   onAction?: (id: string, action: HoldAction, trigger: HTMLElement) => void;
 };
@@ -41,7 +43,11 @@ function guidance(item: FunctionDraft) {
   if (!item.event_date) missing.push("a date");
   if (!item.start_time) missing.push("a start time");
   if (!item.end_time) missing.push("an end time");
-  if (missing.length) return "Add " + list.format(missing) + " to check availability.";
+  if (missing.length) {
+    const unsupported = item.choices.venues.filter((v) => !bookingProperty(v));
+    if (unsupported.length) return "Booking has no matching venue for " + list.format(unsupported) + ".";
+    return "Add " + list.format(missing) + " to check availability.";
+  }
   if (item.start_time === item.end_time) return "Check the times. Start and end are the same.";
   if (item.start_time > item.end_time) return "Check the end date in Booking. This may run overnight.";
 }
