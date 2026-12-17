@@ -86,8 +86,11 @@ access boundaries or depend on several systems agreeing.
 ## Finish a thread
 
 **Settle**, **Stop** and exiting Dev release this checkout's Docker network
-and containers. Your data stays on its private volume. **Archive** or delete the last
-thread using a worktree to clean up. A watcher checks T3 every 30 seconds.
+and containers. Your data stays on its private volume. If two T3 threads
+share a checkout, stop Dev from the thread that started it.
+
+**Archive** or delete the last thread using a worktree to clean up.
+A watcher checks T3 every 30 seconds.
 After two checks find no active thread, it stops the app, runs Postgres without
 a network, verifies a backup and checks again before removing the volume.
 Failed backups leave the volume intact for a retry.

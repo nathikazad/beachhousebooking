@@ -6,7 +6,7 @@ import { connect, createServer } from "node:net";
 import { resolve } from "node:path";
 import { database, withLifecycleLock } from "./worktree-db.mjs";
 import { checkoutId, monitor, resumeWatcher, watchArchive } from "./worktree-archive.mjs";
-import { prepareDemo, devOptions } from "./worktree-dev.mjs";
+import { prepareDemo, devOptions, handleStop, requestStop } from "./worktree-dev.mjs";
 
 const checkout = resolve(import.meta.dirname, "..");
 const id = checkoutId(checkout);
@@ -89,14 +89,7 @@ async function startServer(db, env, { offline, preview }) {
     ], { cwd: "spa", stdio: "inherit", env: preview ? env : { ...env, T3_WORKTREE_DEV: "1" } });
     const stop = () => child.kill("SIGTERM");
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, stop);
-    control.on("connection", client => {
-      client.on("error", () => client.destroy());
-      client.once("data", data => {
-        if (data.toString() === "stop") stop();
-        else client.end();
-      });
-      child.once("exit", () => client.end());
-    });
+    control.on("connection", client => handleStop(client, child, process.env.T3CODE_THREAD_ID));
     console.log(`Starting ${origin}/login (set WORKTREE_PORT if busy)`);
     // Keep the socket until cleanup finishes so a replacement Dev cannot
     // start between child exit and release. Stop/Archive already hold the lock
@@ -124,8 +117,7 @@ async function stop() {
   if (!entry.isSocket()) throw Error("Refusing unexpected worktree server socket.");
   const client = connect(socket);
   try {
-    client.write("stop");
-    await once(client, "close");
+    await requestStop(client, process.env.T3CODE_THREAD_ID);
   } catch (error) {
     if (!["ECONNREFUSED", "ENOENT"].includes(error.code)) throw error;
     if (lstatSync(socket, { throwIfNoEntry: false })?.isSocket()) unlinkSync(socket);
@@ -169,7 +161,7 @@ async function main() {
   }
   if (action === "stop") return withLifecycleLock(db.dir, async () => {
     await stop();
-    db.release();
+    if (db.release()) console.log("Local database idle. Its data volume is retained.");
   });
   if (action === "archive") return archive(db, process.cwd());
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error("Invalid WORKTREE_PORT");

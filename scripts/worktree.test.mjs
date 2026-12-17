@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import { EventEmitter, once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { checkoutId, monitor } from "./worktree-archive.mjs";
 import { withLifecycleLock } from "./worktree-db.mjs";
-import { demoOutput, devOptions } from "./worktree-dev.mjs";
+import { demoOutput, devOptions, handleStop, requestStop } from "./worktree-dev.mjs";
 
 test("Dev treats WhatsApp and PWA as independent flags in either order", () => {
   const both = { offline: false, preview: true, whatsapp: true };
@@ -47,6 +49,30 @@ test("a busy worktree blocks cleanup only for itself and releases the lock on fa
     throw Error("interrupted setup");
   }), /interrupted setup/);
   assert.equal(await withLifecycleLock(dir, () => true), true);
+});
+
+test("Settle leaves another thread's Dev alone and the owner waits for actual exit", async t => {
+  const socket = join(scratch(t), "dev.sock");
+  const child = Object.assign(new EventEmitter(), {
+    exitCode: null, signalCode: null, kill: signal => child.emit("signal", signal),
+  });
+  const server = createServer(client => handleStop(client, child, "owner"));
+  server.listen(socket);
+  await once(server, "listening");
+  t.after(() => server.close());
+  await assert.rejects(requestStop(connect(socket), "guest"), /Another thread/);
+  assert.equal(child.listenerCount("exit"), 0);
+  const sent = once(child, "signal");
+  let done = false;
+  const stop = requestStop(connect(socket), "owner").then(() => { done = true; });
+  assert.deepEqual(await sent, ["SIGTERM"]);
+  assert(!done);
+  child.exitCode = 0;
+  child.emit("exit");
+  await stop;
+  assert(done);
+  // The archive watcher can connect just as Next finishes exiting.
+  await requestStop(connect(socket), undefined);
 });
 
 function fixture(t) {
