@@ -108,7 +108,9 @@ to its functions. A current mapping has a restrictive same-event foreign key.
 It protects the schedule and venues while allowing service or stay edits.
 Retiring a mapping preserves the function ID and name even after removal.
 
-Prepare a hold and Link existing booking use the same per-function decision.
+Prepare a hold and Link existing booking use
+[`handoffFunctions`](../../spa/src/utils/lib/crm/handoff.ts) to decide which
+functions staff can select. Booking number checks still apply when linking.
 After a successful read, only a function without a current mapping can be
 selected. A current mapping outside verified coverage needs review, even if
 the reservation is unavailable. Its dates may still be reserved. Releasing

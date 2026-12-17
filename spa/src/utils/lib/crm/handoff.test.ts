@@ -58,8 +58,12 @@ const items = [
   { ...reception, id: "morning", position: 3, choices: null, start_time: "00:00:00", end_time: "12:00:00" },
 ];
 
+function covered(id: string) {
+  return { covered: [id], links: [{ current: [id], booking: { status: "confirmed" } }] };
+}
+
 it("copies only the primary customer and eligible selection in record order, preserving zero", () => {
-  const rows = handoffFunctions(items, { covered: ["morning"], links: [] });
+  const rows = handoffFunctions(items, covered("morning"));
   const selection = handoffSelection(contacts, rows, ["later", "morning", "evening", "foreign"]);
   expect(handoffSummary(selection, 0)).toBe(
     `Customer: Meera Iyer
@@ -101,7 +105,7 @@ it("uses current mappings by ID even when names repeat and a link is partially r
 });
 
 it("ignores stale or covered IDs and never substitutes a secondary contact or a price", () => {
-  const rows = handoffFunctions(items, { covered: ["later"], links: [] });
+  const rows = handoffFunctions(items, covered("later"));
   expect(handoffSummary(handoffSelection(contacts, rows, ["later", "deleted"]), null)).toBeNull();
   const text = handoffSummary(handoffSelection(contacts.slice(0, 1), rows, ["morning"]), null);
   expect(text).toContain("Customer: Unknown\nPhone: Unknown");

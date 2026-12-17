@@ -1,14 +1,14 @@
 import { formatRupees } from "./pricing";
 import { orderFunctions } from "./functions";
-import type { Link } from "./bookingLinks";
+import type { Reservation } from "./bookingLinks";
 import type { EventRecord } from "./reads";
 
 type HandoffFunction = EventRecord["functions"][number];
 export type BookingCoverage = {
   covered: readonly string[];
-  links: readonly Pick<Link, "current" | "booking">[];
+  links: readonly { current: readonly string[]; booking: Pick<Reservation, "status"> | null }[];
 };
-type FunctionLink = { state: "covered" | "unlinked" } | { state: "review"; status: string | null };
+type FunctionLink = { state: "covered" | "unlinked" } | { state: "review"; status: Reservation["status"] };
 
 const singleLine = (value?: string) => value?.replace(/\s+/g, " ").trim() || "Unknown";
 
