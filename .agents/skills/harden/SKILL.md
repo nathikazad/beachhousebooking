@@ -1,6 +1,6 @@
 ---
 name: harden
-description: Run a report-only feature review when the user asks for harden or a mixed Astra and Opus review team. Six specialists cover frontend and backend bugs, architecture and code quality. Harden deep adds two specialists. Use only for an explicitly requested team review.
+description: Run a requested report-only mixed Astra and Opus review. Harden light uses two reviewers for minor UI fixes, Harden uses six for features and Harden deep uses eight.
 ---
 
 # Harden
@@ -12,6 +12,7 @@ asking about the skill itself.
 
 | Request | Budget for the entire feature |
 | --- | --- |
+| `harden light` | Two reviewers for a local presentation fix |
 | `harden` or `harden review` | Six reviewers |
 | `harden deep` | Eight reviewers, including permissions and end-to-end coverage |
 | `harden plan` | Show the scope, brief and proposed team without dispatching |
@@ -22,6 +23,13 @@ delegation. Eight children is the absolute ceiling across the whole run.
 Count failed launches against the budget. Respect a smaller explicit limit.
 With a narrower scope, assign the other side its affected contract or skip
 a genuinely irrelevant role and explain why. Never fill spare seats.
+
+For light reviews, apply the [CRM eligibility rules](../../../README.md#crm-ui-regression-checks)
+to the full issue diff before dispatch. Include both the reproduction and
+the mobile retest. Use Astra High for UI behavior and Opus 5.5 High for
+accessibility and regression coverage. If either finds a scope mismatch,
+report it to the owner and withhold light sign-off. Do not auto-dispatch
+another team.
 
 ## 1. Establish the scope
 
@@ -45,9 +53,10 @@ the same filter on a phone and desktop. Explain the scope and team to the user.
 ## 2. Dispatch once
 
 Use the [planner](scripts/plan.mjs) from the repository root. It only prints
-JSON. Running it never starts agents. Omit `--deep` for a standard review.
+JSON. Running it never starts agents. Use the same mode for preview and tasks.
 
 ```sh
+node .agents/skills/harden/scripts/plan.mjs --light
 node .agents/skills/harden/scripts/plan.mjs
 node .agents/skills/harden/scripts/plan.mjs --deep
 ```
