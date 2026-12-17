@@ -4,6 +4,11 @@ import { readFileSync } from "node:fs";
 const astra = { driverKind: "codex", model: "gpt-6.3-astra", options: { reasoningEffort: "high" } };
 const opus = { driverKind: "claudeAgent", model: "claude-opus-5-5", options: { effort: "high" } };
 
+const light = [
+  ["UI behavior", astra, "Trace the reported interaction and the adjacent mobile journey against the before/after evidence. Check that the right control remains visible and usable after taps, Back, keyboard input and resize. Flag unintended changes to navigation, submissions, data or shared behavior."],
+  ["Accessibility and regression coverage", opus, "Check labels, focus order and restoration, touch targets, clipping, text enlargement and the focused regression test. Look for an uncovered failure in adjacent states. Flag any shared or non-presentational change that exceeds a light review."],
+];
+
 const standard = [
   ["Frontend bugs", astra, "Follow the main user journey and a failure path. Trace stale responses, draft loss, double submission, navigation, offline recovery and phone/desktop differences. Show the action and incorrect visible result. Use the relevant checks in .agents/skills/break-ui/SKILL.md as a checklist only."],
   ["Backend bugs", opus, "Trace boundary input through authorization, domain decisions, SQL, commit and effects. Check rejected input, retry, concurrent updates and partial failure. Show the incorrect persisted or returned result. For bookings inspect dates, properties, payments and deposits as relevant."],
@@ -19,10 +24,12 @@ const additional = [
 ];
 
 const args = process.argv.slice(2);
-if (args.some(arg => !["--deep", "--tasks"].includes(arg))) {
-  throw Error("Usage: node plan.mjs [--deep] [--tasks < brief.txt]");
+if (args.some(arg => !["--light", "--deep", "--tasks"].includes(arg)) ||
+    (args.includes("--light") && args.includes("--deep"))) {
+  throw Error("Usage: node plan.mjs [--light | --deep] [--tasks < brief.txt]");
 }
-const roles = args.includes("--deep") ? [...standard, ...additional] : standard;
+const roles = args.includes("--light") ? light
+  : args.includes("--deep") ? [...standard, ...additional] : standard;
 const tasks = args.includes("--tasks");
 const brief = tasks && !process.stdin.isTTY ? readFileSync(0, "utf8").trim() : "";
 if (tasks && !brief) throw Error("Supply the shared feature brief on stdin.");
