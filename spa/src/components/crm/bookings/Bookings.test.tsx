@@ -242,6 +242,8 @@ it("distinguishes current, invalid and past functions and releases just the revi
   const review = within(screen.getByRole("dialog"));
   review.getByText("Confirmed");
   review.getByText(/Verified as Preconfirmed/);
+  review.getByText(/CRM can’t verify coverage/);
+  review.getByText(/won’t change or cancel the reservation in Booking/);
   review.getByText(/Lunch · Removed/);
   expect(review.getByText("Covered").parentElement?.textContent).toMatch(/1\. Wedding .*12 Feb/);
   expect(review.getByText("Needs review").parentElement?.textContent).toMatch(/2\. Wedding .*14 Feb/);
@@ -275,6 +277,10 @@ it("preserves the reopen draft across Back, Close and a changed review, requirin
   const props = { event: { ...event, stage: "converted" as const }, session, disabled: false, onChanged };
   const { rerender } = render(<Bookings {...props} data={list} />);
   click("Reopen event");
+  const review = within(screen.getByRole("dialog"));
+  review.getByText("Confirmed");
+  review.getByText(/releases only the CRM links/);
+  review.getByText(/Covered functions stay linked. Reservations in Booking won’t change/);
   const owner = await screen.findByRole("combobox", { name: /Event owner/ });
   acknowledge();
   fireEvent.change(owner, { target: { value: "b" } });

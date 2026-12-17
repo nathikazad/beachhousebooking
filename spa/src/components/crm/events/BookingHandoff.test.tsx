@@ -77,10 +77,11 @@ const event: EventRecord = {
   functions: [reception, wedding],
   follow_ups: [],
 };
+const booking = { id: "4", name: "Private name", phone: "9000000103", status: "preconfirmed", periods: [] };
+const covered = (...ids: string[]) => ({ covered: ids, links: [{ current: ids, booking }] });
 const props = {
   event,
-  coveredFunctionIds: [],
-  refresh: "ready" as const,
+  bookings: { covered: [], links: [] },
   onRetry: vi.fn(),
   onDismiss: vi.fn(),
 };
@@ -170,16 +171,80 @@ it("scopes the agreed amount to the selection, independently of sent offers or e
 
 it("offers the remaining function only, keeping active links visible and handling no work", () => {
   stubDialog();
-  const { rerender } = render(<BookingHandoff {...props} coveredFunctionIds={["r"]} />);
-  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Already linked/ }).disabled).toBe(true);
+  const { rerender } = render(<BookingHandoff {...props} bookings={covered("r")} />);
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Reception · Covered/ }).disabled).toBe(true);
   expect(summary()).toContain("Wedding");
   expect(summary()).not.toContain("Reception");
-  rerender(<BookingHandoff {...props} coveredFunctionIds={["r", "w"]} />);
+  rerender(<BookingHandoff {...props} bookings={covered("r", "w")} />);
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.getByText(/All functions are already linked/)).toBeTruthy();
   rerender(<BookingHandoff {...props} event={{ ...event, functions: [] }} />);
   expect(screen.getByText(/Add a function/)).toBeTruthy();
   expect(screen.queryByRole("link")).toBeNull();
+});
+
+it("distinguishes an unavailable reservation from an unlinked function and removes the warning on revalidation", () => {
+  stubDialog();
+  const review = { covered: [], links: [{ current: ["r"], booking: null }] };
+  const { rerender } = render(<BookingHandoff {...props} bookings={review} />);
+  const row = screen.getByRole<HTMLInputElement>("checkbox", {
+    name: /Reception · Needs review · Status unavailable/,
+  });
+  expect(row.disabled).toBe(true);
+  expect(screen.getByText(/may still be reserved/)).toBeTruthy();
+  expect(screen.queryByText(/cancelled/i)).toBeNull();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "300" } });
+  expect(summary()).toContain("Wedding");
+  expect(summary()).not.toContain("Reception");
+  rerender(<BookingHandoff {...props} bookings={covered("r")} />);
+  expect(screen.queryByText(/Needs review/)).toBeNull();
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Reception · Covered/ }).disabled).toBe(true);
+  expect(summary()).toContain("₹300");
+});
+
+it("offers no handoff when all functions are covered or under review, and respects an explicit release", () => {
+  stubDialog();
+  const mixed = { covered: ["w"], links: [{ current: ["w", "r"], booking }] };
+  const { rerender } = render(<BookingHandoff {...props} bookings={mixed} />);
+  expect(screen.getByRole("checkbox", { name: /Wedding · Covered/ })).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: /Reception · Needs review · Preconfirmed/ })).toBeTruthy();
+  expect(screen.getAllByRole<HTMLInputElement>("checkbox").every((box) => box.disabled)).toBe(true);
+  expect(screen.getByText(/No functions are ready for a new hold/)).toBeTruthy();
+  expect(screen.queryByText(/All functions are already linked/)).toBeNull();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByText("Copy summary")).toBeNull();
+  expect(screen.queryByRole("link")).toBeNull();
+  rerender(<BookingHandoff {...props} bookings={covered("w")} />);
+  const released = screen.getByRole<HTMLInputElement>("checkbox", { name: /Reception/ });
+  expect(released.disabled).toBe(false);
+  expect(released.checked).toBe(false);
+  expect(screen.queryByRole("link")).toBeNull();
+  fireEvent.click(released);
+  expect(summary()).toContain("Reception");
+  expect(summary()).not.toMatch(/Wedding|Private|9000000103|Preconfirmed|#4/);
+});
+
+it("withdraws stale manual copy and the agreed price when a selected function needs review", async () => {
+  stubDialog();
+  vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockRejectedValue(Error()) } });
+  const { rerender } = render(<BookingHandoff {...props} />);
+  for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "400" } });
+  copy();
+  await screen.findByLabelText("Summary for manual copy");
+  for (const bookings of [undefined, null]) {
+    rerender(<BookingHandoff {...props} bookings={bookings} />);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+  }
+  const review = { covered: [], links: [{ current: ["r"], booking }] };
+  rerender(<BookingHandoff {...props} bookings={review} />);
+  expect(screen.getByRole("alert").textContent).toContain("changed");
+  expect(screen.queryByLabelText("Summary for manual copy")).toBeNull();
+  expect(summary()).toContain("Wedding");
+  expect(summary()).not.toMatch(/Reception|₹|Private|9000000103|Preconfirmed|#4/);
+  rerender(<BookingHandoff {...props} />);
+  expect(summary()).not.toMatch(/Reception|₹/);
 });
 
 it("offers manual copy on denial and ignores late clipboard success for a different selection", async () => {
@@ -213,10 +278,10 @@ it("ignores a late clipboard denial after refreshing the same selection", async 
   let deny!: () => void;
   const pending = new Promise<void>((_, reject) => (deny = () => reject(Error())));
   vi.stubGlobal("navigator", { clipboard: { writeText: () => pending } });
-  const { rerender } = render(<BookingHandoff {...props} coveredFunctionIds={["r"]} />);
+  const { rerender } = render(<BookingHandoff {...props} bookings={covered("r")} />);
   copy();
-  rerender(<BookingHandoff {...props} refresh="loading" />);
-  rerender(<BookingHandoff {...props} coveredFunctionIds={["r"]} />);
+  rerender(<BookingHandoff {...props} bookings={undefined} />);
+  rerender(<BookingHandoff {...props} bookings={covered("r")} />);
   await act(async () => deny());
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByLabelText("Summary for manual copy")).toBeNull();
@@ -225,12 +290,12 @@ it("ignores a late clipboard denial after refreshing the same selection", async 
 
 it("preselects on the first successful read and keeps the quote through unrelated renumbering", () => {
   stubDialog();
-  const { rerender } = render(<BookingHandoff {...props} refresh="loading" />);
+  const { rerender } = render(<BookingHandoff {...props} bookings={undefined} />);
   const initial = { ...event, functions: [reception] };
   rerender(<BookingHandoff {...props} event={initial} />);
   expect(summary()).toContain("1. Reception");
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "1250" } });
-  rerender(<BookingHandoff {...props} event={initial} refresh="failed" />);
+  rerender(<BookingHandoff {...props} event={initial} bookings={null} />);
   expect(screen.queryByText(/Customer: Demo/)).toBeNull();
   expect(screen.queryByText("Copy summary")).toBeNull();
   rerender(<BookingHandoff {...props} event={{ ...event, revision: 2, notes: "Updated" }} />);
@@ -250,7 +315,7 @@ it.each(["deleted", "covered"])("does not switch or revive a %s selection", (cha
     <BookingHandoff
       {...props}
       event={{ ...event, revision: 2, functions }}
-      coveredFunctionIds={change === "covered" ? ["r"] : []}
+      bookings={change === "covered" ? covered("r") : props.bookings}
     />,
   );
   expect(screen.getByRole("alert").textContent).toContain("changed");
@@ -283,7 +348,7 @@ it("flags updated function and customer details and discards the old amount each
 
 it("rechecks agreement when the primary changes even if both customers share a phone", () => {
   stubDialog();
-  const { rerender } = render(<BookingHandoff {...props} coveredFunctionIds={["w"]} />);
+  const { rerender } = render(<BookingHandoff {...props} bookings={covered("w")} />);
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "1250" } });
   const other = {
     ...contact,
@@ -302,7 +367,7 @@ it("rechecks agreement when the primary changes even if both customers share a p
     ],
     contacts: [contact, other],
   };
-  rerender(<BookingHandoff {...props} coveredFunctionIds={["w"]} event={revised} />);
+  rerender(<BookingHandoff {...props} bookings={covered("w")} event={revised} />);
   expect(summary()).toContain("₹1,250");
   expect(summary()).not.toMatch(/Pat|Private|Wedding/);
   const contacts = [
@@ -310,7 +375,7 @@ it("rechecks agreement when the primary changes even if both customers share a p
     { ...other, is_primary: true },
   ];
   rerender(
-    <BookingHandoff {...props} coveredFunctionIds={["w"]} event={{ ...revised, revision: 3, contacts }} />,
+    <BookingHandoff {...props} bookings={covered("w")} event={{ ...revised, revision: 3, contacts }} />,
   );
   expect(screen.getByRole("alert").textContent).toContain("before copying");
   expect(summary()).toContain("Customer: Pat");
