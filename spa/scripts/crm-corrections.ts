@@ -10,7 +10,8 @@ import { getEventWithHistory } from "./crm-record";
 import { defaultFollowUp, newIntake, toInquiryCommand } from "../src/utils/lib/crm/intake";
 import { newContact } from "../src/utils/lib/crm/contactDraft";
 import { functionDraft } from "../src/utils/lib/crm/functions";
-import { stayDraft } from "../src/utils/lib/crm/stays";
+import { parseReading } from "../src/utils/lib/crm/scan";
+import { startScannedIntake } from "../src/utils/lib/crm/scanIntake";
 import { asStaff } from "../src/utils/lib/crm/events.server";
 import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
 import type { MatchDecision } from "../src/utils/lib/crm/matching";
@@ -49,20 +50,48 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
   for (const path of ["new", "update", "separate"]) {
     let previous = first ? await read(first) : null;
     const priorForms = first ? await originals(first) : [];
-    const draft = newIntake(now, path === "update" ? b.staff.id : a.staff.id);
+    const photos = await uploadForm(a.token);
+    const initial = newIntake(now, path === "update" ? b.staff.id : a.staff.id);
+    const cell = (raw: string, uncertain = false) => ({ raw, uncertain, side: "front" });
+    const reading = parseReading(
+      {
+        pages: { front: "read", back: "read" },
+        inquiry: { received_on: cell(initial.received_on), channel: cell("call"), budget: cell("900", true) },
+        contacts: [
+          { full_name: cell("Caller " + path), phone: cell("9890102501") },
+          { full_name: cell("Family planner"), phone: cell("98901025??", true) },
+        ],
+        functions: [
+          {
+            name: cell("Evening " + path),
+            event_date: cell("2027-05-03"),
+            stay_requested: cell("yes", true),
+            stays: [
+              { property: cell("Unknown", true) },
+              { property: cell("Annex"), guest_count: cell("0"), notes: cell(path) },
+            ],
+          },
+          { name: cell("Lunch " + path), event_date: cell("2027-05-02"), stays: [] },
+        ],
+        quotes: [],
+        next_steps: [],
+        progress: [],
+      },
+      photos,
+    );
+    const draft = startScannedIntake(initial, reading, 0);
+    const [caller, planner] = draft.contacts;
+    const [evening] = draft.functions;
+    assert.equal(planner.phone, "");
+    assert.equal(draft.budget, "");
+    assert.equal(draft.follow_ups[0].due_time, "");
+    assert.equal(evening.choices.stay_requested, null);
+    assert.equal(evening.stays?.length, 1);
+    evening.choices.stay_requested = "yes";
     draft.form_number = "Test " + path;
     draft.bride_name = "Bride " + path;
     draft.progress_note = "Checked " + path;
     draft.budget = "0";
-    const caller = draft.contacts[0];
-    caller.full_name = "Caller " + path;
-    caller.phone = "9890102501";
-    const planner = { ...newContact(), full_name: "Family planner", phone: "" };
-    draft.contacts.push(planner);
-    const evening = { ...functionDraft(), name: "Evening " + path, event_date: "2027-05-03" };
-    evening.choices.stay_requested = "yes";
-    evening.stays = [{ ...stayDraft(), property: "Annex", guest_count: "0", notes: path }];
-    draft.functions.push(evening, { ...functionDraft(), name: "Lunch " + path, event_date: "2027-05-02" });
     draft.follow_ups = [
       {
         ...defaultFollowUp(now, b.staff.id, planner.key),
@@ -94,7 +123,6 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
       };
     } else assert.equal(found.people.length, 0);
 
-    const photos = await uploadForm(a.token);
     const { draft_id } = photos;
     if (path === "separate") {
       assert(previous && match);
@@ -135,7 +163,7 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
     }
     const [one, two] = await Promise.all([save(), save()]);
     assert.equal(one.event_id, two.event_id);
-    assert.notEqual(one.replayed, two.replayed);
+    assert.deepEqual([one.replayed, two.replayed].sort(), [false, true]);
     await assert.rejects(saveInquiry(a.token, { ...command, form_number: "Changed" }), { code: "CR002" });
     const saved = await read(one.event_id);
     assert(saved);
@@ -186,7 +214,11 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
       assert.equal(actual.action, expected.action);
       assert.equal(Date.parse(actual.due_at), Date.parse(expected.due_at));
     });
-    const stays = saved.functions.find((f) => f.name === evening.name)!.stays;
+    const savedEvening = saved.functions.find((f) => f.name === evening.name)!;
+    assert(savedEvening.choices);
+    assert.equal(savedEvening.choices.stay_requested, "yes");
+    assert.equal(savedEvening.choices.dj, null);
+    const stays = savedEvening.stays;
     assert.equal(stays.length, 1);
     assert.equal(stays[0].property, "Annex");
     assert.equal(stays[0].guest_count, 0);

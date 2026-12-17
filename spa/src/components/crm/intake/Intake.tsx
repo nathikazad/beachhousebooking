@@ -17,7 +17,6 @@ import {
   Button,
   BottomSheet,
   Header,
-  ReviewSection,
   MobileLayout,
   StepProgress,
   TextAreaField,
@@ -113,7 +112,7 @@ export function Intake({
   const initial = useRef(draft);
   const [reading, setReading] = useState<ScanDraftV1>();
   const [source, setSource] = useState<{
-    photos: PhotoSelection;
+    reading: ScanDraftV1;
     options: ReturnType<typeof paperQuotes>;
     checks: ReturnType<typeof scanChecks>;
   }>();
@@ -127,9 +126,17 @@ export function Intake({
   useEffect(() => {
     if (reading && !currentReading) setReading(undefined);
   }, [reading, currentReading]);
+  // Later readings belong to the comparison screen only. Checks, references
+  // and suggestions always describe the same imported rows.
+  const imported = source && sameSelection(source.reading.photos, photos.selection) ? source : undefined;
   const checks = source ? visibleChecks(source.checks, draft) : [];
   const allChecked = !changedPhotos && checks.every((item) => checked.has(item.id));
   const [original, setOriginal] = useState<Side>();
+  // The viewer is a sibling of the editor dialogs. Let the nested editor
+  // resume on top after the staff gate temporarily detaches the private form.
+  useEffect(() => {
+    if (!visible) setOriginal(undefined);
+  }, [visible]);
   const cameraBack = useRef<() => void>(null);
   const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
   const [step, setStep] = useState<Step>("contact");
@@ -302,7 +309,7 @@ export function Intake({
       setBeforeEdit(undefined);
       go("review");
     } else if (index === 0 || (source && step === "review")) setDiscard(true);
-    else go(steps[index - 1]);
+    else go(index < 0 ? "review" : steps[index - 1]);
   }
 
   // A hardware Back can leave the route without using the header.
@@ -349,7 +356,7 @@ export function Intake({
         }
       }
       if (step !== "follow") {
-        go(beforeEdit ? "review" : steps[index + 1]);
+        go(beforeEdit || index < 0 ? "review" : steps[index + 1]);
         setBeforeEdit(undefined);
         return;
       }
@@ -434,7 +441,7 @@ export function Intake({
                 const seeded = startScannedIntake(draft, next, primary);
                 setCheckedPhotos(next.photos);
                 setSource({
-                  photos: next.photos,
+                  reading: next,
                   options: paperQuotes(next),
                   checks: scanChecks(next, seeded),
                 });
@@ -584,11 +591,20 @@ export function Intake({
           {step === "contact" && !beforeEdit && !photos.present.length && (
             <TextAction onClick={() => setCamera("review")}>Scan a paper form</TextAction>
           )}
+          {step === "review" && source && !photos.present.length && (
+            <TextAction onClick={() => setCamera("review")}>Add photos</TextAction>
+          )}
           {step === "contact" && draft.contacts.length > 1 && !contactsValid && (
             <FormHint>Edit each incomplete contact to add a name and valid mobile.</FormHint>
           )}
           {step === "contact" && (
-            <ContactEditor contact={editing} phoneRef={phone} value={draft} onChange={setDraft} />
+            <ContactEditor
+              contact={editing}
+              phoneRef={phone}
+              value={draft}
+              onChange={setDraft}
+              editingContacts={!!beforeEdit}
+            />
           )}
           {step === "inquiry" && <InquiryFields inquiryRef={inquiry} value={draft} onChange={setDraft} />}
           {step === "reminders" && (
@@ -613,9 +629,7 @@ export function Intake({
           {step === "budget" && (
             <>
               <PricingFields
-                suggestions={
-                  source && sameSelection(source.photos, photos.selection) ? source.options : undefined
-                }
+                suggestions={imported?.options}
                 value={draft}
                 onChange={(next) => setDraft({ ...draft, ...next })}
                 draftActions={{
@@ -653,7 +667,7 @@ export function Intake({
                   items={checks}
                   checked={checked}
                   onView={setOriginal}
-                  changed={!sameSelection(source.photos, photos.selection)}
+                  changed={!imported}
                   onCheck={(id, done) =>
                     setChecked((current) => {
                       const next = new Set(current);
@@ -670,9 +684,10 @@ export function Intake({
                 onEdit={edit}
                 team={team}
                 actions={reviewActions}
+                progress={progressEditor}
                 onFunctionsChange={updateFunctions}
               />
-              {source && currentReading && <PaperReferences reading={currentReading} />}
+              {imported && <PaperReferences reading={imported.reading} />}
               {!contactsValid && (
                 <p className={s.error}>Check the name and mobile number for every contact.</p>
               )}
@@ -680,20 +695,6 @@ export function Intake({
                 <FormHint>Edit each unnamed function to enter its name.</FormHint>
               )}
               {!inquiryValid && <p className={s.error}>Choose an inquiry date and channel.</p>}
-              <ReviewSection
-                title="Progress updates"
-                action={
-                  <TextAction
-                    ref={reviewActions.progress}
-                    aria-label="Edit progress update"
-                    onClick={() => edit("progress")}
-                  >
-                    Edit
-                  </TextAction>
-                }
-              >
-                {progressEditor}
-              </ReviewSection>
             </>
           )}
           {step === "progress" && progressEditor}

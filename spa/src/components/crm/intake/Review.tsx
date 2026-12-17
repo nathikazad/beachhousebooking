@@ -17,11 +17,13 @@ export function EventReview({
   team = [],
   onEdit,
   actions,
+  progress,
   onFunctionsChange,
   editorHost,
 }: {
   value: IntakeDraft;
   team?: { id: string; display_name: string }[];
+  progress?: React.ReactNode;
   actions?: Partial<Record<Section, React.Ref<HTMLButtonElement>>>;
   editorHost?: React.RefObject<HTMLDivElement>;
   onFunctionsChange?: (items: IntakeDraft["functions"]) => void;
@@ -40,34 +42,27 @@ export function EventReview({
   const details = inquiryDetails(value);
   const recipient = contactLabels(value.contacts);
   const rep = repLabels(team);
-  return (
+  const sections = (
     <RecordSections
       actions={{ contact: edit("contact"), inquiry: edit("inquiry"), budget: edit("budget") }}
       draftSteps={
-        <>
-          <ReviewSection title="Next steps" action={edit("reminders", "next steps")}>
-            {value.follow_ups.map((f) => (
-              <ReviewRow
-                key={f.key}
-                label={actionLabel(f.action)}
-                value={
-                  <>
-                    {recipient(f.recipient_key) || "Name required"} · {rep(f.assignee_staff_id)}
-                    <br />
-                    {f.due_date ? moment.utc(f.due_date).format("D MMM YYYY") : "Date pending"} ·{" "}
-                    {f.due_time ? f.due_time + " IST" : "Time pending"}
-                    {f.note && <p>{f.note}</p>}
-                  </>
-                }
-              />
-            ))}
-          </ReviewSection>
-          {!onEdit && (
-            <ReviewSection title="Progress updates">
-              <ReviewRow label="Private note" value={value.progress_note.trim() || "None recorded"} />
-            </ReviewSection>
-          )}
-        </>
+        <ReviewSection title="Next steps" action={edit("reminders", "next steps")}>
+          {value.follow_ups.map((f) => (
+            <ReviewRow
+              key={f.key}
+              label={actionLabel(f.action)}
+              value={
+                <>
+                  {recipient(f.recipient_key) || "Name required"} · {rep(f.assignee_staff_id)}
+                  <br />
+                  {f.due_date ? moment.utc(f.due_date).format("D MMM YYYY") : "Date pending"} ·{" "}
+                  {f.due_time ? moment.utc(f.due_time, "HH:mm").format("h:mm a") + " IST" : "Time pending"}
+                  {f.note && <p>{f.note}</p>}
+                </>
+              }
+            />
+          ))}
+        </ReviewSection>
       }
       services={<ServicesSummary items={value.functions} />}
       functions={
@@ -95,6 +90,14 @@ export function EventReview({
         })),
       }}
     />
+  );
+  return (
+    <>
+      {sections}
+      <ReviewSection title="Progress updates" action={edit("progress", "progress update")}>
+        {progress ?? <ReviewRow label="Private note" value={value.progress_note.trim() || "None recorded"} />}
+      </ReviewSection>
+    </>
   );
 }
 
