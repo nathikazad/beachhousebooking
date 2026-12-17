@@ -13,7 +13,7 @@ import { listSearchContacts } from "../../utils/lib/crm/searchContacts";
 import { readProgress } from "../../utils/lib/crm/progress";
 import { readVisits, visitIndicator } from "../../utils/lib/crm/visits";
 import { listTimeline } from "../../utils/lib/crm/timeline";
-import { rememberPosition } from "./events/returnPosition";
+import { rememberPosition, takeTimelinePosition } from "./events/returnPosition";
 import { requestPhotos } from "./photos/requests";
 import { ModalVisibility } from "./ui/feedback";
 import { stubDialog } from "./ui/stubDialog";
@@ -62,6 +62,7 @@ afterEach(() => {
   vi.resetAllMocks();
   session.listVersion = 0;
   router.query.from = "today";
+  takeTimelinePosition(session.staff.id);
   sessionStorage.clear();
   vi.useRealTimers();
 });
@@ -395,15 +396,45 @@ it("rechecks access and retries only the event read after a follow-up refresh is
   expect(post).toHaveBeenCalledOnce();
 });
 
-it("asks once before discarding notes on Back to Events", async () => {
+function visitEventFromList(destination: "original" | "copy") {
   router.query.from = "events";
-  rememberPosition({ staffId: "rep", id: record.id, top: 0, offset: 0, month: "pending" });
+  const entries = [
+    { key: "list", url: location.origin + "/crm/events" },
+    { key: "original" },
+    { key: "today", url: location.origin + "/crm" },
+    { key: "copy" },
+  ];
+  const navigation = { currentEntry: { index: 0, ...entries[0] }, entries: () => entries };
+  vi.stubGlobal("navigation", navigation);
+  rememberPosition({ staffId: "rep", id: record.id, top: 80, offset: 0, month: "pending" });
+  const index = entries.findIndex((entry) => entry.key === destination);
+  navigation.currentEntry = { index, ...entries[index] };
+}
+
+it("treats a copied event after Today like a fresh link and still guards unsaved notes", async () => {
+  visitEventFromList("copy");
+  await edit("Another rep");
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.stubGlobal("confirm", confirm);
+  const back = screen.getByRole("button", { name: "Back" });
+  await userEvent.click(back);
+  expect(router.back).not.toHaveBeenCalled();
+  expect(router.replace).not.toHaveBeenCalled();
+  expect(screen.getByDisplayValue("My draft")).toBeTruthy();
+  await userEvent.click(back);
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(router.replace).toHaveBeenCalledWith("/crm/events");
+});
+
+it("asks once before discarding notes on Back to Events", async () => {
+  visitEventFromList("original");
   await edit("Another rep");
   const confirm = vi.fn(() => true);
   vi.stubGlobal("confirm", confirm);
   router.back.mockImplementation(() => router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" }));
   await userEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(router.back).toHaveBeenCalledOnce();
+  expect(router.replace).not.toHaveBeenCalled();
   expect(confirm).toHaveBeenCalledOnce();
 });
 
