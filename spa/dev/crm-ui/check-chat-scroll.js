@@ -8,7 +8,6 @@
   }
   const back = dialog.querySelector('button[aria-label="Back"]');
   const panel = dialog.closest('[role="tabpanel"]');
-  const panelTop = panel.scrollTop;
   const frame = () => new Promise(requestAnimationFrame);
   const box = (node) => node.getBoundingClientRect();
   const rows = () => messages.querySelectorAll("[data-direction]");
@@ -17,6 +16,9 @@
   function check(condition, failure) {
     if (!condition) throw Error(`${innerWidth}×${innerHeight}, ${rows().length} messages: ${failure}`);
   }
+  check(back && panel, "Missing Back or event panel");
+  const panelTop = panel.scrollTop;
+
   function checkFrame() {
     dialog.scrollTop = dialog.scrollHeight;
     check(dialog.scrollTop === 0 && dialog.scrollHeight <= dialog.clientHeight + 1, "Dialog scrolls");
@@ -25,11 +27,18 @@
     check(button.top >= 0 && button.bottom <= innerHeight, "Back left the viewport");
     check(back.contains(document.elementFromPoint(button.x + button.width / 2, button.y + button.height / 2)), "Back covered");
     check(box(messages).height > 0 && box(messages).bottom <= innerHeight + 1, "Transcript clipped");
+    for (const row of messages.querySelectorAll("[data-direction], button")) {
+      check(row.offsetParent === messages, "Reading offsets are outside Messages");
+    }
+    for (const label of messages.querySelectorAll(".sr-only")) {
+      check(messages.contains(label.offsetParent), "Direction label escaped Messages");
+    }
     for (const area of [dialog, messages]) {
       check(area.scrollWidth <= area.clientWidth + 1, "Horizontal overflow");
     }
   }
 
+  // History.tsx shows six at a time. Meera has fourteen messages in crm-chat-examples.ts.
   for (const count of [6, 12, 14]) {
     const bubbles = rows();
     check(bubbles.length === count, "Unexpected page");

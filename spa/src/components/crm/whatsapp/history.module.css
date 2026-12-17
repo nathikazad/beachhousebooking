@@ -109,7 +109,7 @@
   padding-bottom: var(--crm-sm);
 }
 .messages {
-  /* Keep the absolutely positioned direction labels inside this scroll area. */
+  /* Contain absolute direction labels and measure bubble and button offsets from this scroller. */
   position: relative;
   flex: 1;
   min-height: 0;

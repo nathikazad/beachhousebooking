@@ -175,36 +175,69 @@ function Messages({
   summary: HistorySummary;
   children: React.ReactNode;
 }) {
+  type Position =
+    | { kind: "latest" }
+    | { kind: "notices"; scrollTop: number }
+    | { kind: "message"; bubble: HTMLElement; top: number; visibleHeight: number };
   const list = useRef<HTMLDivElement>(null);
   const shown = React.useContext(ModalVisibility);
-  const anchor = useRef<{ bubble: HTMLElement; top: number } | null>(null);
-  const size = useRef({ width: 0, height: 0 });
+  const position = useRef<Position>({ kind: "latest" });
+  const viewport = useRef({ width: 0, height: 0, actionVisible: false });
   const [count, setCount] = useState(pageSize);
   const visible = messages.slice(-count);
-  // Follow the newest message until the reader scrolls away. A bubble stays
-  // identifiable when lines rewrap, day headings change or the paging button goes away.
+  function inView(el: HTMLElement, row: HTMLElement) {
+    const top = row.offsetTop - el.scrollTop;
+    return top < el.clientHeight && top + row.offsetHeight > 0;
+  }
+  function measure(el: HTMLElement) {
+    // Wheel scrolling can leave focus on a button the reader has scrolled past.
+    const action = el.querySelector("button");
+    viewport.current = {
+      width: el.clientWidth,
+      height: el.clientHeight,
+      actionVisible: !!action && inView(el, action),
+    };
+  }
   function remember() {
     const el = list.current!;
     if (!shown || !el.clientHeight) return;
     // A resize can clamp scrollTop and emit scroll before the observer runs.
-    if (el.clientWidth !== size.current.width || el.clientHeight !== size.current.height) return;
-    const atEnd = el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
-    const bubble = !atEnd && Array.from(el.querySelectorAll<HTMLElement>("[data-direction]")).find(
-      (row) => row.offsetTop + row.offsetHeight > el.scrollTop,
+    if (el.clientWidth !== viewport.current.width || el.clientHeight !== viewport.current.height) return;
+    measure(el);
+    if (el.scrollHeight - el.clientHeight - el.scrollTop <= 1) {
+      position.current = { kind: "latest" };
+      return;
+    }
+    const bubble = Array.from(el.querySelectorAll<HTMLElement>("[data-direction]")).find(
+      (row) => inView(el, row),
     );
-    anchor.current = bubble ? { bubble, top: bubble.offsetTop - el.scrollTop } : null;
+    if (!bubble) {
+      position.current = { kind: "notices", scrollTop: el.scrollTop };
+      return;
+    }
+    const top = bubble.offsetTop - el.scrollTop;
+    const visibleHeight = Math.min(el.clientHeight, top + bubble.offsetHeight) - Math.max(0, top);
+    position.current = { kind: "message", bubble, top, visibleHeight };
   }
   useLayoutEffect(() => {
     if (!shown) return;
     const el = list.current!;
     return watchSize(() => {
       if (!el.clientHeight) return;
-      size.current = { width: el.clientWidth, height: el.clientHeight };
-      const saved = anchor.current;
-      const focused = el.querySelector("button:focus");
-      if (focused instanceof HTMLElement) el.scrollTop = focused.offsetTop;
-      else if (saved) el.scrollTop = saved.bubble.offsetTop - saved.top;
-      else el.scrollTop = el.scrollHeight - el.clientHeight;
+      const focused = viewport.current.actionVisible && el.querySelector<HTMLButtonElement>("button:focus");
+      const saved = position.current;
+      if (focused) el.scrollTop = focused.offsetTop;
+      else if (saved.kind === "latest") el.scrollTop = el.scrollHeight - el.clientHeight;
+      else if (saved.kind === "notices") el.scrollTop = saved.scrollTop;
+      else {
+        // Keep the same offset unless reflow would hide the entire message.
+        const { bubble, visibleHeight } = saved;
+        let { top } = saved;
+        if (top + bubble.offsetHeight <= 0) top = Math.min(0, visibleHeight - bubble.offsetHeight);
+        else if (top >= el.clientHeight) top = Math.max(0, el.clientHeight - visibleHeight);
+        el.scrollTop = bubble.offsetTop - top;
+      }
+      measure(el);
     }, el);
   }, [shown, count]);
   function earlier() {

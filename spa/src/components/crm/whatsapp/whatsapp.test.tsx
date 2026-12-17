@@ -111,7 +111,93 @@ it("follows the latest message through resize, then holds a reading position unt
   expect(panel.scrollTop).toBe(545);
 });
 
-it("keeps Back and a shared-number warning above the transcript when details no longer fit", async () => {
+it("keeps the focused paging button visible on resize until the reader scrolls past it", async () => {
+  const observers = trackResizes();
+  render(<ContactSection {...wedding()} />);
+  await userEvent.click(button("Meera"));
+  const list = dialog().getByRole("region", { name: "Messages" });
+  const action = within(list).getByRole("button", { name: "Load earlier messages" });
+  let height = 320;
+  let actionTop = 0;
+  Object.defineProperties(list, {
+    clientHeight: { get: () => height },
+    scrollHeight: { value: 804 },
+  });
+  Object.defineProperties(action, {
+    offsetTop: { get: () => actionTop },
+    offsetHeight: { value: 44 },
+  });
+  const resize = () => act(() => observers.get(list)!());
+  resize();
+  await userEvent.tab();
+  await userEvent.tab();
+  expect(document.activeElement).toBe(action);
+  fireEvent.scroll(list, { target: { scrollTop: 0 } });
+  height = 180;
+  actionTop = 220;
+  resize();
+  expect(list.scrollTop).toBe(actionTop);
+
+  fireEvent.scroll(list, { target: { scrollTop: 624 } });
+  expect(document.activeElement).toBe(action);
+  height = 320;
+  actionTop = 0;
+  resize();
+  expect(list.scrollTop).toBe(484);
+});
+
+it("keeps a partially visible message in view when rotation makes it shorter", async () => {
+  const observers = trackResizes();
+  render(<ContactSection {...wedding()} />);
+  await userEvent.click(button("Meera"));
+  const list = dialog().getByRole("region", { name: "Messages" });
+  const first = within(list).getByText(/Thanks for showing/).parentElement!;
+  let width = 320;
+  let bubbleHeight = 104;
+  Object.defineProperties(list, {
+    clientWidth: { get: () => width },
+    clientHeight: { value: 180 },
+    scrollHeight: { value: 800 },
+  });
+  Object.defineProperties(first, {
+    offsetTop: { value: 82 },
+    offsetHeight: { get: () => bubbleHeight },
+  });
+  const resize = () => act(() => observers.get(list)!());
+  resize();
+  fireEvent.scroll(list, { target: { scrollTop: 172 } });
+  width = 568;
+  bubbleHeight = 83;
+  resize();
+  expect(first.offsetTop + first.offsetHeight - list.scrollTop).toBe(14);
+});
+
+it("holds the first visible message through both prepends, including removal of the paging button", async () => {
+  const observers = trackResizes();
+  render(<ContactSection {...wedding()} />);
+  await userEvent.click(button("Meera"));
+  const list = dialog().getByRole("region", { name: "Messages" });
+  const bubbles = () => Array.from(list.querySelectorAll<HTMLElement>("[data-direction]"));
+  const action = within(list).getByRole("button", { name: "Load earlier messages" });
+  Object.defineProperties(list, {
+    clientHeight: { value: 240 },
+    scrollHeight: { get: () => bubbles().length * 100 + 82 },
+  });
+  act(() => observers.get(list)!());
+  for (const count of [12, 14]) {
+    const first = bubbles()[0];
+    Object.defineProperties(first, {
+      offsetTop: { get: () => (list.contains(action) ? 82 : 38) + bubbles().indexOf(first) * 100 },
+      offsetHeight: { value: 90 },
+    });
+    fireEvent.scroll(list, { target: { scrollTop: 10 } });
+    await userEvent.click(action);
+    expect(bubbles()).toHaveLength(count);
+    expect(first.offsetTop - list.scrollTop).toBe(72);
+  }
+});
+
+it("keeps Back and the shared warning above inline notices and preserves Home as they rewrap", async () => {
   const observers = trackResizes();
   render(<ContactSection {...wedding(1)} />);
   await userEvent.click(button("Asha"));
@@ -130,6 +216,28 @@ it("keeps Back and a shared-number warning above the transcript when details no 
   expect(within(region).getByText("Partial history")).toBeTruthy();
   expect(within(region).getByText(/can’t tell who sent/)).toBeTruthy();
   expect(within(region).getByText(/Recipient unconfirmed/)).toBeTruthy();
+
+  // At Home the inline notices fill the viewport. Narrowing wraps them onto more lines.
+  let width = 390;
+  let bubbleTop = 260;
+  Object.defineProperties(region, {
+    clientWidth: { get: () => width },
+    clientHeight: { value: 200 },
+    scrollHeight: { get: () => bubbleTop + 350 },
+  });
+  region.querySelectorAll("[data-direction]").forEach((row, index) => {
+    Object.defineProperties(row, {
+      offsetTop: { get: () => bubbleTop + index * 110 },
+      offsetHeight: { value: 100 },
+    });
+  });
+  act(() => observers.get(region)!());
+  fireEvent.scroll(region, { target: { scrollTop: 0 } });
+  width = 320;
+  bubbleTop += 146;
+  act(() => observers.get(region)!());
+  expect(region.scrollTop).toBe(0);
+
   resize(600);
   expect(within(region).queryByText("Partial history")).toBeNull();
   expect(dialog().getByText("Partial history")).toBeTruthy();
