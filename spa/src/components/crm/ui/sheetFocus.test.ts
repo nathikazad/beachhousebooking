@@ -85,6 +85,26 @@ it("prioritizes the native select when the contact label is taller than the shee
   expectVisible(select);
 });
 
+it("keeps a focused step instruction clear of sticky actions when enlarged text wraps", async () => {
+  const { sheet, content, actions, resized, expectVisible } = setup();
+  const requirement = document.createElement("p");
+  requirement.tabIndex = -1;
+  requirement.dataset.sheetInstruction = "";
+  let height = 150;
+  requirement.getBoundingClientRect = () => new DOMRect(24, 90 - sheet.scrollTop, 272, height);
+  Object.defineProperty(actions, "offsetHeight", { value: 80 });
+  const style = document.createElement("style");
+  style.textContent = "[data-sheet-actions]:not([data-in-flow]) { position: sticky }";
+  content.append(style, requirement, actions);
+  await Promise.resolve();
+  requirement.focus();
+  expect(requirement.getBoundingClientRect().bottom).toBeLessThanOrEqual(270 - 80);
+  height = 220;
+  resized(requirement);
+  expect(actions.hasAttribute("data-in-flow")).toBe(true);
+  expectVisible(requirement);
+});
+
 it("reveals a new footer error once without moving focus or following later scrolls", async () => {
   const { sheet, content, heading, actions, resized, expectVisible } = setup();
   heading.focus();
