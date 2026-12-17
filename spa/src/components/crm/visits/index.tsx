@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { FiEdit2, FiCalendar } from "react-icons/fi";
 import { assertCurrentStaff, type EventRecord } from "../../../utils/lib/crm/reads";
 import {
@@ -15,6 +15,8 @@ import { VisitSheet, type Retry, type VisitMode } from "./VisitSheet";
 import { staffLabel } from "../../../utils/lib/crm/workspace";
 import { useCrmSession } from "../session";
 import { Button, ReviewSection, TextAction, Toast } from "../ui";
+import { ModalVisibility } from "../ui/feedback";
+import { focusInset } from "../ui/revealFocus";
 import { useRead } from "../useRead";
 import s from "./visits.module.css";
 
@@ -60,6 +62,7 @@ export function useVisitHistory(event: VisitEvent) {
 type Props = {
   event: VisitEvent;
   history: ReturnType<typeof useVisitHistory>;
+  appointmentId?: string;
   onChanged: (committed: boolean) => void;
   onUnresolved?: (value: boolean) => void;
   disabled?: boolean;
@@ -95,6 +98,7 @@ function restoreRetry(scope: string): Retry | undefined {
 function VisitHistory({
   event,
   history,
+  appointmentId,
   onChanged,
   onUnresolved,
   disabled,
@@ -104,6 +108,31 @@ function VisitHistory({
   const [retry, setRetry] = useState(() => restoreRetry(scope));
   const { visits, plans, reload, failed } = history;
   const canPlan = isOpenStage(event.stage);
+  const selected = canPlan && appointmentId ? plans?.find((plan) => plan.id === appointmentId) : undefined;
+  const card = useRef<HTMLElement>(null);
+  const notice = useRef<HTMLDivElement>(null);
+  const revealed = useRef<string>();
+  const visible = useContext(ModalVisibility);
+  useEffect(() => {
+    if (!appointmentId) {
+      revealed.current = undefined;
+      return;
+    }
+    if (!visible || revealed.current === appointmentId) return;
+    const target = card.current ?? notice.current;
+    if (!target?.isConnected) return;
+    // A failed read can still be retried. Later refreshes and tab switches
+    // should leave the reader where they are, even if the visit has moved.
+    if (!failed) revealed.current = appointmentId;
+    if (document.activeElement !== document.body || target.closest("[hidden]")) return;
+    target.focus({ preventScroll: true });
+    // Keep an earlier appointment's actions out of the way. Only scroll
+    // the details panel, leaving the event header and tabs in place.
+    const panel = target.closest<HTMLElement>('[role="tabpanel"]');
+    if (panel && document.activeElement === target) {
+      panel.scrollTop += target.getBoundingClientRect().top - panel.getBoundingClientRect().top - focusInset;
+    }
+  }, [appointmentId, failed, plans, visible]);
   const [mode, setMode] = useState<VisitMode>();
   function open(next: VisitMode) {
     setSaved(null);
@@ -150,8 +179,13 @@ function VisitHistory({
     <ReviewSection title={visits ? "Site visits · " + visits.length + " completed" : "Site visits"}>
       {!visits && !failed && <p role="status">Loading visits…</p>}
       {failed && (
-        <div role="alert">
+        <div ref={notice} role="alert" tabIndex={appointmentId ? -1 : undefined}>
           Couldn’t load visits. <TextAction onClick={reload}>Try again</TextAction>
+        </div>
+      )}
+      {appointmentId && plans && !selected && (
+        <div ref={notice} role="status" tabIndex={-1}>
+          The selected visit is no longer scheduled for this event.
         </div>
       )}
       {canPlan &&
@@ -159,6 +193,7 @@ function VisitHistory({
           <AppointmentCard
             key={plan.id}
             plan={plan}
+            selectedRef={plan === selected ? card : undefined}
             disabled={disabled || !!retry}
             onEdit={() => open({ kind: "edit", plan })}
             onComplete={() => open({ kind: "complete", plan })}

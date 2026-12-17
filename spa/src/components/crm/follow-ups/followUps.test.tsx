@@ -800,20 +800,33 @@ it("shows the current task and reapplies only the edited fields after a conflict
   expect(postedChange(1).request_id).not.toBe(postedChange().request_id);
 });
 
-it("links owner appointments in time order while Visit reminders open their editor", async () => {
-  const now = new Date();
-  const due = new Date(+now - 60000).toISOString();
-  vi.mocked(listToday).mockResolvedValueOnce([{ ...row, action: "visit", due_at: due }]);
-  vi.mocked(listOwnerAppointments).mockResolvedValueOnce([appointment(now.toISOString())]);
+it("links each Today visit to its own appointment and keeps Visit reminders separate", async () => {
+  const start = india(new Date()).startOf("day");
+  const morning = appointment(start.clone().hour(11).minute(17).toISOString());
+  const evening = {
+    ...appointment(start.clone().hour(17).minute(23).toISOString()),
+    id: crypto.randomUUID(),
+    note: "Meet the planner",
+  };
+  vi.mocked(listToday).mockResolvedValueOnce([{ ...row, action: "visit" }]);
+  vi.mocked(listOwnerAppointments).mockResolvedValueOnce([evening, morning]);
   render(
     <CrmRoot>
       <TodayList session={session} />
     </CrmRoot>,
   );
-  const plan = await screen.findByRole("link", { name: /Scheduled visit/ });
-  expect(plan.getAttribute("href")).toBe("/crm/event?id=event&from=today");
-  expect(plan.textContent).toContain("Meet at the gate");
-  expect(screen.getByRole("button", { name: /Visit reminder/ })).toBeTruthy();
+  const plans = await screen.findAllByRole("link", { name: /Scheduled visit/ });
+  expect(plans.map((plan) => plan.getAttribute("href"))).toEqual([
+    "/crm/event?id=event&from=today&appointment=" + morning.id,
+    "/crm/event?id=event&from=today&appointment=" + evening.id,
+  ]);
+  expect(plans[0].textContent).toMatch(/11:17 am.*Meet at the gate/);
+  expect(plans[1].textContent).toMatch(/5:23 pm.*Meet the planner/);
+  await userEvent.click(screen.getByRole("button", { name: /Visit reminder/ }));
+  const editor = within(await screen.findByRole("dialog"));
+  expect((await editor.findByRole("link", { name: "Open event" })).getAttribute("href"))
+    .toBe("/crm/event?id=" + eventId + "&from=today");
+  expect(post).not.toHaveBeenCalled();
   expect(screen.queryByText(/caught up/)).toBeNull();
 });
 

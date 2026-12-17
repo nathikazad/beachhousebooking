@@ -12,6 +12,7 @@ import { getEvent, listActiveStaff, type EventRecord } from "../../utils/lib/crm
 import { listSearchContacts } from "../../utils/lib/crm/searchContacts";
 import { readProgress } from "../../utils/lib/crm/progress";
 import { readVisits, visitIndicator } from "../../utils/lib/crm/visits";
+import { readAppointments } from "../../utils/lib/crm/appointments";
 import { listTimeline } from "../../utils/lib/crm/timeline";
 import { rememberPosition, takeTimelinePosition } from "./events/returnPosition";
 import { requestPhotos } from "./photos/requests";
@@ -19,7 +20,11 @@ import { ModalVisibility } from "./ui/feedback";
 import { stubDialog } from "./ui/stubDialog";
 const { router, session } = vi.hoisted(() => ({
   router: {
-    query: { id: "12345678-0000-4567-b123-000000000001", from: "today" },
+    query: {
+      id: "12345678-0000-4567-b123-000000000001",
+      from: "today",
+      appointment: undefined as string | string[] | undefined,
+    },
     replace: vi.fn(),
     push: vi.fn(),
     back: vi.fn(),
@@ -62,6 +67,7 @@ afterEach(() => {
   vi.resetAllMocks();
   session.listVersion = 0;
   router.query.from = "today";
+  router.query.appointment = undefined;
   takeTimelinePosition(session.staff.id);
   sessionStorage.clear();
   vi.useRealTimers();
@@ -178,6 +184,99 @@ it("reads the saved owner and assigned reminder with its recipient and India dat
   expect(screen.getByRole("link", { name: "Call Sample" }).getAttribute("href")).toBe("tel:+919876543210");
   for (const label of [/Date pending · From 6 pm IST/, "0 guests", "₹0"])
     expect(screen.getByText(label)).toBeTruthy();
+});
+
+const morningVisit = {
+  id: crypto.randomUUID(),
+  version: 1,
+  note: "Meet by the garden",
+  scheduled_at: "2026-12-17T11:17:00+05:30",
+  scheduler: { display_name: "Demo rep" },
+};
+const eveningVisit = {
+  ...morningVisit,
+  id: crypto.randomUUID(),
+  note: "Meet the planner",
+  scheduled_at: "2026-12-17T17:23:00+05:30",
+};
+
+it("opens the exact visit from Today without opening a form and tabs to its own controls", async () => {
+  stubDialog();
+  const user = userEvent.setup();
+  const post = vi.fn();
+  vi.stubGlobal("fetch", post);
+  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(readAppointments).mockResolvedValue([morningVisit, eveningVisit]);
+  router.query.appointment = eveningVisit.id;
+  render(<EventPage />);
+  await screen.findByText(eveningVisit.note);
+  const selected = screen.getByRole("article", { name: /Selected visit.*5:23 pm/ });
+  expect(document.activeElement).toBe(selected);
+  expect(selected.getAttribute("aria-current")).toBe("true");
+  expect(within(selected).getByText(eveningVisit.note)).toBeTruthy();
+  expect(screen.getByText(morningVisit.note).closest("article")?.hasAttribute("aria-current")).toBe(false);
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.tab();
+  expect(document.activeElement).toBe(within(selected).getByRole("button", { name: "Edit visit" }));
+  await user.keyboard("{Enter}");
+  expect(screen.getByDisplayValue("17:23")).toBeTruthy();
+  expect(screen.getByDisplayValue(eveningVisit.note)).toBeTruthy();
+  await user.click(screen.getByLabelText("Close"));
+  await user.tab();
+  expect(document.activeElement).toBe(within(selected).getByRole("button", { name: "Mark complete" }));
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("reveals the visit read error, retries the same ID and leaves later interactions alone", async () => {
+  const moved = { ...eveningVisit, scheduled_at: morningVisit.scheduled_at, version: 2 };
+  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(readAppointments)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue([morningVisit, moved]);
+  router.query.appointment = moved.id;
+  render(<EventPage />);
+  const failure = await screen.findByRole("alert");
+  expect(failure).toBe(document.activeElement);
+  expect(screen.queryByText(/no longer scheduled/)).toBeNull();
+  await userEvent.click(within(failure).getByRole("button", { name: "Try again" }));
+  const card = await screen.findByRole("article", { name: /Selected visit.*11:17 am/ });
+  expect(document.activeElement).toBe(card);
+  expect(within(card).getByText(moved.note)).toBeTruthy();
+  await userEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
+  const details = screen.getByRole("tab", { name: "Event details" });
+  await userEvent.click(details);
+  await screen.findByText(moved.note);
+  expect(readAppointments).toHaveBeenCalledTimes(3);
+  expect(document.activeElement).toBe(details);
+});
+
+it("does not select a sibling when the requested appointment is no longer open", async () => {
+  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(readAppointments).mockResolvedValue([morningVisit]);
+  router.query.appointment = eveningVisit.id;
+  render(<EventPage />);
+  const notice = await screen.findByText(/no longer scheduled/);
+  expect(document.activeElement).toBe(notice);
+  expect(screen.getByRole("article").hasAttribute("aria-current")).toBe(false);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it.each([
+  ["today", "not-an-id"],
+  ["today", [eveningVisit.id, morningVisit.id]],
+  ["events", eveningVisit.id],
+  ["", eveningVisit.id],
+] as const)("ignores invalid or unrelated appointment links from %s (%s)", async (from, value) => {
+  vi.mocked(getEvent).mockResolvedValue(record);
+  vi.mocked(readAppointments).mockResolvedValue([eveningVisit]);
+  router.query.from = from;
+  router.query.appointment = typeof value === "string" ? value : [...value];
+  render(<EventPage />);
+  await screen.findByText(eveningVisit.note);
+  expect(screen.getByRole("article").hasAttribute("aria-current")).toBe(false);
+  expect(screen.queryByText(/no longer scheduled/)).toBeNull();
+  expect(document.activeElement).toBe(document.body);
 });
 
 it("offers the exact saved event once and only to the saving rep", async () => {

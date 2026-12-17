@@ -8,25 +8,34 @@ import s from "./appointments.module.css";
 
 export function AppointmentCard({
   plan,
+  selectedRef,
   disabled,
   onEdit,
   onComplete,
 }: {
   plan: Appointment;
+  selectedRef?: React.RefObject<HTMLElement>;
   disabled?: boolean;
   onEdit: () => void;
   onComplete: () => void;
 }) {
-  const time = moment(plan.scheduled_at).tz("Asia/Kolkata");
+  const time = moment(plan.scheduled_at).tz("Asia/Kolkata").format("ddd, D MMM YYYY · h:mm a");
+  const note = plan.note && <p>{plan.note}</p>;
   return (
-    <article className={s.plan}>
+    <article
+      className={s.plan}
+      ref={selectedRef}
+      tabIndex={selectedRef ? -1 : undefined}
+      aria-current={selectedRef ? "true" : undefined}
+      aria-label={selectedRef ? "Selected visit, " + time : undefined}
+    >
       <span>
         <FiCalendar aria-hidden size={17} />
-        Scheduled
+        {selectedRef ? "Selected visit" : "Scheduled"}
       </span>
-      <time dateTime={plan.scheduled_at}>{time.format("ddd, D MMM YYYY · h:mm a")}</time>
+      <time dateTime={plan.scheduled_at}>{time}</time>
       <p>Scheduled by {staffLabel(plan.scheduler.display_name)}</p>
-      {plan.note && <p>{plan.note}</p>}
+      {!selectedRef && note}
       <div>
         <TextAction disabled={disabled} onClick={onEdit}>
           Edit visit
@@ -36,6 +45,8 @@ export function AppointmentCard({
           Mark complete
         </Button>
       </div>
+      {/* A long note must not separate the selected time from its actions. */}
+      {selectedRef && note}
     </article>
   );
 }

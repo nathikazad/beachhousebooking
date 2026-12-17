@@ -207,7 +207,7 @@ function Day({ session }: { session: Session }) {
                 return appointment ? (
                   <Link
                     key={"visit-" + row.id}
-                    href={"/crm/event?id=" + row.event_id + "&from=today"}
+                    href={"/crm/event?id=" + row.event_id + "&from=today&appointment=" + row.id}
                     className={s.row}
                   >
                     {content}

@@ -41,15 +41,19 @@ import {
 } from "../../components/crm/ui";
 import s from "../../components/crm/workspace.module.css";
 
+function routeId(value: string | string[] | undefined) {
+  return typeof value === "string" && /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value)
+    ? value.toLowerCase()
+    : undefined;
+}
+
 export default function EventPage() {
   const router = useRouter();
-  const id = router.query.id;
+  const id = routeId(router.query.id);
+  const appointmentId = router.query.from === "today" ? routeId(router.query.appointment) : undefined;
   const { client, staff } = useCrmSession();
   const load = useCallback(
-    () =>
-      typeof id === "string" && /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id)
-        ? getEvent(client, id)
-        : Promise.resolve(null),
+    () => id ? getEvent(client, id) : Promise.resolve(null),
     [client, id],
   );
   const { result, reload } = useRead(load);
@@ -60,7 +64,7 @@ export default function EventPage() {
       void router.replace(router.query.from === "today" ? "/crm" : "/crm/events");
   };
   if (router.isReady && result && "data" in result && result.data) {
-    return <Details key={result.data.id} initial={result.data} back={back} />;
+    return <Details key={result.data.id} initial={result.data} appointmentId={appointmentId} back={back} />;
   }
   return (
     <MobileLayout header={<Header title="Event details" onBack={() => back()} />}>
@@ -80,7 +84,11 @@ export default function EventPage() {
 
 type EditableSection = Section | "pricing" | "owner";
 
-function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: () => boolean) => void }) {
+function Details({ initial, appointmentId, back }: {
+  initial: EventRecord;
+  appointmentId?: string;
+  back: (mayReplace: () => boolean) => void;
+}) {
   const router = useRouter();
   const session = useCrmSession();
   const { client, staff, recheck, listVersion } = session;
@@ -551,6 +559,7 @@ function Details({ initial, back }: { initial: EventRecord; back: (mayReplace: (
       <SiteVisits
         event={record}
         history={visits}
+        appointmentId={appointmentId}
         onChanged={refreshAfterEdit}
         onUnresolved={setUnresolvedVisit}
         disabled={draft !== null || refresh !== "ready"}
