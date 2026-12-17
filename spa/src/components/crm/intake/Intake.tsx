@@ -2,7 +2,7 @@ import { dismissContactScreen } from "../contacts/controls";
 import React, { useEffect, useRef, useState } from "react";
 import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CrmInputError, PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
+import { CrmInputError, progressExcess } from "../../../utils/lib/crm/contracts";
 import {
   inquiryDetails,
   newIntake,
@@ -23,13 +23,13 @@ import { ContactEditor } from "./ContactEditor";
 import { DraftFunctions, dismissFunctionDialog } from "../functions";
 import { FollowUpForm, REPEAT_TAP_MS, type Staff } from "./FollowUpForm";
 import { EventReview, type Section } from "./Review";
+import { ProgressCount } from "../progress/ProgressCount";
 import { MatchReview } from "../match/MatchReview";
 import type { Matches, MatchDecision } from "../../../utils/lib/crm/matching";
 import { submitEvent, lookupMatches } from "./save";
 import s from "./intake.module.css";
 
 const steps = ["contact", "function", "budget", "review", "follow"] as const;
-const limitLabel = PROGRESS_LIMIT.toLocaleString("en-IN");
 type Step = (typeof steps)[number];
 const titles = {
   contact: "Primary contact",
@@ -80,9 +80,7 @@ export function Intake({
   const noteGroup = useRef<HTMLDivElement>(null);
   const noteCountId = React.useId();
   const [wasTooLong, setWasTooLong] = useState(false);
-  // Native maxLength drops the end of a paste before we can warn the rep.
-  const excess = draft.progress_note.length - PROGRESS_LIMIT;
-  const tooLong = excess > 0;
+  const tooLong = progressExcess(draft.progress_note) > 0;
   const photos = usePhotos({ staff, client, recheck });
   const cameraBack = useRef<() => void>(null);
   const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
@@ -92,7 +90,7 @@ export function Intake({
   const [teamError, setTeamError] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | { message: string; action: string }>("");
   const [discard, setDiscard] = useState(false);
   const [review, setReview] = useState<Matches>();
   const [confirmed, setConfirmed] = useState<{ matches: Matches; decision: MatchDecision }>();
@@ -304,9 +302,10 @@ export function Intake({
         case "stale":
           setSubmission({ kind: "editing" });
           go("review");
-          setError(
-            "The matching contacts or events changed. Continue to check again. Your draft is still here.",
-          );
+          setError({
+            message: "The matching contacts or events changed. Your draft is still here.",
+            action: "Continue to check again.",
+          });
           break;
         case "invalid":
           setSubmission({ kind: "editing" });
@@ -327,7 +326,10 @@ export function Intake({
       }
       setError(
         step === "review"
-          ? "Couldn’t check these numbers. Your draft is still here. Select Continue to try again."
+          ? {
+              message: "Couldn’t check these numbers. Your draft is still here.",
+              action: "Select Continue to try again.",
+            }
           : "Couldn’t confirm the save. Check your connection and try again.",
       );
     } finally {
@@ -368,6 +370,7 @@ export function Intake({
       />
     );
 
+  const alertText = typeof error === "string" ? error : tooLong ? error.message : `${error.message} ${error.action}`;
   return (
     <MobileLayout
       ref={layout}
@@ -404,7 +407,7 @@ export function Intake({
             <>
               {error && (
                 <p role="alert" className={s.error}>
-                  {saved ? "Event saved. Open Events to view it." : error}
+                  {saved ? "Event saved. Open Events to view it." : alertText}
                 </p>
               )}
               {step === "review" && tooLong ? (
@@ -484,14 +487,12 @@ export function Intake({
                 onFunctionsChange={updateFunctions}
               />
               <div ref={noteGroup} className={s.note}>
-                <span role="status" className="sr-only">
-                  {tooLong && `Over the ${limitLabel}-character limit. Shorten your update to continue.`}
-                  {wasTooLong && !tooLong && "Your update is within the character limit."}
-                </span>
-                <p id={noteCountId} className={s.count} data-invalid={tooLong}>
-                  {draft.progress_note.length.toLocaleString("en-IN")} of {limitLabel} characters
-                  {tooLong && ` · Remove ${excess.toLocaleString("en-IN")}`}
-                </p>
+                <ProgressCount
+                  id={noteCountId}
+                  value={draft.progress_note}
+                  action="continue"
+                  corrected={wasTooLong && !tooLong}
+                />
                 <TextAreaField
                   ref={noteField}
                   label="Private progress update · Optional"
@@ -500,6 +501,7 @@ export function Intake({
                   aria-describedby={noteCountId}
                   aria-invalid={tooLong}
                   value={draft.progress_note}
+                  onBlur={() => setWasTooLong(false)}
                   onChange={(e) => {
                     setWasTooLong(tooLong);
                     setDraft({ ...draft, progress_note: e.target.value });
@@ -538,7 +540,7 @@ export function Intake({
                       }))
                   ) {
                     go("review");
-                    setError("Contact added. Continue to check all numbers again.");
+                    setError({ message: "Contact added.", action: "Continue to check all numbers again." });
                   }
                 }}
                 staff={staff}

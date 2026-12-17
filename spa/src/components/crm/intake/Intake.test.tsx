@@ -119,6 +119,9 @@ it("keeps a long private paste through section edits and requires correction bef
   expect(screen.getByText(/over the 2,000-character limit/i).getAttribute("role")).toBe("status");
   expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
   fireEvent.submit(field(privateUpdate).form!);
+  await click("Back");
+  await click("Review");
+  expect(field(privateUpdate).value).toBe(draft);
   await click("Edit inquiry");
   change(paper, "Cancelled");
   await click("Back");
@@ -128,10 +131,19 @@ it("keeps a long private paste through section edits and requires correction bef
   expect(document.activeElement).toBe(button("Edit budget"));
   expect(screen.queryByText("Cancelled")).toBeNull();
   expect(field(privateUpdate).value).toBe(draft);
+  const scroll = vi.fn();
+  HTMLElement.prototype.scrollIntoView = scroll;
+  onTestFinished(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  });
   screen.getByRole("button", { name: "Shorten private update", description: /Remove 156/ }).focus();
   await user.keyboard("{Enter}");
   const input = field(privateUpdate);
   expect(document.activeElement).toBe(input);
+  const group = scroll.mock.contexts.at(-1) as HTMLElement;
+  expect(group.contains(input)).toBe(true);
+  expect(group.textContent).toContain("Remove 156");
+  expect(scroll).toHaveBeenCalledWith({ block: "start" });
   expect(lookup).not.toHaveBeenCalled();
   expect(post).not.toHaveBeenCalled();
 
@@ -143,6 +155,7 @@ it("keeps a long private paste through section edits and requires correction bef
   expect(screen.getByText(/within the character limit/i).getAttribute("role")).toBe("status");
   await user.tab();
   expect(document.activeElement).toBe(button("Continue"));
+  expect(screen.queryByText(/within the character limit/i)).toBeNull();
   await click("Continue");
   post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
   await click("Save event");
@@ -249,6 +262,11 @@ it("checks matches, handles failure and cancellation, and saves only as a new pe
   );
   await click("Continue");
   expect(screen.getByRole("alert").textContent).toContain("Couldn’t check");
+  change(privateUpdate, fullUpdate + "!");
+  expect(screen.getByRole("alert").textContent).toContain("Couldn’t check");
+  expect(screen.getByRole("alert").textContent).not.toContain("Continue");
+  change(privateUpdate, "");
+  expect(screen.getByRole("alert").textContent).toContain("Continue to try again");
   await click("Continue");
   await click("Cancel");
   expect(screen.getByRole("heading", { name: "Reception" })).toBeTruthy();
@@ -587,6 +605,8 @@ it("requires new decisions on a late match and retains the follow-up through an 
   await click("Save event");
   expect(screen.getByRole("alert").textContent).toContain("changed");
   change(privateUpdate, fullUpdate + "!");
+  expect(screen.getByRole("alert").textContent).toContain("changed");
+  expect(screen.getByRole("alert").textContent).not.toContain("Continue");
   fireEvent.submit(field(privateUpdate).form!);
   await click("Shorten private update");
   expect(lookup).toHaveBeenCalledOnce();
@@ -1012,6 +1032,9 @@ it("keeps keyed roles, a shared phone and independent recipients through review 
   await click("Save");
   await click("Done");
   expect(screen.getByText(/check all numbers again/)).toBeTruthy();
+  change(privateUpdate, fullUpdate + "!");
+  expect(screen.getByRole("alert").textContent).not.toContain("Continue");
+  change(privateUpdate, "");
   await click("Continue");
   expect(lookup).toHaveBeenCalledTimes(2);
   expect(screen.getAllByRole("button", { name: /^Who should we contact/ })[0].textContent).toBe("Brother");
