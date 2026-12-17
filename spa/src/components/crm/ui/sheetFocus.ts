@@ -12,7 +12,7 @@ export function watchSheetFocus(sheet: HTMLDialogElement) {
     // Native date and time subfields don't always match :focus-visible on Tab.
     return target instanceof HTMLElement &&
       target.closest("dialog") === sheet &&
-      target.matches("input:not([type=radio]), select, textarea, :is(button, a, input):focus-visible")
+      target.matches("input:not([type=radio]), select, textarea, [data-sheet-instruction], :is(button, a, input):focus-visible")
       ? target
       : null;
   }
