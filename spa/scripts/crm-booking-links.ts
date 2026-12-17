@@ -542,13 +542,34 @@ async function verifyRecovery(
     [stay],
   );
   const events = await Promise.all([make(), make()]);
+  const hold = {
+    holder: user.displayName,
+    start: day + "T04:30:00.000Z",
+    end: day + "T15:00:00.000Z",
+  };
+  const availability = async (event: typeof original, revision: number, token = b.token) => {
+    const result = await bookingLinks(token, { action: "list", event_id: event.id, revision });
+    assert("links" in result && result.availability);
+    return result.availability[event.functions[0].id];
+  };
+  const originalBooking = await bookingSnapshot(db, [stay]);
   const commands = [];
   for (let index = 0; index < events.length; index++) {
     const event = events[index];
     const fn = event.functions[0];
     const edit = { eventId: event.id, action: "edit", functionId: fn.id };
-    const draft = { ...functionDraft(fn), event_date: day };
+    const draft = { ...functionDraft(fn), event_date: day, start_time: "10:00", end_time: "16:00" };
+    draft.choices.venues = ["Blue House", "Glass House", "Annex"];
     await changeFunction(a.token, { ...edit, revision: 1, value: functionInput(draft) });
+    await assert.rejects(availability(event, 1), { kind: "stale" });
+    await assert.rejects(availability(event, 2, outsider.token), { code: "42501" });
+    // Matching names and numbers do not establish ownership. No other
+    // customer's identifiers, contact information or financials cross here.
+    assert.deepEqual(await availability(event, 2), {
+      "Blue House": { kind: "available" },
+      "Glass House": { kind: "held", ...hold },
+      Annex: { kind: "unsupported" },
+    });
     await assert.rejects(prepare(stay, fn.id, 2, event.id), { kind: "schedule" });
     draft.choices.venues = ["Glass House"];
     await changeFunction(a.token, { ...edit, revision: 2, value: functionInput(draft) });
@@ -562,6 +583,14 @@ async function verifyRecovery(
   const loser = race.find((r) => r.status === "rejected");
   assert(loser?.status === "rejected" && loser.reason.kind === "duplicate");
   const winner = events[race.findIndex((r) => r.status === "fulfilled")];
+  const otherEvent = events[race.findIndex((r) => r.status === "rejected")];
+  for (const rep of [a, b]) {
+    assert.deepEqual(await availability(winner, 4, rep.token), { "Glass House": { kind: "held_here", ...hold } });
+    assert.deepEqual(await availability(otherEvent, 3, rep.token), {
+      "Glass House": { kind: "held_elsewhere", ...hold },
+    });
+  }
+  assert.deepEqual(await bookingSnapshot(db, [stay]), originalBooking);
   await changeFunction(a.token, {
     eventId: winner.id,
     action: "delete",
@@ -589,9 +618,12 @@ async function verifyRecovery(
   const { history: versions } = await fetchLatestBooking(bookingId);
   await mutateBookingState({ ...versions[versions.length - 1], bookingId, status: "Confirmed" }, user);
   const promoted = await read(6);
+  assert.deepEqual(await availability(otherEvent, 3), { "Glass House": { kind: "booked", bookingId: stay } });
+  assert.deepEqual(await availability(winner, 6), { "Glass House": { kind: "booked", bookingId: stay } });
   assert.equal(promoted.links[0].booking?.status, "confirmed");
   assert.deepEqual(promoted.covered, [winner.functions[0].id]);
   assert.deepEqual((await getEvent(a.client, winner.id))?.history, history);
+  console.log("Verified live venue availability, both reps, linked and unrelated holds, and Booking promotion");
 }
 
 // Exercise the actual stage writers and closure triggers together. The other

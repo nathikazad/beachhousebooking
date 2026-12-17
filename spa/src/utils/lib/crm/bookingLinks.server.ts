@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { convertStringOnlyToProperty } from "../bookingType";
+import { periods, reservationPeriods } from "./reservationPeriods.server";
+import { readAvailability } from "./availability.server";
 import type { QueryExecutor } from "../helper";
 import { isOpenStage } from "./contracts";
 import { asStaff } from "./events.server";
@@ -31,19 +32,6 @@ function checkReview(actual: string, expected: string) {
   if (!timingSafeEqual(Buffer.from(actual), Buffer.from(expected))) throw new BookingError("changed");
 }
 
-// Use the actual occupancy periods, never the union of Stay and Event properties.
-// Incomplete or unknown snapshots cannot cover a function.
-function periods(items: Reservation["periods"]): Reservation["periods"] {
-  try {
-    return items.map((item) => {
-      if (!Array.isArray(item.properties) || !item.start || !item.end) throw new Error("Incomplete period");
-      return { ...item, properties: item.properties.map(convertStringOnlyToProperty) };
-    });
-  } catch {
-    return [];
-  }
-}
-
 // Authenticated has SELECT only. Take a server-side row lock without reading
 // customer data, then project the reservation under Booking's actual policy.
 // Errors roll back the entire transaction, including the local role switch.
@@ -56,16 +44,7 @@ async function reservations(db: QueryExecutor, ids: string[], lock: boolean) {
   const { rows } = await db.query(
     `
     select b.id::text, b.status, b.client_name as name, b.client_phone_number as phone,
-      case when current_data->>'bookingType'='Event' and jsonb_typeof(current_data->'events')='array' then
-        (select coalesce(jsonb_agg(jsonb_build_object(
-          'name', item->>'eventName','properties',item->'properties',
-          'start',item->>'startDateTime','end',item->>'endDateTime') order by position),'[]')
-         from jsonb_array_elements(current_data->'events') with ordinality as e(item,position)
-         where item->>'markForDeletion' is distinct from 'true')
-      when current_data->>'bookingType'='Stay' then
-        jsonb_build_array(jsonb_build_object('properties',current_data->'properties',
-          'start',current_data->>'startDateTime','end',current_data->>'endDateTime'))
-      else '[]'::jsonb end as periods
+      ${reservationPeriods} as periods
     from public.bookings b cross join lateral (select b.json[array_upper(b.json,1)] as current_data) snapshot
     where b.id=any($1::bigint[])`,
     [ids],
@@ -299,7 +278,10 @@ export async function bookingLinks(
       command,
       event,
     );
-    if (command.action === "list") return { links, covered, review };
+    if (command.action === "list") {
+      const availability = await readAvailability(db, id, functions, links);
+      return { links, covered, review, availability };
+    }
     if ("review" in command) checkReview(command.review, review);
     const complete = functions.length > 0 && functions.every((f) => covered.includes(f.id));
     if (command.action === "reopen") {

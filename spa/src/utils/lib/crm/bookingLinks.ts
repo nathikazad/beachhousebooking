@@ -102,7 +102,19 @@ export type Link = {
   names: Record<string, string>;
   retired: boolean;
 };
-export type BookingList = { review: string; links: Link[]; covered: string[] };
+export type VenueAvailability =
+  | { kind: "available" | "unsupported" | "review" }
+  | { kind: "booked"; bookingId: string }
+  | { kind: "held_here" | "held_elsewhere" | "held"; holder: string | null; start: string; end: string };
+// Keyed by saved function ID, then the exact CRM venue. An absent check
+// (including an older server response) never means the time is free.
+export type Availability = Record<string, Record<string, VenueAvailability>>;
+export type BookingList = {
+  review: string;
+  links: Link[];
+  covered: string[];
+  availability?: Availability | null;
+};
 export type Preview = { booking: Reservation; proof: string; converts: boolean };
 export const bookingProblems = {
   invalid: "Check the Booking number and all required fields.",
