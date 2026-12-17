@@ -6,7 +6,10 @@ import { openedFromEvents } from "./returnPosition";
 import { EventsTimeline, estimateLabel } from "./EventsTimeline";
 import type { TimelineEvent } from "../../../utils/lib/crm/timeline";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 const props = {
   today: "2026-12-17",
   staffId: "staff",
@@ -118,7 +121,11 @@ it("keeps the next event in place when the reviewed event leaves the owner filte
   const list = (events: TimelineEvent[]) => (
     <div ref={scroll}><EventsTimeline {...props} scroll={scroll} events={events} /></div>
   );
-  history.replaceState({ key: "review" }, "");
+  const review = { key: "browser-list", url: location.origin + "/crm/events", index: 0 };
+  const detail = { key: "browser-detail", url: location.origin + "/crm/event?id=event&from=events", index: 1 };
+  const navigation = { currentEntry: review, entries: () => [review, detail] };
+  vi.stubGlobal("navigation", navigation);
+  history.replaceState({ key: "review" }, "", review.url);
   const { rerender } = render(list([row, next]));
   const [link, neighbor] = screen.getAllByRole("link");
   link.getBoundingClientRect = () => ({ top: 80 }) as DOMRect;
@@ -135,10 +142,12 @@ it("keeps the next event in place when the reviewed event leaves the owner filte
   scroll.current!.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect;
   screen.getAllByRole("link")[0].getBoundingClientRect = () => ({ top: 0, bottom: 70 }) as DOMRect;
   neighbor.getBoundingClientRect = () => ({ top: 80, bottom: 160 }) as DOMRect;
-  history.replaceState({ key: "detail" }, "", link.getAttribute("href")!);
+  navigation.currentEntry = detail;
+  history.replaceState({ key: "detail" }, "", detail.url);
   window.dispatchEvent(new PopStateEvent("popstate"));
   expect(openedFromEvents(props.staffId, row.id)).toBe(true);
-  history.replaceState({ key: "review" }, "", "/crm/events");
+  navigation.currentEntry = review;
+  history.replaceState({ key: "review" }, "", review.url);
   neighbor.blur();
   neighbor.getBoundingClientRect = () => ({ top: 420 }) as DOMRect;
   scroll.current!.scrollTop = 0;

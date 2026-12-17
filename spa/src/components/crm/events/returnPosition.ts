@@ -42,7 +42,8 @@ export function rememberPosition(position: Position, entry = timelineEntry()) {
 function bookmark(staffId: string) {
   let saved = memory;
   try {
-    saved = JSON.parse(sessionStorage.getItem(key) ?? "null") ?? memory;
+    // A failed write can leave an older visit readable in storage.
+    saved ??= JSON.parse(sessionStorage.getItem(key) ?? "null");
   } catch {
     // An unreadable bookmark should never prevent opening the event.
   }

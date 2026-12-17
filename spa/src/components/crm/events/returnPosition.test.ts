@@ -2,16 +2,32 @@
 import { afterEach, expect, it, vi } from "vitest";
 
 const position = { staffId: "rep", id: "event", top: 125, offset: 20, month: "pending" };
+const list = { key: "origin", url: location.origin + "/crm/events" };
+const detail = { key: "detail", url: location.origin + "/crm/event?id=event&from=events" };
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.resetModules();
   sessionStorage.clear();
 });
 
+it("uses the latest visit for Back and restoration when a failed write leaves an older bookmark readable", async () => {
+  const { rememberPosition, openedFromEvents, takeTimelinePosition } = await import("./returnPosition");
+  rememberPosition({ ...position, top: 900 }, { browserKey: "older" });
+  vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+    throw new DOMException("Full", "QuotaExceededError");
+  });
+  const navigation = { currentEntry: { ...list, index: 0 }, entries: () => [list, detail] };
+  vi.stubGlobal("navigation", navigation);
+  rememberPosition(position);
+  navigation.currentEntry = { ...detail, index: 1 };
+  expect(openedFromEvents("rep", "event")).toBe(true);
+  navigation.currentEntry = { ...list, index: 0 };
+  expect(takeTimelinePosition("rep")).toMatchObject(position);
+});
+
 it("recognizes the preceding list after reload, but not a replaced or different visit", async () => {
-  const list = { key: "origin", url: location.origin + "/crm/events" };
-  const detail = { key: "detail", url: location.origin + "/crm/event?id=event&from=events" };
   const navigation = { currentEntry: { ...list, index: 0 }, entries: () => [list, detail] };
   vi.stubGlobal("navigation", navigation);
   const { rememberPosition } = await import("./returnPosition");
@@ -25,6 +41,9 @@ it("recognizes the preceding list after reload, but not a replaced or different 
   navigation.entries = () => [{ ...list, key: "different" }, detail];
   expect(openedFromEvents("rep", "event")).toBe(false);
   navigation.entries = () => [{ ...list, url: location.origin + "/crm" }, detail];
+  expect(openedFromEvents("rep", "event")).toBe(false);
+  navigation.currentEntry = { ...detail, index: 0 };
+  navigation.entries = () => [detail];
   expect(openedFromEvents("rep", "event")).toBe(false);
 });
 
