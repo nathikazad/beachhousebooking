@@ -1,7 +1,6 @@
 // Runs only against an isolated disposable Compose stack owned by this invocation.
 import assert from "node:assert/strict";
-import { prepareDemo } from "./worktree-dev.mjs";
-import { execFileSync } from "node:child_process";
+import { prepareDemo, runLocalScript, withCancellation } from "./worktree-dev.mjs";
 import { mkdtempSync, mkdirSync, rmSync, existsSync, lstatSync } from "node:fs";
 import { resolve } from "node:path";
 import { database } from "./worktree-db.mjs";
@@ -15,19 +14,22 @@ for (const dir of [".worktree", "spa/node_modules"]) {
 }
 mkdirSync(".worktree", { recursive: true });
 const root = mkdtempSync(resolve(".worktree/crm-db-"));
-const db = database(checkoutId(root), "http://127.0.0.1:18001", root);
-try {
+const id = checkoutId(root);
+const db = database(id, "http://127.0.0.1:18001", root);
+
+async function runSuite(signal) {
   const env = await db.start(() => {});
+  signal.throwIfAborted();
   if (action === "test") await db.start(() => {}); // Also exercise repeat migration and seed.
-  execFileSync(process.execPath, ["--import", "tsx", "scripts/crm-db.ts", action], {
+  await runLocalScript(["--import", "tsx", "scripts/crm-db.ts", action], {
     cwd: "spa",
     env: { HOME: process.env.HOME, PATH: process.env.PATH, ...env },
     stdio: "inherit",
-  });
+  }, `Local CRM database ${action} failed.`, signal);
   if (action === "test") {
     // Run last so the optional examples never change the baseline fixtures.
-    const preview = ({ DATABASE_URL }) => prepareDemo({ HOME: process.env.HOME, PATH: process.env.PATH, DATABASE_URL }, checkoutId(root));
-    const first = preview(env);
+    const preview = ({ DATABASE_URL }) => prepareDemo({ HOME: process.env.HOME, PATH: process.env.PATH, DATABASE_URL }, id, signal);
+    const first = await preview(env);
     const rows = JSON.parse(first);
     assert(new Set(rows.map(row => row.eventId)).size >= 2);
     assert.equal(new Set(rows.map(row => row.contactId)).size, rows.length);
@@ -36,10 +38,16 @@ try {
     db.release();
     const restarted = await db.start(() => {});
     assert(restarted.JWT_SECRET === env.JWT_SECRET, "Restart changed database identity");
-    assert(first === preview(restarted), "Demo identities or messages changed on restart");
+    assert(first === await preview(restarted), "Demo identities or messages changed on restart");
     console.log("Local CRM demo participants and messages survived network release and restart");
   }
-} finally {
-  if (existsSync(db.state)) db.archive();
-  rmSync(root, { recursive: true });
 }
+
+await withCancellation(async signal => {
+  try {
+    await runSuite(signal);
+  } finally {
+    if (existsSync(db.state)) db.archive();
+    rmSync(root, { recursive: true });
+  }
+});

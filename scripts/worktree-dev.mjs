@@ -8,13 +8,22 @@ import { withLifecycleLock } from "./worktree-db.mjs";
 
 const terminationSignals = ["SIGINT", "SIGTERM", "SIGHUP"];
 
-// Setup and Dev already own the lifecycle lock. Database startup handles its
-// own failures. After it succeeds, only a running Dev can keep the runtime.
-export async function startDatabase(db, onPrepared, launch, signals = process) {
-  const startup = new AbortController();
-  const cancel = () => startup.abort(Error("Worktree startup cancelled."));
+// A signal must let the worktree owner finish releasing its Docker resources.
+export async function withCancellation(operation, signals = process) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort(Error("Worktree command cancelled."));
   for (const signal of terminationSignals) signals.on(signal, cancel);
   try {
+    return await operation(controller.signal);
+  } finally {
+    for (const signal of terminationSignals) signals.off(signal, cancel);
+  }
+}
+
+// Setup and Dev already own the lifecycle lock. Database startup handles its
+// own failures. After it succeeds, only a running Dev can keep the runtime.
+export function startDatabase(db, onPrepared, launch, signals) {
+  return withCancellation(async signal => {
     const env = await db.start(onPrepared);
     if (!launch) db.release();
     try {
@@ -22,8 +31,8 @@ export async function startDatabase(db, onPrepared, launch, signals = process) {
       // poll phase. Give pending signals a turn before starting another child.
       await setImmediate();
       await setImmediate();
-      startup.signal.throwIfAborted();
-      if (launch) return await launch(env, startup.signal);
+      signal.throwIfAborted();
+      if (launch) return await launch(env, signal);
     } catch (error) {
       if (launch) {
         try { db.release(); }
@@ -31,9 +40,7 @@ export async function startDatabase(db, onPrepared, launch, signals = process) {
       }
       throw error;
     }
-  } finally {
-    for (const signal of terminationSignals) signals.off(signal, cancel);
-  }
+  }, signals);
 }
 
 // Two T3 threads can share a checkout. A guest's Settle must not stop the
@@ -173,30 +180,23 @@ export function demoOutput(stdout) {
   throw Error("Invalid CRM demo output. Ensure seed-chat-demo.ts writes only a JSON array to stdout.");
 }
 
-const demoArgs = ["--import", "tsx", "scripts/seed-chat-demo.ts"];
-const demoFailure = "Local CRM chat demo unavailable. Omit --whatsapp to start without it.";
-function demoOptions({ HOME, PATH, DATABASE_URL }, id) {
-  return {
+export async function prepareDemo({ HOME, PATH, DATABASE_URL }, id, signal) {
+  const output = await runLocalScript(["--import", "tsx", "scripts/seed-chat-demo.ts"], {
     cwd: "spa", env: { HOME, PATH, DATABASE_URL, WORKTREE_ID: id },
-    stdio: ["ignore", "pipe", "inherit"], encoding: "utf8",
-  };
-}
-
-export function prepareDemo(env, id) {
-  const demo = spawnSync(process.execPath, demoArgs, demoOptions(env, id));
-  if (demo.status !== 0) throw Error(demoFailure);
-  return demoOutput(demo.stdout);
+    stdio: ["ignore", "pipe", "inherit"],
+  }, "Local CRM chat demo unavailable. Omit --whatsapp to start without it.", signal);
+  return demoOutput(output);
 }
 
 // Wait for the child to finish even on cancellation. Releasing Docker while
 // a seed or build is still running would race its database access.
-async function prepare(args, options, failure, signal) {
+export async function runLocalScript(args, options, failure, signal) {
   signal.throwIfAborted();
   const child = spawn(process.execPath, args, options);
   const cancel = () => child.kill("SIGTERM");
   signal.addEventListener("abort", cancel, { once: true });
   try {
-    // Keep the same 1 MiB limit as the synchronous demo probe.
+    // Only the demo captures stdout. Limit the public payload to 1 MiB.
     const limit = 1024 * 1024;
     const output = [];
     let bytes = 0;
@@ -215,12 +215,9 @@ async function prepare(args, options, failure, signal) {
 }
 
 export async function prepareDev(env, id, { whatsapp, preview }, signal) {
-  if (whatsapp) {
-    const output = await prepare(demoArgs, demoOptions(env, id), demoFailure, signal);
-    env.NEXT_PUBLIC_CRM_CHAT_DEMO = demoOutput(output);
-  }
+  if (whatsapp) env.NEXT_PUBLIC_CRM_CHAT_DEMO = await prepareDemo(env, id, signal);
   if (preview) {
-    await prepare(["node_modules/next/dist/bin/next", "build"],
+    await runLocalScript(["node_modules/next/dist/bin/next", "build"],
       { cwd: "spa", stdio: "inherit", env }, "Local PWA build failed.", signal);
   }
 }
