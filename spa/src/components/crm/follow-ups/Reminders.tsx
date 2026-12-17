@@ -17,6 +17,8 @@ export function useReminders(
   options: {
     disabled?: boolean;
     fromToday?: boolean;
+    /** The event's current revision. Any later change ends the Undo window. */
+    revision?: number;
     initial?: Selection;
     onEditingChange?: (state: EditingState) => void;
   },
@@ -36,6 +38,12 @@ export function useReminders(
   useLayoutEffect(() => {
     if (!editing) onEditingChange?.(pending ? "pending" : retry ? "dirty" : "closed");
   }, [editing, pending, retry, onEditingChange]);
+  // Restore only succeeds at the deletion's revision, so withdraw the offer
+  // once something else (such as a Notes save) has changed the event.
+  const revision = options.revision;
+  useEffect(() => {
+    if (undo && revision !== undefined && revision > undo.revision) setUndo(undefined);
+  }, [undo, revision]);
   useEffect(() => {
     if (undo) {
       undoButton.current?.focus({ preventScroll: true });

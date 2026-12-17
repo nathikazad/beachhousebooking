@@ -34,3 +34,97 @@
   margin-top: 24px;
   width: min(138px, 100%);
 }
+
+/*
+ * A once-per-load entrance for the illustration only. The heading, message and
+ * action render immediately, so reading and tapping are never delayed.
+ * With reduced motion the finished illustration shows as before.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .empty {
+    --empty-out: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .empty[data-intro] .halo,
+  .empty[data-intro] .check,
+  .empty[data-intro] .house,
+  .empty[data-intro] .badge {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .empty[data-intro] .halo {
+    animation: emptyHalo 520ms var(--empty-out) both;
+  }
+  .empty[data-intro] .cloudLeft {
+    animation: emptyFromLeft 1100ms var(--empty-out) 120ms both;
+  }
+  .empty[data-intro] .cloudRight {
+    animation: emptyFromRight 1100ms var(--empty-out) 200ms both;
+  }
+  .empty[data-intro] .sunrise {
+    animation: emptySunrise 760ms var(--empty-out) 80ms both;
+  }
+  .empty[data-intro] .rays {
+    /* Unfurl around the centre of the sun. */
+    transform-origin: 90px 74px;
+    animation: emptyRays 560ms var(--empty-out) 420ms both;
+  }
+  .empty[data-intro] .swellBack {
+    animation: emptyFromLeft 620ms var(--empty-out) 40ms both;
+  }
+  .empty[data-intro] .swellFront {
+    animation: emptyFromRight 620ms var(--empty-out) both;
+  }
+  .empty[data-intro] .ripples {
+    animation: emptyFade 620ms var(--empty-out) 260ms both;
+  }
+  .empty[data-intro] .check {
+    stroke-dasharray: 1;
+    animation: emptyDraw 380ms cubic-bezier(0.65, 0, 0.35, 1) 620ms both;
+  }
+  .empty[data-intro] .hills {
+    animation: emptyFade 620ms var(--empty-out) both;
+  }
+  .empty[data-intro] .house {
+    animation: emptyRise 620ms var(--empty-out) 60ms both;
+  }
+  .empty[data-intro] .palm {
+    transform-box: fill-box;
+    transform-origin: bottom center;
+    animation: emptySway 900ms var(--empty-out) 160ms both;
+  }
+  .empty[data-intro] .badge {
+    animation: emptyPop 440ms cubic-bezier(0.34, 1.56, 0.64, 1) 480ms both;
+  }
+}
+
+@keyframes emptyHalo {
+  from { opacity: 0; transform: scale(0.9); }
+}
+@keyframes emptyFade {
+  from { opacity: 0; }
+}
+@keyframes emptyFromLeft {
+  from { opacity: 0; transform: translateX(-8px); }
+}
+@keyframes emptyFromRight {
+  from { opacity: 0; transform: translateX(8px); }
+}
+@keyframes emptySunrise {
+  from { transform: translateY(18px); }
+}
+@keyframes emptyRays {
+  from { opacity: 0; transform: rotate(-18deg) scale(0.82); }
+}
+@keyframes emptyDraw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes emptyRise {
+  from { opacity: 0; transform: translateY(8px); }
+}
+@keyframes emptySway {
+  from { opacity: 0; transform: rotate(-6deg); }
+}
+@keyframes emptyPop {
+  from { opacity: 0; transform: scale(0.4); }
+}

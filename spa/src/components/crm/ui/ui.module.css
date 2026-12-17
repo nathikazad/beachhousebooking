@@ -90,6 +90,14 @@ label.field:has(:focus-visible),
 .root :is(.button, .add, .choice):enabled:active {
   background-image: linear-gradient(#20213c14, #20213c14);
 }
+/* Text actions acknowledge a press without a hover state. */
+.root .action {
+  transition: opacity 120ms ease-out;
+}
+.root .action:enabled:active {
+  opacity: 0.5;
+  transition: none;
+}
 .root svg {
   flex: none;
   width: var(--crm-icon);

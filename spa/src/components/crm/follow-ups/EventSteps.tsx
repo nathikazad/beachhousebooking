@@ -36,6 +36,7 @@ export function EventSteps({
     (receipt) => onChanged(!!receipt),
     {
       disabled,
+      revision: event.revision,
       onEditingChange,
       initial: arrival?.prompt && active ? { ...selection, automatic: true } : undefined,
     },

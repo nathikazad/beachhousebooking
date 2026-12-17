@@ -43,6 +43,9 @@ import {
 import { FiEdit2 } from "react-icons/fi";
 import s from "../../components/crm/workspace.module.css";
 
+// How long a tap held behind a Notes save may wait before it is dropped.
+const HELD_TAP_MS = 3000;
+
 function routeId(value: string | string[] | undefined) {
   return typeof value === "string" && /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value)
     ? value.toLowerCase()
@@ -237,6 +240,11 @@ function Details({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [notesFocused, setNotesFocused] = useState(false);
+  // While someone is typing, other actions stay available. Leaving the field
+  // starts the save, and the tap that left it waits for that save below.
+  // An unsaved draft that isn't being edited or saved needs attention first.
+  const notesLocked = draft !== null && !pending && !notesFocused;
   useEffect(() => {
     if (!saved) return;
     const timer = setTimeout(() => setSaved(false), 2500);
@@ -248,11 +256,11 @@ function Details({
   // An inline completion, swipe or Undo can still be writing before the
   // record refresh starts. Keep another editor from opening on that revision.
   const writingReminder = reminderState === "pending";
-  const editLocked = draft !== null || refresh !== "ready" || writingReminder;
+  const editLocked = notesLocked || refresh !== "ready" || writingReminder;
   const canCheck = !offline && visible && refresh === "ready" && lastVersion === listVersion;
   const paused = refresh === "ready" && lastVersion !== listVersion && !!(contactsOpen || section || draft);
   const reservation = useReservationPanel({
-    session, event: record, data: bookings, disabled: !canCheck || draft !== null || writingReminder,
+    session, event: record, data: bookings, disabled: !canCheck || notesLocked || writingReminder,
     checking: visible && !offline && (refresh === "loading" ||
       (refresh === "ready" && lastVersion !== listVersion && !paused && bookings !== null)),
     onChanged(committed, revision) {
@@ -367,6 +375,57 @@ function Details({
   // same write and navigate only after React has cleared the draft.
   const latestSave = useRef(save);
   latestSave.current = save;
+  // Editors start from the revision they open on. A tap that ends a notes
+  // edit is held until the save settles, then replayed on the new revision.
+  // It is dropped if the control is locked, hidden or the record is reloading.
+  const notesSaving = useRef(false);
+  const hasDraft = useRef(false);
+  hasDraft.current = draft !== null;
+  // Keep the click's detail so gesture-aware rows can still ignore the end of a swipe.
+  const [heldTap, setHeldTap] = useState<{ button: HTMLButtonElement; detail: number; at: number } | null>(null);
+  useEffect(() => {
+    function hold(event: MouseEvent) {
+      const field = notesField.current;
+      if (!field || !(event.target instanceof Element)) return;
+      const button = event.target.closest("button");
+      if (!button || !field.closest('[role="tabpanel"]')?.contains(button) || field.closest("section")?.contains(button))
+        return;
+      let held = notesSaving.current;
+      // Some assistive technology clicks without moving focus. End the edit first.
+      if (!held && hasDraft.current && document.activeElement === field) {
+        field.blur();
+        held = true;
+      }
+      if (!held) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setHeldTap({ button, detail: event.detail, at: Date.now() });
+    }
+    document.addEventListener("click", hold, true);
+    return () => document.removeEventListener("click", hold, true);
+  }, []);
+  useEffect(() => {
+    // Keep holding taps until React has committed the save's result.
+    if (!pending) notesSaving.current = false;
+  }, [pending]);
+  // Leaving or a staff check discards a waiting tap rather than resuming it later.
+  useEffect(() => {
+    if (leaveAfterSave || !visible) setHeldTap(null);
+  }, [leaveAfterSave, visible]);
+  useEffect(() => {
+    if (pending || !heldTap) return;
+    setHeldTap(null);
+    if (leaveAfterSave || !visible || refresh !== "ready" || lastVersion !== listVersion) return;
+    const { button, detail, at } = heldTap;
+    // A tap shouldn't act seconds after the rep made it, e.g. on a slow save.
+    if (Date.now() - at > HELD_TAP_MS) return;
+    if (!button.isConnected || button.disabled || button.closest("[hidden], [inert]")) return;
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, detail }));
+  }, [pending, heldTap, leaveAfterSave, visible, refresh, lastVersion, listVersion]);
+  // A staff check can detach the page without a blur event.
+  useEffect(() => {
+    if (!visible) setNotesFocused(false);
+  }, [visible]);
   useEffect(() => {
     if (!leaveAfterSave || pending) return;
     if (!error && draft && visible) {
@@ -394,6 +453,7 @@ function Details({
       return;
     }
     setPending(true);
+    notesSaving.current = true;
     setError("");
     try {
       const {
@@ -408,6 +468,8 @@ function Details({
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
         body: JSON.stringify({ id: record.id, revision: record.revision, notes }),
+        // A hung save fails like any other, keeping the draft and dropping a held tap.
+        signal: AbortSignal.timeout(15000),
       });
       if (response.status === 401 || response.status === 403) {
         recheck();
@@ -417,7 +479,9 @@ function Details({
       if (response.status === 409 && (await response.json()).kind === "stale") {
         const latest = await readLatest();
         if (latest.notes === notes) {
-          // A successful commit can outlive the first HTTP response.
+          // A successful commit can outlive the first HTTP response. The
+          // record was re-read, so don't replay a tap made on the old one.
+          setHeldTap(null);
           setDraft(null);
           setSaved(true);
           return;
@@ -595,7 +659,7 @@ function Details({
         contacts={
           <SavedContacts
             event={record}
-            disabled={draft !== null || writingReminder}
+            disabled={notesLocked || writingReminder}
             stale={refresh !== "ready"}
             checkingHistory={
               refresh !== "failed" && (!visible || lastVersion !== listVersion || refresh === "loading")
@@ -716,7 +780,9 @@ function Details({
             value={notesText}
             disabled={!draft && (refresh !== "ready" || writingReminder)}
             readOnly={pending}
+            onFocus={() => setNotesFocused(true)}
             onBlur={() => {
+              setNotesFocused(false);
               if (!error) void save();
             }}
             onChange={(e) => {
@@ -764,7 +830,7 @@ function Details({
       <EventReminders
         arrival={arrival}
         event={record}
-        disabled={draft !== null || refresh !== "ready" || lastVersion !== listVersion}
+        disabled={notesLocked || refresh !== "ready" || lastVersion !== listVersion}
         onChanged={refreshAfterEdit}
         onEditingChange={setReminderState}
       />

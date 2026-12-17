@@ -802,3 +802,28 @@ it("never attributes a structured completion without a snapshot to the primary c
   await screen.findByText(/Former contact/);
   expect(screen.queryByText(/Bride/)).toBeNull();
 });
+
+it.each([false, true])(
+  "offers Undo after deleting on Details until another change moves the event (changed %s)",
+  async (changed) => {
+    post.mockResolvedValueOnce(ok()).mockResolvedValueOnce(Response.json({ revision: 4 }));
+    const props = { event: { ...event, follow_ups: [work] }, session, onChanged: vi.fn() };
+    const view = render(<EventSteps {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Confirm details/ }));
+    fireEvent.click(await screen.findByText("Delete reminder"));
+    await screen.findByText("Undo");
+    // The refresh after the delete reaches the deletion's own revision.
+    view.rerender(<EventSteps {...props} event={{ ...props.event, follow_ups: [], revision: 3 }} />);
+    expect(screen.getByText("Undo")).toBeTruthy();
+    if (changed) {
+      // e.g. a Notes save: restore would be rejected as stale, so withdraw it.
+      view.rerender(<EventSteps {...props} event={{ ...props.event, follow_ups: [], revision: 4 }} />);
+      expect(screen.queryByText("Undo")).toBeNull();
+      expect(post).toHaveBeenCalledOnce();
+      return;
+    }
+    fireEvent.click(screen.getByText("Undo"));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(postedChange(1)).toMatchObject({ operation: "restore", work_id: work.id, revision: 3 });
+  },
+);

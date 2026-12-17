@@ -227,6 +227,16 @@ button.rep {
   padding: 0;
   background: transparent;
 }
+/* Chips acknowledge a press; they have no hover state. */
+button.rep {
+  border-radius: 8px;
+}
+button.rep:enabled:active {
+  background-image: linear-gradient(#20213c0d, #20213c0d);
+}
+.outcome:enabled:active::before {
+  background-image: linear-gradient(#20213c14, #20213c14);
+}
 .outcome:disabled {
   opacity: 0.65;
 }
