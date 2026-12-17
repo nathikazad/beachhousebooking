@@ -38,7 +38,8 @@ Run from the repository root. Outside T3, start with **Setup** followed by **Dev
 | Archive DB | `node scripts/worktree.mjs archive` | Back up and remove this local database immediately. |
 
 Stop Dev before reinstalling. Setup and Dev preserve edits and won't recreate
-deleted samples. Run **Check** and **Build** before merging.
+deleted samples. Run **Check** and **Build** before merging except for
+[eligible CRM UI fixes](#crm-ui-regression-checks).
 
 ## Project skills
 
@@ -74,12 +75,40 @@ edits. It requires both Astra 6.3 High and Opus 5.5 High. Ask separately for fix
 | Request | Reviewers | Coverage |
 | --- | --- | --- |
 | `harden plan` | 0 | Preview scope, goals and assignments |
+| `harden light` | 2 | Local UI behavior, accessibility and regression coverage |
 | `harden` | 6 | Frontend and backend each get a bug, architecture and code quality reviewer |
 | `harden deep` | 8 total | Also check permissions and data integrity, plus end-to-end test coverage |
 
 For example, “Harden this branch against the requirement that retrying a
 payment never changes the balance twice.” Use deep for changes that cross
 access boundaries or depend on several systems agreeing.
+
+## CRM UI regression checks
+
+During a conductor-led QA run on `release/crm`, use **Harden light** only for
+local copy, layout, scrolling or focus fixes. Classify the actual diff.
+Keep the full pre-merge workflow for shared controls, routing, form submission,
+state or data changes, pricing, Booking, permissions, APIs, database, service
+workers, tooling and anything uncertain. Reassess if the scope grows.
+
+1. The issue owner reproduces the bug, adds or updates a focused regression
+   test and runs the affected tests. Verify the fix and a neighboring flow
+   in the mobile browser on the latest combined code. Record the result and
+   two reviewer reports in Linear. Only the full suite moves to the batch.
+2. The conductor tracks light merges since the last green release commit.
+   Assign one regression owner after **three light merges or 30 minutes
+   from the first untested merge**, whichever comes first. Check any
+   outstanding changes at handoff and before promotion. Skip unchanged
+   commits. Keep one run in flight and count it toward the two heavy jobs.
+3. The regression owner pins the latest `origin/release/crm` SHA in a clean
+   isolated worktree. After Setup, run `node scripts/worktree.mjs check`,
+   `node scripts/crm-db.mjs test`, `node scripts/worktree.mjs build` and the
+   [local PWA and Booking smoke checks](spa/src/components/crm/README.md#reproduce-locally).
+   Report the exact SHA and results. Later merges count toward the next batch.
+4. On failure, pause unrelated merges, assign the failure to its owner
+   and rerun the suite on the corrected release. Keep discovery running.
+   Never report an untested head as green. If no regression owner is available,
+   keep full pre-merge checks.
 
 ## Finish a thread
 
