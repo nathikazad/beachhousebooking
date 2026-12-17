@@ -14,6 +14,7 @@ import {
   BookingConflict,
   BookingConflictError,
   formatBookingConflictMessage,
+  isBlockingStatus,
   normalizeBookingToOccupancies,
 } from "./occupancy";
 import { validateBookingFinancials } from "./financials";
@@ -136,7 +137,12 @@ function prepareBooking(booking: BookingForm, user: User): BookingDB {
   if (newBooking.clientViewId === undefined) {
     newBooking.clientViewId = Math.floor(Math.random() * 1000000).toString();
   }
-  validateBookingFinancials(newBooking, Boolean(newBooking.bookingId));
+  try {
+    validateBookingFinancials(newBooking, Boolean(newBooking.bookingId));
+  } catch (error) {
+    if (!(error instanceof Error) || error.constructor !== Error) throw error;
+    throw new InvalidBookingError(error.message);
+  }
 
   return newBooking;
 }
@@ -178,7 +184,14 @@ async function saveInTransaction(
     booking.createdBy = previous.createdBy;
     booking.clientViewId = previous.clientViewId ?? booking.clientViewId;
   }
+  // Summary dates on an Event inquiry do not identify any occupied venue.
+  // Each remaining event needs its own period when the booking starts blocking.
   const periods = normalizeBookingToOccupancies(booking);
+  if (isBlockingStatus(booking.status) && (
+    !periods.length || (booking.bookingType === "Event" && booking.events.some(event => !event.properties.length))
+  )) {
+    throw new InvalidBookingError("Choose a venue and dates for the stay or for each event before reserving.");
+  }
   await lockBookingInventory(db, id, periods);
   // Run this statement AFTER waiting so it sees the previous holder's commit.
   if (periods.length) {
@@ -237,9 +250,6 @@ export async function createPreconfirmedInTransaction(
     throw new InvalidBookingError("A new Preconfirmed hold is required.");
   }
   const prepared = prepareBooking(booking, user);
-  if (!normalizeBookingToOccupancies(prepared).length) {
-    throw new InvalidBookingError("A hold needs a venue and period.");
-  }
   try {
     return await inCallerTransaction(db, () => saveInTransaction(db, prepared, user, {}));
   } catch (error) {

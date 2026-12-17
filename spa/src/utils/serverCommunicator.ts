@@ -12,6 +12,7 @@ import { invalidateCheckInAuditCache } from "./lib/checkInAuditCache";
 import { invalidateDoubleBookingAuditCache } from "./lib/doubleBookingAuditCache";
 import { invalidateBookingListCache } from "./lib/bookingListCache";
 import { markCalendarViewCacheStale } from "./lib/calendarViewCache";
+import { isIsolatedBookingWorktree } from "./lib/calendar/isolatedWorktree";
 import { removeOfflineBooking } from "./lib/offlineBookingStore";
 import { supabase } from "./supabase/client";
 
@@ -34,6 +35,8 @@ export class BookingWriteError extends Error {
     super(message);
   }
 }
+
+export class BookingNotFoundError extends Error {}
 
 function invalidateBookingReads(bookingId?: number) {
   if (bookingId) invalidateBookingHistoryCache(bookingId);
@@ -189,7 +192,7 @@ async function fetchDirectBookingRead(
   const queryMs = performance.now() - queryStartedAt;
 
   if (error) throw error;
-  if (!data) throw new Error("Booking not found");
+  if (!data) throw new BookingNotFoundError("Booking not found");
 
   const payloadBytes = new TextEncoder().encode(JSON.stringify(data)).byteLength;
   const hydrateStartedAt = performance.now();
@@ -315,7 +318,7 @@ async function fetchBookingHistory(
 export const getDateAvailability = async (properties: string, month: number,year:number,bookingId?:number) => {
   // Synthetic worktrees have no external calendar. Booking still checks
   // local inventory inside the save transaction.
-  if (process.env.NEXT_PUBLIC_SUPABASE_URL?.startsWith("http://127.0.0.1:")) return {};
+  if (isIsolatedBookingWorktree()) return {};
   let sesh = await supabase.auth.getSession()
   let token = sesh.data.session?.access_token;
   

@@ -9,6 +9,7 @@ import {
   releasePreconfirmedInTransaction, StaleBookingError,
 } from "../src/utils/lib/booking";
 import { BookingForm, defaultForm, Property } from "../src/utils/lib/bookingType";
+import { bookingReadResult } from "../src/utils/lib/bookingRead";
 import { fetchLatestBooking } from "../src/utils/lib/db";
 import { QueryExecutor, withTransaction } from "../src/utils/lib/helper";
 import { BookingConflictError } from "../src/utils/lib/occupancy";
@@ -280,12 +281,61 @@ async function request(method: "POST" | "DELETE", body: unknown, token?: string)
   return { code, ...json };
 }
 
-async function compatibility(a: Client, first: string, second: string) {
-  const created = await request("POST", JSON.stringify(stay(22)), first);
+type StaffSession = Awaited<ReturnType<typeof login>>;
+
+async function editorRead(staff: StaffSession, bookingId: number) {
+  const { data, error } = await staff.client.from("booking_current_details")
+    .select("id,history,history_count,cost_items,payments,security_deposit").eq("id", bookingId).single();
+  if (error) throw error;
+  return bookingReadResult(data);
+}
+
+async function compatibility(a: Client, b: Client, creator: StaffSession, editor: StaffSession) {
+  const first = creator.token;
+  const second = editor.token;
+  const inquiry = { ...stay(22, "Inquiry"), bookingType: "Event", costs: [], tax: 0 };
+  const empty = await request("POST", inquiry, first);
+  assert.equal(empty.code, 200);
+  const inquiryBefore = await records(a, empty.bookingId!);
+  for (const target of [{}, { bookingId: empty.bookingId, expectedRevision: 1 }]) {
+    const invalid = await request("POST", { ...inquiry, ...target, status: "Preconfirmed" }, second);
+    assert.equal(invalid.code, 400);
+    assert.equal(invalid.error, "INVALID_BOOKING");
+  }
+  assert.deepEqual(await records(a, empty.bookingId!), inquiryBefore);
+  const created = await request("POST", JSON.stringify(paid(stay(22))), first);
   assert.equal(created.code, 200);
   const bookingId = created.bookingId!;
-  const { history: [booking], historyCount } = await fetchLatestBooking(bookingId, a);
+  const { history: [booking], historyCount } = await editorRead(editor, bookingId);
+  assert.equal(historyCount, 1);
+  assert.equal(booking.paid, 250);
+  assert.equal(booking.securityDeposit.originalSecurityAmount, 100);
+  const before = await records(a, bookingId);
+  // An inconsistent legacy status must never authorize a blind release.
+  await a.query("BEGIN");
+  try {
+    await a.query("UPDATE bookings SET status = 'cancelled' WHERE id = $1", [bookingId]);
+    const user = await fetchUser(editor.staff!.auth_user_id, a);
+    await assert.rejects(releasePreconfirmedInTransaction(a, bookingId, historyCount, user), StaleBookingError);
+    assert.deepEqual(await records(a, bookingId), { ...before, status: "cancelled" });
+  } finally {
+    await a.query("ROLLBACK");
+  }
   const body = { ...booking, bookingId, status: "Confirmed", notes: "Current" };
+  const invalid = await request("POST", { ...body, expectedRevision: 1, status: "Cancelled" }, second);
+  assert.equal(invalid.code, 400);
+  assert.equal(invalid.error, "INVALID_BOOKING");
+  // Use the real API timeout. Retry exactly the same draft and revision after rollback.
+  await b.query("BEGIN");
+  try {
+    await b.query("SELECT id FROM bookings WHERE id = $1 FOR UPDATE", [bookingId]);
+    const busy = await request("POST", { ...body, expectedRevision: historyCount }, second);
+    assert.equal(busy.code, 503);
+    assert.equal(busy.error, "BOOKING_BUSY");
+    assert.deepEqual(await records(a, bookingId), before);
+  } finally {
+    await b.query("ROLLBACK");
+  }
   const saved = await request("POST", JSON.stringify({ ...body, expectedRevision: historyCount }), second);
   assert.equal(saved.code, 200);
   const winner = await records(a, bookingId);
@@ -304,12 +354,24 @@ async function compatibility(a: Client, first: string, second: string) {
   assert.equal(blocked.error, "BOOKING_CONFLICT");
   assert.equal(blocked.conflicts?.length, 1);
   for (const method of ["POST", "DELETE"] as const) {
-    assert((await request(method, { ...body, expectedRevision: 2 })).code >= 400);
+    const denied = await request(method, { ...body, expectedRevision: 2 });
+    assert.equal(denied.code, 401);
+    assert.equal(denied.error, "UNAUTHORIZED");
   }
   assert.deepEqual(await records(a, bookingId), winner);
-  assert.equal((await request("DELETE", { bookingId, expectedRevision: 2 }, second)).code, 200);
+  const fresh = await editorRead(creator, bookingId);
+  assert.equal(fresh.historyCount, 2);
+  const updated = await request("POST", {
+    ...fresh.history[0], bookingId, expectedRevision: fresh.historyCount, notes: "After reload",
+  }, first);
+  assert.equal(updated.code, 200);
+  const latest = await editorRead(editor, bookingId);
+  assert.equal(latest.historyCount, 3);
+  assert.equal(latest.history[0].paid, 250);
+  assert.equal(latest.history[0].securityDeposit.originalSecurityAmount, 100);
+  assert.equal((await request("DELETE", { bookingId, expectedRevision: latest.historyCount }, second)).code, 200);
   assert.equal(await records(a, bookingId), undefined);
-  console.log("Booking authenticated API, old clients, stale/malformed revisions, conflict and delete passed");
+  console.log("Booking authenticated view/API, old clients, invalid periods, mismatched status, busy retry, stale revisions, conflict and delete passed");
 }
 
 export async function verifyBookingConcurrency(a: Client) {
@@ -329,7 +391,7 @@ export async function verifyBookingConcurrency(a: Client) {
     await inventory(a, b, one, two);
     await revisions(a, b, one, two);
     await releases(a, b, one, two);
-    await compatibility(a, first.token, second.token);
+    await compatibility(a, b, first, second);
     const overlap = await a.query(`
       select x.booking_id from booking_occupancies x join booking_occupancies y
         on x.booking_id < y.booking_id and x.property=y.property

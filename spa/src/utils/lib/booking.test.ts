@@ -249,6 +249,35 @@ describe("Booking write guards", () => {
     expect(mocks.lockBookingInventory).not.toHaveBeenCalled();
   });
 
+  it("requires occupied periods on every blocking create and promotion", async () => {
+    const emptyEvent = { ...hold, bookingType: "Event" as const };
+    const event = {
+      eventName: "Reception", eventId: 1, startDateTime: hold.startDateTime!, endDateTime: hold.endDateTime!,
+      properties: [Property.Castle], notes: "", costs: [], finalCost: 0, numberOfGuests: 2,
+      valetService: false, djService: false, kitchenService: false, overNightStay: false,
+      overNightGuests: 0, markForDeletion: false,
+    };
+    mocks.lockCurrentBooking.mockResolvedValue({ ...emptyEvent, bookingId: 42, status: "Inquiry" });
+    for (const candidate of [
+      { ...hold, properties: [] },
+      emptyEvent,
+      { ...emptyEvent, events: [{ ...event, markForDeletion: true }] },
+      { ...emptyEvent, events: [event, { ...event, eventId: 2, properties: [] }] },
+    ]) {
+      await expect(createPreconfirmedInTransaction(db, candidate, user)).rejects.toBeInstanceOf(InvalidBookingError);
+      await expect(mutateBookingState(candidate, user)).rejects.toBeInstanceOf(InvalidBookingError);
+      await expect(mutateBookingState(
+        { ...candidate, status: "Confirmed", bookingId: 42 }, user, { expectedRevision: 1 },
+      )).rejects.toBeInstanceOf(InvalidBookingError);
+    }
+    expect(mocks.createBooking).not.toHaveBeenCalled();
+    expect(mocks.updateBooking).not.toHaveBeenCalled();
+    expect(mocks.lockBookingInventory).not.toHaveBeenCalled();
+    for (const status of ["Inquiry", "Quotation"] as const) {
+      await expect(mutateBookingState({ ...emptyEvent, status }, user)).resolves.toMatchObject({ bookingId: 42 });
+    }
+  });
+
   it("keeps the caller's transaction and does not replace payments on release", async () => {
     const created = await createPreconfirmedInTransaction(db, hold, user);
     expect(created.bookingId).toBe(42);

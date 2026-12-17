@@ -341,8 +341,8 @@ export async function lockBookingInventory(
              SELECT unnest($1::text[]) AS venue
              UNION
              SELECT property::text FROM public.booking_occupancies WHERE booking_id = $2
-             ORDER BY venue
-         ) AS affected`,
+         ) AS affected
+         ORDER BY venue`,
         [periods.map(period => period.property), bookingId ?? null]
     );
     // A transaction-wide snapshot could miss a committed competing hold
