@@ -230,6 +230,23 @@ it("discards a held tap when Back is pressed before the notes save returns", asy
   expect(post).toHaveBeenCalledOnce();
 });
 
+it("opens a tapped reminder once the notes save it started is confirmed", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValue(record);
+  const result = Promise.withResolvers<Response>();
+  const post = vi.fn().mockReturnValue(result.promise);
+  vi.stubGlobal("fetch", post);
+  render(<EventPage />);
+  await userEvent.type(await screen.findByLabelText("Notes"), "Garden gate");
+  const reminder = screen.getByRole("button", { name: /^Call Sample/ });
+  expect(reminder).toHaveProperty("disabled", false);
+  await userEvent.click(reminder);
+  expect(screen.queryByText("Edit reminder")).toBeNull();
+  await act(async () => result.resolve(Response.json({ revision: 2 })));
+  await screen.findByText("Edit reminder");
+  expect(post).toHaveBeenCalledOnce();
+});
+
 it("drops a tap held behind a failed notes save and keeps the draft in charge", async () => {
   vi.mocked(getEvent).mockResolvedValueOnce(record);
   const post = vi.fn().mockRejectedValueOnce(Error("offline"));
