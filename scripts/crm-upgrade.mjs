@@ -27,6 +27,8 @@ export async function rehearseUpgrade(stack, signal) {
     for (const [table, old] of [["crm_quote_options", "old_option"], ["crm_quote_versions", "old_version"],
       ["crm_stays", "old_stay"], ["crm_events", "old_events"], ["crm_event_history", "old_history"]])
       await equalRows("public." + table, old);
+    await equalRows("crm_private.function_undo", "old_function_undo");
+    await equalRows("public.crm_function_choices", "old_choices");
     const { rows } = await query("select to_regclass('crm_private.bh101_recovery') is null as rolled_back");
     assert(rows[0].rolled_back);
   };
@@ -47,9 +49,9 @@ export async function rehearseUpgrade(stack, signal) {
     "booking_cost_items", "booking_security_deposits"];
   try {
     await query(read("tests/upgrades/bh101.sql"));
-    const [counts, routines, dependencies] = await query(read("audits/pre_migration_crm_event_quote.sql"));
+    const [counts, routines, dependencies, policies, grants] = await query(read("audits/pre_migration_crm_event_quote.sql"));
     console.log("Populated CRM inventory", counts.rows[0], routines.rowCount, "routines,",
-      dependencies.rowCount, "catalog dependencies");
+      dependencies.rowCount, "catalog dependencies,", policies.rowCount, "policies,", grants.rowCount, "grants");
     for (const table of bookingTables) await query(`create temp table old_${table} as table public.${table}`);
 
     const sql = read("migrations/" + migration);
@@ -81,8 +83,9 @@ export async function rehearseUpgrade(stack, signal) {
     console.log("CRM upgrade, recovery, repeat deployment and unchanged Booking rows passed", rows[0]);
   } catch (error) {
     // Do not print driver errors containing SQL values or connection details.
-    if (error.code === "ERR_ASSERTION") throw error;
-    throw Error("Local upgrade failed " + [error.code, error.message, error.position].filter(Boolean).join(" "));
+    const code = /^[A-Z0-9_]+$/.test(error.code) ? error.code : "unknown error";
+    const position = /^\d+$/.test(error.position) ? " at character " + error.position : "";
+    throw Error("Local upgrade failed with " + code + position);
   } finally {
     await db.end();
   }

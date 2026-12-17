@@ -44,8 +44,9 @@ begin
     select id into strict target from examples where scenario='selected';
     select (removed).id into strict removed_id from crm_private.function_undo where event_id=target;
     perform crm_private.change_function_with_choices(target,5,'restore',removed_id,null);
-    if not exists (select from public.crm_function_choices where function_id=removed_id and stay_requested='yes')
-      then raise exception 'Overnight answer lost on Undo'; end if;
+    if not exists (select from public.crm_function_choices where function_id=removed_id
+      and stay_requested='yes' and venues=array['Blue House','Daffodil'])
+      then raise exception 'Venue or overnight answer lost on Undo'; end if;
     raise exception 'Rollback probes' using errcode='CR102';
   exception when sqlstate 'CR102' then null; end;
 end $$;

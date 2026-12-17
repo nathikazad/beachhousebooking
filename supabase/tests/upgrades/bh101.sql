@@ -59,7 +59,7 @@ begin
             (select id from public.crm_follow_ups where event_id=target)));
     for fn in select * from public.crm_functions where event_id=target loop
       perform crm_private.write_function_choices(target,fn.id,jsonb_build_object(
-        'venues','[]'::jsonb,'dj',null,'kitchen',null,'valet',null,'beach_setup',null,
+        'venues','["Blue House","Daffodil"]'::jsonb,'dj',null,'kitchen',null,'valet',null,'beach_setup',null,
         'stay_requested',(array['yes','no','unsure',null])[fn.position],'service_notes','Preserve this'));
       perform crm_private.write_function_stays(target,fn.id,
         '[{"property":"Synthetic villa","guest_count":2,"arrival_date":"2027-01-03","arrival_time":"12:30",
@@ -75,6 +75,7 @@ end $$;
 create temp table old_option as table public.crm_quote_options;
 create temp table old_version as table public.crm_quote_versions;
 create temp table old_stay as table public.crm_stays;
+create temp table old_function_undo as table crm_private.function_undo;
 create temp table old_undo as select event_id,revision,(removed).id as function_id,stays
   from crm_private.function_undo where stays is not null;
 create temp table old_event as select id,estimate_paise,current_quote_version_id,budget_paise,
