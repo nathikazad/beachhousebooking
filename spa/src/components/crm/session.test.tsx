@@ -114,13 +114,15 @@ it("offers a labelled mobile login with a masked, revealable password and no pri
 
 it("associates local validation with the field to correct and never truncates invalid numbers", async () => {
   const { user, phone, password, submit } = await login();
-  for (const value of ["5000000000", "+44 9000000002", "90000000023", "90000x00002"]) {
+  for (const value of ["+91 9000", "5000000000", "+44 9000000002", "90000000023", "90000x00002"]) {
     await user.clear(phone);
     await user.paste(value);
+    expect(phone.value).not.toContain("+91");
     await user.click(submit);
     expect(screen.getByRole("alert").textContent).toMatch(/valid 10-digit/);
     expect(screen.getByRole("textbox", { description: /valid 10-digit/ })).toBe(phone);
     expect(phone.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(phone);
   }
   await user.clear(phone);
   await user.type(phone, "9100000002");
@@ -128,6 +130,7 @@ it("associates local validation with the field to correct and never truncates in
   const alert = screen.getByRole("alert");
   expect(alert.textContent).toMatch(/password/i);
   expect(password.getAttribute("aria-describedby")).toBe(alert.id);
+  expect(document.activeElement).toBe(password);
   expect(auth.signInWithPassword).not.toHaveBeenCalled();
 });
 
@@ -157,9 +160,15 @@ it("submits a prefixed paste once, keeps the number on error and retries through
   await user.type(password, "second");
   expect(screen.queryByRole("alert")).toBeNull();
   auth.signInWithPassword.mockResolvedValueOnce({ data: { session }, error: null });
-  await user.click(submit);
+  // A password manager and the user can submit before the next render.
+  await act(async () => {
+    fireEvent.submit(submit.form!);
+    fireEvent.submit(submit.form!);
+  });
+  expect(auth.signInWithPassword).toHaveBeenCalledTimes(2);
   expect(auth.signInWithPassword).toHaveBeenLastCalledWith({ phone: "+919000000002", password: "second" });
   expect(submit.disabled).toBe(true);
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByText(staff.id)).toBeNull();
   auth.getSession.mockResolvedValue({ data: { session } });
   act(() => notify("SIGNED_IN", session));
