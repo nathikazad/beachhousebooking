@@ -7,6 +7,7 @@ import { functionInput, functionDraft } from "../../../utils/lib/crm/functions";
 import { Toast, TextAction } from "../ui";
 import { FunctionEditor, type Origin } from "./FunctionEditor";
 import { FunctionList, type FunctionItem } from "./FunctionList";
+import type { AvailabilityView } from "./FunctionAvailability";
 import s from "./functions.module.css";
 
 type DraftProps = {
@@ -23,6 +24,7 @@ type SavedProps = {
   recheck: () => void;
   disabled?: boolean;
   linked?: readonly string[];
+  availability?: AvailabilityView;
   onChanged: (signal?: AbortSignal) => void | Promise<void>;
 };
 
@@ -122,6 +124,7 @@ export function SavedFunctions(props: SavedProps) {
       apply={apply}
       disabled={props.disabled}
       linked={props.linked}
+      availability={props.availability}
       converted={event.stage === "converted"}
       refresh={onChanged}
     />
@@ -183,6 +186,7 @@ function Functions({
   refresh,
   disabled,
   linked,
+  availability,
   converted,
   progress,
   editorHost,
@@ -196,6 +200,7 @@ function Functions({
   refresh?: SavedProps["onChanged"];
   disabled?: boolean;
   linked?: readonly string[];
+  availability?: AvailabilityView;
   converted?: boolean;
 }) {
   const [editing, setEditing] = useState<Editing>();
@@ -361,6 +366,7 @@ function Functions({
         onEdit={open}
         onAdd={converted ? undefined : () => open()}
         pending={disabled || pending || !!recovery}
+        availability={availability && (pending || recovery ? { data: recovery ? null : undefined } : availability)}
       />
       {!editing && message && (
         <div role="alert" className={s.error}>

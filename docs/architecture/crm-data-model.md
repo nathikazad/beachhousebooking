@@ -93,6 +93,32 @@ can recover the details. Never infer the answer from the number of rows.
 Compare dates when known. On the same day compare India-local times when both
 are known, without supplying a default time.
 
+### Availability on saved functions
+
+Event details requests a fresh [Booking check](../../spa/src/utils/lib/crm/availability.server.ts)
+with the staff-only coverage list. The server reads the saved event revision
+and checks each function ID and venue against `find_booking_conflicts`.
+India-local times include the start and exclude the end. A reservation
+ending at 4 pm leaves a 4 pm start free. A guest count never changes
+occupancy. A missing date, venue or time, an uncertain end day and an
+unmapped venue such as Annex cannot establish availability.
+
+Compare the conflict results with the actual Event or Stay periods staff
+can see in Booking. Missing backfill, mismatching periods, competing
+reservations or an unresolved link require review. A failed check clears the
+last result. A failure confined to availability leaves verified coverage and
+the existing Booking handoff usable.
+
+Only a verified current mapping supports “Held for this event”. A current
+mapping on another event supports “Held for another event”. An unassociated
+hold stays “Held in Booking”, even if the contact and schedule match. The
+holding rep comes from the Booking version that began the current
+Preconfirmed period. The read-only sheet omits customer and financial
+details. A confirmed reservation opens the protected staff route.
+
+This check never reserves inventory, changes coverage or closes work.
+Booking still owns all reservation writes.
+
 ### Verified Booking coverage
 
 The CRM server reads Booking as the signed-in staff member. A numeric Booking

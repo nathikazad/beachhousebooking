@@ -148,6 +148,13 @@ it("withholds availability on missing backfill, stale status, invalid or conflic
   expect(await fixture([conflict], [booking]).read([slot], [{ ...linked, covered: [] }])).toEqual(review);
   expect(await fixture([conflict], [booking]).read([slot], [{ ...linked, id: "33" }])).toEqual(review);
   expect(await fixture([{ ...conflict, other: true }], [booking]).read([slot], [linked])).toEqual(review);
+  // Booking shortened the interval after the signed coverage projection.
+  const earlier = new Date("2027-02-12T09:30:00Z");
+  const shortened = fixture(
+    [{ ...conflict, end: earlier }],
+    [{ ...booking, periods: [{ ...period, end: earlier.toISOString() }] }],
+  );
+  expect(await shortened.read([slot], [linked])).toEqual(review);
 });
 
 it("fails closed on hidden rows or a failed query and restores the transaction for existing coverage", async () => {

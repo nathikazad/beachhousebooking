@@ -3,6 +3,7 @@ import { convertPropertiesForDb, convertStringOnlyToProperty } from "../bookingT
 import type { QueryExecutor } from "../helper";
 import type { Availability, Link, RequestedFunction, Reservation, VenueAvailability } from "./bookingLinks";
 import { periods, reservationPeriods } from "./reservationPeriods.server";
+import { staffLabel } from "./workspace";
 
 type Slot = {
   functionId: string;
@@ -172,6 +173,8 @@ function classify(slot: Slot, rows: ReturnType<typeof evidence>[], links: Link[]
       own.id !== hit.id ||
       !own.covered.includes(slot.functionId) ||
       own.booking?.status !== hit.status ||
+      hit.start.getTime() > Date.parse(slot.startsAt) ||
+      hit.end.getTime() < Date.parse(slot.endsAt) ||
       hit.other)
   )
     return review;
@@ -179,7 +182,7 @@ function classify(slot: Slot, rows: ReturnType<typeof evidence>[], links: Link[]
   const holder = hit.holder?.trim();
   return {
     kind: own ? "held_here" : hit.other ? "held_elsewhere" : "held",
-    holder: holder && holder !== "Anonymous" ? holder : null,
+    holder: holder && holder.toLowerCase() !== "anonymous" ? staffLabel(holder) : null,
     start: hit.start.toISOString(),
     end: hit.end.toISOString(),
   };

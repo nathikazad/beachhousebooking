@@ -14,6 +14,19 @@
   list-style: none;
   padding: 0;
 }
+.listHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--crm-sm);
+}
+.listHeading button {
+  flex: none;
+}
+.listHeading svg {
+  width: var(--crm-icon-sm);
+  height: var(--crm-icon-sm);
+}
 .card {
   border: 1px solid var(--crm-border);
   border-radius: 14px;
@@ -57,6 +70,59 @@
   width: 16px;
   height: 16px;
   color: var(--crm-muted);
+}
+.card[data-saved] {
+  border-radius: 17px;
+  gap: var(--crm-md);
+}
+.card[data-saved] .details {
+  justify-content: flex-start;
+  column-gap: 18px;
+}
+.card[data-saved] p > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.venue,
+.holdDetails {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--crm-md);
+}
+.holdDetails {
+  font-size: var(--crm-body);
+}
+.availability {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 9px 10px;
+  background: var(--crm-subtle);
+  color: var(--crm-muted);
+  border-radius: 10px;
+  font-size: var(--crm-caption);
+  font-weight: 550;
+}
+.availability[data-state="available"] {
+  background: #ebf8f2;
+  color: #136d50;
+}
+.availability[data-state="held_here"] {
+  background: #fff7df;
+  color: #82580d;
+}
+.availability[data-state="held_elsewhere"],
+.availability[data-state="held"] {
+  background: #fff0e5;
+  color: #a44b16;
+}
+.availability[data-state="booked"] {
+  background: #fdeef0;
+  color: #963c49;
+}
+.card .availability svg {
+  flex: none;
+  color: currentColor;
 }
 .card button svg {
   width: 14px;

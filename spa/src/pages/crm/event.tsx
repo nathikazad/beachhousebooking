@@ -100,6 +100,22 @@ function Details({
   const [record, setRecord] = useState(initial);
   const [bookingVersion, setBookingVersion] = useState(0);
   const bookings = useBookingLinks(session, record, bookingVersion);
+  const [offline, setOffline] = useState(false);
+  const refreshBookings = useCallback(() => setBookingVersion(version => version + 1), []);
+  useEffect(() => {
+    const disconnect = () => setOffline(true);
+    const reconnect = () => {
+      setOffline(false);
+      refreshBookings();
+    };
+    if (!navigator.onLine) disconnect();
+    window.addEventListener("offline", disconnect);
+    window.addEventListener("online", reconnect);
+    return () => {
+      window.removeEventListener("offline", disconnect);
+      window.removeEventListener("online", reconnect);
+    };
+  }, [refreshBookings]);
   const visits = useVisitHistory(record);
   const [unresolvedVisit, setUnresolvedVisit] = useState(false);
   const [visitEditorOpen, setVisitEditorOpen] = useState(false);
@@ -162,7 +178,7 @@ function Details({
             setClosedVisit(change.appointmentId);
           bookingChange.current = undefined;
         }
-        setBookingVersion(version => version + 1);
+        refreshBookings();
         setRecord((current) => (latest.revision >= current.revision ? latest : current));
         return latest;
       } catch (cause) {
@@ -176,7 +192,7 @@ function Details({
         throw cause;
       }
     },
-    [client, record.id, recheck],
+    [client, record.id, recheck, refreshBookings],
   );
 
   // The function editor owns its timeout, retry and Undo. A focus refresh
@@ -231,9 +247,9 @@ function Details({
       reloadSection();
       return;
     }
-    // A retry can resume the same list version. Keep sample transcripts
-    // suspended until this event's contact identities have been read again.
-    if (!visible && process.env.CRM_CHAT_DEMO_ENABLED === "1") {
+    // A retry can resume the same list version. Don't show the last
+    // availability check or a sample transcript on an unverified return.
+    if (!visible && (bookings?.availability || process.env.CRM_CHAT_DEMO_ENABLED === "1")) {
       setLastVersion(null);
       return;
     }
@@ -399,6 +415,15 @@ function Details({
       disabled={draft !== null || refresh !== "ready"}
     />
   );
+  const canCheck = !offline && visible && refresh === "ready" && lastVersion === listVersion;
+  const availability = {
+    data: offline ? "offline" as const
+      : refresh === "failed" || bookings === null ? null
+      : canCheck && bookings ? bookings.availability ?? null : undefined,
+    refresh: canCheck && bookings !== undefined
+      ? bookings === null && !draft ? reloadSection : refreshBookings
+      : undefined,
+  };
   return (
     <EventDetailsScreen
       titleRef={heading}
@@ -438,7 +463,10 @@ function Details({
           {active && <LatestUpdates event={record} posts={posts} readLatest={readLatest} />}
         </>
       )}
-      onReturnToDetails={visits.reload}
+      onReturnToDetails={() => {
+        visits.reload();
+        refreshBookings();
+      }}
       progress={(active) => (
         <ProgressUpdates
           event={record}
@@ -554,6 +582,7 @@ function Details({
               onChanged={onChanged}
               disabled={refresh !== "ready" || !bookings}
               linked={bookings?.links.flatMap(link => link.current)}
+              availability={availability}
             />
             {isOpenStage(record.stage) && (
               <Button

@@ -10,6 +10,10 @@ const bookingId = string()
   .matches(/^[1-9]\d{0,18}$/)
   .test("bigint", "Invalid Booking ID", (value) => value.length < 19 || value <= "9223372036854775807");
 
+export function isBookingId(value: unknown): value is string {
+  return bookingId.isValidSync(value, { strict: true });
+}
+
 // Only the CRM field accepts staff detail links. Compare the literal path before
 // any URL normalization and discard Booking's return filters, which can include a name or phone.
 const returnFilters = new Set([
@@ -26,7 +30,7 @@ export function bookingNumber(input: string, origin: string) {
     if (Array.from(query.keys()).some((key) => !returnFilters.has(key))) return null;
     value = detail[1];
   }
-  return bookingId.isValidSync(value, { strict: true }) ? value : null;
+  return isBookingId(value) ? value : null;
 }
 
 const signature = string()

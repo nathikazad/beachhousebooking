@@ -89,7 +89,7 @@ function clock(value: string) {
   return (hours % 12 || 12) + (minutes === "00" ? "" : ":" + minutes) + (hours < 12 ? " am" : " pm");
 }
 
-export function scheduleLabel({ event_date, start_time, end_time }: FunctionDraft) {
+export function scheduleParts({ event_date, start_time, end_time }: FunctionDraft) {
   const date = event_date
     ? dateLabel(event_date, {
         weekday: "short",
@@ -106,5 +106,10 @@ export function scheduleLabel({ event_date, start_time, end_time }: FunctionDraf
         : end_time
           ? "Until " + clock(end_time)
           : "Time pending";
-  return date + " · " + time + (start_time || end_time ? " IST" : "");
+  return { date, time: time + (start_time || end_time ? " IST" : "") };
+}
+
+export function scheduleLabel(item: FunctionDraft) {
+  const { date, time } = scheduleParts(item);
+  return date + " · " + time;
 }
