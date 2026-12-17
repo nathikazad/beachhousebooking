@@ -212,6 +212,8 @@ export async function photoIntegration(
     ...intake,
     budget_paise: 12000000,
     estimate_paise: 13000005,
+    bride_name: "First bride",
+    form_number: "001/A",
     progress_note: "Private first scan",
     photos: { draft_id: await single(), front: 1 },
   };
@@ -238,13 +240,15 @@ export async function photoIntegration(
   const state = async () =>
     (
       await db.query(
-        `select budget_paise, estimate_paise, next_promise, revision, stage,
+        `select bride_name, form_number, budget_paise, estimate_paise, next_promise, revision, stage,
               (select count(*)::int from crm_functions where event_id = e.id) as functions
        from crm_events e where e.id = $1`,
         [target.id],
       )
     ).rows[0];
   const original = {
+    bride_name: initial.bride_name,
+    form_number: initial.form_number,
     budget_paise: "12000000",
     estimate_paise: "13000005",
     next_promise: null,
@@ -260,6 +264,8 @@ export async function photoIntegration(
     photos: { draft_id: next, front: 1 },
     budget_paise: 5000,
     estimate_paise: 6000,
+    bride_name: "Second bride",
+    form_number: "002/B",
     progress_note: "Private second scan",
     next_promise: "Share menu",
     match: {
@@ -299,6 +305,9 @@ export async function photoIntegration(
   ).rows;
   assert.equal(changes.filter((row) => row.kind === "photos_attached").length, 2);
   assert.equal(changes.filter((row) => row.kind === "inquiry_added").length, 1);
+  const added = changes.find((row) => row.kind === "inquiry_added");
+  assert.equal(added.details.inquiry.bride_name, append.bride_name);
+  assert.equal(added.details.inquiry.form_number, append.form_number);
   const visibleChanges = changes.filter((row) => row.kind !== "progress_note");
   assert(!JSON.stringify(visibleChanges).includes(initial.progress_note));
   assert(!JSON.stringify(visibleChanges).includes(append.progress_note));
