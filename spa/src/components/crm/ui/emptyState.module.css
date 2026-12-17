@@ -36,7 +36,7 @@
 }
 
 /*
- * A one-time entrance for the illustration only. The heading, message and
+ * A once-per-load entrance for the illustration only. The heading, message and
  * action render immediately, so reading and tapping are never delayed.
  * With reduced motion the finished illustration shows as before.
  */
@@ -44,55 +44,55 @@
   .empty {
     --empty-out: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .halo,
-  .check,
-  .house,
-  .badge {
+  .empty[data-intro] .halo,
+  .empty[data-intro] .check,
+  .empty[data-intro] .house,
+  .empty[data-intro] .badge {
     transform-box: fill-box;
     transform-origin: center;
   }
-  .halo {
+  .empty[data-intro] .halo {
     animation: emptyHalo 520ms var(--empty-out) both;
   }
-  .cloudLeft {
+  .empty[data-intro] .cloudLeft {
     animation: emptyFromLeft 1100ms var(--empty-out) 120ms both;
   }
-  .cloudRight {
+  .empty[data-intro] .cloudRight {
     animation: emptyFromRight 1100ms var(--empty-out) 200ms both;
   }
-  .sunrise {
+  .empty[data-intro] .sunrise {
     animation: emptySunrise 760ms var(--empty-out) 80ms both;
   }
-  .rays {
+  .empty[data-intro] .rays {
     /* Unfurl around the centre of the sun. */
     transform-origin: 90px 74px;
     animation: emptyRays 560ms var(--empty-out) 420ms both;
   }
-  .swellBack {
+  .empty[data-intro] .swellBack {
     animation: emptyFromLeft 620ms var(--empty-out) 40ms both;
   }
-  .swellFront {
+  .empty[data-intro] .swellFront {
     animation: emptyFromRight 620ms var(--empty-out) both;
   }
-  .ripples {
+  .empty[data-intro] .ripples {
     animation: emptyFade 620ms var(--empty-out) 260ms both;
   }
-  .check {
+  .empty[data-intro] .check {
     stroke-dasharray: 1;
     animation: emptyDraw 380ms cubic-bezier(0.65, 0, 0.35, 1) 620ms both;
   }
-  .hills {
+  .empty[data-intro] .hills {
     animation: emptyFade 620ms var(--empty-out) both;
   }
-  .house {
+  .empty[data-intro] .house {
     animation: emptyRise 620ms var(--empty-out) 60ms both;
   }
-  .palm {
+  .empty[data-intro] .palm {
     transform-box: fill-box;
     transform-origin: bottom center;
     animation: emptySway 900ms var(--empty-out) 160ms both;
   }
-  .badge {
+  .empty[data-intro] .badge {
     animation: emptyPop 440ms cubic-bezier(0.34, 1.56, 0.64, 1) 480ms both;
   }
 }

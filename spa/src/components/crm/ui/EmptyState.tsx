@@ -1,7 +1,12 @@
-import React, { useId } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { Button } from "./feedback";
 import type { Destination } from "./layout";
 import s from "./emptyState.module.css";
+
+// Each illustration greets the rep once per app load. Later visits and
+// returns from a staff check show the finished picture straight away.
+const greeted = new Set<Destination>();
+const INTRO_MS = 1400;
 
 export function EmptyState({
   tab,
@@ -13,10 +18,19 @@ export function EmptyState({
   actionRef?: React.Ref<HTMLButtonElement>;
 }) {
   const today = tab === "today";
+  const [intro, setIntro] = useState(() => !greeted.has(tab));
+  useEffect(() => {
+    greeted.add(tab);
+    if (!intro) return;
+    // Remove the entrance once it has played. Re-attaching the page would
+    // otherwise restart the CSS animations.
+    const timer = setTimeout(() => setIntro(false), INTRO_MS);
+    return () => clearTimeout(timer);
+  }, [tab, intro]);
   // The sun rises from behind the horizon, so it is clipped at the waterline.
   const horizon = `${useId()}-horizon`;
   return (
-    <div className={s.empty} data-tab={tab}>
+    <div className={s.empty} data-tab={tab} data-intro={intro || undefined}>
       <svg
         aria-hidden="true"
         width="180"
