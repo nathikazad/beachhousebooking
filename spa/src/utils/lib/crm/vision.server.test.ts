@@ -96,7 +96,9 @@ it("requests structured, detailed OpenAI readings without storing completions", 
     },
   });
   const [instructions, front, back] = JSON.parse(sent).messages[0].content;
-  expect(instructions.text).toContain("Use null");
+  expect(instructions.text).toContain("A blank pair is unanswered");
+  expect(instructions.text).toContain("Use null for each missing or unanswered field");
+  expect(instructions.text).not.toMatch(/\bomit\b/i);
   expect([front.image_url.detail, back.image_url.detail]).toEqual(["original", "original"]);
   expect(JSON.parse(sent)).not.toHaveProperty("temperature");
   expect(sent).not.toContain("test-only");
@@ -116,6 +118,7 @@ it("holds prices, overnight answers and unlabelled paper marks even when OpenAI 
     functions: [
       {
         kitchen: { ...price, raw: "no" },
+        valet: { ...price, raw: "yes", uncertain: true },
         stay_requested: { ...price, raw: "yes" },
         service_notes: { ...price, raw: "7 · Yes" },
         dj: null,
@@ -147,6 +150,7 @@ it("holds prices, overnight answers and unlabelled paper marks even when OpenAI 
   });
   expect(reading.functions[0]).toEqual({
     kitchen: { ...price, raw: "no" },
+    valet: { ...price, raw: "yes", uncertain: true },
     stay_requested: { ...price, raw: "yes", uncertain: true },
     service_notes: { ...price, raw: "7 · Yes", uncertain: true },
     stays: [],
@@ -160,7 +164,10 @@ it("holds prices, overnight answers and unlabelled paper marks even when OpenAI 
     estimate: "",
     form_number: "",
     functions: [
-      { guest_count: "", choices: { kitchen: "no", stay_requested: null, valet: null, service_notes: null } },
+      {
+        guest_count: "",
+        choices: { dj: null, kitchen: "no", stay_requested: null, valet: null, service_notes: null },
+      },
     ],
   });
   expect(paperQuotes(reading)[0]).toMatchObject({ amount_paise: null, deposit_paise: null });
@@ -199,6 +206,9 @@ it("sends two stripped copies over loopback, bounds the response and rejects red
     expect(requests[0].path).toBe("/v1/chat/completions");
     const [prompt, a, b] = JSON.parse(requests[0].body).messages[0].content;
     expect(prompt.text).toContain("stay_requested");
+    expect(prompt.text).toContain("A blank pair is unanswered");
+    expect(prompt.text).toContain("Omit unanswered fields");
+    expect(prompt.text).not.toMatch(/\bnull\b/i);
     expect(prompt.text).toContain("uncertain true only for genuine ambiguity");
     expect(prompt.text).toContain("unclear money units");
     expect(prompt.text).toContain("uncertain false for clear readings");

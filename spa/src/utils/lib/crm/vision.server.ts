@@ -25,7 +25,7 @@ Never guess a multiplier or expand shorthand. Use INR rupees, never paise.
 Use uncertain false for clear readings. Staff already check legible phone numbers, dates,
 prices, GST, extras, venues and ticks. Use YYYY-MM-DD and 24-hour HH:mm only when unambiguous.
 Channel is call, whatsapp, walk_in or other.
-For ${ticks.join(", ")} use yes, no or unsure only if explicitly marked. Blank means omit.
+For ${ticks.join(", ")} use yes, no or unsure only if explicitly marked. A blank pair is unanswered.
 Venues are comma-separated, known labels are ${VENUES.join(", ")}. Do not guess a match.
 Front: Today's Date is received_on. How did you learn about us is referral_source, not channel.
 Keep leading zeros on form_number. Flag unlabeled corner references as uncertain. Ignore fully masked answers.
