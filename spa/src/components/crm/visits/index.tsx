@@ -184,7 +184,7 @@ function VisitHistory({
         </div>
       )}
       {appointmentId && plans && !selected && (
-        <div ref={notice} role="status" tabIndex={-1}>
+        <div ref={notice} className={s.unavailable} role="status" tabIndex={-1}>
           The selected visit is no longer scheduled for this event.
         </div>
       )}

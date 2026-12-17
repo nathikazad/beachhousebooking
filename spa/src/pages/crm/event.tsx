@@ -52,16 +52,14 @@ export default function EventPage() {
   const id = routeId(router.query.id);
   const appointmentId = router.query.from === "today" ? routeId(router.query.appointment) : undefined;
   const { client, staff } = useCrmSession();
-  const load = useCallback(
-    () => id ? getEvent(client, id) : Promise.resolve(null),
-    [client, id],
-  );
+  const load = useCallback(() => (id ? getEvent(client, id) : Promise.resolve(null)), [client, id]);
   const { result, reload } = useRead(load);
   const back = (mayReplace?: () => boolean) => {
-    if (id && (
-      (router.query.from === "events" && openedFromEvents(staff.id, id)) ||
-      (appointmentId && openedFromToday(staff.id, id, appointmentId))
-    ))
+    if (
+      id &&
+      ((router.query.from === "events" && openedFromEvents(staff.id, id)) ||
+        (appointmentId && openedFromToday(staff.id, id, appointmentId)))
+    )
       router.back();
     else if (!mayReplace || mayReplace())
       void router.replace(router.query.from === "today" ? "/crm" : "/crm/events");
@@ -87,7 +85,11 @@ export default function EventPage() {
 
 type EditableSection = Section | "pricing" | "owner";
 
-function Details({ initial, appointmentId, back }: {
+function Details({
+  initial,
+  appointmentId,
+  back,
+}: {
   initial: EventRecord;
   appointmentId?: string;
   back: (mayReplace: () => boolean) => void;
@@ -371,6 +373,16 @@ function Details({ initial, appointmentId, back }: {
       Edit
     </TextAction>
   );
+  const siteVisits = (
+    <SiteVisits
+      event={record}
+      history={visits}
+      appointmentId={appointmentId}
+      onChanged={refreshAfterEdit}
+      onUnresolved={setUnresolvedVisit}
+      disabled={draft !== null || refresh !== "ready"}
+    />
+  );
   return (
     <EventDetailsScreen
       titleRef={heading}
@@ -398,6 +410,8 @@ function Details({ initial, appointmentId, back }: {
       ownerDisabled={draft !== null || refresh !== "ready"}
       review={(active) => (
         <>
+          {/* Keep a targeted visit ahead of the activity that reloads on tab changes. */}
+          {appointmentId && siteVisits}
           <NextSteps
             event={record}
             disabled={draft !== null || refresh !== "ready" || lastVersion !== listVersion}
@@ -559,14 +573,7 @@ function Details({ initial, appointmentId, back }: {
         />
       )}
       <OriginalPhotos eventId={record.id} revision={record.revision} session={session} />
-      <SiteVisits
-        event={record}
-        history={visits}
-        appointmentId={appointmentId}
-        onChanged={refreshAfterEdit}
-        onUnresolved={setUnresolvedVisit}
-        disabled={draft !== null || refresh !== "ready"}
-      />
+      {!appointmentId && siteVisits}
       {section === "pricing" && (
         <SavedPricing
           event={record}

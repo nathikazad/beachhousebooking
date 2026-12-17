@@ -203,6 +203,11 @@ const eveningVisit = {
 
 it("opens the exact visit from Today without opening a form and tabs to its own controls", async () => {
   stubDialog();
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.getAttribute("role") === "tabpanel") return new DOMRect(0, 112, 320, 444);
+    if (this.tagName === "ARTICLE") return new DOMRect(0, this.textContent?.includes(eveningVisit.note) ? 880 : 640, 280, 200);
+    return new DOMRect();
+  });
   const user = userEvent.setup();
   const post = vi.fn();
   vi.stubGlobal("fetch", post);
@@ -213,6 +218,12 @@ it("opens the exact visit from Today without opening a form and tabs to its own 
   await screen.findByText(eveningVisit.note);
   const selected = screen.getByRole("article", { name: /Selected visit.*5:23 pm/ });
   expect(document.activeElement).toBe(selected);
+  const panel = screen.getByRole("tabpanel", { name: "Event details" });
+  const top = selected.getBoundingClientRect().top - panel.scrollTop;
+  expect(top).toBeGreaterThanOrEqual(panel.getBoundingClientRect().top);
+  expect(top + selected.getBoundingClientRect().height).toBeLessThan(panel.getBoundingClientRect().bottom);
+  expect(screen.getAllByRole("article")[0].getBoundingClientRect().bottom - panel.scrollTop)
+    .toBeLessThan(panel.getBoundingClientRect().top);
   expect(selected.getAttribute("aria-current")).toBe("true");
   expect(within(selected).getByText(eveningVisit.note)).toBeTruthy();
   expect(screen.getByText(morningVisit.note).closest("article")?.hasAttribute("aria-current")).toBe(false);
