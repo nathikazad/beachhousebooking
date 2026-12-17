@@ -8,7 +8,7 @@ import {
   type VisitCommand,
 } from "../../../utils/lib/crm/visits";
 import { useCrmSession } from "../session";
-import { BottomSheet, Button, TextAreaField, TextField } from "../ui";
+import { BottomSheet, Button, DateTimeRow, TextAreaField, TextField } from "../ui";
 import s from "./visits.module.css";
 
 export type VisitMode = { kind: "log" | "schedule" } | { kind: "edit" | "complete"; plan: Appointment };
@@ -162,7 +162,7 @@ export function VisitSheet({
             progress.
           </p>
         )}
-        <div className={s.when}>
+        <DateTimeRow>
           <TextField
             label={planning ? "Planned date" : "Visit date"}
             type="date"
@@ -179,7 +179,7 @@ export function VisitSheet({
             disabled={disabled}
             onChange={(e) => change("time", e.target.value)}
           />
-        </div>
+        </DateTimeRow>
         <TextAreaField
           label="Notes · Optional"
           maxLength={VISIT_NOTE_LIMIT}

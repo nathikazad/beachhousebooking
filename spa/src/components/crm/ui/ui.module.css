@@ -137,6 +137,10 @@
 .screen:focus-within {
   scroll-padding-block: 12px calc(95px + var(--crm-safe-bottom));
 }
+/* Keep labels visible when Shift+Tab scrolls back to a native date or time field. */
+[data-function-editor] > .screen:focus-within {
+  scroll-padding-block-start: 3em;
+}
 .screen:has(
     :is(
       textarea,
@@ -339,6 +343,21 @@
 .row strong {
   color: var(--crm-check);
 }
+/* Wrap at the native picker's intrinsic width, including its localized
+   segments and icon. Nested rows keep Start and End together beside Date. */
+.dateTimeRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--crm-gap);
+  min-width: 0;
+}
+.dateTimeRow > div {
+  flex: 1 1 max-content;
+  min-width: 0;
+}
+.dateTimeRow .hint {
+  contain: inline-size;
+}
 .field {
   display: flex;
   flex-direction: column;
@@ -394,6 +413,9 @@
 .guidance {
   color: var(--crm-muted);
 }
+.segment {
+  min-width: 0;
+}
 .segment legend {
   font-size: var(--crm-field);
   font-weight: 580;
@@ -413,6 +435,10 @@
   display: grid;
   align-items: center;
   min-height: var(--crm-target);
+}
+.segment:not([data-inline="true"]) label {
+  min-width: max-content;
+  padding-inline: 2px;
 }
 .segment input {
   position: absolute;
@@ -435,15 +461,23 @@
   box-shadow: 0 1px 3px #16162226;
 }
 /* Compact, side-by-side service answers retain native fieldset and radio behavior. */
+.serviceRow {
+  container-type: inline-size;
+}
 .segment[data-inline="true"] {
-  min-width: 0;
-  --answer-width: 172px;
-  --answer-columns: 48px 48px 68px;
+  /* The legend and grid share a font size so both resolve these widths alike. */
+  --short-answer: 3.2em;
+  --unsure: 4.55em;
+  --choices: var(--short-answer) var(--short-answer) var(--unsure);
+  --choices-width: calc(2 * var(--short-answer) + var(--unsure) + 2 * var(--crm-xs));
+  --answer-width: var(--choices-width);
+  --answer-columns: var(--choices);
 }
 /* Reserve Clear even when unanswered so tapping a radio never moves the row. */
 .segment[data-inline="true"][data-clearable="true"] {
-  --answer-width: 220px;
-  --answer-columns: 48px 48px 68px var(--crm-target);
+  --clear: max(var(--crm-target), 2.7em);
+  --answer-width: calc(var(--choices-width) + var(--clear) + var(--crm-xs));
+  --answer-columns: var(--choices) var(--clear);
 }
 .segment[data-inline="true"] legend {
   float: left;
@@ -452,7 +486,7 @@
   min-height: var(--crm-target);
   max-width: calc(100% - var(--answer-width));
   margin: 0;
-  font-size: var(--crm-body);
+  font-size: inherit;
   font-weight: 510;
 }
 .segment[data-inline="true"] > div {
@@ -474,13 +508,33 @@
   box-shadow: none;
   font-weight: 610;
 }
-@media (max-width: 360px) {
+@container (max-width: 320px) {
   .segment[data-inline="true"][data-clearable="true"] {
-    --answer-width: 200px;
-    --answer-columns: 44px 44px 56px var(--crm-target);
+    --short-answer: max(var(--crm-target), 2.94em);
+    --unsure: 3.75em;
   }
+}
+/* Let the question take its own line when the compact answers no longer fit. */
+@container (width < 18em) {
   .segment[data-inline="true"] legend {
-    font-size: 14px;
+    float: none;
+    max-width: 100%;
+  }
+  .segment[data-inline="true"] > div {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .segment[data-inline="true"] label {
+    flex-basis: max-content;
+    min-width: var(--crm-target);
+  }
+  .segment[data-inline="true"][data-clearable="true"] > div:not(:has(button))::after {
+    content: "";
+  }
+  .segment[data-inline="true"][data-clearable="true"] > div::after,
+  .segment[data-inline="true"][data-clearable="true"] button {
+    flex: 0 0 var(--clear);
+    min-height: var(--crm-target);
   }
 }
 .tile input {

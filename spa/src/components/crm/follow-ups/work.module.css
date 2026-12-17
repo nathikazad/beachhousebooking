@@ -68,14 +68,6 @@
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
-.when {
-  display: grid;
-  gap: var(--crm-sm);
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-}
-.when > div {
-  min-width: 0;
-}
 .context {
   display: flex;
   gap: var(--crm-sm);
@@ -114,11 +106,6 @@
 }
 .footer [role="alert"] {
   color: var(--crm-danger);
-}
-@media (max-width: 360px) {
-  .when {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 .actions {
   flex-wrap: wrap;
