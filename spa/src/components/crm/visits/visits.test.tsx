@@ -262,7 +262,7 @@ it.each([
   }) as HTMLTextAreaElement;
   const submit = dialog.getByRole("button", { name: action }) as HTMLButtonElement;
   const ending = "\nFINAL: Guest needs wheelchair access by north door.";
-  const exact = "QA room walkthrough.\n".padEnd(2000 - ending.length, "Check the ramp. ") + ending;
+  const exact = "QA room walkthrough. 🌴\n".padEnd(2000 - ending.length, "Check the ramp. ") + ending;
   const extra = "Walkthrough. ".repeat(10);
   await user.click(input);
   input.select();

@@ -92,15 +92,25 @@ it("keeps the visit note and its counter visible as the sheet shrinks or the err
   field.innerHTML = "<label>Notes<textarea></textarea></label><p>2,000 of 2,000 characters</p>";
   content.append(field);
   const input = field.querySelector("textarea")!;
+  const message = field.querySelector("p")!;
   let height = 110;
-  field.getBoundingClientRect = () => new DOMRect(24, 140 - sheet.scrollTop, 272, height);
-  field.querySelector("label")!.getBoundingClientRect = () => new DOMRect(24, 140 - sheet.scrollTop, 272, 85);
+  const box = (top: number, size: number) => new DOMRect(24, top - sheet.scrollTop, 272, size);
+  field.getBoundingClientRect = () => box(140, height);
+  field.querySelector("label")!.getBoundingClientRect = () => box(140, 85);
+  input.getBoundingClientRect = () => box(180, 40);
+  message.getBoundingClientRect = () => box(230, height - 90);
   input.focus();
   viewport(230);
   expectVisible(field);
   height = 150;
   resized(field);
   expectVisible(field);
+  // The label no longer fits, but the note and wrapped correction still do.
+  viewport(130);
+  expectVisible(input);
+  expectVisible(message);
+  viewport(70);
+  expectVisible(input);
   expect(document.activeElement).toBe(input);
 });
 
