@@ -28,7 +28,8 @@
   if (!content) throw Error("Missing original");
   if (content.matches("img")) {
     await content.decode();
-    if (content.alt !== title || !content.offsetWidth || !content.offsetHeight || getComputedStyle(content).objectFit !== "contain") {
+    const visible = content.offsetWidth && content.offsetHeight && content.checkVisibility();
+    if (!visible || content.alt !== title || getComputedStyle(content).objectFit !== "contain") {
       throw Error("Wrong, hidden or cropped original");
     }
   }
@@ -41,7 +42,8 @@
   // With very large text, the photo or Retry can scroll inside the remaining space.
   const item = content.getBoundingClientRect();
   const start = area.top - frame.scrollTop;
-  const clipped = frame.scrollHeight > frame.clientHeight + 1 && !["auto", "scroll"].includes(getComputedStyle(frame).overflowY);
+  const scrollable = ["auto", "scroll"].includes(getComputedStyle(frame).overflowY);
+  const clipped = frame.scrollHeight > frame.clientHeight + 1 && !scrollable;
   if (item.top < start - 1 || item.bottom > start + frame.scrollHeight + 1 || clipped) {
     throw Error("Part of the original or recovery message is unreachable");
   }

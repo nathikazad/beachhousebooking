@@ -153,6 +153,8 @@
    preview scroll when large text leaves too little room for a whole page. */
 .frame.original {
   flex-shrink: 1;
+  /* Keep the switch in place when a fallback replaces the photo. */
+  aspect-ratio: 350/432;
   min-height: calc(var(--crm-target) + 2 * var(--crm-sm));
   max-height: 56dvh;
   overflow-y: auto;
