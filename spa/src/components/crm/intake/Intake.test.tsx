@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { listActiveStaff, findSubmission } from "../../../utils/lib/crm/reads";
+import { ModalVisibility } from "../ui/feedback";
 import { stubDialog } from "../ui/stubDialog";
 import { Intake } from "./Intake";
 
@@ -55,13 +56,19 @@ function start() {
     url === "/api/crm/matches" ? lookup(url, request) : post(url, request),
   );
   const user = userEvent.setup();
-  const view = render(<Intake {...props} />);
+  const page = (visible: boolean) => (
+    <ModalVisibility.Provider value={visible}>
+      <Intake {...props} />
+    </ModalVisibility.Provider>
+  );
+  const view = render(page(true));
   return {
     ...props,
+    user,
     session,
     post,
     lookup,
-    view,
+    setVisible: (visible: boolean) => view.rerender(page(visible)),
     click: async (name: string) => {
       await user.click(button(name));
       if (
@@ -73,7 +80,7 @@ function start() {
     },
   };
 }
-async function toReview(click: (name: string) => Promise<void>) {
+async function toBudget(click: (name: string) => Promise<void>) {
   change("Full name", "Demo Caller");
   change("Mobile number", "98765 43210");
   await click("Next");
@@ -82,6 +89,9 @@ async function toReview(click: (name: string) => Promise<void>) {
   change("Guests", "0");
   await click("Save function");
   await click("Next");
+}
+async function toReview(click: (name: string) => Promise<void>) {
+  await toBudget(click);
   await click("Review");
 }
 const bride = "Bride’s name · If different";
@@ -187,6 +197,194 @@ it("opens inquiry fields directly from review and keeps notes with budget", asyn
   change("Event notes · Optional", "Call after four");
   await click("Done");
   expect(screen.getByText("Call after four").closest("section")?.textContent).toContain("Budget and quotes");
+});
+
+it("reveals the new follow-up and puts its fields before Save in keyboard order", async () => {
+  const { click, user, post } = start();
+  await toReview(click);
+  await click("Continue");
+  const scroll = vi.fn();
+  HTMLElement.prototype.scrollIntoView = scroll;
+  onTestFinished(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  });
+
+  const add = button("+ Add another follow-up");
+  add.focus();
+  await user.keyboard("{Enter}");
+  const second = screen.getByRole("region", { name: "Follow-up 2" });
+  const recipient = within(second).getByRole("button", { name: /^Who should we contact/ });
+  expect(document.activeElement).toBe(within(second).getByRole("heading", { name: "Follow-up 2" }));
+  expect(scroll.mock.contexts).toEqual([second]);
+  expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: "start" }));
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.tab();
+  expect(document.activeElement).toBe(recipient);
+  await user.tab();
+  expect(document.activeElement).toBe(field("Who will follow up?", 1));
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(recipient);
+
+  // A tap doesn't necessarily focus the button before the picker opens.
+  add.focus();
+  fireEvent.click(recipient);
+  await click("Back");
+  expect(document.activeElement).toBe(recipient);
+  await click("Remove follow-up 2");
+  expect(document.activeElement).toBe(button("Who should we contact? Demo Caller · Primary"));
+  await click("+ Add another follow-up");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
+  const kept = screen.getAllByRole("button", { name: /^Who should we contact/ })[1];
+  await click("Remove follow-up 1");
+  expect(document.activeElement).toBe(kept);
+  expect(screen.queryByText(/Remove follow-up/)).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+// Some touch browsers deliver two single clicks, even when the target moves.
+function tap(target: HTMLElement, time: number, y: number) {
+  const event = new MouseEvent("click", {
+    bubbles: true,
+    cancelable: true,
+    detail: 1,
+    clientX: 195,
+    clientY: y,
+  });
+  Object.defineProperties(event, { pointerType: { value: "touch" }, timeStamp: { value: time } });
+  fireEvent(target, event);
+}
+
+it("does not apply a double-click to another reminder after the list moves", async () => {
+  const { click, user, post } = start();
+  await toReview(click);
+  await click("Continue");
+  const add = button("+ Add another follow-up");
+  await user.dblClick(add);
+  expect(screen.getAllByRole("region", { name: /^Follow-up / })).toHaveLength(2);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
+  change("Note · Optional", "Keep this assignment", 1);
+  await click("+ Add another follow-up");
+  fireEvent.click(button("Remove follow-up 3"), { detail: 1 });
+  fireEvent.click(button("Remove follow-up 2"), { detail: 2 });
+  expect(field("Note · Optional", 1).value).toBe("Keep this assignment");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
+
+  tap(add, 1000, 697);
+  tap(add, 1100, 700);
+  expect(screen.getAllByRole("region", { name: /^Follow-up / })).toHaveLength(3);
+  tap(button("Remove follow-up 3"), 1200, 642);
+  tap(button("Remove follow-up 2"), 1300, 642);
+  expect(field("Note · Optional", 1).value).toBe("Keep this assignment");
+  tap(button("Remove follow-up 2"), 1650, 642);
+  expect(screen.queryByText(/Remove follow-up/)).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("blocks a second press on Save when the footer moves over Add, but allows keyboard save", async () => {
+  const { click, post, user } = start();
+  await toReview(click);
+  await click("Continue");
+  const save = button("Save event");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  field("Note · Optional").focus();
+  const point = { clientX: 195, clientY: 813 };
+  fireEvent.click(button("+ Add another follow-up"), { ...point, detail: 1 });
+  expect(fireEvent.mouseDown(save, { ...point, detail: 2 })).toBe(false);
+  await act(async () => {
+    fireEvent.click(save, { ...point, detail: 2 });
+  });
+  expect(post).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
+
+  save.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+});
+
+it("protects the survivor’s date from a repeat tap without delaying intentional edits", async () => {
+  const { click } = start();
+  await toReview(click);
+  await click("Continue");
+  await click("+ Add another follow-up");
+  await click("+ Add another follow-up");
+  fireEvent.click(field("Today", 2));
+  const chosen = field("Reminder date", 2).value;
+  tap(button("Remove follow-up 2"), 1000, 436);
+  tap(field("Tomorrow", 1), 1300, 439);
+  expect(field("Reminder date", 1).value).toBe(chosen);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Follow-up 2" }));
+
+  tap(field("Send quote", 1), 1350, 350);
+  expect(field("Send quote", 1).checked).toBe(true);
+  tap(field("Tomorrow", 1), 1600, 436);
+  expect(field("Reminder date", 1).value).not.toBe(chosen);
+});
+
+it("keeps the next or previous reminder and its explicit assignment through removal and review", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-17T08:00:00Z"));
+  const { click, post } = start();
+  await toReview(click);
+  await click("Edit contact");
+  await click("+ Add contact");
+  change("Full name", "Planner", 1);
+  change("Mobile number", "9888811111", 1);
+  await click("Save");
+  await click("Done");
+  await click("Continue");
+  await click("Who should we contact? Demo Caller · Primary");
+  await click("Choose Planner");
+  await click("Done");
+  change("Who will follow up?", other.id);
+  fireEvent.click(field("Send quote"));
+  fireEvent.click(field("Today"));
+  change("Time (IST)", "14:20");
+  change("Note · Optional", "Menu");
+  await click("+ Add another follow-up");
+  change("Note · Optional", "Remove me", 1);
+  await click("+ Add another follow-up");
+  const third = screen.getByRole("region", { name: "Follow-up 3" });
+  expect(field("Who will follow up?", 2).value).toBe(staff.id);
+  expect(field("Reminder date", 2).value).toBe("2026-12-18");
+  expect(field("Time (IST)", 2).value).toBe("10:00");
+  change("Note · Optional", "Confirm time", 2);
+  await click("Remove follow-up 2");
+  expect(document.activeElement).toBe(within(third).getByRole("heading", { name: "Follow-up 2" }));
+  await click("+ Add another follow-up");
+  await click("Remove follow-up 3");
+  expect(document.activeElement).toBe(within(third).getByRole("heading", { name: "Follow-up 2" }));
+  await click("Back");
+  await click("Edit contact");
+  await click("Edit Planner");
+  await click("Make primary");
+  await click("Save");
+  await click("Done");
+  await click("Continue");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Plan follow-up" }));
+  expect(post).not.toHaveBeenCalled();
+  post.mockResolvedValue(Response.json({ event_id: id, replayed: false }));
+  await click("Save event");
+  expect(post).toHaveBeenCalledOnce();
+  const { contacts, follow_ups } = JSON.parse(post.mock.calls[0][1].body);
+  expect(contacts[0]).toMatchObject({ full_name: "Planner", is_primary: true });
+  expect(contacts[1].full_name).toBe("Demo Caller");
+  expect(follow_ups).toEqual([
+    {
+      recipient_key: contacts[0].key,
+      assignee_staff_id: other.id,
+      action: "send_quote",
+      due_at: "2026-12-17T14:20:00+05:30",
+      note: "Menu",
+    },
+    {
+      recipient_key: contacts[1].key,
+      assignee_staff_id: staff.id,
+      action: "call",
+      due_at: "2026-12-18T10:00:00+05:30",
+      note: "Confirm time",
+    },
+  ]);
 });
 
 it("discards one edit, applies the next, appends reminders and replays identical bytes after a lost response", async () => {
@@ -896,6 +1094,122 @@ it("guards Save after photo review and replaces an unavailable draft without los
     photos: { draft_id: fresh, front: 2 },
   });
   expect(onSaved).toHaveBeenCalledWith(id);
+});
+
+it.each(["Step 3", "Edit budget"])("keeps Enter on GST inside the quote editor from %s", async (entry) => {
+  const { click, user, lookup, post } = start();
+  await toBudget(click);
+  change("Quoted amount (₹)", "370000.55");
+  change("Next step", "Send both options");
+  if (entry === "Edit budget") {
+    await click("Review");
+    await click("Edit budget");
+  }
+
+  await click("+ Add option");
+  const dialog = screen.getByRole("dialog", { name: "Quote option" });
+  const editor = within(dialog);
+  await user.type(editor.getByLabelText("Option name"), "Garden");
+  await user.type(editor.getByLabelText("Quoted amount (₹)"), "70000");
+  await user.tab();
+  const gst = editor.getByLabelText<HTMLSelectElement>("GST");
+  expect(document.activeElement).toBe(gst);
+  // jsdom does not implicitly submit a native select's form on Enter.
+  expect(gst.form).toBeNull();
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(gst);
+  expect(editor.getByDisplayValue("Garden")).toBeTruthy();
+  expect(editor.getByDisplayValue("70000")).toBeTruthy();
+  await user.selectOptions(gst, "included");
+  await user.click(editor.getByText("+ Add extra"));
+  dialog
+    .querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea")
+    .forEach((control) => expect(control.form).toBeNull());
+  dialog.querySelectorAll("button").forEach((control) => expect(control.type).toBe("button"));
+  await user.type(editor.getByLabelText("Extra 1"), "Rooms");
+  editor.getByText("Done").focus();
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(field("Next step").value).toBe("Send both options");
+  expect(button("Make Garden current")).toBeTruthy();
+  await click(entry === "Step 3" ? "Review" : "Done");
+  expect(screen.getByText("₹3,70,000.55 · GST unknown")).toBeTruthy();
+  expect(screen.getByText("Garden · ₹70,000 · GST included")).toBeTruthy();
+  expect(lookup).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("requires an explicit, valid Save after choosing follow-up details", async () => {
+  const { click, user, post } = start();
+  await toReview(click);
+  await click("Continue");
+  const owner = screen.getByLabelText<HTMLSelectElement>("Event owner");
+  const assignee = screen.getByLabelText<HTMLSelectElement>("Who will follow up?");
+  const save = button("Save event") as HTMLButtonElement;
+  await user.selectOptions(assignee, other.id);
+  await user.keyboard("{Enter}");
+  // A default submit button would be clicked by Enter on either native select.
+  expect(save.type).toBe("button");
+  expect(post).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.submit(owner.form!);
+  });
+  expect(post).not.toHaveBeenCalled();
+  const date = field("Reminder date");
+  date.setCustomValidity("Check date");
+  await user.click(save);
+  expect(post).not.toHaveBeenCalled();
+  expect(button("Save event")).toBe(save);
+  expect(save.disabled).toBe(false);
+  date.setCustomValidity("");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  save.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
+    owner_staff_id: staff.id,
+    follow_ups: [{ assignee_staff_id: other.id }],
+  });
+});
+
+it("preserves the quote and budget drafts on browser Back during a staff access check", async () => {
+  const { click, router, setVisible, user } = start();
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  const back = () =>
+    act(() => {
+      expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
+    });
+  await toReview(click);
+  await click("Edit budget");
+  change("Customer budget (₹)", "90000");
+  await click("+ Add option");
+  const dialog = screen.getByRole<HTMLDialogElement>("dialog", { name: "Quote option" });
+  const editor = within(dialog);
+  change("Option name", "Garden");
+  fireEvent.change(editor.getByLabelText("Quoted amount (₹)"), { target: { value: "70000" } });
+  await user.selectOptions(editor.getByLabelText("GST"), "included");
+
+  setVisible(false);
+  expect(dialog.open).toBe(false);
+  back();
+  expect(router.beforePopState.mock.calls.at(-1)![0]({ as: router.asPath })).toBe(true);
+  expect(forward).toHaveBeenCalledOnce();
+  expect(dialog.open).toBe(false);
+
+  setVisible(true);
+  expect(screen.getByRole("dialog", { name: "Quote option" })).toBe(dialog);
+  expect(dialog.open).toBe(true);
+  expect(editor.getByDisplayValue("Garden")).toBeTruthy();
+  expect(editor.getByDisplayValue("70000")).toBeTruthy();
+  expect(editor.getByLabelText<HTMLSelectElement>("GST").value).toBe("included");
+  expect(field("Customer budget (₹)").value).toBe("90000");
+
+  back();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(field("Customer budget (₹)").value).toBe("90000");
+  back();
+  expect(screen.getByText("Budget unknown")).toBeTruthy();
+  expect(forward).toHaveBeenCalledTimes(3);
 });
 
 it("keeps the budget on phone Back from quote details and submits the selected package", async () => {

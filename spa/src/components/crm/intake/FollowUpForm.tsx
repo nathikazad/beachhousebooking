@@ -32,6 +32,47 @@ import s from "./intake.module.css";
 
 export type Staff = CrmRows["crm_staff"];
 
+// Use the same grace period when Continue becomes Save and when reminders move.
+export const REPEAT_TAP_MS = 400;
+const REPEAT_TAP_PX = 22; // Half a 44px touch target.
+
+// Scrolling can put a different field or Save under the finger. Capture on
+// this screen because its sticky Save button is outside the form.
+function useRepeatGuard(layout: React.RefObject<HTMLDivElement>) {
+  const accepted = useRef<{ x: number; y: number; time: number }>();
+  useEffect(() => {
+    const screen = layout.current;
+    if (!screen) return;
+    function ignoreRepeat(event: MouseEvent | TouchEvent) {
+      const last = accepted.current;
+      if (!last) return;
+      // Keyboard and assistive technology clicks report no click count.
+      const point = "changedTouches" in event ? event.changedTouches[0] : event.detail ? event : undefined;
+      if (!point) return;
+      const elapsed = event.timeStamp - last.time;
+      const distance = Math.hypot(point.clientX - last.x, point.clientY - last.y);
+      if (elapsed < 0 || (elapsed >= REPEAT_TAP_MS && event.detail < 2) || distance >= REPEAT_TAP_PX) {
+        accepted.current = undefined;
+        return;
+      }
+      // Cancel focus on press and activation on click, including native radios.
+      if (event.cancelable) event.preventDefault();
+      event.stopPropagation();
+    }
+    const options = { capture: true, passive: false };
+    const types = ["touchend", "mousedown", "click"] as const;
+    for (const type of types) screen.addEventListener(type, ignoreRepeat, options);
+    return () => {
+      for (const type of types) screen.removeEventListener(type, ignoreRepeat, options);
+    };
+  }, [layout]);
+  return (event: React.MouseEvent) => {
+    const { clientX: x, clientY: y, detail, timeStamp: time } = event.nativeEvent;
+    // A positionless activation has no area to guard.
+    accepted.current = detail && (x || y) ? { x, y, time } : undefined;
+  };
+}
+
 function useIndiaDay() {
   const [day, setDay] = useState(() => indiaDay(new Date()));
   useEffect(() => {
@@ -48,12 +89,14 @@ function useIndiaDay() {
 }
 
 export function FollowUpForm({
+  layout,
   confirmed,
   value,
   onChange,
   staff,
   team,
 }: {
+  layout: React.RefObject<HTMLDivElement>;
   confirmed?: { matches: Matches; decision: MatchDecision };
   value: IntakeDraft;
   onChange: (next: IntakeDraft) => void;
@@ -61,6 +104,21 @@ export function FollowUpForm({
   team: Staff[];
 }) {
   const [picking, setPicking] = useState<string>();
+  const focusAfterChange = useRef<string>();
+  const guardRepeat = useRepeatGuard(layout);
+  const multiple = value.follow_ups.length > 1;
+
+  // A fresh ref callback also runs for survivors after removal. Focus once
+  // before scrolling so the screen's focus padding applies to the section.
+  function reminderStart(key: string) {
+    return (target: HTMLElement | null) => {
+      if (!target || focusAfterChange.current !== key) return;
+      focusAfterChange.current = undefined;
+      target.focus({ preventScroll: true });
+      target.closest("section")?.scrollIntoView?.({ block: "start" });
+    };
+  }
+
   function matchedName(contact: IntakeDraft["contacts"][number]) {
     const choice = confirmed?.decision.people.find((p) => p.key === contact.key);
     if (confirmed && choice?.kind === "existing") {
@@ -73,7 +131,8 @@ export function FollowUpForm({
   // The picker can add a new person before the parent draft is committed.
   const recipient = (c: IntakeDraft["contacts"][number]) => displayName(c.key) ?? matchedName(c);
   const target = confirmed?.decision.event;
-  const primary = recipient(value.contacts.find((c) => c.is_primary)!);
+  const primaryContact = value.contacts.find((c) => c.is_primary)!;
+  const primary = recipient(primaryContact);
   const today = useIndiaDay();
   const label = repLabels(team);
   const options = (
@@ -90,6 +149,32 @@ export function FollowUpForm({
     </>
   );
   const change = (follow_ups: FollowUpDraft[]) => onChange({ ...value, follow_ups });
+  function addReminder() {
+    const item = defaultFollowUp(new Date(), staff.id, primaryContact.key);
+    focusAfterChange.current = item.key;
+    change([...value.follow_ups, item]);
+  }
+  function removeReminder(index: number) {
+    const remaining = value.follow_ups.filter((_, i) => i !== index);
+    focusAfterChange.current = (remaining[index] ?? remaining[index - 1]).key;
+    change(remaining);
+  }
+
+  function listAction(run: () => void) {
+    return {
+      // Focus moves to the reminder. A second press must not move it back.
+      onMouseDown(event: React.MouseEvent) {
+        if (event.button === 0) event.preventDefault();
+      },
+      onClick(event: React.MouseEvent) {
+        // A slow double-click can outlast the guard.
+        if (event.detail > 1) return;
+        guardRepeat(event);
+        run();
+      },
+    };
+  }
+
   return (
     <>
       {confirmed && target?.kind === "update" ? (
@@ -128,13 +213,22 @@ export function FollowUpForm({
       {confirmed && <SavedNames matches={confirmed.matches} choices={confirmed.decision.people} />}
       {value.follow_ups.map((item, index) => (
         <section className={s.group} key={item.key} aria-label={`Follow-up ${index + 1}`}>
-          {value.follow_ups.length > 1 && <strong>Follow-up {index + 1}</strong>}
+          {multiple && (
+            <h2 tabIndex={-1} ref={reminderStart(item.key)}>
+              Follow-up {index + 1}
+            </h2>
+          )}
           <div className={s.recipient}>
             <span id={"prompt-" + item.key}>Who should we contact?</span>
             <Button
+              ref={multiple ? undefined : reminderStart(item.key)}
               tone="secondary"
               aria-labelledby={`prompt-${item.key} recipient-${item.key}`}
-              onClick={() => setPicking(item.key)}
+              onClick={(event) => {
+                // Let the picker restore its opener even when taps don't focus buttons.
+                event.currentTarget.focus({ preventScroll: true });
+                setPicking(item.key);
+              }}
             >
               <span id={"recipient-" + item.key}>
                 {recipient(value.contacts.find((c) => c.key === item.recipient_key)!)}
@@ -174,22 +268,14 @@ export function FollowUpForm({
             options={options}
             active={team.some((rep) => rep.id === item.assignee_staff_id)}
           />
-          {value.follow_ups.length > 1 && (
-            <TextAction danger onClick={() => change(value.follow_ups.filter((f) => f !== item))}>
+          {multiple && (
+            <TextAction danger {...listAction(() => removeReminder(index))}>
               Remove follow-up {index + 1}
             </TextAction>
           )}
         </section>
       ))}
-      <Button
-        tone="secondary"
-        onClick={() =>
-          change([
-            ...value.follow_ups,
-            defaultFollowUp(new Date(), staff.id, value.contacts.find((c) => c.is_primary)!.key),
-          ])
-        }
-      >
+      <Button tone="secondary" {...listAction(addReminder)}>
         + Add another follow-up
       </Button>
       <p className={s.notice}>All reminders use India time (IST).</p>

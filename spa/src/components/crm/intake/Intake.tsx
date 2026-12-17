@@ -13,6 +13,7 @@ import {
 import { listActiveStaff } from "../../../utils/lib/crm/reads";
 import { dismissQuoteDialog } from "../quotes/QuoteOptionForm";
 import { Button, BottomSheet, Header, MobileLayout, StepProgress, TextAreaField, FormHint, TextAction } from "../ui";
+import { ModalVisibility } from "../ui/feedback";
 import { PricingFields } from "../pricing/PricingFields";
 import { pricingErrors } from "../../../utils/lib/crm/pricing";
 import { validContact } from "../../../utils/lib/crm/contactDraft";
@@ -20,7 +21,7 @@ import { IntakeCamera, PhotoStatus } from "../photos/IntakeCamera";
 import { usePhotos } from "../photos/usePhotos";
 import { ContactEditor } from "./ContactEditor";
 import { DraftFunctions, dismissFunctionDialog } from "../functions";
-import { FollowUpForm, type Staff } from "./FollowUpForm";
+import { FollowUpForm, REPEAT_TAP_MS, type Staff } from "./FollowUpForm";
 import { EventReview, type Section } from "./Review";
 import { MatchReview } from "../match/MatchReview";
 import type { Matches, MatchDecision } from "../../../utils/lib/crm/matching";
@@ -72,6 +73,7 @@ export function Intake({
   onCancel,
   onOpen,
 }: Props) {
+  const visible = React.useContext(ModalVisibility);
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
   const photos = usePhotos({ staff, client, recheck });
   const cameraBack = useRef<() => void>(null);
@@ -100,7 +102,7 @@ export function Intake({
       setSaveReady(false);
       return;
     }
-    const timer = setTimeout(() => setSaveReady(true), 400);
+    const timer = setTimeout(() => setSaveReady(true), REPEAT_TAP_MS);
     return () => clearTimeout(timer);
   }, [step, camera]);
   const busy = useRef(false);
@@ -159,6 +161,7 @@ export function Intake({
   }, [step, review, correction, camera, reviewActions]);
 
   const index = steps.indexOf(step);
+  const requiresExplicitSave = step === "follow";
   const progress = step !== "follow" && <StepProgress current={index + 1} total={steps.indexOf("follow")} />;
   let action = beforeEdit ? "Done" : nextLabels[step];
   if (retry) action = "Retry save";
@@ -227,6 +230,8 @@ export function Intake({
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       history.forward();
+      // Staff checks temporarily close dialogs and detach the private form.
+      if (!visible) return false;
       if (!dismissContactScreen() && !dismissQuoteDialog() && !dismissFunctionDialog()) back();
       return false;
     });
@@ -394,7 +399,17 @@ export function Intake({
                   {saved ? "Event saved. Open Events to view it." : error}
                 </p>
               )}
-              <Button type="submit" form="intake" disabled={!valid[step]} pending={pending}>
+              <Button
+                type={requiresExplicitSave ? "button" : "submit"}
+                form="intake"
+                disabled={!valid[step]}
+                pending={pending}
+                onClick={(e) => {
+                  // Enter in a picker can activate a form's default submit button.
+                  // Require explicit Save activation and keep native date/time validation.
+                  if (requiresExplicitSave && e.currentTarget.form?.reportValidity()) void advance();
+                }}
+              >
                 {action}
               </Button>
             </>
@@ -407,7 +422,7 @@ export function Intake({
         id="intake"
         onSubmit={(e) => {
           e.preventDefault();
-          void advance();
+          if (!requiresExplicitSave) void advance();
         }}
       >
         <fieldset disabled={locked} className={s.stack}>
@@ -474,6 +489,7 @@ export function Intake({
                 </p>
               )}
               <FollowUpForm
+                layout={layout}
                 confirmed={confirmed}
                 value={draft}
                 onChange={(next) => {
