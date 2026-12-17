@@ -102,6 +102,9 @@ function Details({
   const bookings = useBookingLinks(session, record, bookingVersion);
   const visits = useVisitHistory(record);
   const [unresolvedVisit, setUnresolvedVisit] = useState(false);
+  const [visitEditorOpen, setVisitEditorOpen] = useState(false);
+  const [closedVisit, setClosedVisit] = useState<string>();
+  const bookingChange = useRef<{ appointmentId: string; revision: number }>();
   const [draft, setDraft] = useState<{ text: string; baseline: string | null } | null>(null);
   const conflictMessage =
     "This event changed. Compare the latest notes below with your draft before saving again.";
@@ -151,6 +154,14 @@ function Details({
         if (!latest) {
           void recheck();
           throw Error("Missing event");
+        }
+        // A Booking save may only link a function. Suppress the visit warning
+        // only if the revision confirmed by that save also closed the event.
+        const change = bookingChange.current;
+        if (change && latest.revision >= change.revision) {
+          if (latest.revision === change.revision && latest.stage === "converted")
+            setClosedVisit(change.appointmentId);
+          bookingChange.current = undefined;
         }
         setBookingVersion(version => version + 1);
         setRecord((current) => (latest.revision >= current.revision ? latest : current));
@@ -280,7 +291,7 @@ function Details({
         history.forward();
         return false;
       }
-      if ((!visible && (section === "loss" || section === "reopen")) ||
+      if ((!visible && (visitEditorOpen || section === "loss" || section === "reopen")) ||
           dismissBookingDialog() || dismissOutcome() || dismissSentQuote() || dismissContactScreen()) {
         history.forward();
         return false;
@@ -302,7 +313,7 @@ function Details({
       router.beforePopState(() => true);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection, handoff, unresolvedVisit, assignment, visible]);
+  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection, handoff, unresolvedVisit, visitEditorOpen, assignment, visible]);
   async function save() {
     if (pending || draft === null) return;
     // A function refresh can advance the record while a notes draft is open.
@@ -359,6 +370,7 @@ function Details({
     reloadSection();
   }
   function refreshDecision(change: DecisionChange) {
+    if (section === "loss" && change !== "refresh" && appointmentId) setClosedVisit(appointmentId);
     const saved = section === "reopen" ? "Inquiry reopened" : "Marked as lost";
     setOutcome(change === "refresh" ? null : change === "replayed" ? "Earlier save confirmed" : saved);
     refreshAfterEdit(change !== "refresh");
@@ -381,9 +393,10 @@ function Details({
     <SiteVisits
       event={record}
       history={visits}
-      appointmentId={appointmentId}
+      appointmentId={appointmentId === closedVisit ? undefined : appointmentId}
       onChanged={refreshAfterEdit}
       onUnresolved={setUnresolvedVisit}
+      onEditingChange={setVisitEditorOpen}
       disabled={draft !== null || refresh !== "ready"}
     />
   );
@@ -414,7 +427,8 @@ function Details({
       ownerDisabled={draft !== null || refresh !== "ready"}
       review={(active) => (
         <>
-          {/* Keep a targeted visit ahead of the activity that reloads on tab changes. */}
+          {/* Keep this placement for the entire targeted visit. Moving the
+              section on tab changes would remount the form and shift focus. */}
           {appointmentId && siteVisits}
           <NextSteps
             event={record}
@@ -559,7 +573,12 @@ function Details({
               session={session}
               data={bookings}
               disabled={draft !== null || refresh !== "ready"}
-              onChanged={refreshAfterEdit}
+              onChanged={(committed) => {
+                // bookings/request accepts a save only at the submitted revision + 1.
+                if (committed && appointmentId && isOpenStage(record.stage))
+                  bookingChange.current = { appointmentId, revision: record.revision + 1 };
+                refreshAfterEdit(committed);
+              }}
             />
           </>
         }

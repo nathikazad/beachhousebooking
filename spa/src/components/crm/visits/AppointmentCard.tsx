@@ -14,7 +14,7 @@ export function AppointmentCard({
   onComplete,
 }: {
   plan: Appointment;
-  selectedRef?: React.RefObject<HTMLElement>;
+  selectedRef?: React.Ref<HTMLElement>;
   disabled?: boolean;
   onEdit: () => void;
   onComplete: () => void;
