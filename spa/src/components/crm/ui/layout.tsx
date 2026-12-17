@@ -6,6 +6,7 @@ import {
   FiX,
   FiChevronRight,
 } from "react-icons/fi";
+import { revealFocus } from "./revealFocus";
 import s from "./ui.module.css";
 
 export function CrmRoot({ children }: { children: ReactNode }) {
@@ -42,14 +43,11 @@ export function restoreFocus(target: HTMLElement | null | undefined) {
   if (footer?.contains(target)) return;
 
   const bounds = area.getBoundingClientRect();
+  // The screen owns the safe area. A tab panel already starts below it.
+  const padding = area.classList.contains(s.screen) ? parseFloat(getComputedStyle(area).paddingTop) : 0;
+  const top = bounds.top + (Number.isFinite(padding) ? padding : 0);
   const bottom = Math.min(bounds.bottom, footer?.getBoundingClientRect().top ?? bounds.bottom);
-  if (bottom <= bounds.top) return;
-  const box = (target.closest("label") ?? target).getBoundingClientRect();
-  const inset = 4; // Leave room for the focus outline.
-  const above = box.top - bounds.top - inset;
-  const below = box.bottom - bottom + inset;
-  if (above < 0 || box.height + 2 * inset > bottom - bounds.top) area.scrollTop += Math.floor(above);
-  else if (below > 0) area.scrollTop += Math.ceil(below);
+  revealFocus(area, target, top, bottom);
 }
 
 const icons = {

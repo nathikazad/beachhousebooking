@@ -652,6 +652,39 @@ it.each([
   if (height === 844) expect(parent.scrollTop).toBe(200);
 });
 
+it.each([
+  { exit: "Back", initialTop: -20 },
+  { exit: "No", initialTop: -20 },
+  { exit: "Unsure", initialTop: 20 },
+])("reveals the stay focus outline below the safe area after $exit", ({ exit, initialTop }) => {
+  render(saved(overnightEvent("Annex")));
+  edit();
+  const editor = screen.getByRole("dialog", { name: "Edit function" });
+  const parent = editor.querySelector<HTMLElement>(":scope > div")!;
+  const footer = screen.getByRole("button", { name: "Save changes" }).parentElement!;
+  const trigger = screen.getByRole("button", { name: "Edit stay details" });
+  const group = within(screen.getByRole("group", { name: "Overnight stay" }));
+  const target = exit === "Back" ? trigger : group.getByRole("radio", { name: exit });
+  const field = exit === "Back" ? trigger : target.closest("label")!;
+  fireEvent.click(trigger);
+  const stay = within(screen.getByRole("dialog", { name: "Overnight stay" }));
+  if (exit !== "Back") fireEvent.click(stay.getByRole("radio", { name: exit }));
+
+  // Model the covered screen after reflow, including the resolved safe-area padding.
+  parent.style.paddingTop = "44px";
+  parent.scrollTop = 200;
+  parent.getBoundingClientRect = () => new DOMRect(0, 0, 390, 360);
+  footer.getBoundingClientRect = () => new DOMRect(0, 274, 390, 86);
+  const position = parent.scrollTop + initialTop;
+  field.getBoundingClientRect = () => new DOMRect(20, position - parent.scrollTop, 100, 46);
+  fireEvent.click(stay.getByRole("button", { name: exit === "Back" ? "Back" : "Done" }));
+
+  expect(document.activeElement).toBe(target);
+  expect(field.getBoundingClientRect().top).toBe(48);
+  expect(field.getBoundingClientRect().bottom).toBeLessThan(footer.getBoundingClientRect().top);
+  expect(editor.scrollTop).toBe(0);
+});
+
 it("cancels only the nested stay and returns focus to its trigger", async () => {
   render(saved(overnightEvent("Annex")));
   edit();

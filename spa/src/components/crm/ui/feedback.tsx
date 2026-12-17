@@ -68,6 +68,7 @@ export const TextAction = forwardRef<
 
 export const ModalVisibility = createContext(true);
 
+// Modal restores the element focused at mount. Focus the trigger before opening if a tap may leave it unfocused.
 export function Modal({
   initialFocus,
   children,
