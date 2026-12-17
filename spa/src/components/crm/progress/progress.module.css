@@ -119,16 +119,54 @@
   font-size: 14px;
   line-height: 20px;
 }
+.inquiry {
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.inquiry dl {
+  margin: var(--crm-gap) 0 0;
+}
+.inquiry dt,
+.inquiry summary {
+  font-weight: 600;
+}
+.inquiry summary {
+  padding-block: var(--crm-md);
+  min-height: var(--crm-target);
+  cursor: pointer;
+  color: var(--crm-active);
+}
+.inquiry summary:focus-visible {
+  outline: 2px solid var(--crm-active);
+  outline-offset: -2px;
+}
+.inquiry dd {
+  margin: var(--crm-xs) 0 0;
+  white-space: pre-wrap;
+  color: #323441;
+}
+.inquiry dd + dd {
+  margin-top: var(--crm-sm);
+}
 .form {
   padding-top: var(--crm-gap);
 }
-.form p,
+.form p[role="alert"],
 .message {
   color: var(--crm-muted);
   font-size: 14px;
   margin-block: 0 8px;
 }
-.form p {
+.count {
+  color: var(--crm-muted);
+  font-size: var(--crm-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  margin-block: 0 var(--crm-xs);
+}
+.form p[role="alert"],
+.count[data-invalid="true"] {
   color: var(--crm-danger);
 }
 .composer {

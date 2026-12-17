@@ -13,6 +13,11 @@
 .group > h2 {
   font-weight: 700;
 }
+.note {
+  /* Keep the visually hidden status inside the scrolling review. */
+  position: relative;
+  scroll-margin-block-start: var(--crm-safe-top);
+}
 .error,
 .notice {
   padding: var(--crm-md);
@@ -24,6 +29,34 @@
 .notice {
   color: var(--crm-pressed);
   background: var(--crm-tint);
+}
+.replacements legend {
+  font-weight: 600;
+  margin-bottom: var(--crm-xs);
+}
+.replacements label {
+  display: flex;
+  align-items: center;
+  min-height: var(--crm-target);
+  gap: var(--crm-sm);
+  padding-block: var(--crm-sm);
+  cursor: pointer;
+}
+.replacements label:has(:focus-visible) {
+  outline: 2px solid var(--crm-active);
+  outline-offset: 1px;
+}
+.replacements input {
+  flex: none;
+  width: var(--crm-icon);
+  height: var(--crm-icon);
+  accent-color: var(--crm-primary);
+}
+.offerTerms {
+  display: block;
+  color: var(--crm-muted);
+  font-size: var(--crm-caption);
+  font-weight: 400;
 }
 
 .recipient > span {
