@@ -223,6 +223,7 @@ it.each(["Today", "details"])("focuses the last-step requirement once in the sam
 
   expect(screen.getByRole("dialog", { name: "Plan the next follow-up" })).toBe(sheet);
   expect(document.activeElement).toBe(within(sheet).getByText(/This is the last open step/));
+  expect(document.activeElement?.hasAttribute("data-sheet-instruction")).toBe(true);
   expect(sheet.scrollTop).toBe(0);
   expect(within(sheet).getByText("Complete and schedule")).toHaveProperty("disabled", true);
   expect(screen.getByLabelText("Reminder date")).toHaveProperty("value", "");
@@ -251,6 +252,28 @@ it("returns focus to the remaining Today reminder when a completed row disappear
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(document.activeElement).toBe(screen.getByRole("button", { name: /Second reminder/ }));
   expect(postedChange()).toMatchObject({ operation: "complete", work_id: work.id, item: null });
+});
+
+it.each(["next", "previous"])("returns to the %s reminder when Today refreshes before a retry", async (which) => {
+  const sibling = (note: string) => ({ ...row, id: crypto.randomUUID(), note });
+  const before = [sibling("First reminder"), sibling("Previous reminder")];
+  const after = which === "next" ? [sibling("Next reminder")] : [];
+  vi.mocked(listToday)
+    .mockResolvedValueOnce([...before, row, ...after])
+    .mockResolvedValue([sibling("New earlier reminder"), ...before, ...after]);
+  post.mockRejectedValueOnce(new TypeError("Lost response")).mockResolvedValueOnce(ok());
+  render(<TodayList session={session} />);
+  const trigger = await screen.findByRole("button", { name: /Confirm details/ });
+  await userEvent.click(trigger);
+  await userEvent.click(await screen.findByText("Mark complete"));
+  const retry = await screen.findByText("Retry save");
+  fireEvent(window, new Event("online"));
+  await waitFor(() => expect(trigger.isConnected).toBe(false));
+  await userEvent.click(retry);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const name = which === "next" ? /Next reminder/ : /Previous reminder/;
+  expect(document.activeElement).toBe(screen.getByRole("button", { name }));
+  expect(postedChange(1)).toEqual(postedChange());
 });
 
 it.each([false, true])("waits for enabled detail rows after completion (user moved focus: %s)", async (moveFocus) => {
