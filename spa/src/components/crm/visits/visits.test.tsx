@@ -255,7 +255,11 @@ it.each([
   const { user, fetch, onChanged } = await setup();
   await user.click(screen.getByRole("button", { name: trigger }));
   const dialog = within(screen.getByRole("dialog"));
-  const input = dialog.getByRole("textbox", { name: "Notes · Optional" }) as HTMLTextAreaElement;
+  const initialLength = trigger === "Edit visit" ? planned.note.length : 0;
+  const input = dialog.getByRole("textbox", {
+    name: "Notes · Optional",
+    description: `${initialLength} of 2,000 characters`,
+  }) as HTMLTextAreaElement;
   const submit = dialog.getByRole("button", { name: action }) as HTMLButtonElement;
   const ending = "\nFINAL: Guest needs wheelchair access by north door.";
   const exact = "QA room walkthrough.\n".padEnd(2000 - ending.length, "Check the ramp. ") + ending;
@@ -281,7 +285,8 @@ it.each([
   expect(dialog.getByRole("status").textContent).toMatch(/within the character limit/i);
   await user.tab();
   expect(document.activeElement).toBe(submit);
-  const result = trigger === "Log a visit" ? { visit_id: crypto.randomUUID() } : { appointment_id: planned.id };
+  const result =
+    trigger === "Log a visit" ? { visit_id: crypto.randomUUID() } : { appointment_id: planned.id };
   fetch.mockResolvedValueOnce(Response.json(result));
   await user.keyboard("{Enter}");
   expect(fetch).toHaveBeenCalledOnce();
@@ -297,7 +302,10 @@ it("counts emoji and line breaks like the server and keeps typing past the limit
   await user.click(input);
   await user.paste(prefix);
   expect(dialog.getByRole("textbox", { description: "1,999 of 2,000 characters" })).toBe(input);
-  await user.keyboard("{Enter}!");
+  await user.keyboard("{Enter}");
+  expect(dialog.getByRole("status").textContent).toBe("");
+  expect(dialog.getByRole("textbox", { description: "2,000 of 2,000 characters" })).toBe(input);
+  await user.keyboard("!");
   expect(input.value).toBe(prefix + "\n!");
   expect(dialog.getByRole("textbox", { description: /Remove 1$/ })).toBe(input);
   await user.keyboard("{Backspace}{Enter}");

@@ -85,6 +85,25 @@ it("prioritizes the native select when the contact label is taller than the shee
   expectVisible(select);
 });
 
+it("keeps the visit note and its counter visible as the sheet shrinks or the error wraps", () => {
+  const { sheet, content, viewport, resized, expectVisible } = setup();
+  const field = document.createElement("div");
+  field.dataset.sheetField = "";
+  field.innerHTML = "<label>Notes<textarea></textarea></label><p>2,000 of 2,000 characters</p>";
+  content.append(field);
+  const input = field.querySelector("textarea")!;
+  let height = 110;
+  field.getBoundingClientRect = () => new DOMRect(24, 140 - sheet.scrollTop, 272, height);
+  field.querySelector("label")!.getBoundingClientRect = () => new DOMRect(24, 140 - sheet.scrollTop, 272, 85);
+  input.focus();
+  viewport(230);
+  expectVisible(field);
+  height = 150;
+  resized(field);
+  expectVisible(field);
+  expect(document.activeElement).toBe(input);
+});
+
 it("keeps a focused step instruction clear of sticky actions when enlarged text wraps", async () => {
   const { sheet, content, actions, resized, expectVisible } = setup();
   const requirement = document.createElement("p");
