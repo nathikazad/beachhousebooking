@@ -15,6 +15,7 @@ import {
   SelectField,
   TextAction,
   TextAreaField,
+  DateTimeRow,
   TextField,
 } from "../ui";
 import { actionLabels, contactLabels, repLabels } from "../../../utils/lib/crm/labels";
@@ -244,7 +245,7 @@ function Reminder({
           date.current?.showPicker?.();
         }}
       />
-      <div className={s.pair}>
+      <DateTimeRow>
         <TextField
           ref={date}
           required
@@ -261,7 +262,7 @@ function Reminder({
           value={item.due_time}
           onChange={(e) => update({ due_time: e.target.value })}
         />
-      </div>
+      </DateTimeRow>
       <TextAreaField
         label="Note · Optional"
         rows={1}

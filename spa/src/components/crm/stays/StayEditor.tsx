@@ -9,6 +9,7 @@ import {
   SegmentedControl,
   TextAction,
   TextAreaField,
+  DateTimeRow,
   TextField,
 } from "../ui";
 import { Modal } from "../ui/feedback";
@@ -240,9 +241,11 @@ function StayFields({
         {...field("guest_count", "Enter a whole number from 0 to 2,147,483,647.")}
       />
       <TextField label="Property" list={locations} autoComplete="off" {...field("property")} />
-      <div className={s.when}>
+      <DateTimeRow>
         <TextField label="Check-in" type="date" {...field("arrival_date", "Check the arrival date.")} />
         <TextField label="Arrival time" type="time" {...field("arrival_time", "Check the arrival time.")} />
+      </DateTimeRow>
+      <DateTimeRow>
         <TextField
           label="Check-out"
           type="date"
@@ -253,7 +256,7 @@ function StayFields({
           type="time"
           {...field("departure_time", "Choose a time after check-in.")}
         />
-      </div>
+      </DateTimeRow>
       {onAdd && (
         <Button tone="secondary" onClick={onAdd}>
           <FiPlus aria-hidden />

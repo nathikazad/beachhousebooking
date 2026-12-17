@@ -4,7 +4,7 @@ import { StayEditor } from "../stays/StayEditor";
 import { Modal, ModalVisibility } from "../ui/feedback";
 import React, { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FiTrash2 } from "react-icons/fi";
-import { BottomSheet, Button, Header, MobileLayout, TextAction, TextAreaField, TextField } from "../ui";
+import { BottomSheet, Button, Header, MobileLayout, TextAction, DateTimeRow, TextAreaField, TextField } from "../ui";
 import { functionInput, scheduleLabel } from "../../../utils/lib/crm/functions";
 import { CrmInputError } from "../../../utils/lib/crm/contracts";
 import type { FunctionItem } from "./FunctionList";
@@ -242,7 +242,7 @@ export function FunctionEditor({
                 <option key={name} value={name} />
               ))}
             </datalist>
-            <div className={s.times}>
+            <DateTimeRow>
               <TextField
                 label="Date"
                 disabled={disableSchedule}
@@ -251,21 +251,23 @@ export function FunctionEditor({
                 {...field("event_date")}
                 error={invalid === "event_date" ? "Check the date." : undefined}
               />
-              <TextField
-                label="Start time (IST)"
-                disabled={disableSchedule}
-                type="time"
-                {...field("start_time")}
-                error={invalid === "start_time" ? "Check the time." : undefined}
-              />
-              <TextField
-                label="End time (IST)"
-                disabled={disableSchedule}
-                type="time"
-                {...field("end_time")}
-                error={invalid === "end_time" ? "Check the time." : undefined}
-              />
-            </div>
+              <DateTimeRow>
+                <TextField
+                  label="Start time (IST)"
+                  disabled={disableSchedule}
+                  type="time"
+                  {...field("start_time")}
+                  error={invalid === "start_time" ? "Check the time." : undefined}
+                />
+                <TextField
+                  label="End time (IST)"
+                  disabled={disableSchedule}
+                  type="time"
+                  {...field("end_time")}
+                  error={invalid === "end_time" ? "Check the time." : undefined}
+                />
+              </DateTimeRow>
+            </DateTimeRow>
             <TextAreaField label="Schedule notes · Optional" rows={2} {...field("notes")} />
           </fieldset>
         </form>

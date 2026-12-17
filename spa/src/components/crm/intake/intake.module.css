@@ -9,16 +9,6 @@
   border-top: 1px solid var(--crm-border);
   padding-top: var(--crm-md);
 }
-.pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--crm-sm);
-}
-@media (max-width: 359px) {
-  .pair {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 .error,
 .notice {
   padding: var(--crm-md);

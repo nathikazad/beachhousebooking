@@ -140,7 +140,7 @@ export function ReopenSheet({ event: latest, onDismiss, onChanged, onPending }: 
             <Button onClick={reload}>Try again</Button>
           </>
         )}
-        <div className={s.footer}>
+        <div className={s.footer} data-sheet-actions="">
           {problem === "invalid" && !!team.length && !stale && (
             <p role="alert">Check the active owner, contact, rep and reminder time.</p>
           )}

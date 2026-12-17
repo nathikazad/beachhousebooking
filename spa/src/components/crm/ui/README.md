@@ -64,3 +64,48 @@ Extend a feature locally first. Add an export and interaction test here when two
 Compare Intake and Saved event to B1 and Events 04 at 390×844, then 320×568. Expect 20px side insets, 66px fields, 46px primary buttons and at least 44px touch areas. Inline and segment targets are taller than Paper. Check long names, INR values, errors, focus rings, native radio arrows, tab arrows/Home/End, sheet focus return and reduced motion. Simulate safe areas with the root's `--crm-safe-top` and `--crm-safe-bottom` variables. Check real keyboards separately from resized browser viewports.
 
 To prove sharing, change only `--crm-heading` in `ui.module.css` from 18px to 20px, restart the gallery and inspect both detail headings. Both should compute to 20px, while Booking has no such variable. Restore the token to 18px, restart and check both again.
+
+### Native date and time regression check
+
+Use `DateTimeRow` around a date/time pair. Nest a second row for Start and End
+when both belong to a single date. Each native control keeps its own label,
+value, picker and validation as the row wraps.
+
+Sign in to this worktree’s local CRM with a [synthetic CRM account](../../../../../supabase/README.md#crm-development).
+At 320×568, 390×844, 390×320 and desktop, open each form below and wait for it
+to load. Fill the dates and times, including both times on functions and stays.
+Tab out of the last field and close any picker. In T3, pass the entire contents
+of [check-form-layout.js](../../../../dev/crm-ui/check-form-layout.js) as the
+`expression` in one `preview_evaluate` call on that tab with `awaitPromise: true`.
+Repeat for each form and viewport. The script reads the heading of the active
+dialog or intake screen. Leave the editor open during the check.
+
+| Where to run | Date/time inputs | Radio options |
+| --- | --- | --- |
+| Primary contact or Event contacts at `/crm/new` | 1 | 4 |
+| Add function, then Edit function from review and a saved event | 3 | 15 across five services |
+| Overnight stay, after choosing Yes and opening Add or Edit stay details | 4 per property | 3 in total |
+| Plan follow-up | 2 per reminder | 7 per reminder |
+| A saved event’s Next steps → Follow-up or Add follow-up, or Plan the next follow-up | 2 | 7 |
+| Reopen inquiry? or Reopen event | 2 | 7 |
+| Site visits → Schedule a visit | 2 | 0 |
+| Edit inquiry details on a saved event | 1 | 0 |
+
+Success returns `width`, `height`, `inputs` and `radios`. At each scale the
+script checks for missing or hidden fields and options, undersized native
+editors, radio targets smaller than 44×44px, split radio words and horizontal
+overflow. A transparent radio still needs a visible label and a measurable
+target. Failures include the scale and the affected control or container.
+
+The first pass uses the page’s own styles and checks for at least 16px text
+in native editors. The next two passes temporarily multiply computed font
+sizes and numeric line heights by 1.5 and 2 using inline styles, then restore
+the original styles. The 24px and 32px minimums check that the simulation
+took effect. This only simulates enlarged text. Test system text settings,
+browser zoom and physical keyboards separately. After Tab, visually confirm
+the hour, minutes, day period and year remain visible. The script cannot
+inspect individual segments inside native editors.
+
+In the function editor, press Shift+Tab from Schedule notes back through End,
+Start and Date. Check that each label stays inside the viewport and the focused
+editor stays above the action buttons. Repeat at 320×360 with doubled text.

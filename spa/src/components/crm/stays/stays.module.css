@@ -26,7 +26,6 @@
   color: var(--crm-muted);
 }
 .fields,
-.when,
 .summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -35,9 +34,6 @@
   margin: 0;
   padding: 0;
   border: 0;
-}
-.when {
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
 }
 .fields input {
   width: 100%;
@@ -66,9 +62,4 @@
 }
 .summary span {
   color: var(--crm-muted);
-}
-@media (max-width: 359px) {
-  .when {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
