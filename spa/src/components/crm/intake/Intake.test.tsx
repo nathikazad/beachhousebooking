@@ -58,6 +58,7 @@ function start() {
   const view = render(<Intake {...props} />);
   return {
     ...props,
+    user,
     session,
     post,
     lookup,
@@ -73,7 +74,7 @@ function start() {
     },
   };
 }
-async function toReview(click: (name: string) => Promise<void>) {
+async function toBudget(click: (name: string) => Promise<void>) {
   change("Full name", "Demo Caller");
   change("Mobile number", "98765 43210");
   await click("Next");
@@ -82,6 +83,9 @@ async function toReview(click: (name: string) => Promise<void>) {
   change("Guests", "0");
   await click("Save function");
   await click("Next");
+}
+async function toReview(click: (name: string) => Promise<void>) {
+  await toBudget(click);
   await click("Review");
 }
 const bride = "Bride’s name · If different";
@@ -896,6 +900,75 @@ it("guards Save after photo review and replaces an unavailable draft without los
     photos: { draft_id: fresh, front: 2 },
   });
   expect(onSaved).toHaveBeenCalledWith(id);
+});
+
+it.each(["Step 3", "Edit budget"])("keeps Enter on GST inside the quote editor from %s", async (entry) => {
+  const { click, user, lookup, post } = start();
+  await toBudget(click);
+  change("Quoted amount (₹)", "370000.55");
+  change("Next step", "Send both options");
+  if (entry === "Edit budget") {
+    await click("Review");
+    await click("Edit budget");
+  }
+
+  await click("+ Add option");
+  const dialog = screen.getByRole("dialog", { name: "Quote option" });
+  const editor = within(dialog);
+  await user.type(editor.getByLabelText("Option name"), "Garden");
+  await user.type(editor.getByLabelText("Quoted amount (₹)"), "70000");
+  await user.tab();
+  const gst = editor.getByLabelText<HTMLSelectElement>("GST");
+  expect(document.activeElement).toBe(gst);
+  // jsdom does not implicitly submit a native select's form on Enter.
+  expect(gst.form).toBeNull();
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(gst);
+  expect(editor.getByDisplayValue("Garden")).toBeTruthy();
+  expect(editor.getByDisplayValue("70000")).toBeTruthy();
+  await user.selectOptions(gst, "included");
+  await user.click(editor.getByText("+ Add extra"));
+  dialog
+    .querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea")
+    .forEach((control) => expect(control.form).toBeNull());
+  await user.type(editor.getByLabelText("Extra 1"), "Rooms");
+  editor.getByText("Done").focus();
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(field("Next step").value).toBe("Send both options");
+  expect(button("Make Garden current")).toBeTruthy();
+  await click(entry === "Step 3" ? "Review" : "Done");
+  expect(screen.getByText("₹3,70,000.55 · GST unknown")).toBeTruthy();
+  expect(screen.getByText("Garden · ₹70,000 · GST included")).toBeTruthy();
+  expect(lookup).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("requires an explicit, valid Save after choosing follow-up details", async () => {
+  const { click, user, post } = start();
+  await toReview(click);
+  await click("Continue");
+  const owner = screen.getByLabelText<HTMLSelectElement>("Event owner");
+  const assignee = screen.getByLabelText<HTMLSelectElement>("Who will follow up?");
+  const save = button("Save event") as HTMLButtonElement;
+  await user.selectOptions(assignee, other.id);
+  await user.keyboard("{Enter}");
+  // A default submit button would be clicked by Enter on either native select.
+  expect(save.type).toBe("button");
+  fireEvent.submit(owner.form!);
+  const date = field("Reminder date");
+  date.setCustomValidity("Check date");
+  await user.click(save);
+  expect(post).not.toHaveBeenCalled();
+  date.setCustomValidity("");
+  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
+  save.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
+    owner_staff_id: staff.id,
+    follow_ups: [{ assignee_staff_id: other.id }],
+  });
 });
 
 it("keeps the budget on phone Back from quote details and submits the selected package", async () => {
