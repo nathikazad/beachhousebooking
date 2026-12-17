@@ -97,7 +97,7 @@ it("keeps venue checks separate and the other event sheet read only with the act
   await user.click(sheet.getByRole("button", { name: "Done" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(trigger);
-  expect(refresh).not.toHaveBeenCalled();
+  expect(refresh).toHaveBeenCalledOnce();
 });
 
 it("keeps unlinked holds distinct from a verified association and removes stale details during a refresh", async () => {

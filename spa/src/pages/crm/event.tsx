@@ -2,6 +2,7 @@ import { ReopenSheet } from "../../components/crm/reopen";
 import type { DecisionChange } from "../../components/crm/outcomes/submit";
 import { QuoteOutcomeSheet, LostDecision, OutcomeToast, dismissOutcome } from "../../components/crm/outcomes";
 import { Bookings, dismissBookingDialog, useBookingLinks } from "../../components/crm/bookings/Bookings";
+import { useReservationPanel } from "../../components/crm/bookings/useReservationPanel";
 import { MarkQuoteSent, dismissSentQuote } from "../../components/crm/quote-sent";
 import { SiteVisits, dismissVisitDialog, useVisitHistory } from "../../components/crm/visits";
 import { ModalVisibility } from "../../components/crm/ui/feedback";
@@ -121,6 +122,7 @@ function Details({
   const [visitEditorOpen, setVisitEditorOpen] = useState(false);
   const [closedVisit, setClosedVisit] = useState<string>();
   const bookingChange = useRef<{ appointmentId: string; revision: number }>();
+  const reservationRevision = useRef(0);
   const [draft, setDraft] = useState<{ text: string; baseline: string | null } | null>(null);
   const conflictMessage =
     "This event changed. Compare the latest notes below with your draft before saving again.";
@@ -169,7 +171,7 @@ function Details({
         signal?.throwIfAborted();
         // RLS can hide the row instead of returning a permission error.
         if (!latest) throw Object.assign(Error("Missing event"), { code: "42501" });
-        if (latest.revision < minimumRevision) throw Error("Event still out of date");
+        if (latest.revision < Math.max(minimumRevision, reservationRevision.current)) throw Error("Event still out of date");
         // A Booking save may only link a function. Suppress the visit warning
         // only if the revision confirmed by that save also closed the event.
         const change = bookingChange.current;
@@ -225,6 +227,19 @@ function Details({
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [assignment, setAssignment] = useState<EditingState>("closed");
+  const canCheck = !offline && visible && refresh === "ready" && lastVersion === listVersion;
+  const reservation = useReservationPanel({
+    session, event: record, data: bookings, disabled: !canCheck || draft !== null,
+    onChanged(committed, revision) {
+      if (committed && revision) {
+        reservationRevision.current = Math.max(reservationRevision.current, revision);
+        if (appointmentId && isOpenStage(record.stage))
+          bookingChange.current = { appointmentId, revision };
+      }
+      refreshAfterEdit(committed);
+    },
+  });
+  const reservationOpen = !!reservation.sheet;
   const [posts, setPosts] = useState(0);
   const onPosted = useCallback(() => setPosts((count) => count + 1), []);
   const [progress, setProgress] = useState<ProgressLeaveState>("clean");
@@ -306,7 +321,7 @@ function Details({
         history.forward();
         return false;
       }
-      if ((!visible && (visitEditorOpen || section === "loss" || section === "reopen")) ||
+      if ((!visible && (reservationOpen || visitEditorOpen || section === "loss" || section === "reopen")) ||
           dismissBookingDialog() || dismissOutcome() || dismissSentQuote() || dismissContactScreen()) {
         history.forward();
         return false;
@@ -328,7 +343,7 @@ function Details({
       router.beforePopState(() => true);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection, handoff, unresolvedVisit, visitEditorOpen, assignment, visible]);
+  }, [dirty, pending, contactDraft, progress, mayLeave, router, section, reloadSection, handoff, unresolvedVisit, visitEditorOpen, assignment, visible, reservationOpen]);
   async function save() {
     if (pending || draft === null) return;
     // A function refresh can advance the record while a notes draft is open.
@@ -415,8 +430,9 @@ function Details({
       disabled={draft !== null || refresh !== "ready"}
     />
   );
-  const canCheck = !offline && visible && refresh === "ready" && lastVersion === listVersion;
   const availability = {
+    actions: reservation.actions,
+    onAction: reservation.onAction,
     data: offline ? "offline" as const
       : refresh === "failed" || bookings === null ? null
       : canCheck && bookings ? bookings.availability ?? null : undefined,
@@ -584,7 +600,7 @@ function Details({
               linked={bookings?.links.flatMap(link => link.current)}
               availability={availability}
             />
-            {isOpenStage(record.stage) && (
+            {!bookings?.actions && isOpenStage(record.stage) && (
               <Button
                 tone="secondary"
                 disabled={draft !== null || refresh !== "ready"}
@@ -598,7 +614,7 @@ function Details({
                 Prepare a hold in Booking
               </Button>
             )}
-            <Bookings
+            {bookings?.actions ? reservation.notices : <Bookings
               event={record}
               session={session}
               data={bookings}
@@ -609,10 +625,11 @@ function Details({
                   bookingChange.current = { appointmentId, revision: record.revision + 1 };
                 refreshAfterEdit(committed);
               }}
-            />
+            />}
           </>
         }
       />
+      {reservation.sheet}
       {handoff && (
         <BookingHandoff
           event={record}

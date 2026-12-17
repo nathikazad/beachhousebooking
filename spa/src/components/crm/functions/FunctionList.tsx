@@ -75,7 +75,7 @@ function FunctionRow({
             <FiClock aria-hidden />
             {schedule.time}
           </p>
-          <FunctionAvailability item={item} data={availability.data} />
+          <FunctionAvailability item={item} {...availability} />
         </>
       )}
       <p className={s.note}>{serviceLine(item.choices)}</p>

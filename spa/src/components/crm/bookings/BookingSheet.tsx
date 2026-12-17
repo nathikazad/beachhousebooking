@@ -159,7 +159,7 @@ export function BookingSheet({ review, session, stale, latest, refresh, close }:
     try {
       const response = await request(session, input, controller.signal);
       if (controller.signal.aborted) return;
-      if ("proof" in response) setPreview(response);
+      if ("booking" in response) setPreview(response);
       else if ("revision" in response) close(true);
     } catch (cause) {
       if (controller.signal.aborted) return;

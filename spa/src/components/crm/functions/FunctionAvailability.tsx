@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { FiCheck, FiClock, FiInfo, FiLock } from "react-icons/fi";
 import { isBookingId, type Availability, type VenueAvailability } from "../../../utils/lib/crm/bookingLinks";
 import type { FunctionDraft } from "../../../utils/lib/crm/functions";
+import type { HoldAction } from "../../../utils/lib/crm/holds";
 import { india } from "../../../utils/lib/crm/today";
 import { BottomSheet, Button, ReviewRow, ReviewSection } from "../ui";
 import ui from "../ui/ui.module.css";
@@ -10,6 +11,8 @@ import s from "./functions.module.css";
 export type AvailabilityView = {
   data: Availability | "offline" | null | undefined;
   refresh?: () => void;
+  actions?: Record<string, HoldAction>;
+  onAction?: (id: string, action: HoldAction) => void;
 };
 
 const list = new Intl.ListFormat("en-GB");
@@ -27,12 +30,22 @@ function guidance(item: FunctionDraft) {
 
 type Hold = Extract<VenueAvailability, { holder: string | null }>;
 
-function HoldDetails({ venue, hold }: { venue: string; hold: Hold }) {
+function validHold(hold: Hold) {
+  return (
+    Date.parse(hold.start) < Date.parse(hold.end) && (hold.holder === null || typeof hold.holder === "string")
+  );
+}
+
+function HoldDetails({ venue, hold, refresh }: { venue: string; hold: Hold; refresh?: () => void }) {
   const [open, setOpen] = useState(false);
   const start = india(hold.start);
   const end = india(hold.end);
   const day = "ddd, D MMM YYYY";
   const date = start.isSame(end, "day") ? start.format(day) : start.format(day) + " – " + end.format(day);
+  function close() {
+    setOpen(false);
+    refresh?.();
+  }
   return (
     <>
       <Button
@@ -47,8 +60,8 @@ function HoldDetails({ venue, hold }: { venue: string; hold: Hold }) {
       <BottomSheet
         open={open}
         title={hold.holder ? "Held by " + hold.holder : "Hold details"}
-        onDismiss={() => setOpen(false)}
-        footer={<Button onClick={() => setOpen(false)}>Done</Button>}
+        onDismiss={close}
+        footer={<Button onClick={close}>Done</Button>}
       >
         <div data-crm-booking className={s.holdDetails}>
           <p>
@@ -88,7 +101,15 @@ function Status({ kind = "unknown", children }: { kind?: keyof typeof icons; chi
   );
 }
 
-function VenueStatus({ venue, result }: { venue: string; result?: VenueAvailability }) {
+function VenueStatus({
+  venue,
+  result,
+  refresh,
+}: {
+  venue: string;
+  result?: VenueAvailability;
+  refresh?: () => void;
+}) {
   switch (result?.kind) {
     case "available":
       return <Status kind="available">Available</Status>;
@@ -115,11 +136,7 @@ function VenueStatus({ venue, result }: { venue: string; result?: VenueAvailabil
     case "held_here":
     case "held_elsewhere":
     case "held": {
-      if (
-        !(Date.parse(result.start) < Date.parse(result.end)) ||
-        (result.holder !== null && typeof result.holder !== "string")
-      )
-        break;
+      if (!validHold(result)) break;
       const label =
         result.kind === "held_here"
           ? "Held for this event"
@@ -132,7 +149,7 @@ function VenueStatus({ venue, result }: { venue: string; result?: VenueAvailabil
             {label}
             {result.holder ? " by " + result.holder : " · Rep unknown"}
           </Status>
-          {result.kind !== "held_here" && <HoldDetails venue={venue} hold={result} />}
+          {result.kind !== "held_here" && <HoldDetails venue={venue} hold={result} refresh={refresh} />}
         </>
       );
     }
@@ -143,12 +160,28 @@ function VenueStatus({ venue, result }: { venue: string; result?: VenueAvailabil
 export function FunctionAvailability({
   item,
   data,
+  actions,
+  onAction,
+  refresh,
 }: {
   item: FunctionDraft;
-  data: AvailabilityView["data"];
-}) {
+} & AvailabilityView) {
   const prompt = guidance(item);
-  if (prompt) return <Status>{prompt}</Status>;
+  const action = actions?.[item.key];
+  function open() {
+    if (action) onAction?.(item.key, action);
+  }
+  if (prompt)
+    return (
+      <>
+        <Status>{prompt}</Status>
+        {data && data !== "offline" && action === "complete" && onAction && (
+          <Button tone="secondary" onClick={open}>
+            Check availability
+          </Button>
+        )}
+      </>
+    );
   if (data === "offline") return <Status>Offline. Reconnect to check availability.</Status>;
   if (data === undefined) return <Status>Checking availability…</Status>;
   const results = data?.[item.key];
@@ -159,9 +192,25 @@ export function FunctionAvailability({
       {venues.map((venue) => (
         <div className={s.venue} key={venue} role="group" aria-label={venue + " availability"}>
           {venues.length > 1 && <strong>{venue}</strong>}
-          <VenueStatus venue={venue} result={results[venue]} />
+          <VenueStatus venue={venue} result={results[venue]} refresh={refresh} />
         </div>
       ))}
+      {action === "hold" && onAction && venues.every((v) => results[v]?.kind === "available") && (
+        <Button onClick={open}>Hold date</Button>
+      )}
+      {action === "release_hold" &&
+        onAction &&
+        venues.every((v) => {
+          const slot = results[v];
+          return slot?.kind === "held_here" && validHold(slot);
+        }) && (
+          <Button tone="secondary" onClick={open}>
+            Release hold
+          </Button>
+        )}
+      {actions && !action && venues.some((v) => results[v]?.kind === "held_here") && (
+        <Status>Check all affected dates and venues in Booking before releasing this hold.</Status>
+      )}
     </>
   );
 }

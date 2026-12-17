@@ -205,6 +205,58 @@ const scheduled: EventRecord = {
 const free: BookingList = {
   covered: [], links: [], review: "fixture", availability: { f: { "Blue House": { kind: "available" } } },
 };
+const holdable: BookingList = { ...free, actions: { f: "hold" } };
+const reservedPeriod = { start: "2027-02-12T12:30:00Z", end: "2027-02-12T14:30:00Z" };
+const reviewedHold = {
+  action: "hold" as const, proof: "verified", customer: "Sample", converts: true, reopens: false,
+  periods: [{ ...reservedPeriod, venues: ["Blue House"], functions: [{ id: "f", name: "Reception", guests: 0 }] }],
+};
+const heldHere: BookingList = {
+  covered: ["f"], links: [], review: "fresh", actions: { f: "release_hold" },
+  availability: { f: { "Blue House": { kind: "held_here", holder: "Tejas", ...reservedPeriod } } },
+};
+
+it("connects the saved function to its own reviewed hold and updates the card on success", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValueOnce(scheduled).mockResolvedValue({ ...scheduled, revision: 2, stage: "converted" });
+  vi.mocked(readLinks).mockResolvedValueOnce(holdable).mockResolvedValue(heldHere);
+  vi.mocked(bookingRequest).mockResolvedValueOnce(reviewedHold).mockResolvedValueOnce({ revision: 2 });
+  render(<EventPage />);
+  await userEvent.click(await screen.findByText("Hold date"));
+  await screen.findByText("Reception · Blue House");
+  expect(bookingRequest).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(bookingRequest).mock.calls[0][1]).toEqual({
+    action: "review_hold", event_id: scheduled.id, revision: 1, function_id: "f", fill: {},
+  });
+  await userEvent.click(screen.getByText("Confirm hold"));
+  await screen.findByText("Held for this event by Tejas");
+  screen.getByText("Release hold");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(vi.mocked(bookingRequest).mock.calls[1][1]).toMatchObject({
+    action: "hold", event_id: scheduled.id, revision: 1, function_id: "f", proof: reviewedHold.proof,
+  });
+});
+
+it("withdraws an open release on return when another rep confirmed in Booking", async () => {
+  stubDialog();
+  vi.mocked(getEvent).mockResolvedValue(scheduled);
+  vi.mocked(readLinks).mockResolvedValueOnce(heldHere).mockResolvedValue({
+    ...free, actions: {}, review: "confirmed", availability: { f: { "Blue House": { kind: "booked", bookingId: "35" } } },
+  });
+  vi.mocked(bookingRequest).mockResolvedValueOnce({ ...reviewedHold, action: "release_hold", converts: false });
+  const { rerender } = render(<EventPage />);
+  await userEvent.click(await screen.findByText("Release hold"));
+  await screen.findByText("Reception · Blue House");
+  session.listVersion++;
+  rerender(<EventPage />);
+  await screen.findByText("Booked");
+  const modal = within(screen.getByRole("dialog"));
+  expect(modal.queryByText("Release hold")).toBeNull();
+  await userEvent.click(modal.getByText("Refresh event"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await screen.findByText("Booked");
+  expect(bookingRequest).toHaveBeenCalledTimes(1);
+});
 
 it("withdraws availability offline, then rechecks on reconnect without disturbing an open draft", async () => {
   vi.mocked(getEvent).mockResolvedValue(scheduled);

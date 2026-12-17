@@ -1,4 +1,5 @@
 import type { Session } from "../follow-ups/model";
+import type { Command, HoldReview, ReviewPeriod, Uncommitted } from "../../../utils/lib/crm/holds";
 import {
   bookingProblems,
   type BookingCommand,
@@ -18,7 +19,7 @@ export class RequestProblem extends Error {
 
 // getSession cannot be cancelled. Bound the whole operation and check the signal
 // after authentication so a late session can never start a timed-out write.
-export async function request(session: Identity, command: BookingCommand, signal?: AbortSignal) {
+export async function request(session: Identity, command: BookingCommand | Command, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -51,7 +52,26 @@ export async function request(session: Identity, command: BookingCommand, signal
         throw new RequestProblem(result.kind);
       throw new RequestProblem("retry");
     }
-    if (command.action === "preview") {
+    if (command.action === "review_hold" || command.action === "review_release") {
+      const action = command.action === "review_hold" ? "hold" : "release_hold";
+      if (
+        result?.action === action &&
+        typeof result.proof === "string" &&
+        /^[a-f0-9]{64}$/.test(result.proof) &&
+        typeof result.customer === "string" &&
+        result.customer.trim() &&
+        typeof result.converts === "boolean" &&
+        typeof result.reopens === "boolean" &&
+        Array.isArray(result.periods) &&
+        result.periods.every(validPeriod) &&
+        result.periods.some((p: ReviewPeriod) => p.functions.some((f) => f.id === command.function_id))
+      )
+        return result as HoldReview;
+    } else if (command.action === "reconcile") {
+      if (result?.committed === false && result.revision === undefined) return result as Uncommitted;
+      if (result?.revision === command.decision.revision + 1 && result.replayed === true)
+        return result as { revision: number };
+    } else if (command.action === "preview") {
       if (
         typeof result?.proof === "string" &&
         result.proof &&
@@ -80,6 +100,24 @@ export async function request(session: Identity, command: BookingCommand, signal
     clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
   }
+}
+
+function validPeriod(p: ReviewPeriod) {
+  return (
+    p &&
+    Date.parse(p.start) < Date.parse(p.end) &&
+    Array.isArray(p.venues) &&
+    p.venues.length &&
+    p.venues.every((v) => typeof v === "string" && v.trim()) &&
+    Array.isArray(p.functions) &&
+    p.functions.length &&
+    p.functions.every(
+      (f) =>
+        typeof f?.name === "string" &&
+        f.name.trim() &&
+        (f.guests === null || (Number.isInteger(f.guests) && f.guests >= 0)),
+    )
+  );
 }
 
 export async function readLinks(session: Identity, event_id: string, revision: number, signal: AbortSignal) {
