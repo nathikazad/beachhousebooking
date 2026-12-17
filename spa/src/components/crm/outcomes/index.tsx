@@ -219,25 +219,27 @@ export function QuoteOutcomeSheet({ event: latest, onDismiss, onPending, onChang
               </div>
             </fieldset>
           )}
-          <TextAreaField
-            label={requirements?.noteRequired ? "Reason · Required" : "Note · Optional"}
-            placeholder={requirements?.noteRequired ? "Describe the reason" : "Add a detail for the team"}
-            required={requirements?.noteRequired}
-            rows={2}
-            hint={count}
-            error={tooLong ? `${count} · Remove ${excess.toLocaleString("en-IN")}` : undefined}
-            value={note}
-            readOnly={stale}
-            disabled={!stale && locked}
-            onChange={(e) => {
-              setWasTooLong(tooLong);
-              setNote(e.target.value);
-            }}
-          />
-          <span role="status" className="sr-only">
-            {tooLong && `Over the ${limitLabel}-character limit. Shorten the text to mark as lost.`}
-            {wasTooLong && !tooLong && "Within the character limit."}
-          </span>
+          <div data-sheet-field="">
+            <TextAreaField
+              label={requirements?.noteRequired ? "Reason · Required" : "Note · Optional"}
+              placeholder={requirements?.noteRequired ? "Describe the reason" : "Add a detail for the team"}
+              required={requirements?.noteRequired}
+              rows={2}
+              hint={count}
+              error={tooLong ? `${count} · Remove ${excess.toLocaleString("en-IN")}` : undefined}
+              value={note}
+              readOnly={stale}
+              disabled={!stale && locked}
+              onChange={(e) => {
+                setWasTooLong(tooLong);
+                setNote(e.target.value);
+              }}
+            />
+            <span role="status" className="sr-only">
+              {tooLong && `Over the ${limitLabel}-character limit. Shorten the text to mark as lost.`}
+              {wasTooLong && !tooLong && "Within the character limit."}
+            </span>
+          </div>
           <FormHint>
             {unanswered
               ? "This closes the inquiry as No response. It won’t count as a decline."

@@ -1534,6 +1534,8 @@ it("keeps a long note across reason changes and counts trailing line breaks befo
   await user.keyboard("{Enter}");
   expect(note.value).toBe(text + "\n\n");
   expect(screen.getByRole("textbox", { description: /Remove 1$/ })).toBe(note);
+  // The sheet must reveal the correction with the focused field when the keyboard opens.
+  expect(note.closest("[data-sheet-field]")?.contains(screen.getByText(/Remove 1$/))).toBe(true);
   expect(save.disabled).toBe(true);
   await user.click(screen.getByRole("radio", { name: "Event cancelled" }));
   expect(screen.getByLabelText("Note · Optional")).toBe(note);
