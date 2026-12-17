@@ -23,13 +23,17 @@ function sameLoss(before: EventRecord, after: EventRecord) {
   return after.id === before.id && after.stage === "lost" && !!before.loss && after.loss?.id === before.loss.id;
 }
 
-function reviewChanges(previous: EventRecord, current: EventRecord, recipientId: string) {
+function reviewChanges(previous: EventRecord, current: EventRecord, selection: string, unresolvedId?: string) {
+  // A blank select must stay blank. Keep tracking the corrected person so a
+  // second refresh can distinguish a further correction from a removal.
+  const recipientId = selection || unresolvedId;
   const before = previous.contacts.find((contact) => contact.id === recipientId);
   const after = current.contacts.find((contact) => contact.id === recipientId);
   // A correction can change the person or phone without changing the membership ID.
   let contactWarning: string | undefined;
   if (!after) contactWarning = "The selected contact was removed. Choose another contact.";
   else if (
+    !selection ||
     before?.person_id !== after.person_id ||
     before?.person.full_name !== after.person.full_name ||
     before?.person.phone_e164 !== after.person.phone_e164
@@ -38,6 +42,7 @@ function reviewChanges(previous: EventRecord, current: EventRecord, recipientId:
   }
   return {
     contactWarning,
+    unresolvedId: contactWarning ? recipientId : undefined,
     notesChanged: previous.notes !== current.notes,
     primaryChanged: previous.contacts[0].id !== current.contacts[0].id,
   };
@@ -74,7 +79,7 @@ export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, o
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<"unavailable" | "denied" | "stale" | "invalid" | "uncertain">();
   const [retry, setRetry] = useState<ReopenCommand>();
-  const [refresh, setRefresh] = useState<"reading" | "failed" | "ended">();
+  const [refresh, setRefresh] = useState<"reading" | "failed" | "unchanged" | "ended">();
   const reading = useRef<AbortController>();
   const instruction = useRef<HTMLDivElement>(null);
   const active = useRef<Attempt>();
@@ -85,6 +90,8 @@ export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, o
     latest.stage === "converted" ||
     (latest.stage === "lost" && !sameLoss(event, latest));
   const ended = refresh === "ended" || (superseded && !pending);
+  const stale = problem === "stale" || (changed && !retry && !pending);
+  const refreshFailed = refresh === "failed" || refresh === "unchanged";
   useLayoutEffect(
     () => () => {
       active.current?.controller.abort();
@@ -99,11 +106,10 @@ export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, o
   }, [changed, retry, superseded]);
 
   useLayoutEffect(() => {
-    // Both refresh and staff retry replace the button that had keyboard focus.
-    if (ended || refresh === "failed" || (changes && result)) instruction.current?.focus();
-  }, [changes, ended, refresh, result]);
+    // A conflict, refresh or staff retry can replace the focused control.
+    if (ended || stale || (changes && result)) instruction.current?.focus();
+  }, [changes, ended, refresh, result, stale]);
 
-  const stale = problem === "stale" || (changed && !retry && !pending);
   const blocked = stale || problem === "denied";
   const frozen = blocked || !!retry;
   function close() {
@@ -116,7 +122,13 @@ export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, o
     if (reading.current || active.current) return;
     const controller = new AbortController();
     reading.current = controller;
-    const timer = setTimeout(() => controller.abort(), 30000);
+    const timer = setTimeout(() => {
+      // An underlying session lookup may not settle when the signal aborts.
+      if (reading.current !== controller) return;
+      reading.current = undefined;
+      controller.abort();
+      setRefresh("failed");
+    }, 30000);
     setRefresh("reading");
     setAccepted(false);
     try {
@@ -126,13 +138,16 @@ export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, o
         setRefresh("ended");
         return;
       }
-      if (current.revision <= event.revision) throw Error("No newer revision");
+      if (current.revision <= event.revision) {
+        setRefresh("unchanged");
+        return;
+      }
       // The displayed assignee can be blank while staff are unavailable.
       // Carry the selection forward and validate it against the new roster.
       const retained = edits ?? draft;
-      const changes = reviewChanges(event, current, retained.recipient_contact_id);
-      setDraft(changes.contactWarning ? { ...retained, recipient_contact_id: "" } : retained);
-      setReview({ event: current, changes });
+      const updates = reviewChanges(event, current, retained.recipient_contact_id, changes?.unresolvedId);
+      setDraft(updates.contactWarning ? { ...retained, recipient_contact_id: "" } : retained);
+      setReview({ event: current, changes: updates });
       setProblem(undefined);
       setRefresh(undefined);
     } catch {
@@ -266,12 +281,14 @@ export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, o
           {problem === "unavailable" && !stale && <p role="alert">Couldn’t check your sign-in. Try again.</p>}
           {stale && refresh === "reading" ? (
             <p role="status">Refreshing event…</p>
-          ) : stale && refresh === "failed" ? (
-            <div role="alert" data-sheet-instruction="" ref={instruction} tabIndex={-1}>
-              Couldn’t refresh the event. Your draft is still here.
-            </div>
           ) : stale && (
-            <p role="alert">This event changed. Check the latest decision.</p>
+            <div role="alert" data-sheet-instruction="" ref={instruction} tabIndex={-1}>
+              {refresh === "unchanged"
+                ? "No newer event was found. This loss couldn’t be reopened. Your draft is still here."
+                : refresh === "failed"
+                  ? "Couldn’t refresh the event. Your draft is still here."
+                  : "This event changed. Check the latest decision."}
+            </div>
           )}
           {problem === "denied" && <p role="alert">Check your staff access and refresh the event.</p>}
           {problem === "uncertain" && (
@@ -285,7 +302,7 @@ export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, o
             </Button>
             {stale && problem !== "denied" && (
               <Button onClick={refreshEvent} pending={refresh === "reading"}>
-                {refresh === "failed" ? "Try again" : "Refresh event"}
+                {refreshFailed ? "Try again" : "Refresh event"}
               </Button>
             )}
             {!blocked && (!!team.length || retry) && (

@@ -77,6 +77,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
@@ -194,6 +195,83 @@ async function conflict() {
 
 const refreshed = { ...event, revision: 10 };
 const [primary, additional] = event.contacts;
+it("keeps a corrected phone visible across another refresh until the rep chooses a contact", async () => {
+  const phone = "+919876543219";
+  const corrected = { ...additional, person: { ...additional.person, phone_e164: phone } };
+  const first = { ...refreshed, contacts: [primary, corrected] };
+  const next = { ...first, revision: 11, notes: "Two cars" };
+  readLatest.mockResolvedValueOnce(first).mockResolvedValueOnce(next);
+  const view = render(<ReopenSheet {...props} />);
+  fireEvent.change(await screen.findByLabelText("Who should we contact?"), { target: { value: planner } });
+  view.rerender(<ReopenSheet {...props} event={first} />);
+  fireEvent.click(button("Refresh event"));
+  await screen.findByRole("checkbox");
+  expect(screen.getByRole("alert").textContent).toContain(phone);
+  view.rerender(<ReopenSheet {...props} event={next} />);
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
+  fireEvent.click(button("Refresh event"));
+  const consent = (await screen.findByRole("checkbox")) as HTMLInputElement;
+  expect(screen.getByRole("alert").textContent).toContain(phone);
+  expect(screen.getByText(/Two cars/)).toBeTruthy();
+  expect(consent.disabled).toBe(true);
+  const recipient = screen.getByLabelText("Who should we contact?") as HTMLSelectElement;
+  expect(recipient.value).toBe("");
+  fireEvent.change(recipient, { target: { value: planner } });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(consent.disabled).toBe(false);
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("keeps the displayed recipient on an untouched form when the primary changes", async () => {
+  const latest = { ...refreshed, contacts: [{ ...additional, is_primary: true }, { ...primary, is_primary: false }] };
+  readLatest.mockResolvedValueOnce(latest);
+  const view = render(<ReopenSheet {...props} />);
+  await screen.findByLabelText("Event owner");
+  view.rerender(<ReopenSheet {...props} event={latest} />);
+  fireEvent.click(button("Refresh event"));
+  await screen.findByRole("checkbox");
+  expect(screen.getByText(/New primary contact · Planner/)).toBeTruthy();
+  expect((screen.getByLabelText("Who should we contact?") as HTMLSelectElement).value).toBe(customer);
+  expect((screen.getByLabelText("Reminder date") as HTMLInputElement).value).toBe("");
+  expect(button().disabled).toBe(true);
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("distinguishes a rejected unchanged loss from a failed read and only retries the read", async () => {
+  readLatest.mockResolvedValueOnce(event).mockResolvedValueOnce(refreshed);
+  await conflict();
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.getByRole("alert").textContent).toContain("No newer event");
+  expect(screen.getByDisplayValue("Discuss the menu")).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  fireEvent.submit(retry.closest("form")!);
+  fireEvent.click(retry);
+  await screen.findByRole("checkbox");
+  expect(button().disabled).toBe(true);
+  expect(request).toHaveBeenCalledOnce();
+});
+
+it("can retry a timed-out refresh even when the first read settles late", async () => {
+  const pending = Promise.withResolvers<EventRecord>();
+  readLatest.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(refreshed);
+  request.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }));
+  await open();
+  date();
+  fireEvent.click(button());
+  const refresh = await screen.findByRole("button", { name: "Refresh event" });
+  vi.useFakeTimers();
+  fireEvent.click(refresh);
+  await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+  vi.useRealTimers();
+  expect(readLatest.mock.calls[0][0].aborted).toBe(true);
+  fireEvent.click(button("Try again"));
+  await screen.findByRole("checkbox");
+  await act(async () => pending.resolve({ ...event, stage: "quote_sent", loss: undefined }));
+  expect(screen.getByDisplayValue("2027-01-01")).toBeTruthy();
+  expect(button().disabled).toBe(true);
+  expect(request).toHaveBeenCalledOnce();
+});
+
 it.each([
   ["removed", [primary]],
   ["relinked", [primary, { ...additional, id: crypto.randomUUID() }]],
