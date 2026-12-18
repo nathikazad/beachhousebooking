@@ -158,21 +158,19 @@ it.each(["hold", "release_hold"] as const)(
   },
 );
 
-it("explains unsupported venues and only offers properties recognized by Booking", async () => {
-  const single = {
-    ...event,
-    functions: [{ ...event.functions[0], choices: { ...event.functions[0].choices!, venues: [] } }],
-  };
-  fetcher.mockResolvedValueOnce(response(hold));
-  sheet("hold", single);
-  screen.getByText("Booking has no matching venue for Annex, Daffodil.");
-  expect(screen.queryByLabelText("Daffodil")).toBeNull();
-  expect(screen.queryByLabelText("Annex")).toBeNull();
-  expect(screen.queryByText("Check again")).toBeNull();
+it.each([
+  { event_date: null, event_month: "2027-02" },
+  { event_date: null },
+  { start_time: null },
+  { end_time: null },
+  { choices: { venues: [] } },
+  { choices: { venues: ["Daffodil"] } },
+])("cannot fill a missing or unsupported schedule in a hold %j", async (partial) => {
+  const functions = [{ ...event.functions[0], ...partial }] as EventRecord["functions"];
+  sheet("hold", { ...event, functions });
+  expect(screen.queryByLabelText(/Date|Start time|End time|Blue House/)).toBeNull();
+  expect(button("Confirm hold")).toHaveProperty("disabled", true);
   expect(fetcher).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByLabelText("Blue House"));
-  await screen.findByText("Wedding · Blue House");
-  expect(calls()[0].fill).toEqual({ venues: ["Blue House"] });
 });
 
 it("only requests the unanswered guest count and invalidates a preview when that answer changes", async () => {

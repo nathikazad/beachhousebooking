@@ -55,25 +55,16 @@ function everyDateMapped(period: { start: string; end: string }, affected: Sched
   return true;
 }
 
-export function completeFunction(item: ScheduledFunction, fill: MissingDetails): ScheduledFunction | null {
-  if (
-    (fill.event_date !== undefined && item.day !== null) ||
-    (fill.start_time !== undefined && item.start !== null) ||
-    (fill.end_time !== undefined && item.end !== null) ||
-    (fill.guest_count !== undefined && item.guests !== null) ||
-    (fill.venues !== undefined && item.venues.length)
-  )
-    return null;
+// Both the action list and the locked review use the saved slot. In
+// particular a legacy hold payload cannot turn a month into a booking.
+function canHold(item: ScheduledFunction) {
+  return !item.linkedPeriod && !!requestedTime(item) && item.venues.length > 0 && item.venues.every(bookingProperty);
+}
 
-  const value = {
-    ...item,
-    day: item.day ?? fill.event_date ?? null,
-    start: item.start ?? fill.start_time ?? null,
-    end: item.end ?? fill.end_time ?? null,
-    guests: item.guests ?? fill.guest_count ?? null,
-    venues: fill.venues ?? item.venues,
-  };
-  return value.venues.length && value.guests !== null && requestedTime(value) ? value : null;
+export function completeFunction(item: ScheduledFunction, fill: MissingDetails): ScheduledFunction | null {
+  if (!canHold(item) || Object.keys(fill).some((key) => key !== "guest_count")) return null;
+  if (item.guests !== null) return fill.guest_count === undefined ? item : null;
+  return fill.guest_count === undefined ? null : { ...item, guests: fill.guest_count };
 }
 
 function summary({ id, name, guests, bookingGuests }: ScheduledFunction) {
@@ -153,10 +144,7 @@ export function holdActions(
   if (isOpenStage(stage)) {
     for (const item of functions) {
       if (links.some((link) => link.current.includes(item.id))) continue;
-      if (item.venues.some((venue) => !bookingProperty(venue))) continue;
-      if (!item.day || !item.start || !item.end || !item.venues.length) {
-        actions[item.id] = "complete";
-      } else if (item.venues.every((v) => availability[item.id]?.[v]?.kind === "available")) {
+      if (canHold(item) && item.venues.every((v) => availability[item.id]?.[v]?.kind === "available")) {
         actions[item.id] = "hold";
       }
     }

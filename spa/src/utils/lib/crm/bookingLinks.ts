@@ -1,6 +1,7 @@
 import moment from "moment-timezone";
 import { string } from "yup";
 import { convertStringOnlyToProperty } from "../bookingType";
+import { isCalendarDay } from "./functionDate";
 import { normalizePhone } from "./contracts";
 import { VENUES } from "./functionChoices";
 import type { HoldAction } from "./holds";
@@ -108,6 +109,14 @@ export function bookingProperty(venue: string) {
     return undefined;
   }
 }
+// A partial schedule is useful for intake, but cannot define occupancy.
+// A verified existing reservation may supply its own actual period separately.
+export function savedSlot(day?: string | null, start?: string | null, end?: string | null) {
+  const time = /^(?:[01]\d|2[0-3]):[0-5]\d(?::00)?$/;
+  return !!day && isCalendarDay(day) && !!start && !!end && time.test(start) && time.test(end)
+    && start.slice(0, 5) < end.slice(0, 5);
+}
+
 const zone = "Asia/Kolkata";
 
 // Bare timestamps would depend on the server's time zone. Require the

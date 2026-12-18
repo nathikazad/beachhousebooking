@@ -3,7 +3,7 @@ import { india } from "../../../utils/lib/crm/today";
 import React from "react";
 import { FiCalendar, FiClock, FiEdit2, FiMapPin, FiPlus, FiRefreshCw, FiUsers } from "react-icons/fi";
 import { Button, TextAction } from "../ui";
-import { FunctionAvailability, type AvailabilityView } from "./FunctionAvailability";
+import { canRefresh, FunctionAvailability, type AvailabilityView } from "./FunctionAvailability";
 import {
   functionPeriod,
   orderFunctions,
@@ -129,7 +129,7 @@ export function FunctionList({ value, onAdd, onEdit, pending, availability }: Pr
               {value.length} {value.length === 1 ? "function" : "functions"}
               {!value.some((item) => availability?.linkedPeriods?.[item.key]) && " · " + functionPeriod(value)}
             </h2>
-            {availability && (
+            {availability && value.some((item) => canRefresh(item, availability)) && (
               <TextAction
                 aria-label="Refresh availability"
                 onClick={availability.refresh}

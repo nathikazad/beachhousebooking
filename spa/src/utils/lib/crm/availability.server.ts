@@ -3,6 +3,7 @@ import { convertPropertiesForDb } from "../bookingType";
 import type { QueryExecutor } from "../helper";
 import {
   bookingProperty,
+  savedSlot,
   type Availability,
   type Link,
   type RequestedFunction,
@@ -34,12 +35,12 @@ type Snapshot = Pick<Reservation, "id" | "periods" | "status"> & {
 };
 
 export function requestedTime(item: RequestedFunction) {
+  if (!item.day) return;
   if (item.linkedPeriod) {
     const { start, end } = item.linkedPeriod;
     return Date.parse(start) < Date.parse(end) ? { start, end } : undefined;
   }
-  if (!item.day || !item.start || !item.end) return;
-  if (![item.start, item.end].every((time) => /^(?:[01]\d|2[0-3]):[0-5]\d(?::00)?$/.test(time))) return;
+  if (!item.start || !item.end || !savedSlot(item.day, item.start, item.end)) return;
   const at = (time: string) => moment.tz(item.day + "T" + time, moment.ISO_8601, true, "Asia/Kolkata");
   const start = at(item.start);
   const end = at(item.end);

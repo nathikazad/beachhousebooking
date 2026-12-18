@@ -150,9 +150,10 @@ in numeric order and rechecks eligibility before calling Booking's
 in-transaction operation. Booking serializes competing saves and checks
 the original reservation revision. Use a READ COMMITTED transaction.
 
-**Hold date** reviews one saved function. Offer only unanswered fields and
-use the primary event contact. A zero guest count is an answer. Confirmation
-saves any missing answers with the hold. It creates one Preconfirmed Event
+**Hold date** reviews one saved function on an open inquiry. Require an
+exact day, both times in the same day and a mapping for every selected
+venue before offering a hold. Use the primary event contact. A missing
+guest count can be saved with the hold. Zero is a valid count. It creates one Preconfirmed Event
 covering all selected venues, verifies the returned ID and inventory, then
 associates that exact ID. It never copies the CRM quote, notes, scans or
 stay requests into a reservation. A partial hold leaves the inquiry and

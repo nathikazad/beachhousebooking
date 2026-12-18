@@ -68,7 +68,7 @@ export function parseReservationCommand(input: unknown): Command {
   return parseCommand(input);
 }
 
-export type HoldAction = "hold" | "release_hold" | "complete";
+export type HoldAction = "hold" | "release_hold";
 export type ReviewPeriod = {
   start: string;
   end: string;

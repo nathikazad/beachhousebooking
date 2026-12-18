@@ -77,12 +77,32 @@ it("prompts only for the missing fields, and never invents an end date", () => {
   screen.getByText("Add an end time to check availability.");
   screen.getByText("Guests pending");
   rerender(list(null, [{ ...item, choices: functionChoices(), event_date: "" }]));
-  screen.getByText("Add a venue and a date to check availability.");
+  expect(screen.queryByText(/check availability/i)).toBeNull();
+  expect(screen.queryByLabelText("Refresh availability")).toBeNull();
   rerender(list(check({ kind: "available" }), [{ ...item, end_time: "10:00" }]));
   screen.getByText(/Start and end are the same/);
   rerender(list(check({ kind: "available" }), [{ ...item, end_time: "00:00" }]));
   screen.getByText(/This may run overnight/);
   expect(screen.queryByText("Available")).toBeNull();
+});
+
+it("hides stale availability and hold controls on partial dates and closed events", () => {
+  for (const itemState of [{ event_date: "" }, { event_date: "", event_month: "2027-02" }, {}]) {
+    const { unmount } = render(
+      <FunctionList
+        value={[{ ...item, ...itemState }]}
+        availability={{
+          closed: !("event_date" in itemState),
+          data: check({ kind: "available" }),
+          actions: { w: "hold" },
+          onAction: vi.fn(),
+        }}
+      />,
+    );
+    expect(screen.queryByText("Available")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Hold date|availability/i })).toBeNull();
+    unmount();
+  }
 });
 
 it("labels a different guest count from Booking and drops it with a stale read", () => {

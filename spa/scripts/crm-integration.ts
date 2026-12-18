@@ -17,6 +17,7 @@ import { checkProgress } from "./crm-progress";
 import { pricingIntegration } from "./crm-pricing";
 import { testFunctions } from "./crm-functions";
 import { testFollowUps, verifyIntakeFollowUps } from "./crm-follow-ups";
+import { verifyFunctionDates } from "./crm-function-dates";
 import { saveInquiry } from "../src/utils/lib/crm/matching.server";
 import { verifyMatches } from "./crm-matching";
 import { verifyManualInquiry } from "./crm-manual-inquiry";
@@ -588,4 +589,5 @@ export async function integration(db: Client) {
   const corrected = await bookings();
   assert.equal(corrected.length, reviewed.length + 4, "Expected three conversion holds and one reopening hold");
   assert.deepEqual(corrected.slice(0, reviewed.length), reviewed);
+  await verifyFunctionDates(a, b);
 }

@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { FiClock, FiInfo, FiLock } from "react-icons/fi";
 import {
   bookingProperty,
+  savedSlot,
   isBookingId,
   type Availability,
   type LinkedPeriod,
@@ -23,6 +24,7 @@ export type AvailabilityView = {
   linkedPeriods?: Record<string, LinkedPeriod>;
   bookingGuests?: Record<string, number>;
   locked?: readonly string[];
+  closed?: boolean;
   onAction?: (id: string, action: HoldAction, trigger: HTMLElement) => void;
 };
 
@@ -41,7 +43,6 @@ const list = new Intl.ListFormat("en-GB");
 function guidance(item: FunctionDraft) {
   const missing = [];
   if (!item.choices.venues.length) missing.push("a venue");
-  if (!item.event_date) missing.push("a date");
   if (!item.start_time) missing.push("a start time");
   if (!item.end_time) missing.push("an end time");
   if (missing.length) {
@@ -194,18 +195,28 @@ function VenueStatus({
   return <Status venue={name}>Couldn’t check availability.</Status>;
 }
 
+export function canRefresh(item: FunctionDraft, view: AvailabilityView) {
+  if (view.locked?.includes(item.key) || view.linkedPeriods?.[item.key]) return true;
+  return !view.closed && savedSlot(item.event_date, item.start_time, item.end_time)
+    && item.choices.venues.some(bookingProperty);
+}
+
 export function FunctionAvailability({
   item,
   data,
   actions,
   linkedPeriods,
   locked,
+  closed,
   onAction,
   refresh,
 }: {
   item: FunctionDraft;
 } & AvailabilityView) {
   const period = linkedPeriods?.[item.key];
+  const linked = locked?.includes(item.key);
+  if (!period && (!item.event_date || (closed && !linked)))
+    return linked ? <Status>Check the linked reservation in Booking. The exact slot is unclear.</Status> : null;
   const prompt = !period && guidance(item);
   const action = actions?.[item.key];
   function open(event: React.MouseEvent<HTMLButtonElement>) {
@@ -216,18 +227,7 @@ export function FunctionAvailability({
   }
   if (prompt)
     return (
-      <>
-        <Status>
-          {locked?.includes(item.key)
-            ? "Check the linked reservation in Booking. The exact slot is unclear."
-            : prompt}
-        </Status>
-        {data && typeof data === "object" && action === "complete" && onAction && (
-          <Button tone="secondary" onClick={open}>
-            Check availability
-          </Button>
-        )}
-      </>
+      <Status>{linked ? "Check the linked reservation in Booking. The exact slot is unclear." : prompt}</Status>
     );
   if (data === "offline") return <Status>Offline. Reconnect to check availability.</Status>;
   if (data === "paused") return <Status>Finish editing to refresh availability.</Status>;
@@ -249,7 +249,8 @@ export function FunctionAvailability({
           <VenueStatus venue={venue} showVenue={venues.length > 1} result={results[venue]} refresh={refresh} />
         </div>
       ))}
-      {action === "hold" && onAction && !exceptions.length && (
+      {action === "hold" && onAction && !closed && !linked && !period && !exceptions.length &&
+        savedSlot(item.event_date, item.start_time, item.end_time) && venues.every(bookingProperty) && (
         <Button onClick={open}>Hold date</Button>
       )}
       {action === "release_hold" &&

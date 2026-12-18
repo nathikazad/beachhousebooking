@@ -545,6 +545,7 @@ function Details({
     />
   );
   const availability = {
+    closed: !isOpenStage(record.stage),
     bookingGuests: canCheck && bookings?.availability ? bookings.bookingGuests : undefined,
     linkedPeriods: canCheck && bookings?.availability ? bookings.linkedPeriods : undefined,
     actions: reservation.actions,

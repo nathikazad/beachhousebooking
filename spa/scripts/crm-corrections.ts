@@ -251,19 +251,16 @@ async function verifyLinkedCorrection(
     original.contacts.push({ ...newContact(), full_name: "Other relative", phone: "9890102526" });
   }
   const day = reopening ? "2034-05-15" : "2034-05-14";
-  original.functions.push(
-    ...["Reception", "Lunch"].map((name) => ({ ...functionDraft(), name, event_date: day })),
-  );
+  const reception = { ...functionDraft(), name: "Reception", event_date: day, start_time: "10:00", end_time: "12:00" };
+  reception.choices.venues = ["Blue House"];
+  const midday = { ...functionDraft(), name: "Lunch", event_date: day, start_time: "12:00", end_time: "15:00" };
+  midday.choices.venues = ["Glass House"];
+  original.functions.push(reception, midday);
   const { event_id } = await saveInquiry(a.token, toInquiryCommand(original));
   const current = () => read(b, event_id);
   const record = await current();
   const covered = record.functions[0].id;
-  const first = await prepare(b, record, 0, {
-    start_time: "10:00",
-    end_time: "12:00",
-    venues: ["Blue House"],
-    guest_count: 40,
-  });
+  const first = await prepare(b, record, 0, { guest_count: 40 });
   assert(!first.preview.converts);
   await bookingLinks(b.token, first.command);
   const partial = await current();
@@ -381,12 +378,7 @@ async function verifyLinkedCorrection(
     match: await decision(appended.revision),
     photos: await uploadForm(a.token),
   };
-  const lunch = await prepare(b, appended, 1, {
-    start_time: "12:00",
-    end_time: "15:00",
-    venues: ["Glass House"],
-    guest_count: 50,
-  });
+  const lunch = await prepare(b, appended, 1, { guest_count: 50 });
   assert(!lunch.preview.converts);
   await bookingLinks(b.token, lunch.command);
   const remaining = await current();

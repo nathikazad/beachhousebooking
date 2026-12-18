@@ -67,7 +67,11 @@ export async function listReservations(
   const { links, covered, review, functions } = coverage;
   const active = links.filter((link) => !ended(link));
   const items = functions.map((f) => linkedSchedule(f, active));
-  const availability = await readAvailability(db, id, items, active);
+  // Closed inquiries still need checks for their existing links and releases.
+  const candidates = isOpenStage(event.stage)
+    ? items
+    : items.filter((item) => active.some((link) => link.current.includes(item.id)));
+  const availability = await readAvailability(db, id, candidates, active);
   const target = lastUncovered(event, coverage);
   const removal = target
     ? {
