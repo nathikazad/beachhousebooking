@@ -3,7 +3,7 @@ import { sameTerms } from "../../../utils/lib/crm/quoteHistory";
 import type { Pricing } from "../../../utils/lib/crm/pricing";
 import { getEvent } from "../../../utils/lib/crm/reads";
 
-export type PricingEdit = Pick<Pricing, "quote" | "budget_paise" | "next_promise"> & {
+export type PricingEdit = Pick<Pricing, "quote" | "budget_paise"> & {
   eventId: string;
   confirm_quote?: boolean;
   revision: number;
@@ -15,8 +15,8 @@ type Outcome =
 // This explicit wire format keeps the independent notes editor out of a
 // pricing save, even if the intake draft also contains notes.
 export function pricingPayload(edit: PricingEdit) {
-  const { eventId, revision, budget_paise, next_promise, quote, confirm_quote } = edit;
-  return { eventId, revision, budget_paise, next_promise, quote, confirm_quote };
+  const { eventId, revision, budget_paise, quote, confirm_quote } = edit;
+  return { eventId, revision, budget_paise, quote, confirm_quote };
 }
 
 export async function savePricing(
@@ -30,7 +30,7 @@ export async function savePricing(
     error,
   } = await client.auth.getSession();
   if (error || !session || session.user.id !== subject) return { kind: "denied" };
-  const { eventId, budget_paise, next_promise } = edit;
+  const { eventId, budget_paise } = edit;
   const response = await fetch("/api/crm/events/pricing", {
     method: "POST",
     headers: {
@@ -49,12 +49,7 @@ export async function savePricing(
     const current = await getEvent(client, eventId, signal);
     if (!current) return { kind: "denied" };
     // An earlier response may have been lost after commit.
-    if (
-      current.budget_paise === budget_paise &&
-      current.next_promise === next_promise &&
-      sameTerms(current.quote, edit.quote)
-    )
-      return { kind: "saved" };
+    if (current.budget_paise === budget_paise && sameTerms(current.quote, edit.quote)) return { kind: "saved" };
     return { kind: "conflict", current };
   }
   return { kind: "uncertain" };

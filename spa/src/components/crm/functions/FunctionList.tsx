@@ -114,7 +114,6 @@ function FunctionRow({
       {(!availability || SERVICES.some(({ key }) => item.choices[key] !== null)) && (
         <p className={s.note}>{serviceLine(item.choices)}</p>
       )}
-      {item.choices.service_notes && <p className={s.note}>Service notes · {item.choices.service_notes}</p>}
       {availability && <FunctionAvailability item={item} {...availability} />}
     </li>
   );

@@ -73,7 +73,6 @@ export async function testReopen(
         revision: (await read()).revision,
         quote: plainQuote(123400),
         budget_paise: null,
-        next_promise: null,
       });
     }
     const close = async (declined: boolean) =>

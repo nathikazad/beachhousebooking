@@ -72,12 +72,6 @@ export function FunctionChoices({
           />
         ))}
       </section>
-      <TextAreaField
-        label="Service notes · Optional"
-        rows={2}
-        value={value.service_notes ?? ""}
-        onChange={(event) => onChange({ ...value, service_notes: event.target.value })}
-      />
     </>
   );
 }

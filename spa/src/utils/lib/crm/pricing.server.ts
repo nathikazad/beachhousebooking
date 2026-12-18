@@ -5,10 +5,10 @@ import type { CreateEvent, SaveResult, parsePricingEdit } from "./contracts";
 // replace an existing quote, including after a timed-out submission.
 export async function applyInquiryPricing(db: QueryExecutor, event: CreateEvent, saved: SaveResult) {
   if (saved.replayed) return;
-  const { budget_paise, next_promise, quote } = event;
+  const { budget_paise, quote } = event;
   await db.query("select crm_private.save_event_pricing($1,null,$2)", [
     saved.event_id,
-    JSON.stringify({ budget_paise, next_promise, quote }),
+    JSON.stringify({ budget_paise, quote }),
   ]);
 }
 

@@ -66,7 +66,6 @@ const event = {
   functions: [{ id: "f", name: "Wedding", event_date: null }],
   budget_paise: null,
   estimate_paise: 32500001,
-  next_promise: null,
   received_on: "2026-12-17",
   channel: "call",
   notes: null,

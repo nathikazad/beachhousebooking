@@ -24,7 +24,6 @@ export function slots(first: string, second: string): CreateEvent["functions"] {
         ...functionChoices(),
         venues: ["Blue House"],
         stay_requested: "yes",
-        service_notes: "Private family arrangement",
       },
     },
     {
@@ -63,7 +62,6 @@ export async function prepare(
   const fields = { ...target(event), function_id: event.functions[index].id, fill };
   const preview = await bookingLinks(rep.token, { ...fields, action: "review_hold" });
   assert("proof" in preview && preview.action === "hold");
-  assert(!JSON.stringify(preview).includes("Private family arrangement"));
   assert(!("paid" in preview));
   return {
     preview,

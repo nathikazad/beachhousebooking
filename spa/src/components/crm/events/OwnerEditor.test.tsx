@@ -34,7 +34,6 @@ const event: EventRecord = {
   referral_source: null,
   form_number: null,
   bride_name: null,
-  next_promise: null,
   request_id: "request",
   request_hash: "hash",
   current_quote_version_id: null,

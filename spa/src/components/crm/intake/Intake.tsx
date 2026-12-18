@@ -3,7 +3,7 @@ import { dismissContactScreen } from "../contacts/controls";
 import React, { useEffect, useRef, useState } from "react";
 import type { NextRouter } from "next/router";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CrmInputError, progressExcess } from "../../../utils/lib/crm/contracts";
+import { CrmInputError } from "../../../utils/lib/crm/contracts";
 import {
   inquiryDetails,
   newIntake,
@@ -11,7 +11,6 @@ import {
   type InquiryCommand,
   type IntakeDraft,
 } from "../../../utils/lib/crm/intake";
-import { listActiveStaff } from "../../../utils/lib/crm/reads";
 import { dismissQuoteDialog } from "../quotes/QuoteDetails";
 import {
   Button,
@@ -19,7 +18,6 @@ import {
   Header,
   MobileLayout,
   StepProgress,
-  TextAreaField,
   FormHint,
   TextAction,
 } from "../ui";
@@ -41,11 +39,8 @@ import { usePhotos } from "../photos/usePhotos";
 import { ContactEditor, InquiryFields } from "./ContactEditor";
 import { DraftFunctions, dismissFunctionDialog } from "../functions";
 import type { Staff } from "../follow-ups/model";
-import { repLabels } from "../../../utils/lib/crm/labels";
-import { SelectField } from "../ui";
 import { REPEAT_TAP_MS, useRepeatGuard } from "./useRepeatGuard";
 import { EventReview, type Section } from "./Review";
-import { ProgressCount } from "../progress/ProgressCount";
 import { MatchReview } from "../match/MatchReview";
 import type { Matches, MatchDecision } from "../../../utils/lib/crm/matching";
 import { submitEvent, lookupMatches } from "./save";
@@ -55,7 +50,6 @@ type Step = "function" | "review" | Section;
 const steps: readonly Step[] = ["contact", "function", "budget", "review"];
 const titles = {
   inquiry: "Inquiry details",
-  progress: "Progress update",
   contact: "Primary contact",
   function: "Functions",
   budget: "Budget and quote",
@@ -63,7 +57,6 @@ const titles = {
 };
 const nextLabels = {
   inquiry: "Done",
-  progress: "Done",
   contact: "Next",
   function: "Next",
   budget: "Review",
@@ -78,7 +71,6 @@ type Submission =
 
 type Props = {
   scan?: boolean;
-  listVersion?: number;
   router?: Pick<NextRouter, "beforePopState" | "asPath">;
   staff: Staff;
   client: SupabaseClient;
@@ -93,18 +85,12 @@ export function Intake({
   client,
   recheck,
   router,
-  listVersion,
   onSaved,
   onCancel,
   onOpen,
 }: Props) {
   const visible = React.useContext(ModalVisibility);
   const [draft, setDraft] = useState(() => newIntake(new Date(), staff.id));
-  const noteField = useRef<HTMLTextAreaElement>(null);
-  const noteGroup = useRef<HTMLDivElement>(null);
-  const noteCountId = React.useId();
-  const [wasTooLong, setWasTooLong] = useState(false);
-  const tooLong = progressExcess(draft.progress_note) > 0;
   const photos = usePhotos({ staff, client, recheck });
   const initial = useRef(draft);
   const [reading, setReading] = useState<ScanDraftV2>();
@@ -138,9 +124,6 @@ export function Intake({
   const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
   const [step, setStep] = useState<Step>("contact");
   const [beforeEdit, setBeforeEdit] = useState<{ draft: IntakeDraft; openQuote?: boolean }>();
-  const [team, setTeam] = useState<Staff[]>([staff]);
-  const [teamError, setTeamError] = useState(false);
-  const [refresh, setRefresh] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | { message: string; action: string }>("");
   const [discard, setDiscard] = useState(false);
@@ -170,7 +153,6 @@ export function Intake({
     contact: React.createRef<HTMLButtonElement>(),
     inquiry: React.createRef<HTMLButtonElement>(),
     budget: React.createRef<HTMLButtonElement>(),
-    progress: React.createRef<HTMLButtonElement>(),
   }));
   const layout = useRef<HTMLDivElement>(null);
   const guardQuoteTap = useRepeatGuard(layout, step === "budget" && !camera);
@@ -180,26 +162,6 @@ export function Intake({
       active.current = false;
     };
   }, []);
-  useEffect(() => {
-    let current = true;
-    listActiveStaff(client)
-      .then((rows) => {
-        if (!current) return;
-        if (!rows.some((row) => row.id === staff.id)) {
-          setTeamError(true);
-          recheck();
-          return;
-        }
-        setTeam(rows);
-        setTeamError(false);
-      })
-      .catch(() => {
-        if (current) setTeamError(true);
-      });
-    return () => {
-      current = false;
-    };
-  }, [client, staff.id, refresh, recheck, listVersion]);
   useEffect(() => {
     if (step === "review" && returnTo.current) {
       const action = reviewActions[returnTo.current];
@@ -237,11 +199,8 @@ export function Intake({
   const editing = draft.contacts.find((c) => c.key === correction);
   const locked = pending || photos.discarding || submission.kind !== "editing";
   const validBudget = !budgetError(draft);
-  const assigned = team.some((rep) => rep.id === draft.owner_staff_id);
-  const repName = repLabels(team);
   const complete =
     allChecked &&
-    !tooLong &&
     hasFunctions &&
     contactsValid &&
     inquiryValid &&
@@ -249,13 +208,12 @@ export function Intake({
   const valid = {
     contact: contactsValid && (!!beforeEdit || inquiryValid),
     inquiry: inquiryValid,
-    progress: !tooLong,
     function: hasFunctions,
     budget: validBudget,
     review:
       !!saved ||
       !!retry ||
-      (complete && saveReady && (!photos.present.length || !!photos.selection) && assigned),
+      (complete && saveReady && (!photos.present.length || !!photos.selection)),
   };
 
   function go(next: Step) {
@@ -366,7 +324,7 @@ export function Intake({
           break;
         case "too_large":
           setSubmission({ kind: "editing" });
-          setError("This event is too large. Shorten the notes and try again.");
+          setError("This event is too large. Shorten the details and try again.");
           break;
         case "photos_unavailable":
           setSubmission({ kind: "editing" });
@@ -383,8 +341,7 @@ export function Intake({
           break;
         case "invalid":
           setSubmission({ kind: "editing" });
-          setRefresh((n) => n + 1);
-          setError("Check the event details and owner, then try again.");
+          setError("Check the event details, then try again.");
           break;
         case "uncertain":
           setError("Couldn’t confirm the save. Retry to check this same event.");
@@ -457,31 +414,7 @@ export function Intake({
     );
 
   const alertText =
-    typeof error === "string" ? error : tooLong ? error.message : `${error.message} ${error.action}`;
-  const progressEditor = (
-    <div ref={noteGroup} className={s.note}>
-      <ProgressCount
-        id={noteCountId}
-        value={draft.progress_note}
-        action="continue"
-        corrected={wasTooLong && !tooLong}
-      />
-      <TextAreaField
-        ref={noteField}
-        label="Private progress update · Optional"
-        hint="Only staff can see this. Your name and the time are added when you save the event."
-        rows={step === "progress" ? 10 : 3}
-        aria-describedby={noteCountId}
-        aria-invalid={tooLong}
-        value={draft.progress_note}
-        onBlur={() => setWasTooLong(false)}
-        onChange={(e) => {
-          setWasTooLong(tooLong);
-          setDraft({ ...draft, progress_note: e.target.value });
-        }}
-      />
-    </div>
-  );
+    typeof error === "string" ? error : `${error.message} ${error.action}`;
   const form = (
     <MobileLayout
       ref={layout}
@@ -523,31 +456,19 @@ export function Intake({
                   {saved ? "Event saved. Open the event to view it." : alertText}
                 </p>
               )}
-              {(step === "review" || step === "progress") && tooLong ? (
-                <Button
-                  aria-describedby={noteCountId}
-                  onClick={() => {
-                    noteField.current?.focus({ preventScroll: true });
-                    noteGroup.current?.scrollIntoView?.({ block: "start" });
-                  }}
-                >
-                  Shorten private update
-                </Button>
-              ) : (
-                <Button
-                  type={requiresExplicitSave ? "button" : "submit"}
-                  form="intake"
-                  disabled={!valid[step]}
-                  pending={pending}
-                  onClick={(e) => {
-                    // Enter in a picker can activate a form's default submit button.
-                    // Require explicit Save activation and keep native validation.
-                    if (requiresExplicitSave && e.currentTarget.form?.reportValidity()) void advance();
-                  }}
-                >
-                  {action}
-                </Button>
-              )}
+              <Button
+                type={requiresExplicitSave ? "button" : "submit"}
+                form="intake"
+                disabled={!valid[step]}
+                pending={pending}
+                onClick={(e) => {
+                  // Enter in a picker can activate a form's default submit button.
+                  // Require explicit Save activation and keep native validation.
+                  if (requiresExplicitSave && e.currentTarget.form?.reportValidity()) void advance();
+                }}
+              >
+                {action}
+              </Button>
             </>
           )}
         </div>
@@ -639,19 +560,8 @@ export function Intake({
                 value={draft}
                 onEdit={edit}
                 actions={reviewActions}
-                progress={progressEditor}
                 onFunctionsChange={updateFunctions}
               />
-              {teamError && <>
-                <p role="alert">Couldn’t load the team. Check the event owner.</p>
-                <Button tone="secondary" onClick={() => setRefresh(n => n + 1)}>Reload team</Button>
-              </>}
-              <SelectField label="Event owner" value={assigned ? draft.owner_staff_id : ""}
-                onChange={e => setDraft({ ...draft, owner_staff_id: e.target.value })}>
-                <option value="" disabled>Choose an active rep</option>
-                {team.map(rep => <option key={rep.id} value={rep.id}>{repName(rep.id)}{rep.id === staff.id ? " (you)" : ""}</option>)}
-              </SelectField>
-              {!assigned && <p role="alert">Choose an active event owner.</p>}
               {imported && <PaperReferences reading={imported.reading} />}
               {!contactsValid && (
                 <p className={s.error}>Check the name and mobile number for every contact.</p>
@@ -662,7 +572,6 @@ export function Intake({
               {!inquiryValid && <p className={s.error}>Choose the date received and an inquiry source.</p>}
             </>
           )}
-          {step === "progress" && progressEditor}
         </fieldset>
       </form>
       {conflict && <EventReview value={draft} />}

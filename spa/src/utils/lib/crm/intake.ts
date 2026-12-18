@@ -4,7 +4,7 @@ import { functionInput, type FunctionDraft } from "./functions";
 export type { FunctionDraft } from "./functions";
 import moment from "moment-timezone";
 import type { MatchDecision } from "./matching";
-import { hasProgressText, CrmInputError, parseEvent, type CreateEvent } from "./contracts";
+import { CrmInputError, parseEvent, type CreateEvent } from "./contracts";
 
 import { validRole, type ContactDraft } from "./contactDraft";
 export { mobile, type ContactDraft } from "./contactDraft";
@@ -14,7 +14,8 @@ export type IntakeDraft = PricingDraft &
   Pick<CreateEvent, "request_id" | "owner_staff_id" | "received_on"> & {
     bride_name: string;
     contacts: ContactDraft[];
-    progress_note: string;
+    /** Handwritten notes read from a paper form. Staff edit them on the event page. */
+    notes: string;
     functions: FunctionDraft[];
   };
 
@@ -32,9 +33,7 @@ export function newIntake(now: Date, staffId: string): IntakeDraft {
     bride_name: "",
     contacts: [{ key: primaryKey, full_name: "", phone: "", is_primary: true, relationship: "" }],
     functions: [],
-    progress_note: "",
     budget: "",
-    next_promise: "",
     notes: "",
   };
 }
@@ -56,7 +55,7 @@ export function toCreateEvent(draft: IntakeDraft): CreateEvent {
     channel: draft.channel,
     ...inquiryDetails(draft),
     ...pricingAnswers(draft),
-    ...(hasProgressText(draft.progress_note) && { progress_note: draft.progress_note }),
+    notes: draft.notes.trim() || null,
     contacts: draft.contacts.map(
       ({ key, is_primary, relationship, full_name, phone, existing_person_id }) => {
         const role = { key, is_primary, relationship };

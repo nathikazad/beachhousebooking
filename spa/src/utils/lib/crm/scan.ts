@@ -29,7 +29,6 @@ export const fields = {
     referral_source: "Source",
     bride_name: "Bride",
     budget: "Budget",
-    next_promise: "Next step",
     notes: "Handwritten notes",
   },
   contacts: {
@@ -49,7 +48,6 @@ export const fields = {
     valet: "Valet",
     beach_setup: "Beach setup",
     stay_requested: "Overnight stay",
-    service_notes: "Service notes",
     notes: "Schedule notes",
   },
   // Distinct marks are comparison evidence, never a list of offers.
@@ -162,14 +160,24 @@ export function needsCheck(key: string, value: Reading) {
 }
 
 export function parseReading(input: unknown, photos: ScanSelection): ScanDraftV2 {
-  // Older readers can still send a corner reference. Discard only that key
-  // before strict validation so it never becomes a required paper check.
-  if (input && typeof input === "object" && !Array.isArray(input) && "inquiry" in input) {
-    const { inquiry } = input;
-    if (inquiry && typeof inquiry === "object" && !Array.isArray(inquiry) && "form_number" in inquiry) {
-      const { form_number: _ignored, ...current } = inquiry;
-      input = { ...input, inquiry: current };
+  // Older readers can still send a corner reference, a next step or service
+  // notes. Discard only those retired keys before strict validation so they
+  // never become required paper checks.
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    const reading = { ...(input as Record<string, unknown>) };
+    const { inquiry, functions } = reading;
+    if (inquiry && typeof inquiry === "object" && !Array.isArray(inquiry)) {
+      const { form_number: _form, next_promise: _promise, ...current } = inquiry as Record<string, unknown>;
+      reading.inquiry = current;
     }
+    if (Array.isArray(functions)) {
+      reading.functions = functions.map((fn) => {
+        if (!fn || typeof fn !== "object" || Array.isArray(fn)) return fn;
+        const { service_notes: _notes, ...current } = fn as Record<string, unknown>;
+        return current;
+      });
+    }
+    input = reading;
   }
   if (!form.isValidSync(input, { strict: true })) throw Error("Invalid reading");
   const value = structuredClone(input);

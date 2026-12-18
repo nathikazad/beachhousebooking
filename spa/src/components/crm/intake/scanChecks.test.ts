@@ -62,7 +62,7 @@ it("keeps ambiguous annotations for comparison without copying any to the event"
           name: cell("Lunch"),
           guest_count: cell("0"),
           stay_requested: cell("yes", true),
-          service_notes: cell("4?", true),
+          start_time: cell("4?", true),
         },
         { name: cell("Tea"), stay_requested: cell("no", true) },
       ],
@@ -81,7 +81,7 @@ it("keeps ambiguous annotations for comparison without copying any to the event"
     functions: [
       {
         guest_count: "0",
-        choices: { service_notes: null, stay_requested: null },
+        choices: { stay_requested: null },
       },
       { choices: { stay_requested: null } },
     ],
@@ -93,7 +93,6 @@ it("keeps ambiguous annotations for comparison without copying any to the event"
   );
   draft.functions.reverse();
   expect(visibleChecks(flags, draft).find((item) => item.raw === "4?")?.group).toContain("Lunch");
-  draft.functions[1].choices.service_notes = "Two attendants";
   draft.functions[1].choices.stay_requested = "yes";
   draft.functions[0].choices.stay_requested = "no";
   const command = toInquiryCommand(draft);
@@ -104,7 +103,7 @@ it("keeps ambiguous annotations for comparison without copying any to the event"
       { name: "Tea", choices: { stay_requested: "no" } },
       {
         name: "Lunch",
-        choices: { stay_requested: "yes", service_notes: "Two attendants" },
+        choices: { stay_requested: "yes" },
       },
     ],
   });

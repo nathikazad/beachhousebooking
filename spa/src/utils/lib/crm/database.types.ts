@@ -34,7 +34,6 @@ export interface CrmRows {
     request_id: string;
     request_hash: string;
     estimate_paise: number | null;
-    next_promise: string | null;
     current_quote_version_id: string | null;
     quote_needs_review: boolean;
   };
@@ -64,7 +63,6 @@ export interface CrmRows {
     valet: string | null;
     beach_setup: string | null;
     stay_requested: string | null;
-    service_notes: string | null;
   };
   crm_functions: {
     id: string;

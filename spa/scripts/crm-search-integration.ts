@@ -31,7 +31,6 @@ export async function checkEventSearch(
       functions,
       quote: plainQuote(paise),
       budget_paise: 89765400,
-      next_promise: "Example private promise",
       follow_ups: [
         {
           assignee_staff_id: ownerId,
@@ -66,7 +65,7 @@ export async function checkEventSearch(
     (event) => event.id === first.event_id || event.id === second.event_id,
   );
   for (const event of events) {
-    assert(!("budget_paise" in event || "next_promise" in event || "notes" in event));
+    assert(!("budget_paise" in event || "notes" in event));
   }
   const links = await listSearchContacts(reader, staffId);
   for (const query of ["nAvY", "+91 (91234) 56780", "9123456780", "456-780"]) {

@@ -144,7 +144,6 @@ const paise = number().integer().min(0).max(Number.MAX_SAFE_INTEGER).nullable();
 const pricing = {
   quote: quoteSchema,
   budget_paise: paise,
-  next_promise: optional,
   notes: optional,
 };
 
@@ -154,7 +153,6 @@ const pricingEdit = object({
   eventId: id,
   revision: number().integer().positive().max(2147483647).required(),
   budget_paise: pricing.budget_paise.defined(),
-  next_promise: pricing.next_promise.defined(),
 })
   .noUnknown()
   .required();

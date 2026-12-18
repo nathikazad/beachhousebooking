@@ -61,7 +61,7 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   const first = await snapshot();
   assert(first && first.version_id && first.amount_paise === original.amount_paise);
   assert(
-    !("revision_note" in first || "budget_paise" in first || "notes" in first || "next_promise" in first),
+    !("revision_note" in first || "budget_paise" in first || "notes" in first),
   );
   const versions = async () => {
     const { data, error } = await b.client
@@ -86,7 +86,6 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
     eventId,
     revision: 1,
     budget_paise: 0,
-    next_promise: "Call",
     quote: original,
   };
   const save = (command: unknown) => editPricing(b.token, command);
@@ -101,7 +100,7 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   assert.equal(await save({ ...edit, revision: 2 }), 2);
   assert.deepEqual(await versions(), initial);
   const revised = { ...original, amount_paise: 32500005, deposit_paise: 0, inclusions: "Kitchen" };
-  const price = { budget_paise: 0, next_promise: "Call", quote: revised };
+  const price = { budget_paise: 0, quote: revised };
   const sql = "select crm_private.save_event_pricing($1,$2,$3) as result";
   assert.deepEqual(
     await race(
@@ -319,7 +318,6 @@ async function verifyUnresolved(db: Client, rep: Session, base: CreateEvent) {
         quote,
         confirm_quote,
         budget_paise: 10000,
-        next_promise: null,
       }),
     );
   const revised = { ...plainQuote(20000), gst: "included" as const };
@@ -367,7 +365,7 @@ async function verifyUnresolved(db: Client, rep: Session, base: CreateEvent) {
   assert.equal(appended.functions.length, 3);
   assert.deepEqual(appended.previous_quotes, unresolved.previous_quotes);
 
-  const budget = { eventId, revision: 3, budget_paise: 500, next_promise: null };
+  const budget = { eventId, revision: 3, budget_paise: 500 };
   assert.deepEqual(await post(pricingApi, rep.token, pricingPayload(budget)), {
     status: 200,
     body: { revision: 4 },

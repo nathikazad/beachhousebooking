@@ -58,7 +58,7 @@ export async function verifyFullRelease(
       end_time: null,
       guest_count: null,
       notes: "Preserve the DJ request",
-      choices: { ...functions[0].choices!, venues: [], dj: "yes", service_notes: "Private notes" },
+      choices: { ...functions[0].choices!, venues: [], dj: "yes" },
     },
     functions[1],
   ]);
@@ -93,7 +93,6 @@ export async function verifyFullRelease(
   assert.equal(partial.functions[0].guest_count, 0);
   assert.equal(partial.functions[0].notes, "Preserve the DJ request");
   assert.equal(partial.functions[0].choices?.dj, "yes");
-  assert.equal(partial.functions[0].choices?.service_notes, "Private notes");
   assert.deepEqual(partial.functions[0].choices, { ...first.functions[0].choices, venues: fill.venues });
   assert.deepEqual(partial.functions[1], first.functions[1]);
   assert.deepEqual(partial.follow_ups, first.follow_ups);
@@ -107,7 +106,6 @@ export async function verifyFullRelease(
   const initial = history[history.length - 1];
   assert.equal(initial.status, "Preconfirmed");
   assert.equal(initial.events[0].numberOfGuests, 0);
-  assert(!JSON.stringify(history).includes("Private notes"));
   const early = await release(b, partial, 0);
   assert.equal(early.preview.reopens, false);
   // A real Booking edit leaves the actor who began this hold unchanged.

@@ -43,7 +43,7 @@ const props = () => ({
   matches,
   functions: [{ name: "Reception" }],
   hasInquiryDetails: false,
-  pricing: { budget: "", next_promise: "", notes: "" },
+  pricing: { budget: "" },
   onBack: vi.fn(),
   onCorrect: vi.fn(),
   onContinue: vi.fn(),

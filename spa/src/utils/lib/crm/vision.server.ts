@@ -39,8 +39,8 @@ DJ opposite overnight accommodation, kitchen opposite beach setup, valet opposit
 unlabeled pair. In each pair, the box immediately BEFORE Yes is Yes, the box between
 Yes and No is No. Check the stroke inside each box, not where its tail ends.
 Two marks, a stroke only touching the border or an unclear stroke require uncertain true.
-Put any separate How many people value and the unlabeled lower-right Yes/No mark in
-service_notes with uncertain true. Do not assign either to valet, guests or stays.
+Ignore any separate How many people value and the unlabeled lower-right Yes/No mark.
+Do not assign either to valet, guests or stays.
 Keep Quote annotations apart from the general budget. Do not treat a line item as a total.
 Transcribe each written event total or fragment as a separate prices[].amount.
 Keep covered digits, crossed-out prices and revisions uncertain. If several totals

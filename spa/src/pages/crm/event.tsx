@@ -684,7 +684,6 @@ function Details({
               onEditQuote={editLocked ? undefined : editQuote}
               value={record}
               action={edit("pricing")}
-              showNotes={false}
             />
             <MarkQuoteSent
               onEdit={editQuote}

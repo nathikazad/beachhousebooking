@@ -123,7 +123,7 @@ export async function getEvent(
     losses:crm_event_history(id,kind,previous_stage:details->>previous_stage,
       owner_staff_id:details->>owner_staff_id,reason:details->>reason,note:details->>note,
       amount_paise:details->amount_paise,gst:details->>gst,occurred_at,actor_staff_id),
-    functions:crm_functions(*,choices:crm_function_choices(function_id,venues,dj,kitchen,valet,beach_setup,stay_requested,service_notes)),
+    functions:crm_functions(*,choices:crm_function_choices(function_id,venues,dj,kitchen,valet,beach_setup,stay_requested)),
     ${versionFields}, version_total:crm_quote_versions!crm_quote_event(count),
     follow_ups:crm_follow_ups(*,assignee:crm_staff!assignee_staff_id(display_name)),
     contact_total:crm_event_contacts(count), work_total:crm_follow_ups(count)

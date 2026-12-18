@@ -282,7 +282,6 @@ describe("per-function choices", () => {
     valet: null,
     beach_setup: "unsure",
     stay_requested: "yes",
-    service_notes: "  Side entrance  ",
   };
   const parse = (value: unknown) =>
     parseEvent({
@@ -295,7 +294,7 @@ describe("per-function choices", () => {
       {
         name: "Sangeet",
         notes: "Schedule",
-        choices: { ...choices, venues: ["Blue House", "Annex", "Daffodil"], service_notes: "Side entrance" },
+        choices: { ...choices, venues: ["Blue House", "Annex", "Daffodil"] },
       },
       { name: "Wedding" },
     ]);
@@ -309,7 +308,6 @@ describe("per-function choices", () => {
     { ...choices, venues: [null] },
     { ...choices, dj: false },
     { ...choices, valet: undefined },
-    { ...choices, service_notes: 123 },
     { ...choices, function_id: id },
   ])("rejects an invalid or incomplete set of choices", (value) => {
     expect(() => parse(value)).toThrow(CrmInputError);
@@ -338,7 +336,6 @@ describe("intake photo selection", () => {
 describe("event pricing", () => {
   const answers = {
     budget_paise: null,
-    next_promise: " Call ",
   };
   const edit = { eventId: id, revision: 1, ...answers };
   it("accepts one complete quote, without a second writable price or package identity", () => {
@@ -356,14 +353,10 @@ describe("event pricing", () => {
     expectInvalid(() => parsePricingEdit({ ...edit, quote, confirm_quote: "true" }), "confirm_quote");
   });
   it("normalizes both commands and preserves omitted keys on older creates", () => {
-    const normalized = { ...answers, next_promise: "Call", notes: null };
+    const normalized = { ...answers, notes: null };
     expect(parseEvent({ ...input, ...answers, notes: " " })).toMatchObject(normalized);
-    expect(parsePricingEdit(edit)).toStrictEqual({
-      ...edit,
-      next_promise: "Call",
-    });
+    expect(parsePricingEdit(edit)).toStrictEqual(edit);
     expect(parseEvent(input)).not.toHaveProperty("estimate_paise");
-    expect(parseEvent(input)).not.toHaveProperty("next_promise");
   });
   it("checks paise at both boundaries", () => {
     for (const value of ["100", -1, 0.01, Number.MAX_SAFE_INTEGER + 1, true]) {

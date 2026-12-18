@@ -110,7 +110,6 @@ const record = {
   owner_staff_id: "first",
   budget_paise: 0,
   estimate_paise: null,
-  next_promise: null,
   received_on: "2026-12-17",
   channel: "call",
   owner: { display_name: "Thejas" },
@@ -1454,7 +1453,6 @@ it("saves pricing against the refreshed follow-up revision without sending notes
     revision: afterFollowUp.revision,
     quote: plainQuote(105),
     budget_paise: 0,
-    next_promise: null,
   });
   expect(screen.getByDisplayValue(afterFollowUp.notes)).toBeTruthy();
   expect(screen.getByText("Call after lunch")).toBeTruthy();
@@ -1552,7 +1550,6 @@ it("retries only a failed read and preserves Undo across saved details refreshes
   const initial = {
     ...record,
     ...price(19500005),
-    next_promise: "Call on Friday",
     functions: [{ ...record.functions[0], event_date: "2027-02-14", position: 1 }, haldi],
   };
   vi.mocked(getEvent)
@@ -1586,7 +1583,6 @@ it("retries only a failed read and preserves Undo across saved details refreshes
   });
   expect(post).toHaveBeenCalledTimes(2);
   await expectQuote("₹1,95,000.05");
-  expect(screen.getByText("Call on Friday")).toBeTruthy();
   await userEvent.click(screen.getByLabelText("Edit budget and quote"));
   await userEvent.click(screen.getByRole("button", { name: /Quoted amount.*₹1,95,000.05/ }));
   await userEvent.clear(details().getByLabelText("Quoted amount (₹)"));

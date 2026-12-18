@@ -13,9 +13,9 @@ import { FunctionChoices, ServicesSummary } from "./FunctionChoices";
 afterEach(cleanup);
 
 const blank = functionChoices();
-const haldi: Choices = { ...blank, dj: "no", kitchen: "yes", valet: "no", service_notes: "Outdoor lunch" };
-const sangeet: Choices = { ...haldi, dj: "yes", valet: "yes", service_notes: "Sound check" };
-const wedding: Choices = { ...haldi, valet: "yes", service_notes: null };
+const haldi: Choices = { ...blank, dj: "no", kitchen: "yes", valet: "no" };
+const sangeet: Choices = { ...haldi, dj: "yes", valet: "yes" };
+const wedding: Choices = { ...haldi, valet: "yes" };
 
 function answer(service: string, name: string) {
   return within(screen.getByRole("group", { name: service })).getByRole("radio", {
@@ -23,7 +23,7 @@ function answer(service: string, name: string) {
   }) as HTMLInputElement;
 }
 
-it("keeps notes and sibling selections intact through checkbox, touch and keyboard changes", async () => {
+it("keeps sibling selections intact through checkbox, touch and keyboard changes", async () => {
   const user = userEvent.setup();
   const save = vi.fn();
   function Editor() {
@@ -54,7 +54,6 @@ it("keeps notes and sibling selections intact through checkbox, touch and keyboa
   expect(screen.getAllByRole("radio", { checked: false })).toHaveLength(15);
   await user.click(screen.getByLabelText("Annex"));
   await user.click(screen.getByLabelText("Blue House"));
-  await user.type(screen.getByLabelText(/Service notes/), "Stage left");
   await user.click(answer("DJ", "Yes"));
   await user.click(answer("Kitchen", "No"));
   answer("Kitchen", "Unsure").focus();
@@ -71,7 +70,6 @@ it("keeps notes and sibling selections intact through checkbox, touch and keyboa
   expect(save).toHaveBeenCalledWith({
     ...blank,
     venues: ["Blue House", "Annex", "Daffodil"],
-    service_notes: "Stage left",
     dj: "yes",
     kitchen: "unsure",
     stay_requested: "no",
@@ -89,7 +87,6 @@ it("reopens every answer including explicit Unsure separately from untouched and
   expect(screen.getByRole("checkbox", { name: "Annex", checked: true })).toBeTruthy();
   expect(answer("Beach setup", "Unsure").checked).toBe(true);
   expect(answer("Overnight stay", "No").checked).toBe(true);
-  expect(screen.getByDisplayValue("Sound check")).toBeTruthy();
 });
 
 it("shows the requested services on each card and across all three functions", () => {

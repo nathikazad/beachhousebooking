@@ -98,7 +98,7 @@ export function UpdateEffects({
   pricing: PricingDraft;
   hasInquiryDetails: boolean;
 }) {
-  const { budget_paise, quote, next_promise } = pricingAnswers(pricing);
+  const { budget_paise, quote } = pricingAnswers(pricing);
   const protection = protectedQuote(event, quote);
   return (
     <div className={s.effects}>
@@ -119,11 +119,11 @@ export function UpdateEffects({
           {protection === "unresolved" && " Check the quote history on the event before confirming a price."}
         </strong>
       )}
-      {(budget_paise !== null || (quote && !protection) || next_promise) && (
+      {(budget_paise !== null || (quote && !protection)) && (
         <strong>
           Budget{budget_paise !== null && " (" + formatRupees(budget_paise) + ")"}
-          {quote && !protection && ", quote (" + formatRupees(quote.amount_paise) + ")"}
-          {" "}and next step only fill empty fields. Saved amounts, including ₹0, stay the same.
+          {quote && !protection && " and quote (" + formatRupees(quote.amount_paise) + ")"}
+          {" "}only fill empty fields. Saved amounts, including ₹0, stay the same.
         </strong>
       )}
     </div>

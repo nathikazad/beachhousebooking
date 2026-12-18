@@ -249,7 +249,7 @@ it("locks a double tap to the opened revision, retains input on conflicts and cl
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Reopen latest" }));
   expect((screen.getByLabelText("Guests") as HTMLInputElement).value).toBe("110");
   expect(screen.getByLabelText("Guests").matches(":disabled")).toBe(true);
-  expect(screen.getByLabelText("Service notes · Optional").matches(":disabled")).toBe(true);
+  expect(within(screen.getByRole("group", { name: "DJ" })).getByRole("radio", { name: "Yes" }).matches(":disabled")).toBe(true);
   expect(screen.getByRole("button", { name: "Save changes" }).hasAttribute("disabled")).toBe(true);
   expect(screen.getByRole("button", { name: "Delete" }).hasAttribute("disabled")).toBe(true);
   fireEvent.submit(screen.getByLabelText("Guests").closest("form")!);
@@ -430,7 +430,6 @@ it("keeps linked schedule fields locked on a converted event while saving the ot
   change("Guests", "125");
   expect(screen.queryByLabelText(/Schedule notes/)).toBeNull();
   click("Clear DJ answer");
-  change("Service notes · Optional", "Check sound");
   fireEvent.click(within(screen.getByRole("group", { name: "Overnight stay" })).getByRole("radio", { name: "No" }));
   await submitEdit();
   expect(parseFunctionChange(JSON.parse(fetch.mock.calls[0][1].body))).toMatchObject({
@@ -443,7 +442,7 @@ it("keeps linked schedule fields locked on a converted event while saving the ot
       end_time: sangeet.end_time,
       guest_count: 125,
       notes: sangeet.notes,
-      choices: { venues: ["Meadow Lane"], dj: null, service_notes: "Check sound", stay_requested: "no" },
+      choices: { venues: ["Meadow Lane"], dj: null, stay_requested: "no" },
     },
   });
 });
@@ -564,18 +563,19 @@ it("keeps both fieldsets editable after a non-JSON 413 and retries the corrected
   render(saved(overnightEvent(), refresh));
   edit();
   change("Guests", "130");
-  change("Service notes · Optional", "Long notes");
+  click("Clear DJ answer");
   await submitEdit();
-  expect(screen.getByRole("alert").textContent).toContain("Shorten service notes");
+  expect(screen.getByRole("alert").textContent).toContain("too large");
   expect(screen.queryByText("Reload event")).toBeNull();
   expect(refresh).not.toHaveBeenCalled();
   expect(screen.getByDisplayValue("130").matches(":enabled")).toBe(true);
-  expect(screen.getByDisplayValue("Long notes").matches(":enabled")).toBe(true);
-  change("Service notes · Optional", "Short");
+  const dj = within(screen.getByRole("group", { name: "DJ" }));
+  expect(dj.getByRole("radio", { name: "No" }).matches(":enabled")).toBe(true);
+  fireEvent.click(dj.getByRole("radio", { name: "No" }));
   await submitEdit();
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
     revision: 6,
-    value: { guest_count: 130, notes: sangeet.notes, choices: { service_notes: "Short", stay_requested: "yes" } },
+    value: { guest_count: 130, notes: sangeet.notes, choices: { dj: "no", stay_requested: "yes" } },
   });
   expect(refresh).toHaveBeenCalledOnce();
 });
@@ -587,7 +587,6 @@ it("clears one saved answer to Not asked by keyboard and preserves the rest of t
   render(saved());
   edit();
   change("Guests", "103");
-  change("Service notes · Optional", "Sound check");
   const dj = within(screen.getByRole("group", { name: "DJ" }));
   const yes = dj.getByRole("radio", { name: "Yes", checked: true });
   yes.focus();
@@ -605,7 +604,7 @@ it("clears one saved answer to Not asked by keyboard and preserves the rest of t
     value: {
       guest_count: 103,
       notes: sangeet.notes,
-      choices: { ...sangeet.choices, dj: null, service_notes: "Sound check" },
+      choices: { ...sangeet.choices, dj: null },
     },
   });
 });
@@ -824,12 +823,11 @@ it.each(["timeout", "staff change"])(
   },
 );
 
-it("cancels unsaved choices and keeps notes and sibling functions through Done and Undo", async () => {
+it("cancels unsaved choices and keeps sibling functions through Done and Undo", async () => {
   const changed = vi.fn();
   render(<Draft onChange={changed} />);
   edit();
   fireEvent.click(screen.getByLabelText("Annex"));
-  change("Service notes · Optional", "Sound check");
   await act(async () => {
     click("Done");
   });
@@ -838,14 +836,12 @@ it("cancels unsaved choices and keeps notes and sibling functions through Done a
     wedding,
     {
       ...sangeet,
-      choices: { ...sangeet.choices, venues: ["Annex", "Meadow Lane"], service_notes: "Sound check" },
+      choices: { ...sangeet.choices, venues: ["Annex", "Meadow Lane"] },
     },
     haldi,
   ]);
-  expect(cards()[1]).toContain("Sound check");
   edit();
   fireEvent.click(screen.getByLabelText("Annex"));
-  change("Service notes · Optional", "Discard");
   click("Back");
   expect(cards()[1]).toContain("Annex, Meadow Lane");
   edit();

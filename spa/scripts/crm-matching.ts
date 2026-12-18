@@ -364,7 +364,7 @@ async function verifyRetiredDrafts(a: Session, base: CreateEvent) {
     }
     await db.query("select crm_private.save_event_pricing($1,2,$2)", [
       id,
-      JSON.stringify({ budget_paise: null, next_promise: null, quote: plainQuote(15000) }),
+      JSON.stringify({ budget_paise: null, quote: plainQuote(15000) }),
     ]);
   });
   const before = await getEvent(a.client, id);

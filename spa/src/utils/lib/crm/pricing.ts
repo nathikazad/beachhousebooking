@@ -3,7 +3,7 @@ import type { QuoteVersion } from "./quoteHistory";
 import { CrmInputError } from "./contracts";
 import type { CrmRows } from "./database.types";
 
-export type Pricing = Pick<CrmRows["crm_events"], "budget_paise" | "next_promise" | "notes"> & {
+export type Pricing = Pick<CrmRows["crm_events"], "budget_paise"> & {
   quote?: Quote;
   previous_quotes?: QuoteVersion[];
   quote_needs_review?: boolean;
@@ -11,8 +11,6 @@ export type Pricing = Pick<CrmRows["crm_events"], "budget_paise" | "next_promise
 export type PricingDraft = {
   quote?: Quote;
   budget: string;
-  next_promise: string;
-  notes: string;
 };
 
 // Accept plain decimals and pasted Indian currency. Validate grouping before
@@ -68,8 +66,6 @@ export function pricingDraft(value: Pricing): PricingDraft {
   return {
     quote: value.quote,
     budget: value.budget_paise === null ? "" : rupees(value.budget_paise, false),
-    next_promise: value.next_promise ?? "",
-    notes: value.notes ?? "",
   };
 }
 
@@ -77,8 +73,6 @@ export function pricingAnswers(draft: PricingDraft): Pricing {
   return {
     ...(draft.quote && { quote: draft.quote }),
     budget_paise: parseRupees(draft.budget, "budget_paise"),
-    next_promise: draft.next_promise.trim() || null,
-    notes: draft.notes.trim() || null,
   };
 }
 

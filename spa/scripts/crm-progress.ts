@@ -171,7 +171,6 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
     request_id: randomUUID(),
     budget_paise: null,
     quote: plainQuote(0),
-    next_promise: "Send menu",
     notes: "Original event details",
     progress_note: "Original handoff",
   };
@@ -188,7 +187,6 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
   assert.equal(original.revision, 1);
   assert.equal(original.budget_paise, null);
   assert.equal(original.estimate_paise, draft.quote.amount_paise);
-  assert.equal(original.next_promise, draft.next_promise);
   assert.equal(original.notes, draft.notes);
   assert.deepEqual(original.history[1].details, { body: draft.progress_note });
   const review = await checkInquiry(editor.token, draft.contacts);
@@ -199,7 +197,6 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
     request_id: randomUUID(),
     budget_paise: 12500000,
     quote: plainQuote(11000000),
-    next_promise: "Arrange tasting",
     notes: "Later inquiry details",
     progress_note: "Matched handoff",
     match: {
@@ -262,7 +259,6 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
   assert.equal(record.revision, original.revision + 1);
   assert.equal(record.budget_paise, update.budget_paise);
   assert.equal(record.estimate_paise, draft.quote.amount_paise);
-  assert.equal(record.next_promise, draft.next_promise);
   assert.equal(record.notes, draft.notes);
   assert.deepEqual(record.contacts, original.contacts);
   assert.deepEqual(
@@ -281,7 +277,7 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
   assert.equal(snapshot.inquiry.notes, update.notes);
   assert.doesNotMatch(
     JSON.stringify(snapshot),
-    /progress_note|budget_paise|estimate_paise|next_promise|Send menu|Arrange tasting/,
+    /progress_note|budget_paise|estimate_paise/,
   );
   assert(!JSON.stringify(await getDetails(owner.client, id)).includes("handoff"));
 

@@ -35,7 +35,6 @@ export function paperQuote(reading: ScanDraftV2): Quote | undefined {
 function choicesFromPaper(f: ScanDraftV2["functions"][number]) {
   const choices = functionChoices();
   choices.venues = readVenues(answer(f.venues)) ?? [];
-  choices.service_notes = answer(f.service_notes) || null;
   for (const { key } of SERVICES) {
     choices[key] = ANSWERS.find((a) => a.value === answer(f[key]))?.value ?? null;
   }
@@ -54,7 +53,6 @@ export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV2, p
     bride_name: answer(inquiry.bride_name),
     referral_source: referral || null,
     budget: answer(inquiry.budget),
-    next_promise: answer(inquiry.next_promise),
     notes: answer(inquiry.notes),
     contacts: contacts.length
       ? contacts.map((c, i) => ({

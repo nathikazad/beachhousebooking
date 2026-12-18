@@ -62,7 +62,6 @@ export async function testOutcomes(
     revision: 10,
     quote: plainQuote(1234500),
     budget_paise: null,
-    next_promise: null,
   });
   await schedule(id);
   const before = await read(id);

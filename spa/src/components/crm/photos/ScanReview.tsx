@@ -25,7 +25,7 @@ function sections(scan: ScanDraftV2) {
     blocks.push({ title: "Paper function " + (i + 1), labels: fields.functions, values });
   });
   if (!scan.functions.length) blocks.push({ title: "Functions", labels: fields.functions, values: {} });
-  const { budget, next_promise, notes, ...inquiry } = scan.inquiry;
+  const { budget, notes, ...inquiry } = scan.inquiry;
   blocks.push({
     title: "Budget and quote",
     labels: { budget: "Customer budget", ...fields.quote },
@@ -34,8 +34,6 @@ function sections(scan: ScanDraftV2) {
   scan.prices.forEach((values, i) =>
     blocks.push({ title: "Written price " + (i + 1), labels: fields.prices, values }),
   );
-  if (next_promise || !scan.next_steps.length)
-    blocks.push({ title: "Written promise", labels: { next_promise: "Promise" }, values: { next_promise } });
   scan.next_steps.forEach((values, i) =>
     blocks.push({ title: "Next step " + (i + 1), labels: fields.next_steps, values }),
   );

@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(50);
+select plan(53);
 select hasnt_column('public', 'crm_event_contacts', 'responsibilities', 'Only the relationship is recorded for a contact role');
 select set_config('request.jwt.claims',jsonb_build_object('sub',
   (select auth_user_id from public.crm_staff order by id limit 1))::text,true);
@@ -126,6 +126,12 @@ select throws_ok($$select pg_temp.reopen(id) from checked$$,'CR003',null,'Work c
 select throws_ok($$select crm_private.change_follow_up(jsonb_build_object('operation','reopen','request_id',gen_random_uuid(),
   'event_id',id,'revision',revision,'work_id',(select id from checked),'item','{}'::jsonb))
   from crm_events where id=(select id from first_save)$$,'22023',null,'Reopen takes no item');
+select ok(not exists (select from information_schema.columns where table_schema='public'
+  and table_name='crm_events' and column_name='next_promise'),'No next step storage');
+select lives_ok($$select crm_private.save_event_pricing(id,revision,'{"budget_paise":500,"next_promise":"Old server"}')
+  from crm_events where id=(select id from first_save)$$,'An older server can still send a next step');
+select throws_ok($$select crm_private.save_event_pricing(id,revision,'{"next_promise":"Only a promise"}')
+  from crm_events where id=(select id from first_save)$$,'22023',null,'A pricing edit still needs the budget answer');
 set constraints all immediate;
 select * from finish();
 rollback;

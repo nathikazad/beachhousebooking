@@ -107,7 +107,7 @@ it("requests structured, detailed OpenAI readings without storing completions", 
   expect(sent).not.toContain("test-only");
 });
 
-it("holds prices, overnight answers and unlabelled paper marks even when OpenAI reports them as clear", async () => {
+it("holds prices and overnight answers even when OpenAI reports them as clear and drops retired service notes", async () => {
   vi.stubEnv("CRM_VISION_MODE", "approved-https");
   vi.stubEnv("CRM_VISION_LOCAL_PORT", undefined);
   vi.stubEnv("CRM_VISION_HTTPS_ORIGIN", "https://api.openai.com");
@@ -155,7 +155,6 @@ it("holds prices, overnight answers and unlabelled paper marks even when OpenAI 
     kitchen: { ...price, raw: "no" },
     valet: { ...price, raw: "yes", uncertain: true },
     stay_requested: { ...price, raw: "yes", uncertain: true },
-    service_notes: { ...price, raw: "7 · Yes", uncertain: true },
   });
   expect(reading.inquiry).not.toHaveProperty("received_on");
   const flagged = { ...price, uncertain: true };
@@ -167,7 +166,7 @@ it("holds prices, overnight answers and unlabelled paper marks even when OpenAI 
     functions: [
       {
         guest_count: "",
-        choices: { dj: null, kitchen: "no", stay_requested: null, valet: null, service_notes: null },
+        choices: { dj: null, kitchen: "no", stay_requested: null, valet: null },
       },
     ],
   });
@@ -214,7 +213,7 @@ it("sends two stripped copies over loopback, bounds the response and rejects red
     expect(prompt.text).toContain("unclear money units");
     expect(prompt.text).toContain("uncertain false for clear readings");
     expect(prompt.text).toContain("two Event Name panels independently");
-    expect(prompt.text).toContain("service_notes with uncertain true");
+    expect(prompt.text).not.toContain("service_notes");
     expect(prompt.text).toContain("four Progress Updates rows");
     expect(prompt.text).toContain("event handwriting in inquiry.notes");
     expect(prompt.text).toContain("Leave functions[].notes unanswered");

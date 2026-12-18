@@ -7,31 +7,29 @@ import React from "react";
 import { pricingAnswers } from "../../../utils/lib/crm/pricing";
 import { inquiryDetails, mobile, type IntakeDraft } from "../../../utils/lib/crm/intake";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
-import { ReviewRow, ReviewSection, TextAction } from "../ui";
+import { TextAction } from "../ui";
 import { repLabels } from "../../../utils/lib/crm/labels";
 
-export type Section = "contact" | "inquiry" | "budget" | "progress";
+export type Section = "contact" | "inquiry" | "budget";
 
 export function EventReview({
   value,
   onEdit,
   actions,
-  progress,
   onFunctionsChange,
   editorHost,
 }: {
   value: IntakeDraft;
-  progress?: React.ReactNode;
   actions?: Partial<Record<Section, React.Ref<HTMLButtonElement>>>;
   editorHost?: React.RefObject<HTMLDivElement>;
   onFunctionsChange?: (items: IntakeDraft["functions"]) => void;
   onEdit?: (target: Section | "quote") => void;
 }) {
-  const edit = (section: Section, label: string = section) =>
+  const edit = (section: Section) =>
     onEdit && (
       <TextAction
         ref={actions?.[section]}
-        aria-label={"Edit " + label}
+        aria-label={"Edit " + section}
         onClick={() => onEdit(section)}
       >
         Edit
@@ -39,7 +37,7 @@ export function EventReview({
     );
   const details = inquiryDetails(value);
   const pricing = pricingAnswers(value);
-  const sections = (
+  return (
     <RecordSections
       actions={{ contact: edit("contact"), inquiry: edit("inquiry") }}
       pricing={
@@ -74,14 +72,6 @@ export function EventReview({
       }}
     />
   );
-  return (
-    <>
-      {sections}
-      <ReviewSection title="Progress updates" action={edit("progress", "progress update")}>
-        {progress ?? <ReviewRow label="Private note" value={value.progress_note.trim() || "None recorded"} />}
-      </ReviewSection>
-    </>
-  );
 }
 
 type SavedProps = { event: EventRecord } & Omit<
@@ -108,7 +98,6 @@ export function SavedEventSummary({ event, ...sections }: SavedProps) {
       {...sections}
       value={{
         ...event,
-        notes: null,
         contacts: event.contacts.map((c) => ({
           ...c,
           key: c.id,

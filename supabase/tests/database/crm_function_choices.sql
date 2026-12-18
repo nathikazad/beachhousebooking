@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(27);
 
 select set_config('request.jwt.claims', jsonb_build_object('sub',
   (select auth_user_id from public.crm_staff order by id limit 1))::text,true);
@@ -21,7 +21,7 @@ declare
     'functions',jsonb_build_array(
       jsonb_build_object('name','Sangeet','choices',jsonb_build_object(
         'venues',venues,'dj','yes','kitchen','no','valet',null,'beach_setup','unsure',
-        'stay_requested','yes','service_notes','Sound check')),
+        'stay_requested','yes')),
       jsonb_build_object('name','Wedding')));
   saved jsonb := crm_private.create_event(payload);
   target uuid := (saved->>'event_id')::uuid;
@@ -44,7 +44,16 @@ select is(crm_private.function_venue_names(id),'[]'::jsonb,'No selection')
 select throws_ok($$select crm_private.write_function_choices(pg_temp.save_choices('[]'),function_id,to_jsonb(c)-'function_id')
   from public.crm_function_choices c$$,'CR003',null,'Reject cross-event assignment');
 select throws_ok($$select crm_private.write_function_choices((select id from inquiry),function_id,
-  to_jsonb(c)-'function_id'-'service_notes') from public.crm_function_choices c$$,'22023',null,'Reject partial replacement');
+  to_jsonb(c)-'function_id'-'dj') from public.crm_function_choices c$$,'22023',null,'Reject partial replacement');
+select ok(not exists (select from information_schema.columns where table_schema='public'
+  and table_name='crm_function_choices' and column_name='service_notes'),'No service notes storage');
+select lives_ok($$select crm_private.write_function_choices((select id from inquiry),function_id,
+  to_jsonb(c)-'function_id'||'{"service_notes":"From an older server"}') from public.crm_function_choices c
+  join public.crm_functions f on f.id=c.function_id where f.position=1$$,'An older server can still send service notes');
+select is((select crm_private.choice_fields(c) from public.crm_function_choices c
+  join public.crm_functions f on f.id=c.function_id where f.position=1),
+  '{"venues":["Blue House","Annex","Daffodil"],"dj":"yes","kitchen":"no","valet":null,"beach_setup":"unsure","stay_requested":"yes"}'::jsonb,
+  'Service notes are discarded');
 select throws_ok($$update public.crm_function_choices set dj='maybe'$$,'23514',null,'Constrained answers');
 select throws_ok($$select crm_private.change_function_with_choices(event_id,1,'edit',function_id,
   jsonb_build_object('name','bad','choices',(to_jsonb(c)-'function_id')||'{"dj":"maybe"}'))

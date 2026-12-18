@@ -42,10 +42,6 @@ const choices = object({
   valet: answer,
   beach_setup: answer,
   stay_requested: answer,
-  service_notes: string()
-    .nullable()
-    .defined()
-    .transform((text) => text?.trim() || null),
 })
   .noUnknown()
   .required();
@@ -66,7 +62,6 @@ export function functionChoices(row?: CrmRows["crm_function_choices"] | null): F
     valet: null,
     beach_setup: null,
     stay_requested: null,
-    service_notes: null,
   };
 }
 

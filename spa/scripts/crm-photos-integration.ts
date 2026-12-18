@@ -281,7 +281,7 @@ export async function photoIntegration(
   const state = async () =>
     (
       await db.query(
-        `select bride_name, form_number, budget_paise, estimate_paise, next_promise, revision, stage,
+        `select bride_name, form_number, budget_paise, estimate_paise, revision, stage,
               (select count(*)::int from crm_functions where event_id = e.id) as functions
        from crm_events e where e.id = $1`,
         [target.id],
@@ -292,7 +292,6 @@ export async function photoIntegration(
     form_number: initial.form_number,
     budget_paise: "12000000",
     estimate_paise: "13000005",
-    next_promise: null,
     revision: target.revision,
     stage: "new_inquiry",
     functions: intake.functions.length,
@@ -308,7 +307,6 @@ export async function photoIntegration(
     bride_name: "Second bride",
     form_number: "002/B",
     progress_note: "Private second scan",
-    next_promise: "Share menu",
     match: {
       snapshot: review.snapshot,
       event: { kind: "update", eventId: target.id, revision: target.revision, keep_quote: true },
@@ -326,7 +324,6 @@ export async function photoIntegration(
   assert(resultsForUpdate.every((row) => row.event_id === target.id));
   assert.deepEqual(await state(), {
     ...original,
-    next_promise: "Share menu",
     revision: target.revision + 1,
     functions: original.functions + append.functions.length,
   });

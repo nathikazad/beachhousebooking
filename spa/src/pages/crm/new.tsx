@@ -5,7 +5,7 @@ import { Intake } from "../../components/crm/intake/Intake";
 import { SaveHandoff } from "../../components/crm/intake/handoff";
 
 export default function NewEventPage() {
-  const { client, staff, recheck, listVersion } = useCrmSession();
+  const { client, staff, recheck } = useCrmSession();
   const router = useRouter();
   const handoff = React.useContext(SaveHandoff);
   if (!router.isReady) return null;
@@ -15,7 +15,6 @@ export default function NewEventPage() {
       client={client}
       staff={staff}
       recheck={recheck}
-      listVersion={listVersion}
       router={router}
       onCancel={() => void router.replace(router.query.from === "today" ? "/crm" : "/crm/events")}
       onOpen={(id) => void router.replace({ pathname: "/crm/event", query: { id } })}

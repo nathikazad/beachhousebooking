@@ -309,7 +309,7 @@ function Functions({
       } else if (cause instanceof Error && cause.message === "invalid") {
         setError("Change rejected. Check the function details and any Booking links before trying again.");
       } else if (cause instanceof Error && cause.message === "too_large") {
-        setError("This function is too large. Shorten service notes and try again.");
+        setError("This function is too large. Shorten its details and try again.");
       } else if (cause instanceof Error && cause.message === "stale") {
         setRecovery(action === "restore" ? "undo" : "stale");
       } else {
@@ -358,7 +358,6 @@ function Functions({
             ...working,
             name: working.name.trim(),
             notes: working.notes.trim(),
-            choices: { ...working.choices, service_notes: working.choices.service_notes?.trim() || null },
             guest_count: working.guest_count.trim(),
           };
     if (origin === "saved" && original && !remove) {

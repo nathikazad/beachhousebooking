@@ -58,7 +58,6 @@ async function hideWithDraft() {
     previous_quotes: [],
     budget_paise: null,
     estimate_paise: null,
-    next_promise: null,
     received_on: "2026-12-17",
     channel: "call",
     notes: null,

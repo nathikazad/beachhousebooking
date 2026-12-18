@@ -96,7 +96,6 @@ export async function verifyBookingLinks(
   const reception = (await list(2)).links[0].id;
   const [booked] = await bookingSnapshot(db, [reception]);
   assert.equal(booked.status, "preconfirmed");
-  assert(!JSON.stringify(booked).includes("Private family arrangement"));
   for (const rep of [a, b]) {
     const own = await coverage(rep, await read());
     const foreign = await coverage(rep, second);
@@ -119,7 +118,6 @@ export async function verifyBookingLinks(
   assert.deepEqual(partial.follow_ups, first.follow_ups);
   assert.deepEqual(partial.functions, first.functions);
   assert.equal(partial.functions[0].choices?.stay_requested, "yes");
-  assert(!JSON.stringify(await list(2)).includes("Private family arrangement"));
   for (const operation of ["change_function", "change_function_with_choices"]) {
     await assert.rejects(
       asStaff(a.token, (db) =>

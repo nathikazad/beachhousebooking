@@ -97,7 +97,6 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
     assert.equal(draft.functions[1].choices.stay_requested, "no");
     evening.choices.stay_requested = "yes";
     draft.bride_name = "Bride " + path;
-    draft.progress_note = "Checked " + path;
     draft.budget = "0";
 
     for (const invalid of ["", "123"]) {
@@ -225,18 +224,6 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
     for (const side of ["front", "back"] as const)
       assert.equal((await asStaff(b.token, (tx) => readOriginal(tx, draft_id, side))).version, photos[side]);
     assert.equal(saved.history.filter((h) => h.kind === "photos_attached").length, forms.length);
-    assert.equal(
-      saved.history.filter(
-        (h) =>
-          h.kind === "progress_note" &&
-          h.details &&
-          typeof h.details === "object" &&
-          "body" in h.details &&
-          h.details.body === draft.progress_note &&
-          h.actor_staff_id === a.staff!.id,
-      ).length,
-      1,
-    );
   }
   await verifyLinkedCorrection(db, a, b, "convert");
   await verifyLinkedCorrection(db, a, b, "reopen");

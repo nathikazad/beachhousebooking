@@ -55,14 +55,13 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
     other_terms: "Valid this week",
     revision_note: "Private correction",
   };
-  const pricing = { budget_paise: 123456, next_promise: "Private promise" };
-  const serviceNote = "Staff only · confirm kitchen setup";
+  const pricing = { budget_paise: 123456 };
   const eventId = await create({
     ...pricing,
     functions: [
       {
         name: "Reception",
-        choices: { ...functionChoices(), stay_requested: "yes", service_notes: serviceNote },
+        choices: { ...functionChoices(), stay_requested: "yes" },
       },
       { name: "Welcome" },
     ],
@@ -75,7 +74,6 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
     return event;
   };
   const initial = await read();
-  assert.equal(initial.functions[0].choices?.service_notes, serviceNote);
   const shown = await recordSentQuote(rep.token, { mode: "preview", eventId, revision: initial.revision });
   assert.equal(shown.kind, "preview");
   assert.doesNotMatch(JSON.stringify(shown), /Staff only|Private/);
@@ -203,7 +201,6 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
   const final = await read();
   const sends = final.history.filter((h) => h.kind === "quote_sent");
   assert.equal(sends.length, 3);
-  assert(!JSON.stringify(sends).includes(serviceNote));
   assert.deepEqual(final.functions, initial.functions);
   assert.deepEqual(sends[0], entry);
   assert.deepEqual(

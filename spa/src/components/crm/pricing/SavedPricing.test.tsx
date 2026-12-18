@@ -23,7 +23,6 @@ const event = {
   id: "sample",
   revision: 1,
   budget_paise: 0,
-  next_promise: "Discuss menu",
   notes: "Outside catering",
 };
 
@@ -53,7 +52,6 @@ function open(paise?: number, needsReview = false) {
   const sheet = within(screen.getByRole("dialog"));
   const amount = sheet.queryByLabelText("Quoted amount (₹)") as HTMLInputElement;
   const budget = sheet.getByLabelText("Customer budget (₹)") as HTMLInputElement;
-  const promise = sheet.getByLabelText("Next step") as HTMLInputElement;
   const done = sheet.getByText("Done") as HTMLButtonElement;
   return {
     user,
@@ -63,7 +61,6 @@ function open(paise?: number, needsReview = false) {
     sheet,
     amount,
     budget,
-    promise,
     done,
     getSession,
   };
@@ -88,21 +85,16 @@ function pendingResponse() {
   return { response, finish };
 }
 
-it("keeps notes in the shared intake fields and summary by default", () => {
+it("leaves event notes out of the shared pricing fields and summary", () => {
   const change = vi.fn();
   const view = render(<PricingSummary value={event} />);
   expect(screen.getByText("₹0")).toBeTruthy();
   expect(screen.getByText("Not quoted yet")).toBeTruthy();
-  expect(screen.getByText(event.notes)).toBeTruthy();
+  expect(screen.queryByText(event.notes)).toBeNull();
   view.rerender(<PricingFields value={pricingDraft(event)} onChange={change} guardTap={vi.fn()} />);
-  expect(screen.getByDisplayValue(event.notes)).toBeTruthy();
-  fireEvent.change(screen.getByLabelText(/Event notes/), {
-    target: { value: "Updated notes" },
-  });
-  expect(change).toHaveBeenCalledWith({
-    ...pricingDraft(event),
-    notes: "Updated notes",
-  });
+  expect(screen.queryByDisplayValue(event.notes)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Customer budget (₹)"), { target: { value: "5" } });
+  expect(change).toHaveBeenCalledWith({ ...pricingDraft(event), budget: "5" });
 });
 
 it("describes the automatic quote editor before the first key", () => {
@@ -131,9 +123,8 @@ it("validates both inputs and cancels without changing the record", async () => 
 });
 
 it("preserves the draft on failure and guards the pending save", async () => {
-  const { user, request, props, sheet, amount, promise, done } = open();
+  const { user, request, props, sheet, amount, done } = open();
   enter(amount, "₹3,25,000.05");
-  await user.clear(promise);
   request.mockRejectedValueOnce(new Error("offline"));
   await user.click(done);
   expect(await sheet.findByRole("alert")).toBeTruthy();
@@ -153,7 +144,6 @@ it("preserves the draft on failure and guards the pending save", async () => {
     revision: 1,
     quote: plainQuote(32500005),
     budget_paise: 0,
-    next_promise: null,
   });
   await act(async () => finish(Response.json({ revision: 2 })));
   expect(props.onChanged).toHaveBeenCalledOnce();
@@ -189,16 +179,14 @@ it("pins the opening revision and prevents a quick double tap from replacing a n
 });
 
 it("updates untouched fields and keeps edits across conflicts, requiring review each time", async () => {
-  const { user, request, props, sheet, amount, budget, promise, done } = open();
+  const { user, request, props, sheet, amount, budget, done } = open();
   await user.type(budget, ".00");
-  await user.type(promise, "  ");
   enter(amount, "100.00");
   const latest = {
     ...event,
     revision: 2,
     budget_paise: 5000,
     quote: plainQuote(10000),
-    next_promise: "Call",
   };
   vi.mocked(getEvent)
     .mockResolvedValueOnce(latest as EventRecord)
@@ -207,12 +195,10 @@ it("updates untouched fields and keeps edits across conflicts, requiring review 
       revision: 3,
       budget_paise: null,
       quote: plainQuote(40000),
-      next_promise: "Send menu",
     } as EventRecord);
   request.mockResolvedValueOnce(stale()).mockResolvedValueOnce(stale());
   await user.click(done);
   expect(budget.value).toBe("50");
-  expect(promise.value).toBe("Call");
   expect(sheet.getByRole("button", { name: /₹100/ })).toBeTruthy();
   await user.click(sheet.getByRole("checkbox"));
   await user.click(sheet.getByText("Replace with my edits"));
@@ -221,11 +207,9 @@ it("updates untouched fields and keeps edits across conflicts, requiring review 
     revision: 2,
     budget_paise: 5000,
     quote: plainQuote(10000),
-    next_promise: "Call",
   });
   expect(await sheet.findByText("₹400 · GST unknown")).toBeTruthy();
   expect(budget.value).toBe("");
-  expect(promise.value).toBe("Send menu");
   expect(sheet.getByRole("button", { name: /₹100/ })).toBeTruthy();
   expect((sheet.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
   expect((sheet.getByText("Replace with my edits") as HTMLButtonElement).disabled).toBe(true);
@@ -249,14 +233,14 @@ it("recognizes an already committed save on retry even if notes changed", async 
   expect(request).toHaveBeenCalledOnce();
 });
 
-it("explains a non-JSON 413 and keeps the promise editable without requiring a refresh", async () => {
-  const { user, request, props, sheet, promise, done } = open();
-  await user.type(promise, " tomorrow");
+it("explains a non-JSON 413 and keeps the draft editable without requiring a refresh", async () => {
+  const { user, request, props, sheet, budget, done } = open();
+  fireEvent.change(budget, { target: { value: "5" } });
   request.mockResolvedValueOnce(new Response("Payload Too Large", { status: 413 }));
   await user.click(done);
-  expect(sheet.getByRole("alert").textContent).toMatch(/shorten your promise/i);
-  expect(promise.value).toBe("Discuss menu tomorrow");
-  expect(promise.disabled).toBe(false);
+  expect(sheet.getByRole("alert").textContent).toMatch(/shorten your quote details/i);
+  expect(budget.value).toBe("5");
+  expect(budget.disabled).toBe(false);
   await user.click(sheet.getByText("Cancel"));
   expect(props.onDismiss).toHaveBeenCalledOnce();
   expect(props.onChanged).not.toHaveBeenCalled();
@@ -327,13 +311,11 @@ it("does not submit a previous rep’s draft under a new login", async () => {
 });
 
 it("keeps a completed quote local until the budget is saved and discards it on Cancel", async () => {
-  const { user, request, props, sheet, amount, promise } = open();
-  await user.type(promise, " this week");
+  const { user, request, props, sheet, amount } = open();
   fireEvent.change(amount, { target: { value: "1.05" } });
   const nested = within(screen.getByRole("dialog", { name: "Quote details" }));
   await user.type(nested.getByLabelText("What’s included"), "Valet");
   await user.click(nested.getByText("Save"));
-  expect(promise.value).toBe("Discuss menu this week");
   expect(sheet.getByText(/Valet/)).toBeTruthy();
   expect(sheet.queryByRole("button", { name: /Remove option/ })).toBeNull();
   expect(request).not.toHaveBeenCalled();
@@ -365,13 +347,12 @@ it("does not confirm a lost response by price alone when the terms differ", asyn
 it.each([true, false])(
   "only keeps a local quote on conflict if its terms were edited (%s)",
   async (edited) => {
-    const { user, request, promise, done, sheet } = open(10000);
+    const { user, request, done, sheet } = open(10000);
     if (edited) {
       await user.click(sheet.getByRole("button", { name: /₹100/ }));
       await user.type(editor().getByLabelText("What’s included"), "Tea");
       await user.click(editor().getByText("Done"));
     }
-    await user.type(promise, " Friday");
     const colleague = { ...plainQuote(10000), gst: "included" as const, revision_note: "Discuss" };
     vi.mocked(getEvent).mockResolvedValueOnce({ ...event, revision: 2, quote: colleague } as EventRecord);
     request.mockResolvedValueOnce(stale()).mockResolvedValueOnce(Response.json({ revision: 3 }));
@@ -380,7 +361,6 @@ it.each([true, false])(
     await user.click(sheet.getByRole("checkbox"));
     await user.click(sheet.getByText("Replace with my edits"));
     const command = JSON.parse(request.mock.calls[1][1].body);
-    expect(command.next_promise).toBe("Discuss menu Friday");
     expect(command.quote).toEqual(edited ? { ...plainQuote(10000), inclusions: "Tea" } : colleague);
   },
 );
@@ -389,19 +369,19 @@ it("never claims a budget-only conflict resolves the quote history", async () =>
   const { request, user, budget, done, sheet } = open(undefined, true);
   fireEvent.change(budget, { target: { value: "5" } });
   vi.mocked(getEvent).mockResolvedValueOnce({
-    ...event, revision: 2, quote_needs_review: true, next_promise: "Call",
+    ...event, revision: 2, quote_needs_review: true,
   } as EventRecord);
   request.mockResolvedValueOnce(stale()).mockResolvedValueOnce(Response.json({ revision: 3 }));
   await user.click(done);
   await user.click(sheet.getByRole("checkbox", { name: "I’ve reviewed the saved pricing" }));
   await user.click(sheet.getByText("Replace with my edits"));
   expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({
-    eventId: event.id, revision: 2, budget_paise: 500, next_promise: "Call",
+    eventId: event.id, revision: 2, budget_paise: 500,
   });
 });
 
 it("requires a fresh confirmation of ambiguous history after each change", async () => {
-  const { request, user, amount, done, sheet, promise } = open(undefined, true);
+  const { request, user, amount, budget, done, sheet } = open(undefined, true);
   expect(sheet.getByRole("status").textContent).toContain("Check the quote history");
   expect(amount.value).toBe("");
   expect(done.disabled).toBe(false);
@@ -410,7 +390,7 @@ it("requires a fresh confirmation of ambiguous history after each change", async
   const confirm = sheet.getByRole("checkbox", { name: /confirmed the event quote/ });
   await user.click(confirm);
   expect(done.disabled).toBe(false);
-  await user.type(promise, " soon");
+  fireEvent.change(budget, { target: { value: "5" } });
   expect(done.disabled).toBe(true);
   await user.click(confirm);
   request.mockResolvedValueOnce(Response.json({ revision: 2 }));

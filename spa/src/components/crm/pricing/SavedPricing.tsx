@@ -22,7 +22,7 @@ type Props = {
 
 type Conflict = {
   current: RecordPricing;
-  edited: { budget: boolean; quote: boolean; promise: boolean };
+  edited: { budget: boolean; quote: boolean };
 };
 
 export function SavedPricing({
@@ -40,10 +40,7 @@ export function SavedPricing({
   const [original] = useState(event);
   const [initial] = useState(() => pricingDraft(original));
   const [draft, setDraft] = useState(initial);
-  const dirty =
-    !sameTerms(draft.quote, initial.quote) ||
-    draft.budget !== initial.budget ||
-    draft.next_promise !== initial.next_promise;
+  const dirty = !sameTerms(draft.quote, initial.quote) || draft.budget !== initial.budget;
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const [conflict, setConflict] = useState<Conflict>();
   const [confirmed, setConfirmed] = useState(false);
@@ -105,14 +102,12 @@ export function SavedPricing({
           const edited = {
             budget: conflict?.edited.budget || answers.budget_paise !== previous.budget_paise,
             quote: conflict?.edited.quote || !sameTerms(answers.quote, previous.quote),
-            promise: conflict?.edited.promise || answers.next_promise !== previous.next_promise,
           };
           const latest = pricingDraft(result.current);
           setDraft({
             ...latest,
             budget: edited.budget ? draft.budget : latest.budget,
             quote: edited.quote ? draft.quote : latest.quote,
-            next_promise: edited.promise ? draft.next_promise : latest.next_promise,
           });
           setConflict({ current: result.current, edited });
           setConfirmed(false);
@@ -126,7 +121,7 @@ export function SavedPricing({
           setError("Check the amounts and try again.");
           return;
         case "too_large":
-          setError("Shorten your promise or quote details and try again.");
+          setError("Shorten your quote details and try again.");
           return;
         case "uncertain":
           refreshOnCancel.current = true;
@@ -149,7 +144,7 @@ export function SavedPricing({
     <BottomSheet open title="Budget and quote" onDismiss={cancel} pending={pending}>
       <div ref={body} style={{ display: "contents" }}>
         {base.quote_needs_review && !conflict && (
-          <PricingSummary title="Quote needs review" value={base} showNotes={false} />
+          <PricingSummary title="Quote needs review" value={base} />
         )}
         <PricingFields
           value={draft}
@@ -161,14 +156,13 @@ export function SavedPricing({
             setDraft(next);
           }}
           disabled={pending}
-          showNotes={false}
         />
         {conflict && (
           <>
             <p role="alert">
               This event changed. Compare your edits above with the saved details before replacing them.
             </p>
-            <PricingSummary title="Currently saved" value={conflict.current} showNotes={false} />
+            <PricingSummary title="Currently saved" value={conflict.current} />
           </>
         )}
         {needsConfirmation && (

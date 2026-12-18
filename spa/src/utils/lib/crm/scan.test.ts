@@ -97,11 +97,12 @@ it("retains two pages, ordered rows, provenance, zero, No, blanks and ambiguous 
   expect(() => parseScanResponse({ ...result, version: 1 }, photos)).toThrow();
 });
 
-it("keeps ambiguous lower-right marks separate from both panels' labelled answers", () => {
+it("drops retired service notes and next steps from older readings without touching labelled answers", () => {
   const note = { ...front("How many people: 7, lower-right: yes"), uncertain: true };
   const scan = parseReading(
     {
       ...form,
+      inquiry: { ...form.inquiry, next_promise: back("Call on Friday") },
       functions: [
         { guest_count: front("85"), valet: front("no"), service_notes: note },
         { service_notes: note, stay_requested: front("yes") },
@@ -109,16 +110,17 @@ it("keeps ambiguous lower-right marks separate from both panels' labelled answer
     },
     photos,
   );
-  expect(scan.functions[0].service_notes).toEqual(note);
-  expect(needsCheck("service_notes", scan.functions[0].service_notes!)).toBe(true);
+  expect(scan.inquiry).not.toHaveProperty("next_promise");
+  expect(scan.functions[0]).not.toHaveProperty("service_notes");
+  expect(scan.functions[1]).toEqual({ stay_requested: front("yes") });
   const draft = startScannedIntake(newIntake(new Date(), "staff"), scan, 0);
   expect(draft.functions[0]).toMatchObject({
     guest_count: "85",
-    choices: { valet: "no", stay_requested: null, service_notes: null },
+    choices: { valet: "no", stay_requested: null },
   });
   expect(draft.functions[1]).toMatchObject({
     guest_count: "",
-    choices: { valet: null, stay_requested: "yes", service_notes: null },
+    choices: { valet: null, stay_requested: "yes" },
   });
   expect(draft.functions[1]).not.toHaveProperty("stays");
 });
@@ -174,7 +176,7 @@ it("rejects a reading that contains only blank cells", () => {
       {
         ...form,
         inquiry: { budget: front(" ") },
-        functions: [{ service_notes: back("\t") }],
+        functions: [{ name: back("\t") }],
         contacts: [],
         prices: [],
         next_steps: [],

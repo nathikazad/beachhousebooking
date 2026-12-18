@@ -49,7 +49,6 @@ export async function verifyVisits(
       eventId: event_id,
       revision: createdEvent.revision,
       budget_paise: null,
-      next_promise: null,
       quote: { ...offer, inclusions: "DJ", revision_note: "Staff only" },
     }),
   );

@@ -65,7 +65,7 @@ select lives_ok($$select crm_private.add_inquiry(id,1,jsonb_build_object(
   'contacts',jsonb_build_array(jsonb_build_object('key','a','existing_person_id',
     (select person_id from public.crm_event_contacts where event_id=inquiry.id and is_primary))),
   'functions','[{"name":"Lunch"}]'::jsonb,
-  'budget_paise',0,'estimate_paise',100,'next_promise','Sample','progress_note','Staff only','notes','History'
+  'budget_paise',0,'estimate_paise',100,'progress_note','Staff only','notes','History'
 )) from inquiry$$, 'A quoted event accepts additional details');
 select is((select details->'inquiry' from public.crm_event_history where event_id=(select id from inquiry)
   and kind='inquiry_added'), '{"notes":"History"}'::jsonb, 'The history projection excludes private fields');

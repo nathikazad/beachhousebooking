@@ -3,7 +3,7 @@ import { QuoteField } from "../quotes/QuoteField";
 import { QuoteSummary } from "../quotes/QuoteSummary";
 import type { Quote } from "../../../utils/lib/crm/quotes";
 import { formatRupees, budgetError, type Pricing, type PricingDraft } from "../../../utils/lib/crm/pricing";
-import { FormHint, ReviewRow, ReviewSection, TextAreaField, TextField } from "../ui";
+import { FormHint, ReviewRow, ReviewSection, TextField } from "../ui";
 
 type Props = {
   value: PricingDraft;
@@ -11,7 +11,6 @@ type Props = {
   suggestion?: Quote;
   onChange: (value: PricingDraft) => void;
   disabled?: boolean;
-  showNotes?: boolean;
   openQuote?: boolean;
   guardTap: (event: React.MouseEvent) => void;
 };
@@ -24,7 +23,6 @@ export function PricingFields({
   guardTap,
   onChange,
   disabled,
-  showNotes = true,
 }: Props) {
   function field(key: Exclude<keyof PricingDraft, "quote">) {
     return {
@@ -55,9 +53,6 @@ export function PricingFields({
         onChange={(quote) => onChange({ ...value, quote })}
       />
       <FormHint>One quote covers the whole event. Saving won’t mark it as sent.</FormHint>
-      <h3 style={{ fontWeight: 580, fontSize: "var(--crm-field)" }}>What did you promise?</h3>
-      <TextField label="Next step" placeholder="e.g. Send a quote tomorrow" {...field("next_promise")} />
-      {showNotes && <TextAreaField label="Event notes · Optional" rows={2} {...field("notes")} />}
     </>
   );
 }
@@ -67,13 +62,11 @@ export function PricingSummary({
   action,
   title = "Budget and quote",
   onEditQuote,
-  showNotes = true,
 }: {
   value: Pricing;
   action?: ReactNode;
   onEditQuote?: (button: HTMLButtonElement) => void;
   title?: string;
-  showNotes?: boolean;
 }) {
   return (
     <ReviewSection title={title} action={action}>
@@ -87,10 +80,6 @@ export function PricingSummary({
         needsReview={value.quote_needs_review}
         onEdit={onEditQuote}
       />
-      <ReviewRow label="Next step" value={value.next_promise || "Not agreed yet"} />
-      {showNotes && value.notes && (
-        <ReviewRow label="Notes" value={<span style={{ whiteSpace: "pre-wrap" }}>{value.notes}</span>} />
-      )}
     </ReviewSection>
   );
 }

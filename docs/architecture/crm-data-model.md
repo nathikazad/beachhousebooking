@@ -72,8 +72,8 @@ omit it to preserve their retry hash. Editing such a function in the new
 form can create a row with no selections and all answers unanswered. The owning
 save adds the choices after inserting the functions in the same transaction.
 Replays skip this step. Matching uses the same ordered names. Schedule notes
-stay on the function. Service notes belong to its choices and survive changes
-to individual answers.
+stay on the function. Functions have no service notes; the database discards
+that key from an older server.
 
 **Daffodil rollout (BH-96).** Have staff finish open drafts first. Apply the
 venue migration, deploy the updated CRM, then reload existing tabs before
@@ -321,13 +321,14 @@ fingerprint includes every submitted term even if the saved price wins.
 Replays skip all writes. An appended inquiry keeps its own notes in history.
 Only the notes editor changes existing event notes.
 
-For deliberate edits, POST `eventId`, `revision`, `budget_paise`,
-`next_promise` and, when present, one complete `quote` to
-`/api/crm/events/pricing`. Null clears budget or promise. Omitting the quote
+For deliberate edits, POST `eventId`, `revision`, `budget_paise` and, when
+present, one complete `quote` to `/api/crm/events/pricing`. Null clears the
+budget. Events have no next-step promise; the database discards that key from
+an older server. Omitting the quote
 keeps the saved price. The server locks the event, verifies the revision,
 compares every term including ordered extras, and appends a version only
 when terms changed. A stale editor shows the latest terms for review.
-Retry recovery requires the full intended terms, budget and promise to match.
+Retry recovery requires the full intended terms and budget to match.
 A staff note belongs to its own revision. Editing an amount never adds GST,
 extras or deposits to it, changes the event stage or sends a message.
 

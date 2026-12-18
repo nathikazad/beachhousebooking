@@ -27,7 +27,6 @@ export async function testFunctionChoices(
     dj: "no",
     kitchen: "yes",
     valet: "unsure",
-    service_notes: "Separate entrance",
   };
   const sangeet: FunctionChoices = {
     ...functionChoices(),
@@ -35,12 +34,10 @@ export async function testFunctionChoices(
     dj: "yes",
     kitchen: "yes",
     stay_requested: "yes",
-    service_notes: "Sound check",
   };
   const request: CreateEvent = {
     ...input,
     quote: plainQuote(12500000),
-    next_promise: "Send menu",
     notes: "Original inquiry",
     request_id: randomUUID(),
     contacts: [{ key: "a", full_name: "Choice fixture", phone: "9876543208", is_primary: true }],
@@ -99,7 +96,6 @@ export async function testFunctionChoices(
   const append = {
     ...request,
     quote: plainQuote(30000000),
-    next_promise: "Send stage layout",
     notes: "Reception inquiry",
     progress_note: "Private update for staff",
     budget_paise: 14000000,
@@ -117,7 +113,6 @@ export async function testFunctionChoices(
   assert(updated);
   assert.equal(updated.budget_paise, append.budget_paise);
   assert.equal(updated.estimate_paise, request.quote!.amount_paise);
-  assert.equal(updated.next_promise, request.next_promise);
   assert.equal(updated.notes, request.notes);
   assert.deepEqual(
     updated.history.filter((item) => item.kind === "progress_note").map((item) => item.details),
