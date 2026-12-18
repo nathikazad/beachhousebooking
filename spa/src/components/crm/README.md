@@ -16,8 +16,10 @@ staff tree. Never put a customer, phone, notes or a token into the URL.
   `beachhousebooking-hr.vercel.app`, so an installed app never captures the
   other's links. [vercel.json](../../../../vercel.json) routes by host: `/` on the
   CRM host opens `/crm`, other paths there go to Booking, and `/crm` on Booking
-  goes to CRM. Local dev and previews serve both from one origin. Link to Booking
-  with `bookingUrl()` from [crm-path.js](../../../crm-path.js) in a new tab.
+  goes to CRM. Local dev and previews serve both from one origin. Link to the
+  other app with `appUrl()` from [crm-path.js](../../../crm-path.js) in a new tab.
+  `_app.tsx` leaves for the owning app's address when Next's in-app navigation
+  (a stray link or Back over old history) reaches the other app's page.
 - Enter details opens `/crm/new`. Intake keeps its draft inside the staff gate.
   Submit the same command on an uncertain retry. A confirmed save opens Event details.
   A fresh creation offers one optional reminder in the signed-in staff tree.

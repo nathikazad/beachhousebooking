@@ -1,5 +1,5 @@
 import { EventsView } from "../components/crm/events/EventsView";
-import { isCrmPage } from "../../crm-path";
+import { isCrmPage, otherAppUrl } from "../../crm-path";
 // Before globals.css, so the app can retune the skeleton colours there.
 import "use-skelly/style.css";
 import "@/styles/globals.css";
@@ -15,6 +15,7 @@ export const metadata = {
 import type { AppProps } from "next/app";
 import Head from "next/head";
 import dynamic from "next/dynamic";
+import { useEffect } from "react";
 
 const CrmApp = dynamic(() => import("@/components/crm/session"));
 
@@ -25,6 +26,13 @@ const crmTitles: Record<string, string> = {
 };
 
 export default function MyApp(props: AppProps) {
+  // Leave for the other app's address rather than show its page in this window.
+  const leaveFor = typeof window === "undefined" ? null : otherAppUrl(props.router.asPath, location);
+  useEffect(() => {
+    if (leaveFor) location.replace(leaveFor);
+  }, [leaveFor]);
+  if (leaveFor) return null;
+
   const path = props.router.pathname;
   if (isCrmPage(path)) {
     const title = crmTitles[path];

@@ -192,6 +192,7 @@ function classify(slot: Slot, rows: ReturnType<typeof evidence>[], links: Link[]
   const holder = hit.holder?.trim();
   return {
     kind: own ? "held_here" : hit.other ? "held_elsewhere" : "held",
+    bookingId: hit.id,
     holder: holder && holder.toLowerCase() !== "anonymous" ? staffLabel(holder) : null,
     start: hit.start.toISOString(),
     end: hit.end.toISOString(),

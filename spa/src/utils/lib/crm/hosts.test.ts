@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { bookingHost, bookingUrl, crmHost } from "../../../../crm-path";
+import { appUrl, bookingHost, crmHost, otherAppUrl } from "../../../../crm-path";
 
 type Route = { src: string; has?: { type: string; value: string }[]; status?: number; headers?: Record<string, string>; dest?: string };
 const { routes } = JSON.parse(readFileSync(join(__dirname, "../../../../../vercel.json"), "utf8")) as { routes: Route[] };
@@ -55,11 +55,33 @@ it("serves both apps from one origin on previews", () => {
   }
 });
 
-it("links from CRM to Booking with an absolute address", () => {
-  expect(bookingUrl("/protected/booking/7", new URL(`https://${crmHost}/crm/event`))).toBe(
-    `https://${bookingHost}/protected/booking/7`,
-  );
-  expect(bookingUrl("/protected/booking/7", new URL("http://127.0.0.1:3104/crm/event"))).toBe(
-    "http://127.0.0.1:3104/protected/booking/7",
-  );
+it("gives each path the absolute address of the app that owns it", () => {
+  const crm = new URL(`https://${crmHost}/crm/event`);
+  const booking = new URL(`https://${bookingHost}/protected/booking/7`);
+  expect(appUrl("/protected/booking/7", crm)).toBe(`https://${bookingHost}/protected/booking/7`);
+  expect(appUrl("/crm/event?id=a&from=today", booking)).toBe(`https://${crmHost}/crm/event?id=a&from=today`);
+  expect(appUrl("/crm?x=/protected", crm)).toBe(`https://${crmHost}/crm?x=/protected`);
+  expect(appUrl("/protected/booking/7?from=/crm", booking)).toBe(`https://${bookingHost}/protected/booking/7?from=/crm`);
+  // Vercel matches /CRM as CRM, so the guard must too or the two would loop.
+  expect(appUrl("/CRM/Event", booking)).toBe(`https://${crmHost}/CRM/Event`);
+  expect(route(bookingHost, "/CRM/Event")).toBe(`308 https://${crmHost}/CRM/Event`);
+  expect(route(crmHost, "/CRM/Event")).toBe("serve");
+  // Local dev and previews keep both apps on the current origin.
+  for (const here of ["http://127.0.0.1:3104/crm", "https://beachhousebooking-hr-git-x-bluehouse.vercel.app/"]) {
+    const origin = new URL(here).origin;
+    expect(appUrl("/protected/booking/7", new URL(here))).toBe(origin + "/protected/booking/7");
+    expect(appUrl("/crm/events", new URL(here))).toBe(origin + "/crm/events");
+  }
+});
+
+it("sends a page shown in the wrong installed app to its own address", () => {
+  const booking = new URL(`https://${bookingHost}/protected/booking/5`);
+  const crm = new URL(`https://${crmHost}/crm`);
+  // Back over an old /crm entry, or a stray Next link, inside the Booking app.
+  expect(otherAppUrl("/crm/event?id=a&from=today", booking)).toBe(`https://${crmHost}/crm/event?id=a&from=today`);
+  expect(otherAppUrl("/protected/booking/5", crm)).toBe(`https://${bookingHost}/protected/booking/5`);
+  expect(otherAppUrl("/crm/events", crm)).toBeNull();
+  expect(otherAppUrl("/protected/booking/5?from=/crm", booking)).toBeNull();
+  // Locally both apps share one origin, so nothing ever leaves.
+  expect(otherAppUrl("/crm", new URL("http://127.0.0.1:3104/"))).toBeNull();
 });

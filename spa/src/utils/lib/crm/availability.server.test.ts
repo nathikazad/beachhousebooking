@@ -32,7 +32,7 @@ const linked: Link = {
   retired: false,
   booking: { ...booking, name: "Private client", phone: "Private phone" },
 };
-const info = { holder: booking.holder, start: period.start, end: period.end };
+const info = { bookingId: "71", holder: booking.holder, start: period.start, end: period.end };
 
 it("blocks a release when unexpected inventory exists outside the displayed time", async () => {
   const db = fixture([conflict], [booking]);
