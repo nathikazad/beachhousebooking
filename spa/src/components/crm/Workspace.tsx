@@ -1,13 +1,14 @@
 import { ActiveFilters, FilterMenu, FilterEmpty, staffOptions, VisitNotice } from "./events/EventFilters";
 import { useEventsView } from "./events/EventsView";
 import { takeTimelinePosition } from "./events/returnPosition";
-import { filterEvents, noFilters, selectionCount, type EventFilters } from "../../utils/lib/crm/eventFilters";
-import { NoSearchMatches, useEventSearch } from "./events/EventSearch";
+import { eventResults, noFilters, selectionCount, type EventFilters } from "../../utils/lib/crm/eventFilters";
+import { LostInquiries, NoSearchMatches, useEventSearch } from "./events/EventSearch";
 import { EventsTimeline } from "./events/EventsTimeline";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { TodayList } from "./follow-ups/TodayList";
 import { useFocusFallback } from "./ui/useFocusFallback";
+import { restoreFocus } from "./ui/layout";
 import { EmptyState } from "./ui/EmptyState";
 import { FiCamera, FiUser } from "react-icons/fi";
 import {
@@ -116,7 +117,7 @@ function Events() {
   const today = useIndiaDate();
   const scroll = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const { filters, setFilters, selectedOwners } = useEventsView();
+  const { query, filters, setFilters, selectedOwners } = useEventsView();
   const search = useEventSearch();
   const choices = useMemo(
     () => search.allEvents && staffOptions([
@@ -125,12 +126,12 @@ function Events() {
     ]),
     [search.allEvents, selectedOwners],
   );
+  const narrowed = search.active || selectionCount(filters) > 0;
   const result = useMemo(
-    () => search.events && filterEvents(search.events, filters),
-    [search.events, filters],
+    () => search.events && eventResults(search.events, filters, search.active),
+    [search.events, filters, search.active],
   );
   const count = result?.matches.length;
-  const narrowed = search.active || selectionCount(filters) > 0;
 
   const emptyAdd = useRef<HTMLButtonElement>(null);
   const empty = !narrowed && search.allEvents?.length === 0;
@@ -138,10 +139,24 @@ function Events() {
   function apply(next: EventFilters) {
     takeTimelinePosition(staff.id);
     setFilters(next, search.allEvents);
-    trigger.current?.focus({ preventScroll: true });
+    restoreFocus(trigger.current);
   }
 
   const controls = { filters, staff: choices, onApply: apply };
+  const noMatches = search.active && !search.events?.length ? (
+    <NoSearchMatches clear={search.clear} />
+  ) : (
+    <FilterEmpty onReset={() => apply(noFilters)} unavailable={!!result?.unavailable} />
+  );
+  const lostOffer = result && result.hidden > 0 && (
+    <LostInquiries
+      count={result.hidden}
+      query={query.trim()}
+      withResults={!!count}
+      unavailable={!!result.unavailable}
+      onShow={() => apply(result.lostOnly)}
+    />
+  );
   return (
     <Shell
       tab="events"
@@ -164,23 +179,23 @@ function Events() {
         <>
           {search.controls}
           <ActiveFilters {...controls} />
-          <span className="sr-only" role="status">
-            {narrowed && count !== undefined && (count === 1 ? "1 matching event" : count + " matching events")}
+          <span className="sr-only" role="status" aria-atomic="true">
+            {narrowed && count !== undefined && (
+              <span>{count === 1 ? "1 matching event" : count + " matching events"}</span>
+            )}
+            {!!result?.hidden && (
+              <> {narrowed && "in this list. "}{result.hidden} lost {result.hidden === 1 ? "inquiry" : "inquiries"} hidden.</>
+            )}
           </span>
           {!!result?.unavailable && <VisitNotice count={result.unavailable} />}
+          {lostOffer}
           <EventsTimeline
             scroll={scroll}
             staffId={staff.id}
             today={today}
             events={result?.matches}
             matchedNames={search.matchedNames}
-            empty={
-              search.active && !search.events?.length ? (
-                <NoSearchMatches clear={search.clear} />
-              ) : (
-                <FilterEmpty onReset={() => apply(noFilters)} unavailable={!!result?.unavailable} />
-              )
-            }
+            empty={lostOffer ? null : noMatches}
             failed={search.failed}
             retry={search.retry}
           />

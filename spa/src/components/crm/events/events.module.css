@@ -119,6 +119,10 @@
 .stage[data-stage="lost"] {
   color: var(--crm-danger);
 }
+.event .stage[data-stage="lost"]::before {
+  border-color: currentColor;
+  background: linear-gradient(45deg, transparent 44%, currentColor 45% 55%, transparent 56%);
+}
 .visited {
   color: #26735e;
 }

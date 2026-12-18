@@ -5,7 +5,7 @@ import { listSearchContacts } from "../../../utils/lib/crm/searchContacts";
 import { listTimeline } from "../../../utils/lib/crm/timeline";
 import { useCrmSession } from "../session";
 import { useRead } from "../useRead";
-import { IconButton, TextAction } from "../ui";
+import { Button, IconButton, TextAction } from "../ui";
 import { useEventsView } from "./EventsView";
 import { takeTimelinePosition } from "./returnPosition";
 import s from "./search.module.css";
@@ -97,6 +97,41 @@ export function NoSearchMatches({ clear }: { clear: () => void }) {
       <h2>No matching events</h2>
       <p>Try another name or phone number.</p>
       <TextAction onClick={clear}>Reset search</TextAction>
+    </div>
+  );
+}
+
+export function LostInquiries({
+  count,
+  query,
+  withResults,
+  unavailable,
+  onShow,
+}: {
+  count: number;
+  query: string;
+  withResults: boolean;
+  unavailable: boolean;
+  onShow: () => void;
+}) {
+  const label = count === 1 ? "lost inquiry" : "lost inquiries";
+  const match = count === 1 ? "matches" : "match";
+  if (withResults) {
+    return (
+      <div className={s.offer}>
+        <p>{count} {label} also {match}</p>
+        <TextAction onClick={onShow}>Show {label}</TextAction>
+      </div>
+    );
+  }
+  return (
+    <div className={s.lost}>
+      {query && <FiSearch aria-hidden />}
+      <h2>{unavailable ? "No confirmed matches" : query ? "No matches in this list" : "No events in this list"}</h2>
+      <p>
+        {count} {label} {query ? `${match} “${query}”` : count === 1 ? "is hidden" : "are hidden"}
+      </p>
+      <Button tone="secondary" onClick={onShow}>Show {label}</Button>
     </div>
   );
 }
