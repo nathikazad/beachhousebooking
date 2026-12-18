@@ -41,7 +41,9 @@ export function useCompletionFocus(rows: { id: string }[], disabled = false) {
   }
 
   function afterSave({ command }: SavedFollowUp) {
-    if (
+    // An unchecked reminder leaves Completed. Follow it back to the open list.
+    if (command.operation === "reopen") setPosition({ id: command.work_id, index: 0, next: command.work_id });
+    else if (
       (command.operation === "complete" || command.operation === "delete") &&
       command.work_id === opener.current?.id
     )

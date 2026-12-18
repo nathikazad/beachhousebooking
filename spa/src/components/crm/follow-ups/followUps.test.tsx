@@ -604,6 +604,31 @@ it("completes directly from Today, locks repeated clicks and refreshes Completed
   expect(screen.queryByLabelText("Complete " + work.task)).toBeNull();
 });
 
+it("unchecks a reminder completed today and returns it to the open list", async () => {
+  const saving = Promise.withResolvers<Response>();
+  post.mockReturnValueOnce(saving.promise);
+  vi.mocked(listToday)
+    .mockResolvedValueOnce([{ ...row, completed_at: new Date().toISOString() }])
+    .mockImplementation(() => new Promise(() => {}));
+  render(<TodayList session={session} />);
+  await screen.findByText("Completed today · 1");
+  const check = screen.getByLabelText("Mark " + work.task + " as not done");
+  fireEvent.click(check);
+  fireEvent.click(check);
+  await waitFor(() => expect(post).toHaveBeenCalledOnce());
+  expect(postedChange()).toMatchObject({
+    operation: "reopen",
+    work_id: work.id,
+    revision: row.event.revision,
+    item: null,
+  });
+  await act(async () => saving.resolve(ok()));
+  await screen.findByText("Completed today · 0");
+  expect(screen.getByLabelText("Complete " + work.task)).toBeTruthy();
+  await waitFor(() => expect(document.activeElement?.getAttribute("aria-haspopup")).toBe("dialog"));
+  expect(document.activeElement?.textContent).toContain(work.task);
+});
+
 it("deletes through the accessible edit action and restores the same id against the returned revision", async () => {
   post.mockResolvedValueOnce(ok()).mockResolvedValueOnce(Response.json({ revision: 4 }));
   await selectToday();

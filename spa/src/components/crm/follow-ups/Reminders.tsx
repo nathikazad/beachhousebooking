@@ -179,8 +179,32 @@ export function useReminders(
       />
     );
   }
+  function completed(work: Task, eventId: string, revision: number, meta: string) {
+    return (
+      <CompletedRow
+        key={work.id}
+        work={work}
+        meta={meta}
+        disabled={locked}
+        onReopen={() => {
+          reveal(undefined);
+          setUndo(undefined);
+          setError("");
+          void send({
+            operation: "reopen",
+            event_id: eventId,
+            revision,
+            work_id: work.id,
+            request_id: crypto.randomUUID(),
+            item: null,
+          });
+        }}
+      />
+    );
+  }
   return {
     row,
+    completed,
     controls,
     editing: !!editing,
     locked,
@@ -271,12 +295,27 @@ export function ReminderRow({
     </div>
   );
 }
-export function CompletedRow({ work, meta }: { work: Task; meta: string }) {
+export function CompletedRow({
+  work,
+  meta,
+  disabled,
+  onReopen,
+}: {
+  work: Task;
+  meta: string;
+  disabled?: boolean;
+  onReopen: () => void;
+}) {
   return (
     <div className={s.row}>
-      <span className={s.checked}>
+      <button
+        disabled={disabled}
+        className={s.checked}
+        aria-label={"Mark " + work.task + " as not done"}
+        onClick={onReopen}
+      >
         <FiCheck aria-hidden />
-      </span>
+      </button>
       <span className={s.body}>
         <span>
           <s>{work.task}</s>

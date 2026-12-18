@@ -261,6 +261,7 @@ export function presentActivity(
       case "follow_up_assigned":
       case "follow_up_deleted":
       case "follow_up_restored":
+      case "follow_up_reopened":
       case "follow_up_completed": {
         const next = reminder(d.next_id, d.next);
         const assigned = names.get(text(d.assignee_staff_id));

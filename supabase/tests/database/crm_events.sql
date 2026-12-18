@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(44);
+select plan(50);
 select hasnt_column('public', 'crm_event_contacts', 'responsibilities', 'Only the relationship is recorded for a contact role');
 select set_config('request.jwt.claims',jsonb_build_object('sub',
   (select auth_user_id from public.crm_staff order by id limit 1))::text,true);
@@ -107,6 +107,25 @@ select pg_temp.change('add');
 select pg_temp.change('delete');
 update crm_events set revision=revision+1 where id=(select id from first_save);
 select throws_ok($$select pg_temp.change('restore')$$,'CR003',null,'Undo cannot adopt a later revision');
+create function pg_temp.reopen(work uuid) returns integer language sql as $$
+  select crm_private.change_follow_up(jsonb_build_object('operation','reopen','request_id',gen_random_uuid(),
+    'event_id',id,'revision',revision,'work_id',work,'item',null))
+    from crm_events where id=(select id from first_save)
+$$;
+create temp table checked as select id from crm_follow_ups
+  where event_id=(select id from first_save) and completed_at is not null;
+select is(pg_temp.reopen(id),9,'Unchecking reopens a completed reminder') from checked;
+select ok((select completed_at is null and completed_by is null and deleted_at is null
+  from crm_follow_ups join checked using(id)),'Reopening clears the completion');
+select is((select count(*) from crm_event_history where kind='follow_up_reopened'
+  and details->>'follow_up_id'=(select id::text from checked)),1::bigint,'Reopening is audited');
+select throws_ok($$select pg_temp.reopen(id) from checked$$,'CR003',null,'Only completed work reopens');
+update crm_follow_ups set completed_at=now(),completed_by=public.crm_current_staff_id(),closed_by_event=true
+  where id=(select id from checked);
+select throws_ok($$select pg_temp.reopen(id) from checked$$,'CR003',null,'Work closed with the event stays closed');
+select throws_ok($$select crm_private.change_follow_up(jsonb_build_object('operation','reopen','request_id',gen_random_uuid(),
+  'event_id',id,'revision',revision,'work_id',(select id from checked),'item','{}'::jsonb))
+  from crm_events where id=(select id from first_save)$$,'22023',null,'Reopen takes no item');
 set constraints all immediate;
 select * from finish();
 rollback;

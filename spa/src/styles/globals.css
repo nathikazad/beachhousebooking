@@ -206,3 +206,17 @@ width: 100% !important;
   background: linear-gradient(180deg, #0B9AEF 0%, #0B7DC0 100%);
 
 }}
+/* Headings and other script-only focus targets move focus for screen readers.
+   They are never tapped or tabbed to, so they never show a focus ring. */
+[tabindex="-1"]:focus {
+  outline: none !important;
+}
+/* On a phone, iOS counts on-screen typing as keyboard use, so a later tap
+   could draw a ring around a button or sheet. Text fields keep their focus
+   border so people can see where they are typing. */
+@media (hover: none) and (pointer: coarse) {
+  :focus-within:not(:has(:is(textarea, select, input:not([type="radio"], [type="checkbox"])):focus)),
+  [data-active="true"] {
+    outline: none !important;
+  }
+}

@@ -403,7 +403,9 @@ const addReminder = object(taskChange("add")).noUnknown().required();
 const editReminder = object({ ...taskChange("edit"), work_id: id }).noUnknown().required();
 const lifecycle = object({
   ...change, work_id: id,
-  operation: mixed<"complete" | "delete" | "restore">().oneOf(["complete","delete","restore"]).required(),
+  operation: mixed<"complete" | "reopen" | "delete" | "restore">()
+    .oneOf(["complete", "reopen", "delete", "restore"])
+    .required(),
   item: mixed().nullable().oneOf([null]).defined(),
 }).noUnknown().required();
 

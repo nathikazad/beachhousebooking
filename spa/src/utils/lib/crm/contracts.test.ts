@@ -267,7 +267,7 @@ describe("optional reminders",()=>{
     }
     expect(()=>parseFollowUpChange({...command,operation:"edit"})).toThrow(CrmInputError);
   });
-  it.each(["delete","restore","complete"])("accepts %s without creating replacement work",operation=>{
+  it.each(["delete","restore","complete","reopen"])("accepts %s without creating replacement work",operation=>{
     const command={...base,work_id,operation,item:null};
     expect(parseFollowUpChange(command)).toEqual(command);
     expect(()=>parseFollowUpChange({...command,item})).toThrow(CrmInputError);

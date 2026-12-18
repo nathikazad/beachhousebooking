@@ -120,6 +120,9 @@
 .row .circle:enabled:active i {
   border-color: var(--crm-primary);
 }
+.row .checked:enabled:active svg {
+  opacity: 0.7;
+}
 .section .add:enabled:active,
 .row .remove:enabled:active {
   opacity: 0.7;

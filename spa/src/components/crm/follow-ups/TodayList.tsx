@@ -6,7 +6,7 @@ import React, { useEffect, useState } from "react";
 import { Avatar, Button } from "../ui";
 import { dayEnd, groupToday, india, listToday, type Reminder } from "../../../utils/lib/crm/today";
 import { type SavedFollowUp } from "./Editor";
-import { useReminders, CompletedRow } from "./Reminders";
+import { useReminders } from "./Reminders";
 import { useVisitReturn } from "./useVisitReturn";
 import { orderFunctions } from "../../../utils/lib/crm/functions";
 import type { Session } from "./model";
@@ -111,6 +111,11 @@ function useToday({ client, staff, recheck, listVersion }: Session) {
               if (!row.completed_at && receipt.attemptedAt && dayEnd(receipt.attemptedAt) !== dayEnd(at))
                 return [];
               return [{ ...row, event, completed_at: row.completed_at ?? at.toISOString() }];
+            }
+            if (command.operation === "reopen") {
+              // Reopened work returns to Today only while it is due today or earlier.
+              if (Date.parse(row.due_at) >= dayEnd(at)) return [];
+              return [{ ...row, event, completed_at: null }];
             }
             if (command.operation === "edit") {
               if (Date.parse(command.item.due_at) >= dayEnd(at)) return [];
@@ -234,13 +239,14 @@ function Day({ session, scroll }: Props) {
       {(loaded || completed.length > 0) && (
         <section className={s.group}>
           <h2 className={s.completed}>Completed today · {completed.length}</h2>
-          {completed.map((row) => (
-            <CompletedRow
-              key={row.id}
-              work={row}
-              meta={nameOf(row) + " · " + india(row.due_at).format("h:mm a")}
-            />
-          ))}
+          {completed.map((row) =>
+            reminders.completed(
+              row,
+              row.event_id,
+              row.event.revision,
+              nameOf(row) + " · " + india(row.due_at).format("h:mm a"),
+            ),
+          )}
         </section>
       )}
       {reminders.controls}
