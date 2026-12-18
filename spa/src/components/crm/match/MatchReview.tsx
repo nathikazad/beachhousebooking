@@ -1,4 +1,5 @@
 import type { PricingDraft } from "../../../utils/lib/crm/pricing";
+import type { DateFields } from "../../../utils/lib/crm/functionDate";
 import React, { useEffect, useId, useRef, useState } from "react";
 import {
   canUpdate,
@@ -18,7 +19,7 @@ import s from "./match.module.css";
 type Props = {
   contacts: MatchContact[];
   matches: Matches;
-  functions: { name: string; event_date?: string | null }[];
+  functions: (DateFields & { name: string })[];
   pricing: PricingDraft;
   hasInquiryDetails: boolean;
   onBack: () => void;

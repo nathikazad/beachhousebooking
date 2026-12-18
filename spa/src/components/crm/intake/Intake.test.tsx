@@ -589,7 +589,7 @@ it("keeps a malformed lookup editable, then retries without skipping review", as
   await click("Done");
   lookup.mockResolvedValueOnce(Response.json(sameNameMatches));
   await click("Save event");
-  expect(screen.getByText("Sangeet · Date unknown")).toBeTruthy();
+  expect(screen.getByText("Sangeet · Date not decided")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -618,7 +618,7 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
     expect(screen.getByText("Existing event · Ref bbbbbb2")).toBeTruthy();
     expect(screen.getByText("Reception · 3 May 2027 · Annex")).toBeTruthy();
     expect(screen.getByText("Incoming functions")).toBeTruthy();
-    expect(screen.getByText("Wedding · Date unknown")).toBeTruthy();
+    expect(screen.getByText("Wedding · Date not decided")).toBeTruthy();
     expect(screen.getByText(/owner, primary contact, existing roles and original notes stay/)).toBeTruthy();
     expect(screen.getByText(/incoming event notes under “Inquiry added” in Progress updates/)).toBeTruthy();
     expect(

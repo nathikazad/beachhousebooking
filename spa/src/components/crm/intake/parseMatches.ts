@@ -1,4 +1,4 @@
-import moment from "moment-timezone";
+import { isCalendarDay, isCalendarMonth } from "../../../utils/lib/crm/functionDate";
 import { array, mixed, number, object, string } from "yup";
 import { STAGES } from "../../../utils/lib/crm/contracts";
 import {
@@ -13,9 +13,8 @@ const label = string().matches(/\S/).required();
 const date = string()
   .nullable()
   .defined()
-  .test("date", "Invalid date", (value) =>
-    value === null || (!value.startsWith("0000") && moment.utc(value, "YYYY-MM-DD", true).isValid()),
-  );
+  .test("date", "Invalid date", (value) => value === null || isCalendarDay(value));
+const month = string().test("month", "Invalid month", (value) => value === undefined || isCalendarMonth(value));
 
 const person = object({ id, name: label, phone: label }).required();
 const link = object({ id, relationship: string().nullable().defined() }).required();
@@ -28,7 +27,11 @@ const event = object({
   owner: label,
   people: array().of(link).min(1).required(),
   functions: array()
-    .of(object({ name: label, date, venues: array().of(label).required() }).required())
+    .of(
+      object({ name: label, date, month, venues: array().of(label).required() })
+        .required()
+        .test("precision", "Conflicting date", (item) => !item.date || !item.month),
+    )
     .min(1)
     .required(),
 }).required();

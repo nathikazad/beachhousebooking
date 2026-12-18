@@ -1,28 +1,33 @@
+import { functionDate, type DateFields, type FunctionDate } from "./functionDate";
 import type { STAGES } from "./contracts";
 import type { TimelineEvent } from "./timeline";
 
 export type EventFilters = {
   staff: readonly string[];
   stage: readonly (typeof STAGES)[number][];
+  date: readonly FunctionDate["kind"][];
   visit: readonly ("not_visited" | "scheduled" | "visited")[];
 };
 
-export const noFilters: EventFilters = { staff: [], stage: [], visit: [] };
+export const noFilters: EventFilters = { staff: [], stage: [], visit: [], date: [] };
 
 export function selectionCount(filters: EventFilters) {
-  return filters.staff.length + filters.stage.length + filters.visit.length;
+  return filters.staff.length + filters.stage.length + filters.visit.length + filters.date.length;
 }
 
-export type FilterEvent = Pick<TimelineEvent, "owner_staff_id" | "stage" | "visit">;
+export type FilterEvent = Pick<TimelineEvent, "owner_staff_id" | "stage" | "visit"> & {
+  functions: readonly DateFields[];
+};
 
 // Input is already one row per event, narrowed by search. Preserve its order and
 // full row shape so the same selection serves both preview and month grouping.
 export function filterEvents<T extends FilterEvent>(events: T[], filters: EventFilters) {
-  const { staff, stage, visit } = filters;
+  const { staff, stage, visit, date } = filters;
   let unavailable = 0;
   const matches = events.filter((event) => {
     if (staff.length && !staff.includes(event.owner_staff_id)) return false;
     if (stage.length && !stage.some((value) => value === event.stage)) return false;
+    if (date.length && !event.functions.some((fn) => date.includes(functionDate(fn).kind))) return false;
     if (!visit.length) return true;
 
     const facts = event.visit;

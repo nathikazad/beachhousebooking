@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { filterEvents, noFilters } from "../src/utils/lib/crm/eventFilters";
+import { searchEvents } from "../src/utils/lib/crm/eventSearch";
+import { listTimeline, groupEvents } from "../src/utils/lib/crm/timeline";
+import { listSearchContacts } from "../src/utils/lib/crm/searchContacts";
 import { bookingLinks } from "../src/utils/lib/crm/bookingLinks.server";
 import { functionChoices } from "../src/utils/lib/crm/functionChoices";
 import { functionDraft, functionInput } from "../src/utils/lib/crm/functions";
@@ -35,6 +39,17 @@ export async function verifyFunctionDates(a: FixtureSession, b: FixtureSession) 
   assert.deepEqual(event.follow_ups, []);
   assert.deepEqual(event.functions.map((f) => [f.event_date, f.event_month]),
     [["2027-02-14", null], [null, "2027-02"], [null, null]]);
+  const rows = await listTimeline(a.client, a.staff.id);
+  const people = await listSearchContacts(a.client, a.staff.id);
+  const hits = searchEvents(rows, people, "9850000138").events;
+  for (const date of [["exact"], ["month"], ["undecided"], ["month", "undecided"]] as const) {
+    const { matches: filtered }: { matches: typeof hits } = filterEvents(hits, {
+      ...noFilters, date, stage: ["new_inquiry"], staff: [a.staff.id],
+    });
+    assert.deepEqual(filtered.map((row) => row.id), [event.id]);
+    assert.equal(filtered[0].functions.length, 3);
+    assert.equal(groupEvents(filtered, "2027-02-12")[0].rows[0].first, "2027-02-14");
+  }
   const [wedding, reception, haldi] = event.functions;
   const availability = await list(b, event);
   assert.deepEqual(Object.keys(availability.availability!), [wedding.id]);

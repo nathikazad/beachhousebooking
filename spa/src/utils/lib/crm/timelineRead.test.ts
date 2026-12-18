@@ -2,12 +2,21 @@ import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import { listTimeline } from "./timeline";
 
-function pagedClient(failAfterFirst = false) {
+function pagedClient(failAfterFirst = false, nested?: "complete" | "stale") {
   const transport = vi.fn(async (url: URL | RequestInfo) => {
     const { pathname, searchParams } = new URL(String(url));
     if (pathname.endsWith("/crm_current_staff")) return Response.json({ id: "rep" });
+    if (searchParams.has("revision")) {
+      expect(searchParams.get("revision")).toBe("eq.4");
+      expect(searchParams.get("functions.offset")).toBe("1");
+      expect(searchParams.get("functions.order")).toBe("position.asc");
+      return Response.json(nested === "stale" ? [] : [
+        { functions: [{ position: 2, name: "Reception", event_date: null, event_month: "2027-02" }] },
+      ]);
+    }
     expect(searchParams.get("select")).toContain("estimate_paise,quote_needs_review");
     expect(searchParams.get("select")).toContain("crm_visits(count)");
+    expect(searchParams.get("select")).toContain("event_date,event_month,start_time");
     expect(searchParams.get("plans.completed_visit_id")).toBe("is.null");
     expect(searchParams.get("plans.closed_by_event")).toBe("eq.false");
     expect(searchParams.get("select")).not.toMatch(/budget|note|promise|phone|visited_at/);
@@ -19,6 +28,8 @@ function pagedClient(failAfterFirst = false) {
     return Response.json([
       {
         id: cursor ? "b" : "a",
+        revision: 4,
+        function_total: [{ count: nested && !cursor ? 2 : 1 }],
         estimate_paise: cursor ? 0 : null,
         quote_needs_review: !cursor,
         plans: [{ count: cursor ? 1 : 0 }],
@@ -51,6 +62,14 @@ it("pages through a low server cap and checks access at the end", async () => {
   expect(rows[0]).not.toHaveProperty("crm_visits");
   expect(transport).toHaveBeenCalledTimes(4);
 });
+it("reads a later function without mixing revisions or leaking pagination metadata", async () => {
+  const [row] = await listTimeline(pagedClient(false, "complete").client, "rep");
+  expect(row.functions.map((f) => f.name)).toEqual(["Wedding", "Reception"]);
+  expect(row.functions[1].event_month).toBe("2027-02");
+  expect(row).not.toHaveProperty("function_total");
+  await expect(listTimeline(pagedClient(false, "stale").client, "rep")).rejects.toThrow("Incomplete event");
+});
+
 it("rejects a partial timeline if a later page fails", async () => {
   await expect(listTimeline(pagedClient(true).client, "rep")).rejects.toMatchObject({ code: "network" });
 });

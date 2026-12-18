@@ -392,7 +392,7 @@ it("confirms approval quietly on empty, refreshes on return and shows undated ev
   expect(document.activeElement).toBe(add);
   session.listVersion++;
   rerender(<Workspace tab="events" />);
-  await screen.findByText("Date pending");
+  await screen.findByText("Date not decided");
   expect(screen.queryByText("No events yet")).toBeNull();
   screen.getByRole("searchbox");
   expect(screen.getByText("No quote yet")).toBeTruthy();
@@ -422,7 +422,7 @@ it("reads the saved owner and reminder with its India date", async () => {
   await screen.findByText("Tejas");
   expect(screen.getByRole("button",{name:/^Call Sample/}).textContent).toContain("18 Dec 2099 · 12:05 am");
   expect(screen.getByRole("link", { name: "Call Sample" }).getAttribute("href")).toBe("tel:+919876543210");
-  for (const label of ["Date pending", "From 6 pm IST", "0 guests", "₹0"])
+  for (const label of ["Date not decided", "From 6 pm IST", "0 guests", "₹0"])
     expect(screen.getByText(label)).toBeTruthy();
 });
 
@@ -2105,7 +2105,7 @@ it("filters search hits before grouping, returns once and clears filters indepen
   await click("Show 2 events");
   screen.getByText("2 matching events");
   expect(screen.getAllByText("1 event")).toHaveLength(2);
-  expect(screen.queryByText("Date pending")).toBeNull();
+  expect(screen.queryByText("Date not decided")).toBeNull();
   expect(listSearchContacts).toHaveBeenCalledOnce();
   const row = screen.getByRole("link", { name: /Relative past/ });
   within(row).getByText("2 visits");
@@ -2141,7 +2141,7 @@ it("filters search hits before grouping, returns once and clears filters indepen
       <Workspace tab="events" />
     </EventsView>,
   );
-  await screen.findByText("Date pending");
+  await screen.findByText("Date not decided");
   screen.getByRole("button", { name: "Filters" });
   expect(screen.getAllByRole("link")).toHaveLength(4);
 });
@@ -2192,7 +2192,7 @@ it("preserves filter edits through a failed focus refresh and returns focus on c
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce([event]);
   const view = render(<Workspace tab="events" />, { wrapper: EventsView });
-  await screen.findByText("Date pending");
+  await screen.findByText("Date not decided");
   const trigger = screen.getByRole("button", { name: "Filters" });
   await userEvent.click(trigger);
   const sheet = within(screen.getByRole("dialog"));

@@ -708,7 +708,10 @@ function Details({
               recheck={recheck}
               onChanged={onChanged}
               disabled={refresh !== "ready" || writingReminder || !bookings}
-              linked={bookings?.links.flatMap(link => isOpenStage(record.stage) && ended(link) ? [] : link.current)}
+              linked={bookings ? [
+                ...bookings.covered,
+                ...bookings.links.flatMap((link) => isOpenStage(record.stage) && ended(link) ? [] : link.current),
+              ] : undefined}
               availability={availability}
               removal={reservation.removal}
             />

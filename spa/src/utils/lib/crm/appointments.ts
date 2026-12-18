@@ -53,7 +53,7 @@ export type Appointment = Pick<Plan, "id" | "scheduled_at" | "version" | "note">
 export type TodayAppointment = Pick<Plan, "id" | "event_id" | "scheduled_at" | "note"> & {
   event: {
     contacts: { person: { full_name: string } }[];
-    functions: Pick<CrmRows["crm_functions"], "name" | "event_date" | "start_time">[];
+    functions: Pick<CrmRows["crm_functions"], "name" | "event_date" | "event_month" | "start_time">[];
   };
 };
 
@@ -103,7 +103,7 @@ export function listOwnerAppointments(client: SupabaseClient, staffId: string, n
     client,
     `id,event_id,scheduled_at,note,
      event:crm_events!inner(contacts:crm_event_contacts(person:crm_people(full_name)),
-       functions:crm_functions(name,event_date,start_time))`,
+       functions:crm_functions(name,event_date,event_month,start_time))`,
     (query) =>
       query
         .eq("event.owner_staff_id", staffId)

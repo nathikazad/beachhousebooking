@@ -58,7 +58,7 @@ it("shows all candidates, requires independent decisions and submits only the ch
   expect(screen.queryByRole("radio", { checked: true })).toBeNull();
   expect(screen.queryByText(/paper form number/)).toBeNull();
   expect(screen.getByText("Wedding · 14 Feb 2027 · Glass House, Annex")).toBeTruthy();
-  expect(screen.getByText("Sangeet · Date unknown · Venue unknown")).toBeTruthy();
+  expect(screen.getByText("Sangeet · Date not decided · Venue unknown")).toBeTruthy();
   expect(screen.queryByText(/9876543210/)).toBeNull();
   await user.click(screen.getByText("Use Meera Iyer"));
   expect(create().disabled).toBe(true);
@@ -164,8 +164,13 @@ it("orders saved and incoming function summaries without reordering the match de
   const functions = [
     { name: "Dinner", event_date: "2027-02-13", start_time: "20:00" },
     { name: "Welcome", event_date: "2027-02-13", start_time: "12:00" },
+    { name: "Reception", event_month: "2027-02" },
   ];
-  const existing = [...wedding.functions, { name: "Haldi", date: "2027-02-12", venues: [] }];
+  const existing = [
+    ...wedding.functions,
+    { name: "Haldi", date: "2027-02-12", venues: [] },
+    { name: "Brunch", date: null, month: "2027-03", venues: ["Blue House"] },
+  ];
   render(
     <MatchReview
       {...props()}
@@ -179,6 +184,8 @@ it("orders saved and incoming function summaries without reordering the match de
     "Welcome",
     "Dinner",
   ]);
+  screen.getByText("Brunch · March 2027 · Blue House");
+  screen.getByText("Reception · February 2027");
   expect(existing[0].name).toBe("Wedding");
   expect(functions[0].name).toBe("Dinner");
 });

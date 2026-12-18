@@ -15,7 +15,12 @@ const events = [
   { owner_staff_id: "y", stage: "quote_sent", visit: { completed: 2, scheduled: true } },
   { owner_staff_id: "i", stage: "lost", visit: { completed: 0, scheduled: true } },
   { owner_staff_id: "t", stage: "new_inquiry", visit: null },
-];
+].map((event, i) => ({
+  ...event,
+  functions: i === 0
+    ? [{ event_date: "2027-02-14" }, { event_month: "2027-02" }, {}]
+    : i === 1 ? [{ event_month: "2027-02" }] : [{}],
+}));
 const staff = staffOptions(
   ["Thejas", "Yasmeen", "Indhu", "Thejas"].map((display_name, i) => ({
     ...events[i],
@@ -56,6 +61,31 @@ function List({ hits, retry }: { hits?: typeof events; retry?: () => void }) {
 const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => userEvent.click(button(name));
 const dialog = () => screen.getByRole("dialog");
+
+it("previews any function on the search hits and keeps the date chips through dismissal", async () => {
+  render(<List hits={events.slice(0, 2)} />);
+  await click("Filters");
+  const dates = within(screen.getByRole("group", { name: "Date status" }));
+  expect(dates.getAllByRole("button").map((b) => b.textContent)).toEqual(["Exact date", "Month only", "Not decided"]);
+  await click("Exact date");
+  button("Show 1 event");
+  await click("Month only");
+  button("Show 2 events");
+  await click("Scheduled");
+  await click("Show 1 event");
+  const active = within(screen.getByRole("group", { name: "Active filters" }));
+  active.getByText("Month only");
+  active.getByText("Exact date");
+  await click("Filters, 3 selected");
+  await click("Clear date status");
+  await click("Close");
+  active.getByText("Month only");
+  await click("Filters, 3 selected");
+  await click("Month only");
+  await click("Show 0 events");
+  await click("Reset filters");
+  screen.getByText("2 shown");
+});
 
 it("previews the search subset before applying, renders portraits, then resets only filters", async () => {
   render(<List hits={events.slice(0, 3)} />);

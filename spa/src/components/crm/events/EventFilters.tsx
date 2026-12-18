@@ -7,6 +7,7 @@ import {
   noFilters,
   selectionCount,
 } from "../../../utils/lib/crm/eventFilters";
+import { dateStatuses } from "../../../utils/lib/crm/functionDate";
 import { STAGES } from "../../../utils/lib/crm/contracts";
 import { repLabels, stageLabel } from "../../../utils/lib/crm/labels";
 import type { TimelineEvent } from "../../../utils/lib/crm/timeline";
@@ -80,7 +81,7 @@ function FilterGroup<T extends string>({
   emptyMessage,
 }: {
   label: string;
-  options: Option<T>[];
+  options: readonly Option<T>[];
   selected: readonly T[];
   onChange: (values: T[]) => void;
   portraits?: boolean;
@@ -258,6 +259,12 @@ export function EventFilterSheet({
           selected={draft.visit}
           onChange={(visit) => setDraft({ ...draft, visit })}
         />
+        <FilterGroup
+          label="Date status"
+          options={dateStatuses}
+          selected={draft.date}
+          onChange={(date) => setDraft({ ...draft, date })}
+        />
       </div>
     </BottomSheet>
   );
@@ -265,9 +272,10 @@ export function EventFilterSheet({
 
 export function ActiveFilters({ filters, staff, onApply }: Controls) {
   if (!selectionCount(filters)) return null;
-  const chips = [
+  const chips: Option<string>[] = [
     ...stages.filter(({ value }) => filters.stage.includes(value)),
     ...visits.filter(({ value }) => filters.visit.includes(value)),
+    ...dateStatuses.filter(({ value }) => filters.date.includes(value)),
   ];
   return (
     <div className={s.active} role="group" aria-label="Active filters">

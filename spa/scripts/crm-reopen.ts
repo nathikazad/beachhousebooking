@@ -15,7 +15,7 @@ import { listReminders } from "../src/utils/lib/crm/today";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { listSearchContacts } from "../src/utils/lib/crm/searchContacts";
 import { searchEvents } from "../src/utils/lib/crm/eventSearch";
-import { filterEvents } from "../src/utils/lib/crm/eventFilters";
+import { filterEvents, noFilters } from "../src/utils/lib/crm/eventFilters";
 
 import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
 
@@ -44,9 +44,9 @@ export async function testReopen(
       const rows = await listTimeline(b.client, rep);
       const contacts = await listSearchContacts(b.client, rep);
       return filterEvents(searchEvents(rows, contacts, query).events, {
+        ...noFilters,
         staff: [staff],
         stage: [stage],
-        visit: [],
       }).matches.filter((e) => e.id === event_id);
     };
     await changeAppointment(a.token, {
