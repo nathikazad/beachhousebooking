@@ -66,6 +66,8 @@ it("fetches all event and reminder pages before sorting, including an early wedd
           due_at: "2026-12-17T10:00:00Z",
           contacts: [{ person: { full_name: "Customer" } }],
           owner: { display_name: "Owner" },
+          revision: 1,
+          function_total: [{ count: 1 }],
           functions: [
             { name: "Wedding", position: 1, event_date: offset + i === 1000 ? "2026-12-18" : null },
           ],
