@@ -14,6 +14,7 @@ import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { Avatar, TextAction } from "../ui";
 import { ProgressCount } from "./ProgressCount";
 import s from "./progress.module.css";
+import { Skelly } from "use-skelly/react";
 
 export type ProgressLeaveState = "clean" | "draft" | "posting" | "uncertain";
 
@@ -281,12 +282,9 @@ function Panel({ event, staff, client, active, recheck, readLatest, onLeaveState
         </div>
       )}
       <div className={s.list} ref={list} role="region" aria-label="Event history in India time" tabIndex={0}>
-        {timeline ??
-          (!failed && (
-            <p role="status" className={s.message}>
-              Loading updates…
-            </p>
-          ))}
+        <Skelly name="crm-progress-timeline" loading={!timeline && !failed}>
+          {timeline}
+        </Skelly>
       </div>
       <Composer
         client={client}

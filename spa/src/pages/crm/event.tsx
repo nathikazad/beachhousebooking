@@ -42,6 +42,7 @@ import {
 } from "../../components/crm/ui";
 import { FiEdit2 } from "react-icons/fi";
 import s from "../../components/crm/workspace.module.css";
+import { Skelly } from "use-skelly/react";
 
 // How long a tap held behind a Notes save may wait before it is dropped.
 const HELD_TAP_MS = 3000;
@@ -82,7 +83,7 @@ export default function EventPage() {
   return (
     <MobileLayout header={<Header title="Event details" onBack={() => back()} />}>
       {!router.isReady || !result ? (
-        <p role="status">Loading…</p>
+        <Skelly preset="generic" rows={6} />
       ) : "failed" in result ? (
         <>
           <p role="alert">Couldn’t load this event.</p>

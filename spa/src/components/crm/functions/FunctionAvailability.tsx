@@ -14,6 +14,7 @@ import { BottomSheet, Button, ReviewRow, ReviewSection } from "../ui";
 import { restoreFocus } from "../ui/layout";
 import ui from "../ui/ui.module.css";
 import s from "./functions.module.css";
+import { Skelly } from "use-skelly/react";
 
 export type AvailabilityView = {
   data: Availability | "offline" | "paused" | null | undefined;
@@ -230,7 +231,7 @@ export function FunctionAvailability({
     );
   if (data === "offline") return <Status>Offline. Reconnect to check availability.</Status>;
   if (data === "paused") return <Status>Finish editing to refresh availability.</Status>;
-  if (data === undefined) return <Status>Checking availability…</Status>;
+  if (data === undefined) return <Skelly preset="generic" rows={1} />;
   const results = data?.[item.key];
   if (!results) return <Status>Couldn’t check availability.</Status>;
   const venues = period?.venues ?? item.choices.venues;

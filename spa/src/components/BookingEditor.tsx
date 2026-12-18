@@ -4,6 +4,7 @@ import BookingForm from "./BookingForm";
 import DesktopBookingForm from "./desktop/BookingForm.desktop";
 import BaseModalComponent from "./ui/BaseModal";
 import { Page, useBookingEditor } from "./useBookingEditor";
+import { Skelly } from "use-skelly/react";
 
 export default function BookingEditor({ bookingId }: { bookingId?: number }) {
   const editor = useBookingEditor(bookingId);
@@ -41,7 +42,7 @@ export default function BookingEditor({ bookingId }: { bookingId?: number }) {
       </div>
     );
   }
-  if (!editor.ready) return <p role="status" className="p-6">Loading booking…</p>;
+  if (!editor.ready) return <Skelly preset="generic" rows={8} className="p-6" />;
   return (
     <div className="w-full">
       <BaseModalComponent

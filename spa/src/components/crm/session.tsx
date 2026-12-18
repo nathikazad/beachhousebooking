@@ -19,6 +19,7 @@ import { FiChevronDown } from "react-icons/fi";
 import { Button, CrmRoot, Header, MobileLayout } from "./ui";
 import { ModalVisibility } from "./ui/feedback";
 import s from "./workspace.module.css";
+import { Skelly } from "use-skelly/react";
 
 type Session = {
   client: SupabaseClient;
@@ -242,7 +243,7 @@ export default function CrmApp({ children }: { children: ReactNode }) {
       {access.kind === "login" && <Login client={access.client} />}
       {access.kind !== "ready" && access.kind !== "login" && (
         <MobileLayout header={<Header title="Blue House CRM" />}>
-          {access.kind === "checking" && <p role="status">Checking staff access…</p>}
+          {access.kind === "checking" && <Skelly preset="feed" />}
           {access.kind === "unavailable" && (
             <>
               <p role="alert">Can’t open CRM. Check your connection and reload.</p>

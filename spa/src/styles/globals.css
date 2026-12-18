@@ -220,3 +220,10 @@ width: 100% !important;
     outline: none !important;
   }
 }
+
+/* Loading skeletons (use-skelly): a cool grey that matches the app's neutral surfaces. */
+:root {
+  --skelly-base: #e9ebf1;
+  --skelly-highlight: #f6f7fa;
+  --skelly-radius: 6px;
+}

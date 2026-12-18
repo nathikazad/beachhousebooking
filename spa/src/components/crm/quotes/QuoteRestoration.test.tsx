@@ -77,7 +77,7 @@ async function hideWithDraft() {
   expect(reloadBlocked()).toBe(true);
 
   act(() => window.dispatchEvent(new Event("pagehide")));
-  expect(screen.getByText(/Checking staff access/)).toBeTruthy();
+  expect(screen.getAllByRole("status", { name: "Loading" }).length).toBeGreaterThan(0);
   expect(editor.isConnected).toBe(false);
   expect(reloadBlocked()).toBe(true);
   expect(editor.open).toBe(false);

@@ -3,6 +3,7 @@ import { useRouter } from 'next/router';
 
 import styles from '@/styles/Home.module.css';
 import { supabase } from '@/utils/supabase/client';
+import { Skelly } from "use-skelly/react";
 
 const Home = () => {
   const router = useRouter();
@@ -25,7 +26,7 @@ const Home = () => {
   }, [router]);
 
   if (loading) {
-    return <div className={styles.container}>Loading...</div>;
+    return <div className={styles.container}><Skelly preset="generic" /></div>;
   }
 
   return null;

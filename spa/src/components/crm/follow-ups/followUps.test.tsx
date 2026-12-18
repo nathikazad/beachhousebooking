@@ -341,7 +341,7 @@ it("drops yesterday's visit and waits for new appointments at India midnight", a
   });
   expect(screen.queryByRole("link", { name: /Scheduled visit/ })).toBeNull();
   expect(screen.queryByText("You’re all caught up")).toBeNull();
-  expect(screen.getByText(/Loading reminders/).textContent).toMatch(/Loading/);
+  expect(screen.getAllByRole("status", { name: "Loading" }).length).toBeGreaterThan(0);
   await act(async () => release([]));
   expect(screen.getByText("You’re all caught up")).toBeTruthy();
 });

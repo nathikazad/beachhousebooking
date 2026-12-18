@@ -4,6 +4,7 @@ import { BottomSheet, ReviewSection, TextAction } from "../ui";
 import { label, Photo } from "./Photo";
 import { requestPhotos, type PhotoSession } from "./requests";
 import s from "./photos.module.css";
+import { Skelly } from "use-skelly/react";
 
 type Props = { eventId: string; revision: number; session: PhotoSession };
 
@@ -147,7 +148,7 @@ function EventForms({ eventId, revision, session }: Props) {
         Couldn’t load original photos. <TextAction onClick={() => setAttempt((n) => n + 1)}>Retry</TextAction>
       </div>
     );
-  if (!forms) return <p role="status">Checking for original photos…</p>;
+  if (!forms) return <Skelly preset="generic" rows={1} />;
   return (
     <>
       {forms.map((form, i) => (

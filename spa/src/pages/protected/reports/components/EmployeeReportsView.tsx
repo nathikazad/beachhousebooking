@@ -23,6 +23,7 @@ import {
 import format from "date-fns/format";
 import { useRouter } from "next/router";
 import { ReactNode, useEffect, useRef, useState } from "react";
+import { Skelly } from "use-skelly/react";
 import {
   readOfflineDocument,
   writeOfflineDocument,
@@ -332,7 +333,9 @@ export default function EmployeeReportsView() {
 
       <section className="flex flex-col gap-3">
         <h2 className="title">{tab === "enquiries" ? "Enquiry details" : "Check-in details"}</h2>
-        {loading ? <div className="flex min-h-40 items-center justify-center"><div className="loader-spinner" aria-label="Loading employee report" /></div> : <EmployeeReportTable tab={tab} rows={activeRows.slice(0, visibleRows)} onSelect={(id) => router.push(`/protected/booking/${id}?returnTo=${encodeURIComponent("/protected/reports/employees")}`)} />}
+        <Skelly name={"employee-report-" + tab} loading={loading}>
+          <EmployeeReportTable tab={tab} rows={loading ? [] : activeRows.slice(0, visibleRows)} onSelect={(id) => router.push(`/protected/booking/${id}?returnTo=${encodeURIComponent("/protected/reports/employees")}`)} />
+        </Skelly>
         {!loading && visibleRows < activeRows.length ? <LoadingButton className="w-full rounded-xl border border-selectedButton px-4 py-2 text-selectedButton" onClick={() => setVisibleRows((current) => current + PAGE_SIZE)}>Load more</LoadingButton> : null}
       </section>
     </div>

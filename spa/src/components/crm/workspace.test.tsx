@@ -518,7 +518,7 @@ it("withdraws availability offline, then rechecks on reconnect without disturbin
   expect(screen.queryByText("Available")).toBeNull();
   screen.getByText(/Reconnect to check availability/);
   act(() => { window.dispatchEvent(new Event("online")); });
-  screen.getByText("Checking availability…");
+  screen.getAllByRole("status", { name: "Loading" });
   expect(screen.queryByText("Available")).toBeNull();
   await act(async () => pending.resolve({
     ...free, availability: { f: { "Blue House": { kind: "booked", bookingId: "8" } } },
@@ -539,7 +539,7 @@ it("rechecks live availability on return and drops a late response on the same e
   await screen.findByText("Available");
   await userEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
   await userEvent.click(screen.getByRole("tab", { name: "Event details" }));
-  await screen.findByText("Checking availability…");
+  await screen.findAllByRole("status", { name: "Loading" });
   expect(screen.queryByText("Available")).toBeNull();
   session.listVersion++;
   rerender(<EventPage />);
@@ -650,7 +650,7 @@ it.each(["replaced", "removed", "action", "moved", "progress"])(
     if (scenario === "action") within(original).getByText("Edit visit").focus();
 
     await act(async () => revision.resolve(2));
-    await screen.findByText("Loading visits…");
+    await screen.findAllByRole("status", { name: "Loading" });
     expect(original.isConnected).toBe(false);
     const panel = screen.getByRole("tabpanel", { name: "Event details" });
     panel.scrollTop = 0;
@@ -1309,7 +1309,7 @@ it("clearing before a delayed return finishes keeps focus in the search field", 
   rememberPosition({ staffId: "rep", id: record.id, top: 400, offset: 50, month: "pending" });
   view.rerender(<div>Details</div>);
   view.rerender(list);
-  await screen.findByText("Loading events…");
+  await screen.findAllByRole("status", { name: "Loading" });
   await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
   await screen.findByText("Sample");
   expect(document.activeElement).toBe(screen.getByRole("searchbox"));

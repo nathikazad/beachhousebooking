@@ -146,7 +146,7 @@ it("returns focus to the same function when checking again replaces the trigger"
   );
   await userEvent.click(screen.getByRole("button", { name: "View details" }));
   await userEvent.click(screen.getByRole("button", { name: "Done" }));
-  screen.getByText("Checking availability…");
+  screen.getByRole("status", { name: "Loading" });
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Wedding" })));
 });
 
@@ -158,7 +158,7 @@ it("keeps unlinked holds distinct from a verified association and removes stale 
   within(screen.getByRole("dialog")).getByText(/isn’t linked to this function/);
   rerender(list(undefined));
   expect(screen.queryByRole("dialog")).toBeNull();
-  screen.getByText("Checking availability…");
+  screen.getByRole("status", { name: "Loading" });
   rerender(list(check({ kind: "booked", bookingId: "25" })));
   const link = screen.getByRole("link", { name: /View booking/ });
   expect(link.getAttribute("href")).toBe("/protected/booking/25");

@@ -9,6 +9,7 @@ import { BottomSheet, Button, SelectField } from "../ui";
 import { CurrentAssignment, type Assignment } from "../follow-ups/Assignment";
 import { saveOwner } from "../saveAssignment";
 import s from "./events.module.css";
+import { Skelly } from "use-skelly/react";
 
 type Props = {
   event: EventRecord;
@@ -77,7 +78,7 @@ export function OwnerEditor({ event, onDismiss, onChanged, onEditingChange }: Pr
           <p role="alert">This event is closed.</p>
         ) : !team?.length ? (
           !result ? (
-            <p role="status">Loading staff…</p>
+            <Skelly preset="generic" rows={1} />
           ) : (
             <>
               <p role="alert">Couldn’t load staff.</p>

@@ -34,7 +34,7 @@ const row: TimelineEvent = {
 };
 it("shows an empty result only after a successful read", () => {
   const { rerender } = render(<EventsTimeline {...props} events={undefined} />);
-  expect(screen.getByRole("status").textContent).toMatch(/Loading/);
+  expect(screen.getByRole("status", { name: "Loading" })).toBeTruthy();
   rerender(<EventsTimeline {...props} events={[]} failed />);
   expect(screen.getByRole("alert")).toBeTruthy();
   expect(screen.queryByText("No events yet")).toBeNull();

@@ -8,6 +8,7 @@ import { Button } from "../ui";
 import { rememberPosition, takeTimelinePosition, timelineEntry } from "./returnPosition";
 import s from "./events.module.css";
 import { quoteLabel } from "../../../utils/lib/crm/pricing";
+import { Skelly } from "use-skelly/react";
 
 function DateColumn({ first, last }: Pick<TimelineRow, "first" | "last">) {
   if (!first || !last) return <span className={s.date}>—</span>;
@@ -159,11 +160,10 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
         <Button onClick={retry}>Try again</Button>
       </>
     );
-  if (!events) return <p role="status">Loading events…</p>;
   return (
-    <>
-      {!events.length && empty}
-      {groupEvents(events, today).map((group) => (
+    <Skelly name="crm-events-timeline" loading={!events}>
+      {events && !events.length && empty}
+      {groupEvents(events ?? [], today).map((group) => (
         <section data-month={group.key} key={group.key}>
           <div className={s.month}>
             <h2>
@@ -179,6 +179,6 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
           ))}
         </section>
       ))}
-    </>
+    </Skelly>
   );
 }

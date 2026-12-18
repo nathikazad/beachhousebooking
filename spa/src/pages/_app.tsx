@@ -1,5 +1,7 @@
 import { EventsView } from "../components/crm/events/EventsView";
 import { isCrmPage } from "../../crm-path";
+// Before globals.css, so the app can retune the skeleton colours there.
+import "use-skelly/style.css";
 import "@/styles/globals.css";
 import "@/styles/globalIcon.css";
 const defaultUrl = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000";

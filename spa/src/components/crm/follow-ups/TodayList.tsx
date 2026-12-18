@@ -8,6 +8,7 @@ import { dayEnd, groupToday, india, listToday, type Reminder } from "../../../ut
 import { type SavedFollowUp } from "./Editor";
 import { useReminders } from "./Reminders";
 import { useVisitReturn } from "./useVisitReturn";
+import { Skelly } from "use-skelly/react";
 import { orderFunctions } from "../../../utils/lib/crm/functions";
 import type { Session } from "./model";
 import s from "./work.module.css";
@@ -164,11 +165,10 @@ function Day({ session, scroll }: Props) {
           <p role="alert">Couldn’t refresh Today. Check your connection.</p>
           <Button onClick={() => reload()}>Try again</Button>
         </>
-      ) : !loaded ? (
-        <p role="status">Loading reminders…</p>
-      ) : !groups.overdue.length && !groups.today.length && !completed.length ? (
+      ) : loaded && !groups.overdue.length && !groups.today.length && !completed.length ? (
         <EmptyState tab="today" onAction={() => void router.push("/crm/events")} />
       ) : null}
+      <Skelly name="crm-today" loading={!loaded && !failed}>
       {sections.map(
         ({ id, title, rows, urgent }) =>
           rows.length > 0 && (
@@ -249,6 +249,7 @@ function Day({ session, scroll }: Props) {
           )}
         </section>
       )}
+      </Skelly>
       {reminders.controls}
     </>
   );

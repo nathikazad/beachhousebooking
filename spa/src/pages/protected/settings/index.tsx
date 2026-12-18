@@ -14,6 +14,7 @@ import {
 import { invalidateBookingListCache } from "@/utils/lib/bookingListCache";
 import { clearCalendarViewCache } from "@/utils/lib/calendarViewCache";
 import { clearBookingHistoryCache } from "@/utils/lib/bookingHistoryCache";
+import { Skelly } from "use-skelly/react";
 
 
 
@@ -73,7 +74,7 @@ export default function Settings() {
   };
 
   if (!user) {
-    return <div>Loading...</div>;
+    return <Skelly preset="profile" />;
   }
 
   const showReportsAndAudits = canSeeReportsAndAudits(

@@ -19,6 +19,7 @@ import { ModalVisibility } from "../ui/feedback";
 import { focusInset } from "../ui/revealFocus";
 import { useRead } from "../useRead";
 import s from "./visits.module.css";
+import { Skelly } from "use-skelly/react";
 
 type VisitEvent = Pick<EventRecord, "id" | "revision" | "stage">;
 
@@ -195,7 +196,7 @@ function VisitHistory({
 
   return (
     <ReviewSection title={visits ? "Site visits · " + visits.length + " completed" : "Site visits"}>
-      {!visits && !failed && <p role="status">Loading visits…</p>}
+      {!visits && !failed && <Skelly preset="generic" rows={2} />}
       {failed && (
         <div ref={notice} role="alert" tabIndex={appointmentId ? -1 : undefined}>
           Couldn’t load visits. <TextAction onClick={reload}>Try again</TextAction>

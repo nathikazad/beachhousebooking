@@ -6,6 +6,7 @@ import { belongsOnToday, india } from "../../../utils/lib/crm/today";
 import { TextAction } from "../ui";
 import { type Session, type Staff } from "./model";
 import s from "./work.module.css";
+import { Skelly } from "use-skelly/react";
 
 export type Assignment = { event: EventRecord; team: Staff[] };
 
@@ -64,7 +65,7 @@ export function CurrentAssignment({
     return (
       <TextAction onClick={async () => setVerified(await recheck())}>Check staff access again</TextAction>
     );
-  if (!latest) return <p role="status">Checking current assignment…</p>;
+  if (!latest) return <Skelly preset="generic" rows={2} />;
   if (latest === "failed")
     return (
       <div role="alert" ref={feedback} tabIndex={-1}>

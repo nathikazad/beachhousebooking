@@ -34,6 +34,7 @@ import BookingFilter, { Filter } from "./BookingFilter";
 import ListViewToggle from "./ListViewToggle";
 import BookingListTable from "./BookingListTable";
 import { useListViewPreference } from "@/utils/useListViewPreference";
+import { Skelly } from "use-skelly/react";
 import {
   bookingListDateBounds,
   bookingListDateFilterLabel,
@@ -630,6 +631,7 @@ export default function ListLogs({ className }: ListLogsProps) {
       </div>
       <ListViewToggle mode={viewMode} onChange={setViewMode} />
 
+      <Skelly name={"log-list-" + viewMode} loading={loading}>
       {viewMode === "table" ? (
         <BookingListTable
           bookings={state.dbBookings}
@@ -720,6 +722,7 @@ export default function ListLogs({ className }: ListLogsProps) {
           )}
         </React.Fragment>
       ))}
+      </Skelly>
       {!bounded && hasMore ? <LoadingButton
         className=" border-[1px] border-selectedButton text-selectedButton my-4 w-full py-2 px-4 rounded-xl"
         onClick={() => {
