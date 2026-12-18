@@ -39,6 +39,7 @@ import {
   MobileLayout,
   ReviewSection,
   TextAction,
+  rememberRoute,
 } from "../../components/crm/ui";
 import { FiEdit2 } from "react-icons/fi";
 import s from "../../components/crm/workspace.module.css";
@@ -337,6 +338,7 @@ function Details({
       event.returnValue = true;
     }
     window.addEventListener("beforeunload", warn);
+    const restoreRoute = rememberRoute();
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
       // The private document is detached during a staff check. The form
@@ -345,13 +347,13 @@ function Details({
         const question = section === "owner" ? "Discard this owner change?" : "Discard unsaved reminder changes?";
         if (visible && assignment !== "pending" && (assignment !== "dirty" || window.confirm(question)))
           dismissAssignment();
-        history.forward();
+        restoreRoute();
         return false;
       }
       if ((!visible && (contactDraft || section === "inquiry" || section === "pricing" || reservationOpen ||
           visitEditorOpen || section === "loss" || section === "reopen")) ||
           dismissBookingDialog() || dismissOutcome() || dismissSentQuote() || dismissDropdown() || dismissContactScreen()) {
-        history.forward();
+        restoreRoute();
         return false;
       }
       if (section) {
@@ -359,12 +361,12 @@ function Details({
           if (section === "pricing") reloadSection();
           else setSection(undefined);
         }
-        history.forward();
+        restoreRoute();
         return false;
       }
       if (!dismissFunctionDialog() && !dismissVisitDialog() && mayLeave()) return true;
       // popstate has already moved the browser. Restore this entry on Cancel.
-      history.forward();
+      restoreRoute();
       return false;
     });
     return () => {

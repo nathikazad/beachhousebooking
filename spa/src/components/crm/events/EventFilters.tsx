@@ -14,7 +14,7 @@ import { repLabels, stageLabel } from "../../../utils/lib/crm/labels";
 import type { TimelineEvent } from "../../../utils/lib/crm/timeline";
 import { Portrait } from "./EventIndicators";
 import { useFocusFallback } from "../ui/useFocusFallback";
-import { BottomSheet, Button, TextAction, useDirectSheetBack } from "../ui";
+import { BottomSheet, Button, TextAction, rememberRoute, useDirectSheetBack } from "../ui";
 import s from "./filters.module.css";
 
 type Option<T extends string> = { value: T; label: string; icon?: ReactNode; unavailable?: boolean };
@@ -168,9 +168,10 @@ export function FilterMenu({
     if (!open) return;
     // Browser Back dismisses the draft without leaving Events and losing
     // the search, applied filters or scroll position.
+    const restoreRoute = rememberRoute();
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
-      history.forward();
+      restoreRoute();
       setOpen(false);
       return false;
     });

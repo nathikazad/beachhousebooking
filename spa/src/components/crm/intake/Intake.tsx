@@ -20,6 +20,7 @@ import {
   StepProgress,
   FormHint,
   TextAction,
+  rememberRoute,
 } from "../ui";
 import { ModalVisibility } from "../ui/feedback";
 import { PricingFields } from "../pricing/PricingFields";
@@ -255,9 +256,10 @@ export function Intake({
       event.returnValue = true;
     }
     window.addEventListener("beforeunload", warn);
+    const restoreRoute = rememberRoute();
     router.beforePopState(({ as }) => {
       if (as === router.asPath) return true;
-      history.forward();
+      restoreRoute();
       // Staff checks temporarily close dialogs and detach the private form.
       if (!visible) return false;
       if (original) setOriginal(undefined);

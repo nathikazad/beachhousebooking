@@ -2129,6 +2129,20 @@ it("filters search hits before grouping, returns once and clears filters indepen
   screen.getByText("2 matching events");
   screen.getByDisplayValue("Rel");
   expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm" })).toBe(true);
+  const currentEntry = { index: 0 };
+  vi.stubGlobal("navigation", { currentEntry, entries: () => [] });
+  const go = vi.spyOn(history, "go").mockImplementation(() => {});
+  await click("Filters, 4 selected");
+  await click("Month only");
+  currentEntry.index = 1;
+  act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/event?id=past" })).toBe(false);
+  });
+  expect(go).toHaveBeenCalledWith(-1);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  screen.getByText("2 matching events");
+  screen.getByDisplayValue("Rel");
+  currentEntry.index = 0;
   await click("Filters, 4 selected");
   await click("Clear inquiry stage");
   await click("Lost");

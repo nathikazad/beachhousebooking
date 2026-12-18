@@ -67,6 +67,15 @@ Compare Intake and Saved event to B1 and Events 04 at 390×844, then 320×568. E
 
 To prove sharing, change only `--crm-heading` in `ui.module.css` from 18px to 20px, restart the gallery and inspect both detail headings. Both should compute to 20px, while Booking has no such variable. Restore the token to 18px, restart and check both again.
 
+### Back and Forward in date and filter sheets
+
+The function date picker and Events filters use `useDirectSheetBack` alongside
+their route guards. It adds a temporary entry on direct visits and reloads
+only when it can preserve Forward. Keep an existing Forward destination
+intact. On browsers without the Navigation API, leave an existing history
+stack alone too. When no temporary entry is safe, Back to a different
+document may leave the page. Keep this guard local to sheets tested for it.
+
 ### Native date and time regression check
 
 Use `DateTimeRow` around a date/time pair. A function has one Date button
