@@ -11,7 +11,7 @@ import {
 } from "../../../utils/lib/crm/functionDate";
 import { withFunctionDate, type FunctionDraft } from "../../../utils/lib/crm/functions";
 import { india } from "../../../utils/lib/crm/today";
-import { BottomSheet, SegmentedControl, TextAction } from "../ui";
+import { BottomSheet, SegmentedControl, TextAction, useDirectSheetBack } from "../ui";
 import { ModalVisibility } from "../ui/feedback";
 import ui from "../ui/ui.module.css";
 import s from "./functionDate.module.css";
@@ -24,6 +24,7 @@ type FieldProps = {
 
 export function FunctionDateField({ value, disabled, onChange }: FieldProps) {
   const [open, setOpen] = useState(false);
+  useDirectSheetBack(open, setOpen);
   const description = useId();
   const visible = useContext(ModalVisibility);
   const blank = !value.event_date && value.event_month === undefined;

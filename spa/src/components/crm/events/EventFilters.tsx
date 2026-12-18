@@ -14,7 +14,7 @@ import { repLabels, stageLabel } from "../../../utils/lib/crm/labels";
 import type { TimelineEvent } from "../../../utils/lib/crm/timeline";
 import { Portrait } from "./EventIndicators";
 import { useFocusFallback } from "../ui/useFocusFallback";
-import { BottomSheet, Button, TextAction } from "../ui";
+import { BottomSheet, Button, TextAction, useDirectSheetBack } from "../ui";
 import s from "./filters.module.css";
 
 type Option<T extends string> = { value: T; label: string; icon?: ReactNode; unavailable?: boolean };
@@ -162,6 +162,7 @@ export function FilterMenu({
   onOpen: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  useDirectSheetBack(open, setOpen);
   const router = useRouter();
   useEffect(() => {
     if (!open) return;
