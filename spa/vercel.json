@@ -1,8 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
-      "feature/BH-*": false,
-      "release/crm": false
+      "feature/BH-*": false
     }
   }
 }
