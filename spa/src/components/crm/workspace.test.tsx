@@ -462,7 +462,7 @@ it.each(["held", "confirmed"])("keeps an earlier fully covered open inquiry edit
   expect(screen.queryByText(/Review conversion|Confirm conversion/)).toBeNull();
   if (confirmed) {
     expect(screen.queryByText("Release hold")).toBeNull();
-    expect(screen.getByRole("link", { name: /View booking/ }).getAttribute("href")).toBe("/protected/booking/35");
+    expect(screen.getByRole("link", { name: /View booking/ }).getAttribute("href")).toBe(location.origin + "/protected/booking/35");
   } else screen.getByText("Release hold");
 });
 
@@ -552,7 +552,7 @@ it("rechecks live availability on return and drops a late response on the same e
   }));
   await act(async () => pending.resolve(free));
   expect(screen.queryByText("Available")).toBeNull();
-  expect(screen.getByRole("link", { name: /View booking/ }).getAttribute("href")).toBe("/protected/booking/7");
+  expect(screen.getByRole("link", { name: /View booking/ }).getAttribute("href")).toBe(location.origin + "/protected/booking/7");
   expect(bookingRequest).not.toHaveBeenCalled();
 });
 
