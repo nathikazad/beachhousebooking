@@ -1,13 +1,14 @@
 import { ActiveFilters, FilterMenu, FilterEmpty, staffOptions, VisitNotice } from "./events/EventFilters";
 import { useEventsView } from "./events/EventsView";
 import { takeTimelinePosition } from "./events/returnPosition";
-import { filterEvents, noFilters, selectionCount, type EventFilters } from "../../utils/lib/crm/eventFilters";
+import { eventResults, noFilters, selectionCount, type EventFilters } from "../../utils/lib/crm/eventFilters";
 import { LostInquiries, NoSearchMatches, useEventSearch } from "./events/EventSearch";
 import { EventsTimeline } from "./events/EventsTimeline";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { TodayList } from "./follow-ups/TodayList";
 import { useFocusFallback } from "./ui/useFocusFallback";
+import { restoreFocus } from "./ui/layout";
 import { EmptyState } from "./ui/EmptyState";
 import { FiCamera, FiUser } from "react-icons/fi";
 import {
@@ -126,16 +127,10 @@ function Events() {
     [search.allEvents, selectedOwners],
   );
   const narrowed = search.active || selectionCount(filters) > 0;
-  const result = useMemo(() => {
-    if (!search.events) return;
-    const visible = filterEvents(search.events, filters);
-    // Count exactly what the shortcut would show. Keep it available
-    // without a search when every inquiry is Lost.
-    const offerLost = !filters.stage.length && (search.active || (!narrowed && !visible.matches.length));
-    const lostOnly: EventFilters = { ...filters, stage: ["lost"] };
-    const hidden = offerLost ? filterEvents(search.events, lostOnly).matches.length : 0;
-    return { ...visible, hidden, lostOnly };
-  }, [search.events, search.active, narrowed, filters]);
+  const result = useMemo(
+    () => search.events && eventResults(search.events, filters, search.active),
+    [search.events, filters, search.active],
+  );
   const count = result?.matches.length;
 
   const emptyAdd = useRef<HTMLButtonElement>(null);
@@ -144,7 +139,7 @@ function Events() {
   function apply(next: EventFilters) {
     takeTimelinePosition(staff.id);
     setFilters(next, search.allEvents);
-    trigger.current?.focus({ preventScroll: true });
+    restoreFocus(trigger.current);
   }
 
   const controls = { filters, staff: choices, onApply: apply };
@@ -158,6 +153,7 @@ function Events() {
       count={result.hidden}
       query={query.trim()}
       withResults={!!count}
+      unavailable={!!result.unavailable}
       onShow={() => apply(result.lostOnly)}
     />
   );

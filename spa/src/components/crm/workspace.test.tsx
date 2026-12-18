@@ -2092,6 +2092,10 @@ it("keeps an all-Lost list searchable and counts each inquiry once across shared
   expect(screen.queryByText("Reset filters")).toBeNull();
   expect(screen.queryByText("February 2099")).toBeNull();
   expect(screen.queryByRole("link")).toBeNull();
+  await click("Show lost inquiries");
+  expect(screen.getAllByRole("link")).toHaveLength(4);
+  await click("Remove Lost filter");
+  screen.getByText("4 lost inquiries are hidden");
   await userEvent.type(screen.getByRole("searchbox"), "Ananya");
   await screen.findByText("No matches in this list");
   screen.getByText("4 lost inquiries match “Ananya”");
@@ -2126,6 +2130,52 @@ it("keeps an all-Lost list searchable and counts each inquiry once across shared
   screen.getByText("No matching events");
   expect(screen.queryByRole("button", { name: /Show lost/ })).toBeNull();
   expect(listSearchContacts).toHaveBeenCalledOnce();
+});
+
+it("qualifies empty visit results when a Lost match is known but daily visit details are missing", async () => {
+  stubDialog();
+  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const closed = { ...event, id: "closed", stage: "lost", visit: visitIndicator(1) };
+  vi.mocked(listTimeline).mockResolvedValue([event, closed]);
+  vi.mocked(listSearchContacts).mockResolvedValue([event, closed].map(({ id }) => ({
+    ...record.contacts[0], event_id: id,
+  })));
+  render(<Workspace tab="events" />, { wrapper: EventsView });
+  await userEvent.type(screen.getByRole("searchbox"), "Sample");
+  await screen.findByText("1 lost inquiry also matches");
+  const click = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+  await click("Filters");
+  await click("Visited");
+  await click("Show 0 events");
+  screen.getByText(/Visit details unavailable for 1 event/);
+  screen.getByRole("heading", { name: "No confirmed matches" });
+  screen.getByText("1 lost inquiry matches “Sample”");
+  await click("Show lost inquiry");
+  expect(screen.getByRole("link").dataset.event).toBe(closed.id);
+  expect(screen.queryByText(/Visit details unavailable/)).toBeNull();
+});
+
+it("reveals the off-screen Filters button when the keyboard opens Lost results", async () => {
+  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const closed = { ...event, id: "closed", stage: "lost" };
+  vi.mocked(listTimeline).mockResolvedValue([event, closed]);
+  vi.mocked(listSearchContacts).mockResolvedValue([event, closed].map(({ id }) => ({
+    ...record.contacts[0], event_id: id,
+  })));
+  render(<Workspace tab="events" />, { wrapper: EventsView });
+  await userEvent.type(screen.getByRole("searchbox"), "Sample");
+  const offer = await screen.findByRole("button", { name: "Show lost inquiry" });
+  const trigger = screen.getByRole("button", { name: "Filters" });
+  const area = screen.getByRole("banner").parentElement!;
+  const footer = screen.getByRole("navigation").parentElement!;
+  area.getBoundingClientRect = () => new DOMRect(0, 0, 320, 400);
+  footer.getBoundingClientRect = () => new DOMRect(0, 342, 320, 58);
+  trigger.getBoundingClientRect = () => new DOMRect(214, 5 - area.scrollTop, 44, 44);
+  area.scrollTop = 94;
+  offer.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(document.activeElement).toBe(trigger);
+  expect(trigger.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
 });
 
 it("derives the daily list and hidden matches from the fresh stage on each detail return", async () => {

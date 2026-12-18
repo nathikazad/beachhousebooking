@@ -105,11 +105,13 @@ export function LostInquiries({
   count,
   query,
   withResults,
+  unavailable,
   onShow,
 }: {
   count: number;
   query: string;
   withResults: boolean;
+  unavailable: boolean;
   onShow: () => void;
 }) {
   const label = count === 1 ? "lost inquiry" : "lost inquiries";
@@ -125,7 +127,7 @@ export function LostInquiries({
   return (
     <div className={s.lost}>
       {query && <FiSearch aria-hidden />}
-      <h2>{query ? "No matches in this list" : "No events in this list"}</h2>
+      <h2>{unavailable ? "No confirmed matches" : query ? "No matches in this list" : "No events in this list"}</h2>
       <p>
         {count} {label} {query ? `${match} “${query}”` : count === 1 ? "is hidden" : "are hidden"}
       </p>

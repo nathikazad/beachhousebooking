@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { STAGES } from "./contracts";
-import { filterEvents, noFilters, selectionCount, type EventFilters, type FilterEvent } from "./eventFilters";
+import { eventResults, filterEvents, noFilters, selectionCount, type EventFilters, type FilterEvent } from "./eventFilters";
 
 const events = [
   { id: "new", owner_staff_id: "a", stage: "new_inquiry", visit: { completed: 0, scheduled: false } },
@@ -30,6 +30,19 @@ it("keeps Converted in the daily list and only shows Lost when explicitly select
     const expected = events.filter((event) => stage.some((value) => value === event.stage));
     expect(ids({ stage })).toEqual(expected.map((event) => event.id));
   }
+});
+
+it("offers only the Lost results available under the other filters and respects explicit stages", () => {
+  const filters: EventFilters = { ...noFilters, staff: ["a"], visit: ["scheduled"], date: ["month"] };
+  const result = eventResults(events, filters, true);
+  expect(result.matches).toEqual([]);
+  expect(result.hidden).toBe(1);
+  expect(result.lostOnly).toEqual({ ...filters, stage: ["lost"] });
+  expect(filterEvents(events, result.lostOnly).matches).toEqual([events[2]]);
+  expect(eventResults(events, filters, false).hidden).toBe(0);
+  expect(eventResults(events, { ...filters, date: ["exact"] }, true).hidden).toBe(0);
+  expect(eventResults(events, { ...filters, stage: ["new_inquiry"] }, true).hidden).toBe(0);
+  expect(eventResults([events[2]], noFilters, false).hidden).toBe(1);
 });
 
 it("matches any date on any function once and retains siblings for the event", () => {

@@ -84,6 +84,22 @@ it("distinguishes All stages from the daily default and removes the whole scope 
   button("Filters");
 });
 
+it("removing All stages leaves the chosen associate, visit and date intact", async () => {
+  render(<List hits={events} />);
+  await click("Filters");
+  await click("Yasmin");
+  await click("Scheduled");
+  await click("Month only");
+  await click("All stages");
+  await click("Show 1 event");
+  await click("Remove All stages filter");
+  button("Filters, 3 selected");
+  screen.getByRole("img", { name: "Yasmin" });
+  screen.getByText("Scheduled");
+  screen.getByText("Month only");
+  screen.getByText("1 shown");
+});
+
 it("removes one stage at a time and keeps the other groups in force", async () => {
   render(<List hits={events} />);
   await click("Filters");
