@@ -5,9 +5,7 @@ import { gstLabel, offerSnapshot, plainQuote, quoteSchema } from "./quotes";
 const quote = {
   ...plainQuote(35000000),
   gst: "extra_18" as const,
-  extras: [{ name: "DJ", price_paise: 105 }],
   deposit_paise: 0,
-  other_terms: "Valid for 30 days",
   revision_note: "Discuss privately",
 };
 
@@ -19,8 +17,7 @@ it("accepts an optional whole quote, rejecting partial or package writes", () =>
   for (const fields of [
     { name: "Wedding" }, { option_id: crypto.randomUUID() }, { amount_paise: "0" },
     { amount_paise: -1 }, { amount_paise: 0.3 }, { deposit_paise: Number.MAX_SAFE_INTEGER + 1 },
-    { gst: "unknown" }, { actor: "me" }, { extras: [{ name: "Valet", price_paise: -1 }] },
-    { extras: [{ name: "DJ", price_paise: 2, notes: "x" }] },
+    { gst: "unknown" }, { actor: "me" }, { extras: [] }, { deposit_terms: null }, { other_terms: null },
   ]) expect(valid({ ...quote, ...fields })).toBe(false);
 });
 
@@ -32,20 +29,14 @@ it("selects only the pointed-to revision even if the amount matches a newer one"
   expect(() => currentQuote(versions, "old", 0)).toThrow("Incomplete");
 });
 
-it("copies only customer terms, including unknown, zero and GST extra", () => {
-  const version = {
-    ...quote, id: crypto.randomUUID(), notes: "private",
-    extras: [{ ...quote.extras[0], notes: "private" }],
-  };
+it("copies only customer terms, including zero and GST extra", () => {
+  const version = { ...quote, id: crypto.randomUUID(), notes: "private" };
   const snapshot = offerSnapshot(version);
-  version.extras[0].price_paise = 10;
   expect(snapshot).toEqual({
-    version_id: version.id, amount_paise: 35000000, gst: "extra_18", inclusions: null,
-    extras: [{ name: "DJ", price_paise: 105 }], deposit_paise: 0,
-    deposit_terms: null, other_terms: quote.other_terms,
+    version_id: version.id, amount_paise: 35000000, gst: "extra_18", inclusions: null, deposit_paise: 0,
   });
   expect(gstLabel(snapshot.gst)).toBe("18% GST extra");
-  expect(Object.isFrozen(snapshot.extras[0])).toBe(true);
+  expect(Object.isFrozen(snapshot)).toBe(true);
 });
 
 it("requires every term for equal-price retry recovery", () => {
@@ -53,7 +44,6 @@ it("requires every term for equal-price retry recovery", () => {
   expect(sameTerms(undefined, undefined)).toBe(true);
   expect(sameTerms(undefined, quote)).toBe(false);
   for (const patch of [
-    { gst: "none" as const }, { extras: [{ name: "DJ", price_paise: null }] },
-    { revision_note: null }, { other_terms: null }, { deposit_paise: null }, { inclusions: "Lunch" },
+    { gst: "none" as const }, { revision_note: null }, { deposit_paise: null }, { inclusions: "Lunch" },
   ]) expect(sameTerms(quote, { ...quote, ...patch })).toBe(false);
 });

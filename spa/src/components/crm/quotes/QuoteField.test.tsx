@@ -42,21 +42,13 @@ it("keeps the first keystroke, follows the decimal keyboard and edits one event 
   expect(price.inputMode).toBe("decimal");
   await user.selectOptions(dialog().getByLabelText("GST"), "extra_18");
   await user.type(dialog().getByLabelText("What’s included"), "Dinner");
-  await user.click(dialog().getByText("+ Add extra"));
-  await user.type(dialog().getByLabelText("Extra 1"), "Lights");
-  await user.type(dialog().getByLabelText("Price 1 (₹)"), "0");
-  await user.click(dialog().getByText("+ Add extra"));
-  await user.type(dialog().getByLabelText("Extra 2"), "Tea");
   await user.type(dialog().getByLabelText("Refundable deposit quoted (₹)"), "100");
-  await user.type(dialog().getByLabelText("Refundable deposit terms"), "Refund at checkout");
-  await user.type(dialog().getByLabelText("Other terms"), "Before Friday");
   await user.click(dialog().getByText("Save"));
   const row = screen.getByRole("button", { name: /₹325.05/ });
   expect(document.activeElement).toBe(row);
   expect(review().getByText("₹325.05 · 18% GST extra")).toBeTruthy();
-  expect(review().getByText("Lights · ₹0, Tea · Price unknown")).toBeTruthy();
-  expect(review().getByText("₹100 · Refund at checkout")).toBeTruthy();
-  expect(review().getByText("Before Friday")).toBeTruthy();
+  expect(review().getByText("Dinner")).toBeTruthy();
+  expect(review().getByText("Refundable deposit").nextElementSibling?.textContent).toBe("₹100");
   await user.click(row);
   await user.clear(dialog().getByLabelText(amount));
   await user.type(dialog().getByLabelText(amount), "500");
@@ -105,23 +97,19 @@ it("returns to a paper suggestion after Cancel and only keeps checked terms on D
   expect(review().getByText("Welcome drink")).toBeTruthy();
 });
 
-it("keeps malformed prices and unnamed extras in the dialog until corrected", async () => {
+it("keeps malformed amounts in the dialog until corrected", async () => {
   stubDialog();
   const user = userEvent.setup();
   render(<Budget />);
   fireEvent.change(screen.getByLabelText(amount), { target: { value: "-4" } });
-  await user.click(dialog().getByText("+ Add extra"));
-  await user.type(dialog().getByLabelText("Price 1 (₹)"), "1.999");
   await user.type(dialog().getByLabelText("Refundable deposit quoted (₹)"), "2.678");
   await user.click(dialog().getByText("Save"));
-  expect(dialog().getAllByText(/Enter ₹0/)).toHaveLength(3);
-  expect(dialog().getByText("Name this extra or remove it.")).toBeTruthy();
+  expect(dialog().getAllByText(/Enter ₹0/)).toHaveLength(2);
   await user.clear(dialog().getByLabelText(amount));
   await user.click(dialog().getByText("Save"));
   expect(dialog().getByText("Enter the quoted amount.")).toBeTruthy();
   await user.type(dialog().getByLabelText(amount), "0");
   await user.clear(dialog().getByLabelText("Refundable deposit quoted (₹)"));
-  await user.click(dialog().getByRole("button", { name: "Remove extra 1" }));
   await user.click(dialog().getByText("Save"));
   expect(review().getByText("₹0 · GST unknown")).toBeTruthy();
 });

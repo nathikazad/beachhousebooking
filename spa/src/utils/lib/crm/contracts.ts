@@ -32,6 +32,32 @@ export class CrmInputError extends Error {
   }
 }
 
+type Fields = Record<string, unknown>;
+const isFields = (value: unknown): value is Fields =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+function omit(value: Fields, keys: readonly string[]) {
+  const copy = { ...value };
+  for (const key of keys) delete copy[key];
+  return copy;
+}
+function withoutServiceNotes(fn: unknown) {
+  return isFields(fn) && isFields(fn.choices) ? { ...fn, choices: omit(fn.choices, ["service_notes"]) } : fn;
+}
+/**
+ * A tab opened before a release can still send answers staff no longer record:
+ * the next step, function service notes and quote extras or terms. Drop exactly
+ * those keys before strict validation so an old draft can still save. Any other
+ * unknown key is still rejected.
+ */
+export function withoutRetiredAnswers(input: unknown): unknown {
+  if (!isFields(input)) return input;
+  const next = omit(input, ["next_promise"]);
+  if (isFields(next.quote)) next.quote = omit(next.quote, ["extras", "deposit_terms", "other_terms"]);
+  if (Array.isArray(next.functions)) next.functions = next.functions.map(withoutServiceNotes);
+  if ("value" in next) next.value = withoutServiceNotes(next.value);
+  return next;
+}
+
 function validate<S extends AnySchema>(schema: S, input: unknown): InferType<S> {
   try {
     // Validate first so Yup cannot coerce wrong types or strip unknown keys before checking them.
@@ -165,7 +191,7 @@ export function parseProgress(input: unknown): ProgressCommand {
 }
 
 export function parsePricingEdit(input: unknown) {
-  return validate(pricingEdit, input);
+  return validate(pricingEdit, withoutRetiredAnswers(input));
 }
 
 const functionFields = {
@@ -235,7 +261,7 @@ export function parseFunctionChange(input: unknown): FunctionChange {
   if (action !== "add" && action !== "edit" && action !== "delete" && action !== "restore") {
     throw new CrmInputError("action");
   }
-  const command = validate(functionChanges[action], input);
+  const command = validate(functionChanges[action], withoutRetiredAnswers(input));
   if (command.action === "add") requireDatedTimes(command.value, "value.event_date");
   // An omitted field in a replacement must not silently erase a saved answer.
   if (command.action === "edit") {
@@ -300,7 +326,7 @@ export function requireDatedFunctions(event: CreateEvent) {
 }
 
 export function parseEventForReceipt(input: unknown): CreateEvent {
-  const event = validate(createSchema, input);
+  const event = validate(createSchema, withoutRetiredAnswers(input));
   const keys = new Set<string>();
   const people = new Set<string>();
   const contacts = event.contacts.map((contact, index): Contact => {

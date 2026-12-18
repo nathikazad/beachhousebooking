@@ -1,5 +1,5 @@
 import { asStaff } from "./events.server";
-import { parseVisit, type VisitResult } from "./visits";
+import { parseVisit, parseVisitDeletion, type VisitResult } from "./visits";
 
 export async function logVisit(token: string, input: unknown): Promise<VisitResult> {
   const visit = parseVisit(input, new Date());
@@ -11,5 +11,13 @@ export async function logVisit(token: string, input: unknown): Promise<VisitResu
       visit.note,
     ]);
     return result.rows[0].saved;
+  });
+}
+
+export async function removeVisit(token: string, input: unknown): Promise<{ visit_id: string; replayed: boolean }> {
+  const command = parseVisitDeletion(input);
+  return asStaff(token, async (db) => {
+    const result = await db.query("select crm_private.delete_visit($1) as deleted", [JSON.stringify(command)]);
+    return result.rows[0].deleted;
   });
 }

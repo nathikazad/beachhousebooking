@@ -38,10 +38,7 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
     ...plainQuote(35000000),
     gst: "extra_18" as const,
     inclusions: "Kitchen and valet",
-    extras: [{ name: "Room", price_paise: 100005 }],
     deposit_paise: 2500000,
-    deposit_terms: "Return after inspection",
-    other_terms: "Valid in July",
     revision_note: "Call first",
   };
   const input: CreateEvent = {
@@ -123,7 +120,7 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
     (await listTimeline(a.client, a.staff.id)).find((row) => row.id === eventId)?.estimatePaise,
     revised.amount_paise,
   );
-  const terms = { ...revised, gst: "included" as const, revision_note: null, other_terms: "Until August" };
+  const terms = { ...revised, gst: "included" as const, revision_note: null };
   assert.equal(await save({ ...edit, revision: 3, quote: terms }), 4);
   assert.equal(await save({ ...edit, revision: 4, quote: terms }), 4);
   const record = await getEvent(a.client, eventId);
@@ -141,7 +138,7 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   assert.equal(record.functions.length, 2);
   assert.equal(record.notes, input.notes);
   assert.equal(record.estimate_paise, terms.amount_paise);
-  assert.doesNotMatch(JSON.stringify(record.history), /Call first|Kitchen|Until August/);
+  assert.doesNotMatch(JSON.stringify(record.history), /Call first|Kitchen/);
   assert.deepEqual(await createEvent(a.token, input), { event_id: eventId, replayed: true });
   assert.deepEqual(await getEvent(a.client, eventId), record);
 
@@ -284,8 +281,8 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
 
   // More than a page of history, all newer than the explicit current version.
   await db.query(
-    `insert into crm_quote_versions(event_id,amount_paise,actor_staff_id,extras,created_at)
-       select $1::uuid,n,$2::uuid,'[]'::jsonb,now()+interval '1 day' from generate_series(1,1001) n`,
+    `insert into crm_quote_versions(event_id,amount_paise,actor_staff_id,created_at)
+       select $1::uuid,n,$2::uuid,now()+interval '1 day' from generate_series(1,1001) n`,
     [existing.id, a.staff.id],
   );
   const long = await getEvent(a.client, existing.id);
@@ -334,7 +331,7 @@ async function verifyUnresolved(db: Client, rep: Session, base: CreateEvent) {
   assert(row?.quoteNeedsReview && row.estimatePaise === null);
   const preview = (revision: number) => recordSentQuote(rep.token, { mode: "preview", eventId, revision });
   assert.deepEqual(await preview(2), { kind: "missing" });
-  const replacement = { ...plainQuote(0), other_terms: "Confirmed with customer" };
+  const replacement = { ...plainQuote(0), inclusions: "Confirmed with customer" };
   assert.deepEqual(await pricing(2, replacement), { status: 409, body: { kind: "stale" } });
   assert.deepEqual(await read(), unresolved);
 
@@ -394,20 +391,11 @@ async function verifyUnresolved(db: Client, rep: Session, base: CreateEvent) {
     amount_paise: 1,
     gst: "extra_18",
     inclusions: "Stage",
-    extras: [
-      { name: "DJ", price_paise: null },
-      { name: "Valet", price_paise: 0 },
-    ],
     deposit_paise: 0,
-    deposit_terms: "Return after check",
-    other_terms: "One day",
     revision_note: "Checked again",
   };
   let prior = resolved;
-  for (const [key, value] of [
-    ...Object.entries(changes),
-    ["extras", [...changes.extras].reverse()] as const,
-  ]) {
+  for (const [key, value] of Object.entries(changes)) {
     assert(prior.quote);
     const next: Quote = { ...prior.quote, [key]: value };
     assert.deepEqual(
@@ -429,5 +417,5 @@ async function verifyUnresolved(db: Client, rep: Session, base: CreateEvent) {
     );
     assert.deepEqual(await read(), saved);
   }
-  console.log("Unresolved match, reviewed zero quote, each term and ordered extras round trips passed");
+  console.log("Unresolved match, reviewed zero quote and each term round trips passed");
 }

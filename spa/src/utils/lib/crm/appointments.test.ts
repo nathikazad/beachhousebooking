@@ -30,6 +30,18 @@ it("keeps planned and actual instants distinct and normalizes notes", () => {
   expect(() => parseAppointment({ ...done, scheduled_at })).toThrow(CrmInputError);
 });
 
+it("deletes a selected plan without a time or note", () => {
+  const { scheduled_at, note: _note, ...rest } = plan;
+  const removal = { ...rest, ...selected, operation: "delete", note: null };
+  expect(parseAppointment(removal)).toEqual(removal);
+  for (const extra of [{ scheduled_at }, { visited_at: scheduled_at }, { note: "Gone" }, { note: "" }])
+    expect(() => parseAppointment({ ...removal, ...extra })).toThrow(CrmInputError);
+  for (const missing of ["appointment_id", "version"] as const) {
+    const { [missing]: _, ...partial } = removal;
+    expect(() => parseAppointment(partial)).toThrow(CrmInputError);
+  }
+});
+
 it.each([
   { operation: "edit" },
   { operation: "complete", ...selected },

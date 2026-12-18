@@ -1,8 +1,51 @@
+.swipe {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .row {
   display: grid;
   grid-template-columns: minmax(33px, max-content) minmax(0, 1fr);
   gap: 11px;
+  flex: 1;
+  min-width: 0;
   padding-block: 8px;
+  text-align: left;
+  /* Horizontal swipes reveal Delete; vertical drags still scroll and never select text. */
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+.row > span:last-child {
+  display: block;
+  min-width: 0;
+}
+/* Outweighs the CRM's grey disabled-button fill; a locked row only stops responding. */
+.swipe .row:disabled {
+  background: transparent;
+  color: inherit;
+}
+.row:enabled:active {
+  background-image: linear-gradient(#20213c0d, #20213c0d);
+}
+.remove {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  flex: none;
+  width: 82px;
+  min-height: 52px;
+  border-radius: 12px;
+  background: #cf343e;
+  color: white;
+  font-size: 13px;
+  font-weight: 600;
+}
+.remove:enabled:active {
+  opacity: 0.7;
+}
+.note {
+  display: block;
 }
 .number {
   display: grid;
@@ -29,7 +72,7 @@
   font-size: var(--crm-caption);
   color: var(--crm-muted);
 }
-.row p,
+.note,
 .muted {
   color: var(--crm-muted);
   font-size: 14px;

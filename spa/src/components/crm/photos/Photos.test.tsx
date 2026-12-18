@@ -176,9 +176,10 @@ it("allows discard without retry when both a corrupt and an oversized upload are
   put(page("corrupt"));
   await screen.findByText("Front needs replacing");
   click("Add back page");
+  // An oversized photo is resized on the device. This one can't be decoded.
   put(new File([new Uint8Array(maxPhotoBytes + 1)], "too-large.png", { type: "image/png" }));
-  const sizeError = screen.getByRole("alert").textContent!;
-  expect(sizeError).toContain("This photo is too large");
+  expect((await screen.findByRole("alert")).textContent).toContain("couldn’t be read");
+  const sizeError = "This photo is still over 4 MB after resizing. Use the camera instead.";
   expect(mockFetch).toHaveBeenCalledTimes(2);
   put(page("large"));
   await screen.findByText(sizeError);

@@ -17,31 +17,9 @@ function Terms({ item }: { item: Quote }) {
   return (
     <>
       {item.inclusions && <ReviewRow label="Includes" value={item.inclusions} />}
-      {item.extras.length > 0 && (
-        <ReviewRow
-          label="Optional"
-          value={item.extras
-            .map(
-              (extra) =>
-                extra.name +
-                " · " +
-                (extra.price_paise === null ? "Price unknown" : formatRupees(extra.price_paise)),
-            )
-            .join(", ")}
-        />
+      {item.deposit_paise !== null && (
+        <ReviewRow label="Refundable deposit" value={formatRupees(item.deposit_paise)} />
       )}
-      {(item.deposit_paise !== null || item.deposit_terms) && (
-        <ReviewRow
-          label="Refundable deposit"
-          value={[
-            item.deposit_paise === null ? "Amount unknown" : formatRupees(item.deposit_paise),
-            item.deposit_terms,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        />
-      )}
-      {item.other_terms && <ReviewRow label="Other terms" value={item.other_terms} />}
       {item.revision_note && <ReviewRow label="Staff note" value={item.revision_note} />}
     </>
   );

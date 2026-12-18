@@ -1,10 +1,19 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { createClient } from "@supabase/supabase-js";
 import handler from "../../../pages/api/crm/visits";
+import deleteHandler from "../../../pages/api/crm/visits/delete";
 import { CrmInputError } from "./contracts";
 import { asStaff } from "./events.server";
-import { loadVisitIndicators, parseVisit, visitFields, visitInstant, visitTime } from "./visits";
+import {
+  deleteVisit,
+  loadVisitIndicators,
+  parseVisit,
+  parseVisitDeletion,
+  visitFields,
+  visitInstant,
+  visitTime,
+} from "./visits";
 
 vi.mock("./events.server", async (original) => ({
   ...(await original<typeof import("./events.server")>()),
@@ -51,6 +60,9 @@ it("batches counts by parent and leaves inaccessible events unavailable", async 
     expect(query.get("select")).toBe("id,crm_visits(count),plans:crm_visit_appointments(count)");
     expect(query.get("plans.completed_visit_id")).toBe("is.null");
     expect(query.get("plans.closed_by_event")).toBe("eq.false");
+    // Deleted plans and deleted logged visits never count.
+    expect(query.get("plans.deleted_at")).toBe("is.null");
+    expect(query.get("crm_visits.deleted_at")).toBe("is.null");
     const keys = query.get("id")!.slice(4, -1).split(",");
     return Response.json(
       keys
@@ -92,4 +104,75 @@ it("accepts only authenticated POST and never forwards a spoofed actor or raw fa
   const res = await call("POST", "Bearer fixture");
   expect(res.status).toHaveBeenCalledWith(409);
   expect(res.json).toHaveBeenCalledWith({ kind: "changed_retry" });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+const removal = { event_id: input.event_id, request_id: crypto.randomUUID(), visit_id: crypto.randomUUID() };
+
+it("deletes a logged visit by its ID alone", () => {
+  expect(parseVisitDeletion(removal)).toEqual(removal);
+  for (const extra of [
+    { note: null },
+    { number: 1 },
+    { visited_at: input.visited_at },
+    { deleted_by: crypto.randomUUID() },
+    { visit_id: "1" },
+    { request_id: null },
+    { event_id: undefined },
+  ])
+    expect(() => parseVisitDeletion({ ...removal, ...extra })).toThrow(CrmInputError);
+  expect(() => parseVisitDeletion(null)).toThrow(CrmInputError);
+});
+
+it("posts a visit deletion as the signed-in rep and maps each reply", async () => {
+  const session = { user: { id: "rep" }, access_token: "token" };
+  const client = { auth: { getSession: async () => ({ data: { session }, error: null }) } };
+  const remove = (userId = "rep") => deleteVisit(client as never, userId, removal);
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  expect(await remove("someone-else")).toBe("denied");
+  expect(fetch).not.toHaveBeenCalled();
+  for (const [response, result] of [
+    [Response.json({ visit_id: removal.visit_id, replayed: false }), "saved"],
+    [Response.json({ visit_id: removal.visit_id, replayed: true }), "saved"],
+    [Response.json({ kind: "denied" }, { status: 401 }), "denied"],
+    [Response.json({ kind: "denied" }, { status: 403 }), "denied"],
+    [Response.json({ kind: "stale" }, { status: 409 }), "conflict"],
+    [Response.json({ kind: "invalid" }, { status: 400 }), "uncertain"],
+    [Response.json({ kind: "retry" }, { status: 503 }), "uncertain"],
+    [Response.json({}), "uncertain"],
+  ] as const) {
+    fetch.mockResolvedValueOnce(response);
+    expect(await remove()).toBe(result);
+  }
+  const [url, init] = fetch.mock.calls[0];
+  expect(url).toBe("/api/crm/visits/delete");
+  expect(init).toMatchObject({
+    method: "POST",
+    headers: { Authorization: "Bearer token", "Content-Type": "application/json" },
+  });
+  expect(JSON.parse(init.body)).toEqual(removal);
+});
+
+it("accepts only an authenticated POST of the three IDs for deletion", async () => {
+  const send = async (method: string, authorization?: string, body: unknown = removal) => {
+    const req = { method, headers: { authorization }, body };
+    const res = { setHeader: vi.fn(), status: vi.fn().mockReturnThis(), end: vi.fn(), json: vi.fn() };
+    await deleteHandler(req as NextApiRequest, res as unknown as NextApiResponse);
+    expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "private, no-store");
+    return res;
+  };
+  vi.mocked(asStaff).mockClear();
+  expect((await send("GET")).status).toHaveBeenCalledWith(405);
+  expect((await send("POST")).status).toHaveBeenCalledWith(401);
+  expect((await send("POST", "Bearer fixture", { ...removal, number: 1 })).status).toHaveBeenCalledWith(400);
+  expect(asStaff).not.toHaveBeenCalled();
+  vi.mocked(asStaff).mockResolvedValueOnce({ visit_id: removal.visit_id, replayed: true });
+  const ok = await send("POST", "Bearer fixture");
+  expect(ok.status).toHaveBeenCalledWith(200);
+  expect(ok.json).toHaveBeenCalledWith({ visit_id: removal.visit_id, replayed: true });
+  vi.mocked(asStaff).mockRejectedValueOnce({ code: "CR003", detail: "private" });
+  const stale = await send("POST", "Bearer fixture");
+  expect(stale.status).toHaveBeenCalledWith(409);
+  expect(stale.json).toHaveBeenCalledWith({ kind: "stale" });
 });

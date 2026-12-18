@@ -290,7 +290,8 @@ async function verifyRetiredDrafts(a: Session, base: CreateEvent) {
     contacts: [person],
     functions: [{ name: "Dinner" }],
   });
-  const { other_terms: _later, ...terms } = plainQuote(12000);
+  // The previous editor's rows carried optional extras and deposit terms, never other terms.
+  const terms = { ...plainQuote(12000), extras: [], deposit_terms: null };
   const selected = { ...terms, name: "Dinner", option_id: randomUUID(), gst: "included" };
   const other = { ...terms, name: "Lunch", option_id: randomUUID(), gst: "extra" };
   const quotes = { current_option_id: selected.option_id, options: [other, selected] };

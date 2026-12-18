@@ -159,6 +159,20 @@ it("keeps venue checks separate and the other event sheet read only with the act
   expect(refresh).toHaveBeenCalledOnce();
 });
 
+it("opens the held reservation in Booking from hold details, only for an ID Booking can open", async () => {
+  stubDialog();
+  const { rerender } = render(list(check({ kind: "held_elsewhere", ...hold, bookingId: "71" })));
+  await userEvent.click(screen.getByRole("button", { name: "View details" }));
+  const link = within(screen.getByRole("dialog")).getByRole("link", { name: /View booking/ });
+  expect(link.getAttribute("href")).toBe(location.origin + "/protected/booking/71");
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  for (const bookingId of [undefined, "9007199254740993", "x"]) {
+    rerender(list(check({ kind: "held", ...hold, bookingId })));
+    expect(within(screen.getByRole("dialog")).queryByRole("link")).toBeNull();
+  }
+});
+
 it("returns focus to the same function when checking again replaces the trigger", async () => {
   stubDialog();
   const view = render(
@@ -181,7 +195,7 @@ it("keeps unlinked holds distinct from a verified association and removes stale 
   screen.getByRole("status", { name: "Loading" });
   rerender(list(check({ kind: "booked", bookingId: "25" })));
   const link = screen.getByRole("link", { name: /View booking/ });
-  expect(link.getAttribute("href")).toBe("/protected/booking/25");
+  expect(link.getAttribute("href")).toBe(location.origin + "/protected/booking/25");
   expect(link.getAttribute("target")).toBe("_blank");
   expect(link.getAttribute("rel")).toBe("noopener noreferrer");
   expect(screen.queryByText(/Release hold|View details/)).toBeNull();
@@ -192,7 +206,7 @@ it("keeps Booked visible but never opens a different numeric reservation through
   screen.getByText(/Booked · Check the reservation/);
   expect(screen.queryByRole("link")).toBeNull();
   rerender(list(check({ kind: "booked", bookingId: "9007199254740991" })));
-  expect(screen.getByRole("link").getAttribute("href")).toBe("/protected/booking/9007199254740991");
+  expect(screen.getByRole("link").getAttribute("href")).toBe(location.origin + "/protected/booking/9007199254740991");
 });
 
 it("removes a positive result on every uncertain read, offers retry and leaves draft cards alone", async () => {

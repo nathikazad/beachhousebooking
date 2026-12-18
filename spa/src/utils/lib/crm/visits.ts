@@ -58,6 +58,24 @@ export function parseVisit(input: unknown, now: Date) {
 }
 
 export type VisitCommand = ReturnType<typeof parseVisit>;
+
+const deletion = object({
+  event_id: string().uuid().required(),
+  request_id: string().uuid().required(),
+  visit_id: string().uuid().required(),
+})
+  .noUnknown()
+  .required();
+
+export function parseVisitDeletion(input: unknown) {
+  try {
+    return deletion.validateSync(input, { strict: true });
+  } catch (error) {
+    if (error instanceof ValidationError) throw new CrmInputError(error.path || "input");
+    throw error;
+  }
+}
+export type VisitDeletion = ReturnType<typeof parseVisitDeletion>;
 export type VisitResult = { visit_id: string; number: number; replayed: boolean };
 export type Visit = Pick<
   CrmRows["crm_visits"],
@@ -76,6 +94,7 @@ export async function readVisits(client: SupabaseClient, eventId: string, signal
         "id,number,visited_at,recorded_at,recorded_by,request_id,note,recorder:crm_staff!recorded_by(display_name)",
       )
       .eq("event_id", eventId)
+      .is("deleted_at", null)
       .order("number", { ascending: false })
       .limit(250);
     if (rows.length) query = query.lt("number", rows[rows.length - 1].number);
@@ -111,6 +130,7 @@ export function openAppointments<
 >(query: T, prefix: "" | "plans." = "") {
   query.is(prefix + "completed_visit_id", null);
   query.eq(prefix + "closed_by_event", false);
+  query.is(prefix + "deleted_at", null);
   return query;
 }
 
@@ -118,6 +138,7 @@ export function selectVisitCounts(client: SupabaseClient, fields: string, count?
   const query = client
     .from("crm_events")
     .select(fields + ",crm_visits(count),plans:crm_visit_appointments(count)", { count });
+  query.is("crm_visits.deleted_at", null);
   return openAppointments(query, "plans.");
 }
 
@@ -155,6 +176,26 @@ export async function loadVisitIndicators(
     }
   }
   return result;
+}
+
+// A deleted visit keeps its number. Deleting it never reopens a plan it completed.
+export async function deleteVisit(client: SupabaseClient, userId: string, command: VisitDeletion) {
+  const {
+    data: { session },
+    error,
+  } = await client.auth.getSession();
+  if (error || !session || session.user.id !== userId) return "denied";
+  const response = await fetch("/api/crm/visits/delete", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
+    body: JSON.stringify(command),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (response.status === 401 || response.status === 403) return "denied";
+  const result = await response.json();
+  if (response.ok && typeof result?.visit_id === "string") return "saved";
+  if (response.status === 409) return "conflict";
+  return "uncertain";
 }
 
 export async function submitVisit(

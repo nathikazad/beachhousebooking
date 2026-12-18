@@ -1,7 +1,6 @@
 {
     "git": {
       "deploymentEnabled": {
-        "release/crm": false,
         "feature/BH-*": false
       }
     },
@@ -12,6 +11,24 @@
       }
     ],
     "routes": [
+      {
+        "src": "/",
+        "has": [{ "type": "host", "value": "bluehouse-crm.vercel.app" }],
+        "status": 308,
+        "headers": { "Location": "/crm" }
+      },
+      {
+        "src": "/(?!crm(?:/|$)|crm-worker\\.js$|api/crm(?:/|$)|_next/)(.*)",
+        "has": [{ "type": "host", "value": "bluehouse-crm.vercel.app" }],
+        "status": 308,
+        "headers": { "Location": "https://beachhousebooking-hr.vercel.app/$1" }
+      },
+      {
+        "src": "/(crm(?:/.*)?)",
+        "has": [{ "type": "host", "value": "beachhousebooking-hr.vercel.app" }],
+        "status": 308,
+        "headers": { "Location": "https://bluehouse-crm.vercel.app/$1" }
+      },
       {
         "src": "/protected/booking/(?<id>[0-9]+)/edit",
         "dest": "spa/protected/booking/[id]/edit?id=$id"

@@ -462,7 +462,7 @@ it.each(["held", "confirmed"])("keeps an earlier fully covered open inquiry edit
   expect(screen.queryByText(/Review conversion|Confirm conversion/)).toBeNull();
   if (confirmed) {
     expect(screen.queryByText("Release hold")).toBeNull();
-    expect(screen.getByRole("link", { name: /View booking/ }).getAttribute("href")).toBe("/protected/booking/35");
+    expect(screen.getByRole("link", { name: /View booking/ }).getAttribute("href")).toBe(location.origin + "/protected/booking/35");
   } else screen.getByText("Release hold");
 });
 
@@ -552,7 +552,7 @@ it("rechecks live availability on return and drops a late response on the same e
   }));
   await act(async () => pending.resolve(free));
   expect(screen.queryByText("Available")).toBeNull();
-  expect(screen.getByRole("link", { name: /View booking/ }).getAttribute("href")).toBe("/protected/booking/7");
+  expect(screen.getByRole("link", { name: /View booking/ }).getAttribute("href")).toBe(location.origin + "/protected/booking/7");
   expect(bookingRequest).not.toHaveBeenCalled();
 });
 
@@ -630,7 +630,8 @@ it("opens the exact visit from Today without opening a form and tabs to its own 
   expect(document.activeElement).toBe(within(selected).getByRole("button", { name: "Edit visit" }));
   await user.keyboard("{Enter}");
   expect(screen.getByDisplayValue("17:23")).toBeTruthy();
-  expect(screen.getByDisplayValue(eveningVisit.note)).toBeTruthy();
+  // A plan's note shows on its card; the edit sheet changes only the time.
+  expect(within(screen.getByRole("dialog")).queryByRole("textbox")).toBeNull();
   await user.click(screen.getByLabelText("Close"));
   await user.tab();
   expect(document.activeElement).toBe(within(selected).getByRole("button", { name: "Mark complete" }));
@@ -779,7 +780,7 @@ it.each([false, true])("restores the selected card after a staff check replaces 
   const original = await screen.findByRole("article", { name: /Selected visit/ });
   if (editing) {
     await userEvent.click(within(original).getByText("Edit visit"));
-    within(screen.getByRole("dialog")).getByLabelText("Notes · Optional").focus();
+    within(screen.getByRole("dialog")).getByLabelText("Planned time").focus();
   }
   view.rerender(page(false));
   // The private host detaches during verification, which drops DOM focus.
@@ -809,14 +810,12 @@ it("keeps the selected visit's draft and pending save on Back during staff verif
   const back = () => router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm" });
   await userEvent.click(await screen.findByText("Mark complete"));
   const form = within(screen.getByRole("dialog"));
-  await userEvent.type(form.getByRole("textbox"), "Garden gate");
   fireEvent.change(form.getByLabelText("Visit date"), { target: { value: "2025-12-10" } });
   const check = () => {
     view.rerender(page(false));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(back()).toBe(false);
     view.rerender(page(true));
-    expect(screen.getByDisplayValue("Garden gate")).toBeTruthy();
     expect(screen.getByDisplayValue("2025-12-10")).toBeTruthy();
   };
   check();
@@ -1612,7 +1611,7 @@ it("refreshes the overview and visit history from the same read while leaving th
     request_id: crypto.randomUUID(),
     visited_at: "2025-12-12T10:30:00Z",
     recorded_at: "2026-01-01T20:00:00Z",
-    note: "Discussed seating",
+    note: null,
   };
   vi.mocked(readVisits).mockResolvedValueOnce([]).mockResolvedValueOnce([visit]);
   const request = vi.fn().mockResolvedValue(Response.json({visit_id: visit.id}));
@@ -1623,16 +1622,14 @@ it("refreshes the overview and visit history from the same read while leaving th
   const form = within(screen.getByRole("dialog"));
   fireEvent.change(form.getByLabelText("Visit date"), {target:{value:"2025-12-12"}});
   fireEvent.change(form.getByLabelText("Visit time"), {target:{value:"16:00"}});
-  await user.type(form.getByRole("textbox"), visit.note);
   await user.click(form.getByRole("button", { name: "Log a visit" }));
   await screen.findByText("1 visit");
   expect(screen.getByText("Site visits · 1 completed")).toBeTruthy();
-  expect(screen.getByText(visit.note)).toBeTruthy();
   expect(screen.getByText("Call Sample")).toBeTruthy();
   expect(readVisits).toHaveBeenCalledTimes(2);
   expect(getEvent).toHaveBeenCalledTimes(2);
   expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({
-    visited_at:"2025-12-12T16:00:00+05:30", note:visit.note, event_id: record.id,
+    visited_at:"2025-12-12T16:00:00+05:30", note:null, event_id: record.id,
   });
 });
 

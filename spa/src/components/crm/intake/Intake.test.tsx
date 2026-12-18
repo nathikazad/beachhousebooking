@@ -1539,12 +1539,10 @@ it.each(["Step 3", "Edit budget"])("keeps Enter on GST inside the quote editor f
   expect(editor.getByDisplayValue("Garden")).toBeTruthy();
   expect(editor.getByDisplayValue("70000")).toBeTruthy();
   await user.selectOptions(gst, "included");
-  await user.click(editor.getByText("+ Add extra"));
   dialog
     .querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea")
     .forEach((control) => expect(control.form).toBeNull());
   dialog.querySelectorAll("button").forEach((control) => expect(control.type).toBe("button"));
-  await user.type(editor.getByLabelText("Extra 1"), "Rooms");
   editor.getByText("Save").focus();
   await user.keyboard("{Enter}");
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -1664,7 +1662,6 @@ it("only adds a checked paper total and keeps corrected terms separate from budg
       gst: cell("GST included"),
       inclusions: cell("Coffee"),
       deposit: cell("1?"),
-      extras: cell("Tea 20"),
     },
   };
   post.mockResolvedValueOnce(Response.json(reading));
@@ -1696,8 +1693,8 @@ it("only adds a checked paper total and keeps corrected terms separate from budg
   const command = JSON.parse(post.mock.calls.at(-1)![1].body);
   expect(command.photos).toEqual(photos);
   expect(command.budget_paise).toBe(9000);
-  expect(command.quote).toMatchObject({
-    amount_paise: 11575, gst: "included", inclusions: "Coffee", deposit_paise: null, extras: [],
+  expect(command.quote).toEqual({
+    amount_paise: 11575, gst: "included", inclusions: "Coffee", deposit_paise: null, revision_note: null,
   });
 }, 15000);
 

@@ -14,9 +14,9 @@ const event = {
     { recipient_key: "rep", assignee_staff_id: id, action: "call", due_at: "2027-03-01T11:00+05:30" },
   ],
 };
+// The previous editor's rows carried optional extras and deposit terms, never other terms.
 function earlierOffer(amount: number, name: string) {
-  const { other_terms, ...offer } = plainQuote(amount);
-  return { ...offer, name, option_id: crypto.randomUUID() };
+  return { ...plainQuote(amount), extras: [], deposit_terms: null, name, option_id: crypto.randomUUID() };
 }
 const first = earlierOffer(12000, "Lunch");
 const selected = { ...earlierOffer(12000, "Evening"), gst: "included" };

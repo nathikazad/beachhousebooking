@@ -363,6 +363,29 @@ it("credits an appointment note edit without reporting a time change", () => {
   });
 });
 
+it("tells a deleted plan apart from a deleted logged visit", () => {
+  const at = "2026-12-17T18:35:00Z";
+  const entries = presentActivity(
+    event,
+    [
+      entry("visit_plan_deleted", { appointment_id: "a", scheduled_at: at, note: "East gate" }),
+      entry("visit_deleted", { visit_id: "v", number: 3, visited_at: "2026-12-18T12:30:00Z" }),
+      entry("visit_deleted", { visit_id: "w", visited_at: at }),
+    ],
+    names,
+  );
+  expect(entries.map((e) => e.content)).toEqual([
+    {
+      type: "change",
+      title: "Planned visit deleted",
+      description: "Yasmin · 18 Dec 2026, 12:05 am · East gate",
+      visit: true,
+    },
+    { type: "change", title: "Site visit 3 deleted", description: "Yasmin · 18 Dec 2026, 6:00 pm", visit: true },
+    { type: "change", title: "Site visit deleted", description: "Yasmin · 18 Dec 2026, 12:05 am", visit: true },
+  ]);
+});
+
 it("describes silence separately from a pre-quote decline and shows the sent tax treatment", () => {
   const entries = presentActivity(
     event,

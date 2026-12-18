@@ -113,6 +113,8 @@ export interface CrmRows {
     version: number;
     completed_visit_id: string | null;
     closed_by_event: boolean;
+    deleted_at: string | null;
+    deleted_by: string | null;
   };
   crm_visits: {
     id: string;
@@ -124,5 +126,8 @@ export interface CrmRows {
     recorded_at: string;
     request_id: string;
     kind: string;
+    deleted_at: string | null;
+    deleted_by: string | null;
+    delete_request_id: string | null;
   };
 }

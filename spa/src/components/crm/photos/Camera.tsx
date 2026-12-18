@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { FiCamera, FiImage, FiRefreshCw } from "react-icons/fi";
-import { imageTypes, maxPhotoBytes } from "../../../utils/lib/crm/photos";
+import { imageTypes } from "../../../utils/lib/crm/photos";
+import { fitPhoto, fits } from "./fitPhoto";
 import { TextAction } from "../ui";
 import { ModalVisibility } from "../ui/feedback";
 import s from "./photos.module.css";
@@ -73,19 +74,25 @@ export function Camera({ onPhoto }: { onPhoto: (image: Blob) => string | undefin
     if (!context) return setError("Couldn’t take the photo. Choose a file instead.");
     context.drawImage(view, 0, 0);
     setTaking(true);
-    function encode(quality: number) {
-      canvas.toBlob(
-        (blob) => {
-          if (!stream || video.current?.srcObject !== stream) return;
-          if (blob && blob.size > maxPhotoBytes && quality > 0.7) return encode(quality - 0.15);
-          setTaking(false);
-          setError(blob ? onPhoto(blob) : "Couldn’t take the photo. Please try again.");
-        },
-        "image/jpeg",
-        quality,
-      );
-    }
-    encode(0.95);
+    canvas.toBlob(
+      async (blob) => {
+        // A high-resolution frame can still be too large. fitPhoto shrinks it.
+        const photo = blob && (await fitPhoto(blob));
+        if (!stream || video.current?.srcObject !== stream) return;
+        setTaking(false);
+        setError(photo ? onPhoto(photo) : "Couldn’t take the photo. Please try again.");
+      },
+      "image/jpeg",
+      0.92,
+    );
+  }
+
+  async function pick(file: File) {
+    setTaking(true);
+    setError("");
+    const photo = await fitPhoto(file);
+    setTaking(false);
+    setError(photo ? onPhoto(photo) : "This photo couldn’t be read. Choose another or use the camera.");
   }
 
   const unavailable = status === "denied" || status === "unavailable";
@@ -120,7 +127,10 @@ export function Camera({ onPhoto }: { onPhoto: (image: Blob) => string | undefin
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
-          if (file) setError(onPhoto(file));
+          // Only a supported photo that's too large waits to shrink. Anything else
+          // goes straight through, so an unsupported type gets its own message.
+          if (file && imageTypes.includes(file.type) && !fits(file)) void pick(file);
+          else if (file) setError(onPhoto(file));
         }}
       />
       <div className={s.controls}>

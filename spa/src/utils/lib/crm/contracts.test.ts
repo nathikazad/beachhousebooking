@@ -7,6 +7,7 @@ import {
   parseEvent,
   parseNotes,
   parsePricingEdit,
+  parseFunctionChange,
   type CreateEvent,
 } from "./contracts";
 
@@ -401,5 +402,56 @@ describe("event pricing", () => {
     expectInvalid(() => parsePricingEdit({ ...edit, notes: null }), "input");
     expectInvalid(() => parsePricingEdit({ ...edit, stage: "quote_sent" }), "input");
     expectInvalid(() => parsePricingEdit({ ...edit, revision: 0 }), "revision");
+  });
+});
+
+// A tab opened before the retirement still sends the old answers, even when empty.
+describe("older open tabs", () => {
+  const oldQuote = { ...plainQuote(100000), extras: [], deposit_terms: null, other_terms: null };
+  const choices = {
+    venues: [],
+    dj: null,
+    kitchen: null,
+    valet: null,
+    beach_setup: null,
+    stay_requested: null,
+    service_notes: null,
+  };
+  const { follow_ups: _old, ...current } = input;
+
+  it("saves an intake draft that carries retired answers", () => {
+    const event = parseEvent({
+      ...current,
+      next_promise: "",
+      quote: oldQuote,
+      functions: [{ name: "Wedding", event_date: null, choices }],
+    });
+    expect(event).not.toHaveProperty("next_promise");
+    expect(event.quote).toStrictEqual(plainQuote(100000));
+    expect(event.functions[0].choices).not.toHaveProperty("service_notes");
+  });
+
+  it("saves a pricing edit that carries retired answers", () => {
+    const edit = parsePricingEdit({ eventId: id, revision: 2, budget_paise: null, next_promise: null, quote: oldQuote });
+    expect(edit).not.toHaveProperty("next_promise");
+    expect(edit.quote).toStrictEqual(plainQuote(100000));
+  });
+
+  it("saves a function edit that carries service notes", () => {
+    const change = parseFunctionChange({
+      eventId: id,
+      revision: 2,
+      action: "edit",
+      functionId: id,
+      value: { name: "Wedding", event_date: null, start_time: null, end_time: null, guest_count: null, notes: null, choices },
+    });
+    expect(change.action === "edit" && change.value.choices).not.toHaveProperty("service_notes");
+  });
+
+  it("still rejects any other unknown key", () => {
+    expect(() => parseEvent({ ...current, quote: { ...plainQuote(1), surprise: true } })).toThrow(CrmInputError);
+    expect(() => parsePricingEdit({ eventId: id, revision: 2, budget_paise: null, surprise: 1 })).toThrow(
+      CrmInputError,
+    );
   });
 });

@@ -1,8 +1,9 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { FiEdit2, FiCalendar } from "react-icons/fi";
+import { FiEdit2, FiCalendar, FiTrash2 } from "react-icons/fi";
 import { assertCurrentStaff, type EventRecord } from "../../../utils/lib/crm/reads";
 import {
   changedVisitRevision,
+  deleteVisit,
   readVisits,
   visitIndicator,
   visitTime,
@@ -107,8 +108,11 @@ function VisitHistory({
   disabled,
   scope,
 }: Props & { scope: string }) {
-  const { staff } = useCrmSession();
+  const { staff, client, recheck } = useCrmSession();
   const [retry, setRetry] = useState(() => restoreRetry(scope));
+  const [openVisit, setOpenVisit] = useState<string>();
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const { visits, plans, reload, failed } = history;
   const [mode, setMode] = useState<VisitMode>();
   const [completedId, setCompletedId] = useState<string>();
@@ -149,6 +153,33 @@ function VisitHistory({
       panel.scrollTop += target.getBoundingClientRect().top - panel.getBoundingClientRect().top - focusInset;
     }
   }, [appointmentId, failed, mode, plans, visible]);
+  async function removeVisit(visit: Visit) {
+    if (deleting) return;
+    if (!window.confirm(`Delete site visit ${visit.number}? It will be removed from this event.`)) return;
+    setDeleting(true);
+    setDeleteError("");
+    setSaved(null);
+    const command = { event_id: event.id, request_id: crypto.randomUUID(), visit_id: visit.id };
+    const result = await deleteVisit(client, staff.auth_user_id, command).catch(() => "uncertain" as const);
+    setDeleting(false);
+    if (result === "saved") {
+      setOpenVisit(undefined);
+      setSaved("Visit deleted");
+      onChanged(true);
+    } else if (result === "denied") {
+      void recheck();
+      setDeleteError("Check your staff access before trying again.");
+    } else {
+      // A lost response may hide a committed delete. The refreshed list shows which.
+      setOpenVisit(undefined);
+      setDeleteError(
+        result === "conflict"
+          ? "This visit changed. Check the visit history."
+          : "Couldn’t confirm the delete. Check the visit history, then try again.",
+      );
+      reload();
+    }
+  }
   function open(next: VisitMode) {
     setSaved(null);
     setMode(next);
@@ -188,6 +219,13 @@ function VisitHistory({
     }
   }, [mode, retry, visits, staff.id, remember]);
 
+  // The refreshed list shows the outcome, so a delete alert needn't stay.
+  useEffect(() => {
+    if (!deleteError) return;
+    const timer = window.setTimeout(() => setDeleteError(""), 6000);
+    return () => window.clearTimeout(timer);
+  }, [deleteError]);
+
   useEffect(() => {
     if (!saved) return;
     const timer = window.setTimeout(() => setSaved(null), 3000);
@@ -219,7 +257,17 @@ function VisitHistory({
           />
         ))}
       {visits?.length === 0 && <p className={s.muted}>No completed visits yet.</p>}
-      {visits?.map((visit) => <SiteVisit key={visit.id} visit={visit} />)}
+      {visits?.map((visit) => (
+        <SiteVisit
+          key={visit.id}
+          visit={visit}
+          open={openVisit === visit.id}
+          disabled={disabled || deleting || !!mode}
+          reveal={(show) => setOpenVisit(show ? visit.id : undefined)}
+          onDelete={() => void removeVisit(visit)}
+        />
+      ))}
+      {deleteError && <p role="alert">{deleteError}</p>}
       {retry && !mode && (
         <p role="status">The last visit may already be saved. Retry it to avoid logging it twice.</p>
       )}
@@ -293,19 +341,78 @@ function VisitHistory({
   );
 }
 
-function SiteVisit({ visit }: { visit: Visit }) {
+// Swipe left, or tap the visit, to reveal Delete. Tapping again hides it.
+function SiteVisit({
+  visit,
+  open,
+  disabled,
+  reveal,
+  onDelete,
+}: {
+  visit: Visit;
+  open: boolean;
+  disabled?: boolean;
+  reveal: (open: boolean) => void;
+  onDelete: () => void;
+}) {
+  const start = useRef<{ x: number; y: number }>();
+  const swiped = useRef(false);
+  const deleteId = "delete-visit-" + visit.id;
   return (
-    <div className={s.row}>
-      <span className={s.number} aria-label={"Site visit " + visit.number}>
-        {visit.number}
-      </span>
-      <div>
-        <div className={s.meta}>
-          <time dateTime={visit.visited_at}>{visitTime(visit.visited_at, new Date())}</time>
-          <span>Logged by {staffLabel(visit.recorder.display_name)}</span>
-        </div>
-        {visit.note && <p>{visit.note}</p>}
-      </div>
+    <div className={s.swipe} data-open={open}>
+      <button
+        type="button"
+        className={s.row}
+        disabled={disabled}
+        aria-expanded={open}
+        aria-controls={open ? deleteId : undefined}
+        onPointerDown={(e) => {
+          swiped.current = false;
+          start.current = { x: e.clientX, y: e.clientY };
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        }}
+        onPointerCancel={() => (start.current = undefined)}
+        onPointerUp={(e) => {
+          const origin = start.current;
+          start.current = undefined;
+          if (!origin) return;
+          const dx = e.clientX - origin.x;
+          if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(e.clientY - origin.y)) {
+            swiped.current = true;
+            reveal(dx < 0);
+          }
+        }}
+        onClick={(e) => {
+          if (swiped.current && e.detail) {
+            swiped.current = false;
+            return;
+          }
+          reveal(!open);
+        }}
+      >
+        <span className={s.number} aria-label={"Site visit " + visit.number}>
+          {visit.number}
+        </span>
+        <span>
+          <span className={s.meta}>
+            <time dateTime={visit.visited_at}>{visitTime(visit.visited_at, new Date())}</time>
+            <span>Logged by {staffLabel(visit.recorder.display_name)}</span>
+          </span>
+          {visit.note && <span className={s.note}>{visit.note}</span>}
+        </span>
+      </button>
+      {open && (
+        <button
+          type="button"
+          id={deleteId}
+          className={s.remove}
+          disabled={disabled}
+          onClick={onDelete}
+        >
+          <FiTrash2 aria-hidden />
+          Delete
+        </button>
+      )}
     </div>
   );
 }

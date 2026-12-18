@@ -74,7 +74,7 @@ export function QuoteField({ quote, saved, suggestion, onChange, disabled, openI
             disabled={disabled}
             label="Quoted amount (₹)"
             placeholder="Not quoted yet"
-            hint="Entering an amount opens the quote details, including GST, extras and terms."
+            hint="Entering an amount opens the quote details, including GST and the refundable deposit."
             aria-haspopup="dialog"
             inputMode="decimal"
             value=""
