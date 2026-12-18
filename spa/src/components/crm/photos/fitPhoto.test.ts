@@ -25,20 +25,20 @@ it("returns a photo that already fits untouched", async () => {
   expect(await fitPhoto(photo)).toBe(photo);
 });
 
-it("shrinks a large phone photo to 3000px and the first quality that fits", async () => {
+it("keeps a large phone photo at full resolution and the best quality that fits", async () => {
   const device = stubDevice([maxPhotoBytes + 1, 2_000_000]);
   const fitted = await fitPhoto(new File([new Uint8Array(maxPhotoBytes + 1)], "phone.jpg", { type: "image/jpeg" }));
   expect(fitted?.size).toBe(2_000_000);
   expect(fitted?.type).toBe("image/jpeg");
-  expect(device.drawn[0]).toEqual([3000, 2250]);
-  expect(device.qualities).toEqual([0.85, 0.7]);
+  expect(device.drawn[0]).toEqual([4032, 3024]);
+  expect(device.qualities).toEqual([0.92, 0.85]);
   expect(device.close).toHaveBeenCalledOnce();
 });
 
 it("steps down the size before giving up", async () => {
   const device = stubDevice(Array(6).fill(maxPhotoBytes + 1));
   expect(await fitPhoto(new File([new Uint8Array(maxPhotoBytes + 1)], "huge.png", { type: "image/png" }))).toBeNull();
-  expect(device.drawn.map(([w]) => w)).toEqual([3000, 2400, 1800]);
+  expect(device.drawn.map(([w]) => w)).toEqual([4032, 3200, 2400]);
 });
 
 it("reports a photo the device can't decode", async () => {
