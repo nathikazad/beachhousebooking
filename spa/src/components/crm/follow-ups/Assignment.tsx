@@ -1,7 +1,7 @@
+import { workOpen } from "../../../utils/lib/crm/stages";
 import React, { useEffect, useRef, useState } from "react";
 import { getEvent, listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
 import { eventStaff } from "../intake/Review";
-import { isOpenStage } from "../../../utils/lib/crm/contracts";
 import { belongsOnToday, india } from "../../../utils/lib/crm/today";
 import { TextAction } from "../ui";
 import { type Session, type Staff } from "./model";
@@ -76,7 +76,7 @@ export function CurrentAssignment({
   const { event } = latest;
   const label = eventStaff(event, latest.team);
   const work = event.follow_ups.find((row) => row.id === workId);
-  const open = isOpenStage(event.stage);
+  const open = workOpen(event);
   const active = work && !work.completed_at && open;
   const stillMine = belongsOnToday(work, session.staff.id, new Date());
   return (

@@ -126,12 +126,9 @@ const review = {
   proof: command.proof,
   customer: "Demo",
   periods: [slot],
-  reopens: false,
-  converts: false,
 };
 
 it.each([
-  { reopens: true },
   { periods: [{ ...slot, functions: [...slot.functions, { name: "Other", id: "other", guests: 40 }] }] },
   { periods: [slot, slot] },
   { periods: [] },

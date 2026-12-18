@@ -81,3 +81,36 @@
 .cancel {
   align-self: center;
 }
+.options .stage {
+  min-height: 68px;
+  gap: 12px;
+}
+.stage span {
+  flex: 1;
+}
+.stage svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.stage[aria-pressed="true"] {
+  color: var(--crm-pressed);
+  background: var(--crm-tint);
+  font-weight: 590;
+}
+.stage:disabled {
+  cursor: default;
+  color: var(--crm-muted);
+}
+.assign {
+  display: flex;
+  align-items: center;
+  gap: var(--crm-gap);
+  min-height: 48px;
+}
+.assign input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--crm-primary);
+}

@@ -165,11 +165,13 @@ function VenueStatus({
   venue,
   result,
   showVenue,
+  confirmedHere,
   refresh,
 }: {
   venue: string;
   result?: VenueAvailability;
   showVenue: boolean;
+  confirmedHere: boolean;
   refresh?: () => void;
 }) {
   const name = showVenue ? venue : undefined;
@@ -184,7 +186,7 @@ function VenueStatus({
         return <Status venue={name} kind="booked">Booked · Check the reservation in Booking.</Status>;
       return (
         <>
-          <Status venue={name} kind="booked">Booked</Status>
+          <Status venue={name} kind="booked">{confirmedHere ? "Confirmed" : "Booked"}</Status>
           <BookingLink id={result.bookingId} />
         </>
       );
@@ -264,7 +266,7 @@ export function FunctionAvailability({
       )}
       {exceptions.map((venue) => (
         <div className={s.venue} key={venue} role="group" aria-label={venue + " availability"}>
-          <VenueStatus venue={venue} showVenue={venues.length > 1} result={results[venue]} refresh={refresh} />
+          <VenueStatus confirmedHere={!!linked || !!period} venue={venue} showVenue={venues.length > 1} result={results[venue]} refresh={refresh} />
         </div>
       ))}
       {action === "hold" && onAction && !closed && !linked && !period && !exceptions.length &&

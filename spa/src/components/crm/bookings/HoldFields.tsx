@@ -76,12 +76,6 @@ export function ReviewedSlots({ review }: { review: HoldReview }) {
           reservation returns to Inquiry. The customer’s notes and history stay here.
         </p>
       )}
-      {review.converts && (
-        <FormHint>
-          All functions will be covered. This will convert the event and close its open follow-ups and planned
-          visits.
-        </FormHint>
-      )}
     </>
   );
 }

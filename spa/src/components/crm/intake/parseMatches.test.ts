@@ -1,3 +1,4 @@
+import { canUpdate } from "../../../utils/lib/crm/matching";
 import { expect, it } from "vitest";
 import { parseMatches } from "./parseMatches";
 
@@ -36,6 +37,7 @@ it.each([
   ["unknown quote state", { events: [{ ...event, quote_state: "selected" }] }],
   ["bad revision", { events: [{ ...event, revision: "1" }] }],
   ["bad event ID", { events: [{ ...event, id: "" }] }],
+  ["invalid confirmation", { events: [{ ...event, fully_confirmed: "false" }] }],
   ["unknown stage", { events: [{ ...event, stage: "open" }] }],
   ["bad owner", { events: [{ ...event, owner: {} }] }],
   ["bad primary", { events: [{ ...event, primary: " " }] }],
@@ -53,4 +55,13 @@ it.each([
 ] as const)("rejects a function with %s", (_, patch) => {
   const events = [{ ...event, functions: [{ ...fn, ...patch }] }];
   expect(() => parseMatches({ ...lookup, events }, [contact])).toThrow();
+});
+
+it.each([
+  ["pre_confirmed", false, true],
+  ["confirmed", false, true],
+  ["confirmed", true, false],
+] as const)("checks %s, full=%s for a matched inquiry", (stage, fully_confirmed, allowed) => {
+  const events = [{ ...event, stage, fully_confirmed }];
+  expect(canUpdate(parseMatches({ ...lookup, events }, [contact]).events[0])).toBe(allowed);
 });

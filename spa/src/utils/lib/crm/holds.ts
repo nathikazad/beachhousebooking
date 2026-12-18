@@ -1,29 +1,36 @@
 import { mixed, number, object, string, ValidationError, type InferType } from "yup";
-import { CrmInputError, missingDetails, replacementSchema } from "./contracts";
+import { CrmInputError, missingDetails } from "./contracts";
 
 const id = string().uuid().lowercase().required();
 const signature = string()
   .required()
   .matches(/^[a-f0-9]{64}$/);
-const base = { event_id: id, revision: number().integer().positive().max(2147483647).required() };
+const base = {
+  event_id: id,
+  revision: number().integer().positive().max(2147483647).required(),
+};
 const target = { ...base, function_id: id };
 const consent = { proof: signature, request_id: id };
-const nextStep = { owner: id, item: replacementSchema };
 const action = <T extends string>(name: T) => mixed<T>().oneOf([name]).required();
 const commands = {
   list: object({ ...base, action: action("list") }),
-  review_hold: object({ ...target, action: action("review_hold"), fill: missingDetails }),
+  review_hold: object({
+    ...target,
+    action: action("review_hold"),
+    fill: missingDetails,
+  }),
   review_release: object({ ...target, action: action("review_release") }),
-  remove_and_convert: object({ ...target, action: action("remove_and_convert"), ...consent }),
-  removal_result: object({ event_id: id, action: action("removal_result"), reference_id: id }),
-  hold: object({ ...target, action: action("hold"), fill: missingDetails, ...consent }),
+  hold: object({
+    ...target,
+    action: action("hold"),
+    fill: missingDetails,
+    ...consent,
+  }),
   release_hold: object({
     ...target,
     action: action("release_hold"),
     ...consent,
-    reopen: object(nextStep).noUnknown().optional().default(undefined),
   }),
-  reopen: object({ ...base, action: action("reopen"), request_id: id, review: signature, ...nextStep }),
 };
 
 function parseCommand(input: unknown) {
@@ -33,11 +40,8 @@ function parseCommand(input: unknown) {
     action !== "list" &&
     action !== "review_hold" &&
     action !== "review_release" &&
-    action !== "remove_and_convert" &&
-    action !== "removal_result" &&
     action !== "hold" &&
-    action !== "release_hold" &&
-    action !== "reopen"
+    action !== "release_hold"
   )
     throw new CrmInputError("action");
   try {
@@ -76,15 +80,18 @@ export type ReviewPeriod = {
   start: string;
   end: string;
   venues: string[];
-  functions: { id: string; name: string; guests: number | null; bookingGuests?: number }[];
+  functions: {
+    id: string;
+    name: string;
+    guests: number | null;
+    bookingGuests?: number;
+  }[];
 };
 export type HoldReview = {
   action: "hold" | "release_hold";
   proof: string;
   customer: string;
   periods: ReviewPeriod[];
-  converts: boolean;
-  reopens: boolean;
 };
 export type Saved = { revision: number; replayed: boolean };
 export type Uncommitted = { committed: false };

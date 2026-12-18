@@ -15,7 +15,7 @@ export function recordSentQuote(token: string, input: unknown): Promise<QuoteSen
   return asStaff(token, async (db) => {
     const [event] = (
       await db.query(
-        `select id, stage, revision, public.crm_current_staff_id() as actor
+        `select id, stage, booking_stage, booking_review, revision, public.crm_current_staff_id() as actor
        from public.crm_events where id=$1 for no key update`,
         [eventId],
       )
@@ -44,7 +44,7 @@ export function recordSentQuote(token: string, input: unknown): Promise<QuoteSen
       }
     }
 
-    if (event.revision !== revision || !isOpenStage(event.stage)) stale();
+    if (event.booking_stage || event.booking_review || event.revision !== revision || !isOpenStage(event.stage)) stale();
     const offer = await readSentOffer(db, event.id);
     if (!offer) {
       if (command.mode === "confirm") stale();
@@ -79,6 +79,7 @@ export function recordSentQuote(token: string, input: unknown): Promise<QuoteSen
           quote_id: id,
           previous_stage: event.stage,
           stage: "quote_sent",
+          source: "crm",
           revision: revision + 1,
           request_id: command.request_id.toLowerCase(),
           fingerprint,

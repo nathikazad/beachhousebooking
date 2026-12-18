@@ -29,10 +29,8 @@ export function useReservationPanel({
   const returnFocus = useRef<() => void>();
   const [conflict, setConflict] = useState(false);
   const needsReview = data?.links.some((link) => link.current.some((id) => !link.covered.includes(id)));
-  const canReopen = data?.canReopen === true;
   const checking = refreshing || (!disabled && data === undefined);
   const active = !checking && !disabled && data?.actions;
-  const fullyCovered = active && data?.fullyCovered === true;
   function open(functionId: string, action: HoldAction, button: HTMLElement) {
     if (active && data && active[functionId] === action) {
       returnFocus.current = functionFocus(button);
@@ -50,7 +48,7 @@ export function useReservationPanel({
   }
   function eligible(value: Selection) {
     if (!active) return false;
-    if (value.mode === "reopen") return canReopen;
+
     const action = active[value.functionId];
     return action === value.mode;
   }
@@ -63,11 +61,6 @@ export function useReservationPanel({
       data?.review !== selection.data.review);
   const notices = (
     <>
-      {fullyCovered && (
-        <p role="status">
-          All remaining functions have holds or bookings. This inquiry and its follow-ups are still open.
-        </p>
-      )}
       {conflict && (
         <p className={s.review} role="alert">
           Someone else reserved this time. Check the latest availability above.
@@ -84,15 +77,6 @@ export function useReservationPanel({
       {data && needsReview && (
         <div className={s.stack}>
           <CoverageChanges data={data} />
-          {canReopen && (
-            <Button
-              tone="secondary"
-              disabled={!active}
-              onClick={() => select({ event, data, mode: "reopen" })}
-            >
-              Reopen event
-            </Button>
-          )}
         </div>
       )}
     </>
@@ -113,6 +97,10 @@ export function useReservationPanel({
       }
     />
   );
-  const removal = { session, eventId: event.id, enabled: !!active, plan: data?.removal, onChanged };
-  return { onAction: active ? open : undefined, actions: data?.actions, notices, sheet, removal };
+  return {
+    onAction: active ? open : undefined,
+    actions: data?.actions,
+    notices,
+    sheet,
+  };
 }

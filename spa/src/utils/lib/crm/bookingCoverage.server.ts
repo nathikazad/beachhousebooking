@@ -4,9 +4,13 @@ import type { QueryExecutor } from "../helper";
 import { convertPropertiesForDb } from "../bookingType";
 import { mismatch, type BookingProblem, type Link, type Reservation } from "./bookingLinks";
 import type { ScheduledFunction } from "./holdReview.server";
-import type { Decision, ReservationCommand, Uncommitted } from "./holds";
+import type { Decision, Uncommitted } from "./holds";
 
 export class BookingError extends Error {
+  get code() {
+    return this.kind === "denied" ? "42501" : "CR003";
+  }
+
   constructor(readonly kind: BookingProblem) {
     super(kind);
   }
@@ -22,17 +26,27 @@ export function checkReview(actual: string, expected: string) {
   if (!timingSafeEqual(Buffer.from(actual), Buffer.from(expected))) throw new BookingError("changed");
 }
 
-type Occupancy = { id: string; property: string; status: string; start: Date; end: Date };
+type Occupancy = {
+  id: string;
+  property: string;
+  status: string;
+  start: Date;
+  end: Date;
+  conflict?: boolean;
+};
 
 // The conflict check sees only intersections with requested dates. Compare
 // the entire inventory too, including any unexpected date outside that window.
 export function inventoryState(
-  booking: Pick<Reservation, "status"> & { periods: ReturnType<typeof periods> },
+  booking: Pick<Reservation, "status"> & {
+    periods: ReturnType<typeof periods>;
+  },
   rows: Occupancy[],
 ): Reservation["inventory"] {
   if (["cancelled", "inquiry", "quotation"].includes(booking.status ?? ""))
     return rows.length === 0 ? "ended" : "uncertain";
   if (booking.status !== "preconfirmed" && booking.status !== "confirmed") return "uncertain";
+  if (rows.some((row) => row.conflict)) return "uncertain";
   const remaining = [...rows];
   if (!booking.periods.length) return "uncertain";
   for (const period of booking.periods) {
@@ -76,13 +90,22 @@ export async function reservations(db: QueryExecutor, ids: string[], lock: boole
   await db.query("reset role");
   if (existing.rows.some(({ id }) => !rows.some((row) => row.id === id))) throw new BookingError("denied");
   const { rows: inventory } = await db.query(
-    `select booking_id::text as id,property,status,starts_at as start,ends_at as "end"
-       from public.booking_occupancies where booking_id=any($1::bigint[])`,
+    `select booking_id::text as id,property,status,starts_at as start,ends_at as "end",
+       exists(select from public.booking_occupancies other
+         where other.booking_id<>own.booking_id and other.property=own.property
+           and other.status in ('preconfirmed','confirmed')
+           and tstzrange(other.starts_at,other.ends_at,'[)') && tstzrange(own.starts_at,own.ends_at,'[)')) as conflict
+       from public.booking_occupancies own where booking_id=any($1::bigint[])`,
     [ids],
   );
   return new Map<string, Reservation>(
     rows.map(({ consistent, ...row }) => {
-      const booking = { ...row, name: row.name ?? "", phone: row.phone ?? "", periods: periods(row.periods) };
+      const booking = {
+        ...row,
+        name: row.name ?? "",
+        phone: row.phone ?? "",
+        periods: periods(row.periods),
+      };
       const state = consistent
         ? inventoryState(
             booking,
@@ -94,65 +117,99 @@ export async function reservations(db: QueryExecutor, ids: string[], lock: boole
   );
 }
 
-type Reference = Pick<Link, "id" | "functions" | "current" | "names" | "verified_status"> & {
-  previous_stage: string;
+type Reference = Pick<Link, "id" | "functions" | "current" | "names" | "verified_status" | "last_status"> & {
+  event_id: string;
 };
-export type EventState = { actor: string; revision: number; stage: string };
+export type EventState = {
+  actor: string;
+  revision: number;
+  stage: string;
+  booking_stage: "pre_confirmed" | "confirmed" | null;
+  held_count: number;
+  confirmed_count: number;
+  fully_confirmed: boolean;
+  booking_review: boolean;
+};
 
 export async function readCoverage(db: QueryExecutor, id: string, event: EventState, lock: boolean) {
+  const forEvent = await loadCoverage(db, [id], lock);
+  return forEvent(id, event);
+}
+
+// A list refresh shares these reads across one bounded batch of
+// inquiries. Scope the contact and schedule checks to each event.
+export async function loadCoverage(db: QueryExecutor, eventIds: string[], lock: boolean, activeOnly = false) {
   const refs: Reference[] = (
     await db.query(
       `
-    select r.booking_id::text as id,r.verified_status,r.previous_stage,
+    select r.event_id,r.booking_id::text as id,r.verified_status,
+      case when not bool_or(c.last_status is null) filter(where c.retired_at is null)
+        then min(c.last_status) filter(where c.retired_at is null) end as last_status,
       jsonb_object_agg(c.function_id,c.function_name) as names,
       array_agg(c.function_id order by c.function_id) as functions,
       coalesce(array_agg(c.function_id order by c.function_id) filter(where c.retired_at is null),'{}') as current
     from crm_private.booking_references r join crm_private.booking_coverage c using(event_id,booking_id)
-    where r.event_id=$1 group by r.booking_id order by r.revision`,
-      [id],
+    where r.event_id=any($1::uuid[]) ${activeOnly ? "and c.retired_at is null" : ""} group by r.booking_id order by r.revision`,
+      [eventIds],
     )
   ).rows;
   const ids = refs.map((r) => r.id);
   const live = await reservations(db, ids, lock);
-  const functions: ScheduledFunction[] = (
+  const allFunctions: (ScheduledFunction & { event_id: string })[] = (
     await db.query(
       `
-    select f.id,f.name,f.guest_count as guests,f.event_date::text as day,f.start_time::text as start,f.end_time::text as end,
+    select f.event_id,f.id,f.name,f.guest_count as guests,f.event_date::text as day,f.start_time::text as start,f.end_time::text as end,
       coalesce(c.venues,'{}') as venues from public.crm_functions f
     left join public.crm_function_choices c on c.function_id=f.id
-    where f.event_id=$1 order by f.position`,
-      [id],
+    where f.event_id=any($1::uuid[]) order by f.position`,
+      [eventIds],
     )
   ).rows;
-  const { rows: contacts }: { rows: { name: string; phone: string; is_primary: boolean }[] } = await db.query(
+  const {
+    rows: allContacts,
+  }: {
+    rows: {
+      event_id: string;
+      name: string;
+      phone: string;
+      is_primary: boolean;
+    }[];
+  } = await db.query(
     `
-    select c.is_primary,p.full_name as name,p.phone_e164 as phone
+    select c.event_id,c.is_primary,p.full_name as name,p.phone_e164 as phone
     from public.crm_event_contacts c join public.crm_people p on p.id=c.person_id
-    where c.event_id=$1 order by p.id for share of p`,
-    [id],
+    where c.event_id=any($1::uuid[]) order by p.id ${lock ? "for share of p" : ""}`,
+    [eventIds],
   );
-  // Older links have the same eligibility rules as new holds. Re-evaluate
-  // each independently so a changed period doesn't invalidate its siblings.
-  const links: Link[] = refs.map(({ id, current, functions: history, names, verified_status }) => {
-    const booking = live.get(id) ?? null;
-    const covered = current.filter((fid) => {
-      const item = functions.find((f) => f.id === fid);
-      return item && booking && !mismatch(booking, contacts, [item]);
-    });
-    return {
-      id,
-      booking,
-      names,
-      verified_status,
-      current,
-      functions: history,
-      retired: !current.length,
-      covered,
-    };
-  });
-  const covered = links.flatMap((link) => link.covered);
-  const review = sign(["list", id, event, functions, contacts, links]);
-  return { links, covered, review, contacts, functions, previous: refs.at(-1)?.previous_stage };
+  return (id: string, event: EventState) => {
+    const functions = allFunctions.filter((row) => row.event_id === id);
+    const contacts = allContacts.filter((row) => row.event_id === id);
+    // Older links have the same eligibility rules as new holds. Re-evaluate
+    // each independently so a changed period doesn't invalidate its siblings.
+    const links: Link[] = refs
+      .filter((row) => row.event_id === id)
+      .map(({ id, current, functions: history, names, verified_status, last_status }) => {
+        const booking = live.get(id) ?? null;
+        const covered = current.filter((fid) => {
+          const item = functions.find((f) => f.id === fid);
+          return item && booking?.inventory === "verified" && !mismatch(booking, contacts, [item]);
+        });
+        return {
+          id,
+          booking,
+          names,
+          verified_status,
+          last_status,
+          current,
+          functions: history,
+          retired: !current.length,
+          covered,
+        };
+      });
+    const covered = links.flatMap((link) => link.covered);
+    const review = sign(["list", id, event, functions, contacts, links]);
+    return { links, covered, review, contacts, functions };
+  };
 }
 
 export type Coverage = Awaited<ReturnType<typeof readCoverage>>;
@@ -180,19 +237,12 @@ export async function replay(db: QueryExecutor, command: Decision, actor: string
 export async function closeAttempt(
   db: QueryExecutor,
   event: EventState,
-  command: Decision | Extract<ReservationCommand, { action: "removal_result" }>,
+  command: Decision,
 ): Promise<{ result: Uncommitted }> {
-  const removal = command.action === "removal_result";
   await db.query(
     `insert into crm_private.booking_receipts(event_id,actor_id,request_id,fingerprint,revision)
      values ($1,$2,$3,$4,$5) on conflict (event_id,actor_id,request_id) do nothing`,
-    [
-      command.event_id,
-      event.actor,
-      removal ? command.reference_id : command.request_id,
-      "closed:" + (removal ? "removal" : hash(command)),
-      event.revision,
-    ],
+    [command.event_id, event.actor, command.request_id, "closed:" + hash(command), event.revision],
   );
   return { result: { committed: false } };
 }

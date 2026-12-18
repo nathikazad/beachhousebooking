@@ -129,6 +129,7 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
     amount_paise: first.amount_paise,
     snapshot: offerSnapshot({ ...first, id: initial.current_quote_version_id }),
     previous_stage: "new_inquiry",
+    source: "crm",
     stage: "quote_sent",
     revision: saved.revision,
     terms:

@@ -20,7 +20,7 @@ function RecordView({
   onChanged: (committed?: boolean) => void;
 }) {
   const [writes, setWrites] = React.useState(0);
-  const record = { ...event, revision: event.revision + writes };
+  const record = { fully_confirmed: false, ...event, revision: event.revision + writes };
   const history = useVisitHistory(record);
   return (
     <SiteVisits

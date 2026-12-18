@@ -27,6 +27,7 @@ const { router, session } = vi.hoisted(() => ({
     recheck: vi.fn(),
   },
 }));
+vi.mock("../../../utils/lib/crm/refreshBookingStage", () => ({ refreshBookingStage: async () => true }));
 vi.mock("next/router", () => ({ useRouter: () => router }));
 vi.mock("../bookings/request", () => ({
   readLinks: async () => ({
@@ -60,7 +61,7 @@ const headerBack = () => fireEvent.click(screen.getByRole("button", { name: "Bac
 const event = {
   id: router.query.id,
   revision: 1,
-  stage: "new_inquiry",
+  stage: "quote_sent",
   contacts: [{ id: "contact", person: { full_name: "Sample", phone_e164: "+919876543210" } }],
   owner_staff_id: session.staff.id,
   owner: { display_name: "Rep" },
@@ -217,7 +218,7 @@ it("keeps Back in a pending quote and recovers a failed event refresh without an
     .mockReturnValueOnce(refresh.promise)
     .mockResolvedValueOnce({ ...event, revision: 2, stage: "quote_sent" });
   fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
-  const trigger = screen.getByRole("button", { name: "Mark quote as sent" });
+  const trigger = screen.getByRole("button", { name: "Record shared price" });
   fireEvent.click(trigger);
   fireEvent.click(await screen.findByRole("button", { name: "Mark as sent" }));
   await waitFor(() => expect(quote).toHaveBeenCalledTimes(2));
@@ -239,7 +240,7 @@ it("keeps Back in a pending quote and recovers a failed event refresh without an
   expect(document.activeElement).toBe(alert);
   expect(trigger.hasAttribute("disabled")).toBe(true);
   fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
-  const revised = await screen.findByRole("button", { name: "Record revised quote" });
+  const revised = await screen.findByRole("button", { name: "Record shared price" });
   await waitFor(() => expect(document.activeElement).toBe(revised));
   expect(getEvent).toHaveBeenCalledTimes(3);
   expect(quote.mock.calls.map(([, init]) => JSON.parse(init.body).mode)).toEqual(["preview", "confirm"]);

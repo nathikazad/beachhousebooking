@@ -22,7 +22,13 @@ export type Reservation = {
   status: string | null;
   name: string;
   phone: string;
-  periods: { start: string; end: string; properties: string[]; name?: string; guests?: number | null }[];
+  periods: {
+    start: string;
+    end: string;
+    properties: string[];
+    name?: string;
+    guests?: number | null;
+  }[];
 };
 export type Link = {
   id: string;
@@ -30,14 +36,14 @@ export type Link = {
   covered: string[];
   booking: Reservation | null;
   verified_status: string;
+  last_status?: string | null;
   current: string[];
   names: Record<string, string>;
   retired: boolean;
 };
-// A missing row is distinguished from denied access on the server. The
-// historical link remains until a new reservation or an actual edit.
+// Only a verified non-blocking status proves that occupancy ended.
 export function ended({ booking }: Pick<Link, "booking">) {
-  return booking === null || booking.inventory === "ended";
+  return booking?.inventory === "ended";
 }
 export type VenueAvailability =
   | { kind: "available" | "unsupported" | "review" }
@@ -53,18 +59,20 @@ export type VenueAvailability =
 // Keyed by saved function ID, then the exact CRM venue. An absent check
 // (including an older server response) never means the time is free.
 export type Availability = Record<string, Record<string, VenueAvailability>>;
-export type LinkedPeriod = { start: string; end: string; venues: string[]; guests: number | null };
+export type LinkedPeriod = {
+  start: string;
+  end: string;
+  venues: string[];
+  guests: number | null;
+};
 export type BookingList = {
   review: string;
   links: Link[];
   covered: string[];
-  fullyCovered?: boolean;
-  canReopen?: boolean;
   availability?: Availability | null;
   actions?: Record<string, HoldAction>;
   linkedPeriods?: Record<string, LinkedPeriod>;
   bookingGuests?: Record<string, number>;
-  removal?: { function_id: string; proof: string | null };
 };
 export const bookingProblems = {
   conflict: "This time is no longer available. Check who has it in Booking.",
@@ -120,8 +128,15 @@ export function bookingProperty(venue: string) {
 // A verified existing reservation may supply its own actual period separately.
 export function savedSlot(day?: string | null, start?: string | null, end?: string | null) {
   const time = /^(?:[01]\d|2[0-3]):[0-5]\d(?::00)?$/;
-  return !!day && isCalendarDay(day) && !!start && !!end && time.test(start) && time.test(end)
-    && start.slice(0, 5) < end.slice(0, 5);
+  return (
+    !!day &&
+    isCalendarDay(day) &&
+    !!start &&
+    !!end &&
+    time.test(start) &&
+    time.test(end) &&
+    start.slice(0, 5) < end.slice(0, 5)
+  );
 }
 
 // Both a new hold and its guest-count form require the whole saved slot.

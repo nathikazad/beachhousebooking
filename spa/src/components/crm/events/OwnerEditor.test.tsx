@@ -15,6 +15,8 @@ const staff = { id: "original", display_name: "Alex", auth_user_id: "user", acti
 const target = { ...staff, id: "selected", display_name: "Riya" };
 const other = { ...staff, id: "namesake" };
 const event: EventRecord = {
+  booking_stage: null, fully_confirmed: false, booking_review: false,
+  held_count: 0, confirmed_count: 0, legacy_review: false, manual_stage_unknown: false,
   id: "event",
   owner_staff_id: staff.id,
   owner: staff,

@@ -1,3 +1,4 @@
+import { workOpen } from "../../../utils/lib/crm/stages";
 import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { FiEdit2, FiCalendar, FiTrash2 } from "react-icons/fi";
 import { assertCurrentStaff, type EventRecord } from "../../../utils/lib/crm/reads";
@@ -10,7 +11,6 @@ import {
   type Visit,
 } from "../../../utils/lib/crm/visits";
 import { readAppointments } from "../../../utils/lib/crm/appointments";
-import { isOpenStage } from "../../../utils/lib/crm/contracts";
 import { AppointmentCard } from "./AppointmentCard";
 import { VisitSheet, type Retry, type VisitMode } from "./VisitSheet";
 import { staffLabel } from "../../../utils/lib/crm/workspace";
@@ -22,7 +22,7 @@ import { useRead } from "../useRead";
 import s from "./visits.module.css";
 import { Skelly } from "use-skelly/react";
 
-type VisitEvent = Pick<EventRecord, "id" | "revision" | "stage">;
+type VisitEvent = Pick<EventRecord, "id" | "revision" | "stage" | "fully_confirmed">;
 
 // Overview and history share a single read, including after a refresh failure.
 export function useVisitHistory(event: VisitEvent) {
@@ -116,7 +116,7 @@ function VisitHistory({
   const { visits, plans, reload, failed } = history;
   const [mode, setMode] = useState<VisitMode>();
   const [completedId, setCompletedId] = useState<string>();
-  const canPlan = isOpenStage(event.stage);
+  const canPlan = workOpen(event);
   const selected = canPlan && appointmentId ? plans?.find((plan) => plan.id === appointmentId) : undefined;
   const card = useRef<HTMLElement | null>(null);
   const notice = useRef<HTMLDivElement>(null);

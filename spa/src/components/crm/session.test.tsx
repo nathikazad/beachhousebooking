@@ -61,6 +61,7 @@ function show(beforeOpen?: Promise<void>) {
   );
 }
 beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
   localStorage.setItem(storageKey, JSON.stringify(session));
   stubDialog();
   vi.mocked(crmBrowser).mockResolvedValue({ auth } as never);
@@ -71,7 +72,38 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
+});
+
+it("discards the private screen if reconciliation detects revoked access", async () => {
+  show();
+  await screen.findByText(staff.id);
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 403 }));
+  await act(async () => expect(await current.recheck()).toBe(false));
+  await screen.findByText(/isn’t approved/);
+  expect(screen.queryByText(staff.id)).toBeNull();
+});
+
+it("keeps the list version stable during a Booking outage and refreshes once on recovery", async () => {
+  vi.mocked(fetch).mockRejectedValueOnce(Error("offline")).mockRejectedValueOnce(Error("offline"));
+  show();
+  await screen.findByText(staff.id);
+  const version = current.listVersion;
+  expect(current.syncFailed).toBe(true);
+  await act(async () => expect(await current.recheck()).toBe(true));
+  expect(current.listVersion).toBe(version);
+  await act(async () => expect(await current.recheck()).toBe(true));
+  expect(current.listVersion).toBe(version + 1);
+  expect(current.syncFailed).toBe(false);
+});
+
+it("refreshes list stages after reconnecting without a focus event", async () => {
+  show();
+  await screen.findByText(staff.id);
+  const version = current.listVersion;
+  window.dispatchEvent(new Event("online"));
+  await waitFor(() => expect(current.listVersion).toBe(version + 1));
 });
 
 it("uses the verified profile photo and only the last four phone digits for Account", async () => {

@@ -56,8 +56,8 @@ update public.crm_events set stage='lost' where id=(select id from inquiry);
 select is(crm_private.inquiry_matches('[{"phone":"+919876543210"}]') #>> '{events,0,stage}',
   'lost','Closed events remain visible');
 select throws_ok($$select crm_private.add_inquiry(id,1,'{}') from inquiry$$,'CR003',null,'Cannot reopen lost event');
-update public.crm_events set stage='converted' where id=(select id from inquiry);
-select throws_ok($$select crm_private.add_inquiry(id,1,'{}') from inquiry$$,'CR003',null,'Cannot reopen converted event');
+select throws_ok($$update public.crm_events set stage='converted' where id=(select id from inquiry)$$,
+  '23514',null,'Legacy stage can no longer be assigned');
 select is((select count(*) from public.crm_event_history where event_id=(select id from inquiry)),1::bigint,'No changes after refusals');
 -- The integration suite exercises new inquiries. Check the other open stage here.
 update public.crm_events set stage='quote_sent' where id=(select id from inquiry);

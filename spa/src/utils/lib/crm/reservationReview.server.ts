@@ -1,7 +1,8 @@
 import type { QueryExecutor } from "../helper";
 import { readAvailability } from "./availability.server";
-import { ended, type Availability, type BookingList, type Link } from "./bookingLinks";
+import { ended, type BookingList, type Link } from "./bookingLinks";
 import { BookingError, checkReview, sign, type Coverage, type EventState } from "./bookingCoverage.server";
+import { bookingSummary } from "./reservationProjection.server";
 import { isOpenStage } from "./contracts";
 import {
   completeFunction,
@@ -18,46 +19,6 @@ type Request = Extract<
   { action: "review_hold" | "review_release" | "hold" | "release_hold" }
 >;
 
-// Only removal of the last uncovered function can finish coverage. A live
-// link to that function must be resolved separately, never by deleting it.
-export function lastUncovered(event: EventState, { functions, links, covered }: Coverage) {
-  if (!isOpenStage(event.stage) || functions.length < 2) return;
-  const remaining = functions.filter((f) => !covered.includes(f.id));
-  if (remaining.length !== 1) return;
-  const id = remaining[0].id;
-  if (links.some((link) => !ended(link) && link.current.includes(id))) return;
-  return id;
-}
-
-// Reopening retires the invalid parts of existing mappings. Missing data
-// without an affected mapping is not sufficient to change a closed event.
-export function canReopen(event: EventState, { functions, covered, links }: Coverage) {
-  return (
-    event.stage === "converted" &&
-    functions.some((f) => !covered.includes(f.id) && links.some((link) => link.current.includes(f.id)))
-  );
-}
-
-function siblingsCovered(
-  selected: string | undefined,
-  items: ScheduledFunction[],
-  active: Link[],
-  availability: Availability | null,
-) {
-  return items.every((f) => {
-    if (f.id === selected) return true;
-    if (
-      !f.venues.length ||
-      !active.some((r) => r.booking?.inventory === "verified" && r.covered.includes(f.id))
-    )
-      return false;
-    return f.venues.every((v) => {
-      const status = availability?.[f.id]?.[v]?.kind;
-      return status === "held_here" || status === "booked";
-    });
-  });
-}
-
 export async function listReservations(
   db: QueryExecutor,
   id: string,
@@ -72,25 +33,15 @@ export async function listReservations(
     ? items
     : items.filter((item) => active.some((link) => link.current.includes(item.id)));
   const availability = await readAvailability(db, id, candidates, active);
-  const target = lastUncovered(event, coverage);
-  const removal = target
-    ? {
-        function_id: target,
-        proof: siblingsCovered(target, items, active, availability)
-          ? sign(["remove_and_convert", review, target])
-          : null,
-      }
-    : undefined;
   return {
-    removal,
     links,
     covered,
-    canReopen: canReopen(event, coverage),
-    fullyCovered:
-      isOpenStage(event.stage) && items.length > 0 && siblingsCovered(undefined, items, active, availability),
     review,
     availability,
-    actions: holdActions(event.stage, items, active, availability),
+    actions:
+      !event.booking_review && bookingSummary(links, functions.length)
+        ? holdActions(event.stage, items, active, availability)
+        : {},
     linkedPeriods: Object.fromEntries(items.flatMap((f) => (f.linkedPeriod ? [[f.id, f.linkedPeriod]] : []))),
     bookingGuests: Object.fromEntries(
       items.flatMap((f) => (f.bookingGuests === undefined ? [] : [[f.id, f.bookingGuests]])),
@@ -123,8 +74,9 @@ export async function reviewReservation(
     return { ...value, proof };
   };
 
+  if ("fill" in command && (!isOpenStage(event.stage) || link)) throw new BookingError("stale");
+  if (event.booking_review || !bookingSummary(links, functions.length)) throw new BookingError("changed");
   if ("fill" in command) {
-    if (!isOpenStage(event.stage) || link) throw new BookingError("stale");
     const primary = contacts.find((contact) => contact.is_primary);
     if (!primary) throw new BookingError("customer");
     const item = completeFunction(selected, command.fill);
@@ -138,11 +90,6 @@ export async function reviewReservation(
       if (!status || status === "review" || status === "unsupported") throw new BookingError("uncertain");
       throw new BookingError("conflict");
     }
-    const converts = siblingsCovered(function_id, reviewed, active, availability);
-    // A final hold also closes open work. Do not strand the inquiry with
-    // every function mapped but no way to verify or consent to that effect.
-    if (!converts && functions.every((f) => f.id === function_id || coverage.covered.includes(f.id)))
-      throw new BookingError("uncertain");
     const client = { name: primary.name, phone: primary.phone };
     return {
       item,
@@ -151,8 +98,6 @@ export async function reviewReservation(
         action: "hold",
         periods: [period],
         customer: client.name,
-        converts,
-        reopens: false,
       }),
     };
   }
@@ -163,8 +108,6 @@ export async function reviewReservation(
   if (!availability) throw new BookingError("uncertain");
   const periods = releasePeriods(link, affected, availability);
   if (!periods) throw new BookingError("scope");
-  const reopens = event.stage === "converted";
-  if (command.action === "release_hold" && reopens !== !!command.reopen) throw new BookingError("invalid");
   const client = { name: link.booking.name, phone: link.booking.phone };
   return {
     item: selected,
@@ -174,8 +117,6 @@ export async function reviewReservation(
       action: "release_hold",
       periods,
       customer: client.name,
-      converts: false,
-      reopens,
     }),
   };
 }

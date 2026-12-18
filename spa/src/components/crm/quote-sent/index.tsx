@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { isOpenStage, type QuoteSentCommand, type QuoteSentResult } from "../../../utils/lib/crm/contracts";
+import { type QuoteSentCommand, type QuoteSentResult } from "../../../utils/lib/crm/contracts";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { staffLabel } from "../../../utils/lib/crm/workspace";
 import { useCrmSession } from "../session";
@@ -99,7 +99,7 @@ function restoreRetry(scope: string) {
 
 export function MarkQuoteSent(props: Props) {
   const session = useCrmSession();
-  if (!isOpenStage(props.event.stage)) return null;
+  if (props.event.stage !== "quote_sent") return null;
   const scope = "crm-quote-sent:" + session.staff.id + ":" + props.event.id;
   return <QuoteAction {...props} key={scope} scope={scope} session={session} />;
 }
@@ -212,7 +212,7 @@ function QuoteAction({
     }
   }
 
-  const label = event.stage === "quote_sent" ? "Record revised quote" : "Mark quote as sent";
+  const label = "Record shared price";
   return (
     <>
       {retryId && !sheet && <p role="status">The previous quote may already be recorded.</p>}

@@ -1,3 +1,4 @@
+import { needsStageReview } from "../../../utils/lib/crm/stages";
 import React, { ReactNode, useState } from "react";
 import { FiChevronDown } from "react-icons/fi";
 import moment from "moment-timezone";
@@ -19,7 +20,7 @@ function dateRange({ first, last, count, primary }: ReturnType<typeof describeFu
 }
 
 type Props = {
-  event: Pick<EventRecord, "stage" | "functions" | "contacts">;
+  event: Pick<EventRecord, "stage" | "functions" | "contacts" | "confirmed_count" | "held_count" | "manual_stage_unknown" | "booking_stage">;
   onOutcome?: React.MouseEventHandler<HTMLButtonElement>;
   outcomeDisabled?: boolean;
   owner: string;
@@ -60,6 +61,7 @@ export function EventDetailsScreen({
       <span>{owner}</span>
     </>
   );
+  const badge = needsStageReview(event) ? <span>Review stage</span> : <Stage value={event.stage} />;
   const details = (
     <>
       <div className={s.overview}>
@@ -69,10 +71,12 @@ export function EventDetailsScreen({
         <div>
           {onOutcome ? (
             <button type="button" className={s.outcome} aria-haspopup="dialog" disabled={outcomeDisabled} onClick={onOutcome}>
-              <Stage value={event.stage} />
+              {badge}
               <FiChevronDown aria-hidden />
             </button>
-          ) : <Stage value={event.stage} />}
+          ) : badge}
+          {event.stage === "confirmed" && <span>{event.confirmed_count} of {event.functions.length} confirmed</span>}
+          {event.stage === "pre_confirmed" && <span>{event.held_count} of {event.functions.length} dates held</span>}
           <Visit visit={indicators.visit} />
           {onOwner ? (
             <button

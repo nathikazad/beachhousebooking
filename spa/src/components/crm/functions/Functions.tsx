@@ -8,7 +8,6 @@ import { Toast, TextAction } from "../ui";
 import { FunctionEditor, type Origin } from "./FunctionEditor";
 import { FunctionList, type FunctionItem } from "./FunctionList";
 import type { AvailabilityView } from "./FunctionAvailability";
-import { useFinalRemoval, type RemovalContext } from "./useFinalRemoval";
 import s from "./functions.module.css";
 
 type DraftProps = {
@@ -26,7 +25,6 @@ type SavedProps = {
   disabled?: boolean;
   linked?: readonly string[];
   availability?: AvailabilityView;
-  removal?: RemovalContext;
   onChanged: (signal?: AbortSignal) => void | Promise<void>;
 };
 
@@ -119,7 +117,7 @@ export function SavedFunctions(props: SavedProps) {
   }
   return (
     <Functions
-      key={[props.authUserId, props.removal?.session.staff.id, event.id].join(":")}
+      key={[props.authUserId, event.id].join(":")}
       value={event.functions.map(functionDraft)}
       origin="saved"
       revision={event.revision}
@@ -127,8 +125,8 @@ export function SavedFunctions(props: SavedProps) {
       disabled={props.disabled}
       linked={props.linked}
       availability={props.availability && { ...props.availability, locked: props.linked }}
-      converted={event.stage === "converted"}
-      removal={props.removal}
+      fullyConfirmed={event.fully_confirmed}
+      closesWork={event.confirmed_count === event.functions.length - 1 && event.functions.length > 1}
       refresh={onChanged}
     />
   );
@@ -143,8 +141,18 @@ function deletionMessage(name: string) {
   return (letters.length > 22 ? letters.slice(0, 21).join("") + "…" : name) + " deleted";
 }
 
-type Editing = { host: HTMLElement; original?: FunctionItem; value: FunctionItem; revision: number };
-type Removal = { item: FunctionItem; index: number; revision: number; until: number };
+type Editing = {
+  host: HTMLElement;
+  original?: FunctionItem;
+  value: FunctionItem;
+  revision: number;
+};
+type Removal = {
+  item: FunctionItem;
+  index: number;
+  revision: number;
+  until: number;
+};
 
 // A link can arrive while the editor is open. Display and submit the same
 // schedule from the opened revision, keeping unrelated draft changes.
@@ -190,8 +198,8 @@ function Functions({
   disabled,
   linked,
   availability,
-  removal,
-  converted,
+  fullyConfirmed,
+  closesWork,
   progress,
   editorHost,
 }: {
@@ -205,18 +213,15 @@ function Functions({
   disabled?: boolean;
   linked?: readonly string[];
   availability?: AvailabilityView;
-  removal?: RemovalContext;
-  converted?: boolean;
+  fullyConfirmed?: boolean;
+  closesWork?: boolean;
 }) {
   const [editing, setEditing] = useState<Editing>();
   const [undo, setUndo] = useState<Removal>();
   const [error, setError] = useState<string>();
-  const [saving, setPending] = useState(false);
-  const finalRemoval = useFinalRemoval(removal, revision, () => setEditing(undefined));
-  const pending = saving || finalRemoval.busy;
-  const unresolved = finalRemoval.step === "unknown";
+  const [pending, setPending] = useState(false);
   const [recovery, setRecovery] = useState<keyof typeof recoveryMessages>();
-  const needsRecovery = unresolved || !!recovery;
+  const needsRecovery = !!recovery;
   const listAvailability =
     availability && (pending || needsRecovery) ? { data: needsRecovery ? null : undefined } : availability;
   const busy = useRef<AbortController>();
@@ -253,7 +258,6 @@ function Functions({
   }, [pending, undo]);
 
   function open(item?: FunctionItem) {
-    finalRemoval.clear();
     setError(undefined);
     setRecovery(undefined);
     const host = editorHost?.current ?? list.current!;
@@ -301,7 +305,7 @@ function Functions({
         }
       }
       setEditing(undefined);
-      if (action === "delete") {
+      if (action === "delete" && !closesWork) {
         setUndo({ item, index, revision: next, until: Date.now() + 5000 });
       }
     } catch (cause) {
@@ -328,31 +332,15 @@ function Functions({
     editing?.original && scheduleLocked ? withSavedSchedule(editing.value, editing.original) : editing?.value;
   const blocked = disabled
     ? "Saving is unavailable until the event and Booking details are up to date."
-    : converted && !editing?.original
-      ? "Reopen this event before adding a function."
+    : fullyConfirmed && !editing?.original
+      ? "All functions are confirmed. Check Booking before adding a function."
       : undefined;
-  const review =
-    editing?.original && removal?.plan?.function_id === editing.original.key ? removal.plan : undefined;
   const canDelete = !scheduleLocked && (origin !== "saved" || value.length > 1);
 
   function finish(remove: boolean) {
-    if (
-      !editing ||
-      !working ||
-      blocked ||
-      needsRecovery ||
-      pending ||
-      busy.current ||
-      (remove && !canDelete)
-    )
+    if (!editing || !working || blocked || needsRecovery || pending || busy.current || (remove && !canDelete))
       return;
     const { original, revision } = editing;
-    if (remove && review) {
-      setError(undefined);
-      setUndo(undefined);
-      finalRemoval.start(review.function_id);
-      return;
-    }
     const item =
       remove && original
         ? original
@@ -383,7 +371,6 @@ function Functions({
   const message = [
     recovery && recoveryMessages[recovery],
     editing && recovery && "Loading the latest details will discard your edits.",
-    editing && finalRemoval.message,
     error,
   ]
     .filter(Boolean)
@@ -393,16 +380,10 @@ function Functions({
       <FunctionList
         value={value}
         onEdit={open}
-        onAdd={converted ? undefined : () => open()}
+        onAdd={fullyConfirmed ? undefined : () => open()}
         pending={disabled || pending || needsRecovery}
         availability={listAvailability}
       />
-      {!editing && finalRemoval.message && (
-        <div role="status">
-          {finalRemoval.message}
-          {unresolved && <TextAction onClick={finalRemoval.recover}>Check result</TextAction>}
-        </div>
-      )}
       {!editing && message && (
         <div role="alert" className={s.error}>
           {message}
@@ -430,26 +411,17 @@ function Functions({
               if (latest) setRecovery(undefined);
             }}
             onDelete={canDelete ? () => finish(true) : undefined}
-            removal={
-              review && {
-                proof: removal?.enabled && revision === editing.revision ? review.proof : null,
-                step: finalRemoval.step,
-                cancel: finalRemoval.cancel,
-                clear: finalRemoval.clear,
-              }
-            }
+            closesWork={closesWork}
             scheduleLocked={scheduleLocked}
             blocked={blocked}
             pending={pending}
             error={message}
             recovery={
-              unresolved
-                ? { label: "Check result", onClick: finalRemoval.recover }
-                : latest
-                  ? { label: "Reopen latest", onClick: () => open(latest) }
-                  : recovery
-                    ? { label: "Reload event", onClick: reload }
-                    : undefined
+              latest
+                ? { label: "Reopen latest", onClick: () => open(latest) }
+                : recovery
+                  ? { label: "Reload event", onClick: reload }
+                  : undefined
             }
           />,
           editing.host,

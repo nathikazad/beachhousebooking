@@ -1,9 +1,11 @@
+import { functionDraft, functionInput } from "../src/utils/lib/crm/functions";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 
+import { changeOpenStage } from "../src/utils/lib/crm/openStage.server";
 import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
-import { reopenInquiry } from "../src/utils/lib/crm/reopen.server";
+import { reconcileBookings } from "../src/utils/lib/crm/reservationReconcile.server";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
 import { plainQuote } from "../src/utils/lib/crm/quotes";
 import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
@@ -27,18 +29,15 @@ import {
   bookingStatus,
   inquiry,
   list as coverage,
-  nextStep,
+  assertBookingState,
+  refresh,
   prepare as reviewHold,
   read as current,
   release,
   slots,
   target,
 } from "./crm-reservation-fixtures";
-import {
-  verifyLegacyReservations,
-  verifyFullRelease,
-  verifyConversionRemoval,
-} from "./crm-reservation-review";
+import { verifyLegacyReservations, verifyFullRelease, verifyFunctionRemoval } from "./crm-reservation-review";
 import { verifyReservationRaces, waitForWriters } from "./crm-reservation-races";
 
 // Use only the disposable test database. Each journey owns its dates so
@@ -69,7 +68,6 @@ export async function verifyBookingLinks(
   });
   const { preview, command } = await reviewHold(a, first, 0);
   assert.equal(preview.customer, "Demo Bride");
-  assert.equal(preview.converts, false);
   assert.deepEqual(preview.periods, [
     {
       start: "2031-02-12T04:30:00.000Z",
@@ -115,7 +113,19 @@ export async function verifyBookingLinks(
     await assert.rejects(reviewHold(rep, second, 0), { kind: "conflict" });
   }
   const partial = await read();
-  assert.equal(partial.stage, "new_inquiry");
+  assertBookingState(partial, "pre_confirmed", { held: 1, confirmed: 0 });
+  const firstChange = partial.history.filter((h) => h.kind === "stage_changed");
+  assert.equal(firstChange.length, 1);
+  assert.equal(firstChange[0].actor_staff_id, a.staff.id);
+  assert(firstChange[0].occurred_at);
+  const visible = async (stage: "pre_confirmed" | "confirmed" | "new_inquiry") =>
+    filterEvents(await listTimeline(a.client, a.staff!.id), {
+      ...noFilters,
+      staff: [first.owner_staff_id],
+      stage: [stage],
+    }).matches.some((e) => e.id === id);
+  assert(await visible("pre_confirmed"));
+  assert(!(await visible("new_inquiry")));
   assert.deepEqual(partial.follow_ups, first.follow_ups);
   assert.deepEqual(partial.functions, first.functions);
   assert.equal(partial.functions[0].choices?.stay_requested, "yes");
@@ -172,125 +182,102 @@ export async function verifyBookingLinks(
   await assert.rejects(bookingLinks(a.token, staleRelease), { kind: "changed" });
   assert.equal((await list(2)).links[0].booking?.status, "confirmed");
   assert.deepEqual((await read()).history, partial.history);
-  const { command: finalCommand, preview: last } = await reviewHold(b, partial, 1);
-  const { command: competing } = await reviewHold(a, partial, 1);
-  assert(last.converts);
+  await assert.rejects(reconcileBookings(outsider.token, id), { code: "42501" });
+  assert.deepEqual(await read(), partial);
+  // Simultaneous refreshes by two reps must emit just one transition.
+  await Promise.all([reconcileBookings(a.token, id), reconcileBookings(b.token, id)]);
+  const confirmed = await read();
+  assertBookingState(confirmed, "confirmed", { held: 0, confirmed: 1 });
+  assert.deepEqual(confirmed.follow_ups, first.follow_ups);
+  assert.equal(confirmed.revision, partial.revision + 1);
+  const changes = confirmed.history.filter((h) => h.kind === "stage_changed");
+  assert.equal(changes.length, 2);
+  const transition = changes[1].details as { stage: string; source: string; bookings: unknown[] };
+  assert.equal(transition.stage, "confirmed");
+  assert.equal(transition.source, "booking");
+  assert.deepEqual(transition.bookings, [{ booking_id: reception, status: "confirmed", function_ids: [r] }]);
+  assert(await visible("confirmed"));
+  assert(!(await visible("pre_confirmed")));
+  assert.deepEqual((await coverage(a, confirmed)).actions, { [w]: "hold" });
+  const { command: finalCommand } = await reviewHold(b, confirmed, 1);
+  const { command: competing } = await reviewHold(a, confirmed, 1);
   const race = await Promise.allSettled([
     bookingLinks(b.token, finalCommand),
     bookingLinks(a.token, competing),
   ]);
-  assert.equal(race.filter((r) => r.status === "fulfilled").length, 1);
-  const converted = await read();
-  assert.equal(converted.stage, "converted");
-  assert.deepEqual(converted.functions, first.functions);
-  assert(converted.follow_ups.every((f) => f.completed_at && f.closed_by_event));
-  const decisions = converted.history.filter((h) => h.kind === "stage_changed");
-  assert.equal(decisions.length, 1);
-  assert.equal(decisions[0].actor_staff_id, converted.updated_by);
-  assert(decisions[0].occurred_at);
+  assert.equal(race.filter((result) => result.status === "fulfilled").length, 1);
+  const loser = race.find((result) => result.status === "rejected");
+  assert(loser?.status === "rejected" && loser.reason.kind === "stale");
+  const mixed = await read();
+  assertBookingState(mixed, "confirmed", { held: 1, confirmed: 1 });
+  assert.deepEqual(mixed.functions, first.functions);
+  assert.deepEqual(mixed.follow_ups, first.follow_ups);
   assert.deepEqual(
-    (decisions[0].details as { bookings: { status: string }[] }).bookings.map((row) => row.status),
-    ["confirmed", "preconfirmed"],
+    mixed.history.filter((h) => h.kind === "stage_changed"),
+    changes,
   );
-  const visible = async (owner: string, stage: "converted" | "new_inquiry") =>
-    filterEvents(await listTimeline(a.client, a.staff!.id), {
-      ...noFilters,
-      staff: [owner],
-      stage: [stage],
-    }).matches.some((e) => e.id === id);
-  assert(await visible(a.staff.id, "converted"));
-
-  const verified = await list(3);
-  assert.equal(verified.canReopen, false);
+  const verified = await coverage(b, mixed);
+  assert.deepEqual(verified.actions, { [w]: "release_hold" });
   const wedding = verified.links[1].id;
   const promoted = await coverage(b, second);
   assert.deepEqual(promoted.availability?.[second.functions[0].id]?.["Blue House"], {
     kind: "booked",
     bookingId: reception,
   });
-  await assert.rejects(release(a, converted, 0), { kind: "changed" });
-  const reopen = {
-    action: "reopen",
-    review: (await list(3)).review,
-    event_id: id,
-    revision: 3,
-    owner: b.staff.id,
-    request_id: randomUUID(),
-    item: {
-      assignee_staff_id: a.staff.id,
-      recipient_contact_id: first.contacts[1].id,
-      action: "call",
-      due_at: "2027-01-07T10:00:00+05:30",
-    },
-  };
-  await assert.rejects(bookingLinks(a.token, reopen), { kind: "stale" });
+  await assert.rejects(release(a, mixed, 0), { kind: "changed" });
 
-  // An ended reservation can be reinstated in Booking while CRM is
-  // reviewing a cancellation. The old receipt cannot reopen new coverage.
+  // A cancellation reversed before refresh cannot retire a live link.
   await bookingStatus(b, wedding, "Inquiry");
-  const oldReview = await list(3);
-  assert.equal(oldReview.canReopen, true);
-  reopen.review = oldReview.review;
+  assert.deepEqual((await coverage(a, mixed)).covered, [r]);
   await bookingStatus(b, wedding, "Preconfirmed");
-  assert.equal((await list(3)).canReopen, false);
-  await assert.rejects(bookingLinks(a.token, reopen), { kind: "changed" });
-  await bookingStatus(b, wedding, "Inquiry");
-  const review = await list(3);
-  reopen.review = review.review;
-  const before = await bookingSnapshot(db, [reception, wedding]);
-  await assert.rejects(bookingLinks(outsider.token, reopen), { code: "42501" });
-  assert.deepEqual(review.covered, [r]);
+  assert.deepEqual(await refresh(a, id), mixed);
+  const stillHeld = await bookingSnapshot(db, [wedding]);
+  await bookingStatus(b, reception, "Inquiry");
+  await reconcileBookings(a.token);
+  const remaining = await read();
+  assertBookingState(remaining, "pre_confirmed", { held: 1, confirmed: 0 });
+  assert.deepEqual(remaining.follow_ups, first.follow_ups);
+  assert.equal(remaining.owner_staff_id, first.owner_staff_id);
+  assert.deepEqual(await bookingSnapshot(db, [wedding]), stillHeld);
+  const review = await coverage(a, remaining);
+  assert.deepEqual(review.covered, [w]);
   assert.deepEqual(
-    review.links.map((l) => l.functions),
+    review.links.map((link) => link.functions),
     [[r], [w]],
   );
-  await assert.rejects(
-    bookingLinks(a.token, {
-      ...reopen,
-      item: { ...reopen.item, recipient_contact_id: second.contacts[0].id },
-    }),
-    { code: "23503" },
-  );
-  assert.equal((await read()).stage, "converted");
-  await bookingLinks(a.token, reopen);
-  assert.deepEqual(await bookingLinks(a.token, reopen), { revision: 4, replayed: true });
-  const reopened = await read();
-  assert.equal(reopened.stage, "new_inquiry");
-  assert.equal(reopened.owner_staff_id, b.staff.id);
-  assert(await visible(b.staff.id, "new_inquiry"));
-  assert.deepEqual(
-    reopened.follow_ups
-      .filter((f) => !f.completed_at)
-      .map((f) => [f.recipient_contact_id, f.assignee_staff_id]),
-    [[first.contacts[1].id, a.staff.id]],
-  );
-
-  assert.deepEqual(await bookingSnapshot(db, [reception, wedding]), before);
-  await bookingLinks(a.token, (await reviewHold(a, reopened, 1)).command);
+  assert.deepEqual(review.actions, { [r]: "hold", [w]: "release_hold" });
+  const before = await bookingSnapshot(db, [reception, wedding]);
+  await bookingLinks(a.token, (await reviewHold(a, remaining, 0)).command);
   const replaced = await read();
-  assert.equal(replaced.stage, "converted");
-  const rechecked = await list(5);
-  assert.deepEqual(rechecked.covered, [r, w]);
+  assertBookingState(replaced, "pre_confirmed", { held: 2, confirmed: 0 });
+  assert.deepEqual(replaced.follow_ups, first.follow_ups);
+  const rechecked = await coverage(a, replaced);
+  assert.deepEqual(rechecked.covered.sort(), [r, w].sort());
   assert.deepEqual(
     rechecked.links.map((l) => l.retired),
-    [false, true, false],
+    [true, false, false],
   );
-  assert.notEqual(rechecked.links[2].id, wedding);
+  assert.notEqual(rechecked.links[2].id, reception);
   assert.deepEqual(await bookingSnapshot(db, [reception, wedding]), before);
-  await verifyQuotedConversion(input, a, b);
+  await verifyQuotedConfirmation(db, input, a, b);
   await verifyLoss(db, input, a, b);
   await verifyChangedContact(db, input, a, b, outsider);
   await verifyLegacyReservations(db, input, a, b, outsider);
   await verifyFullRelease(db, input, a, b, outsider);
-  await verifyConversionRemoval(db, input, a, b, outsider);
+  await verifyFunctionRemoval(db, input, a, b, outsider);
   await verifyReservationRaces(db, input, a, b);
   console.log(
-    "Verified genuine hold, conflict, promotion, cancellation, reviewed reopen, replacement and status history",
+    "Verified genuine hold, conflict, promotion, cancellation, automatic fallback, replacement and status history",
   );
 }
 // Exercise the actual stage writers and closure triggers together. The other
 // event has the same staff and dates, so a broad close would fail this check.
-async function verifyQuotedConversion(input: CreateEvent, a: FixtureSession, b: FixtureSession) {
+async function verifyQuotedConfirmation(
+  db: Client,
+  input: CreateEvent,
+  a: FixtureSession,
+  b: FixtureSession,
+) {
   assert(a.staff && b.staff);
   const terms = {
     ...plainQuote(21000000),
@@ -332,7 +319,8 @@ async function verifyQuotedConversion(input: CreateEvent, a: FixtureSession, b: 
   const first = (await reviewHold(a, quoted, 0)).command;
   await bookingLinks(a.token, first);
   const partial = await read();
-  assert.equal(partial.stage, "quote_sent");
+  assert.equal(quoted.stage, "quote_sent");
+  assertBookingState(partial, "pre_confirmed", { held: 1, confirmed: 0 });
   assert.deepEqual(partial.follow_ups, initial.follow_ups);
   assert.deepEqual(
     (await plans()).map((p) => p.id),
@@ -340,60 +328,86 @@ async function verifyQuotedConversion(input: CreateEvent, a: FixtureSession, b: 
   );
   const final = (await reviewHold(a, partial, 1)).command;
   await bookingLinks(a.token, final);
-  const converted = await read();
-  assert.equal(converted.revision, partial.revision + 1);
-  assert.equal(converted.stage, "converted");
+  const allHeld = await read();
+  assertBookingState(allHeld, "pre_confirmed", { held: 2, confirmed: 0 });
+  assert.equal(allHeld.revision, partial.revision + 1);
+  assert.deepEqual(allHeld.follow_ups, initial.follow_ups);
+  assert.deepEqual(
+    (await plans()).map((p) => p.id),
+    [appointment.appointment_id],
+  );
+  const [reception, wedding] = (await coverage(a, allHeld)).links.map((link) => link.id);
+  await bookingStatus(b, reception, "Confirmed");
+  const mixed = await refresh(a, event_id);
+  assertBookingState(mixed, "confirmed", { held: 1, confirmed: 1 });
+  assert.deepEqual(mixed.follow_ups, initial.follow_ups);
+  assert.deepEqual(
+    (await plans()).map((p) => p.id),
+    [appointment.appointment_id],
+  );
+  assert(!mixed.history.some((row) => row.kind === "visits_closed" || row.kind === "follow_ups_closed"));
+  await bookingStatus(b, wedding, "Confirmed");
+  const full = await refresh(a, event_id);
+  assertBookingState(full, "confirmed", { held: 0, confirmed: 2, full: true });
   assert.deepEqual(await plans(), []);
-  assert(converted.follow_ups.every((f) => f.closed_by_event && f.completed_at));
-  for (const kind of ["visits_closed", "follow_ups_closed", "stage_changed"]) {
-    const rows = converted.history.filter((row) => row.kind === kind);
+  assert(full.follow_ups.length && full.follow_ups.every((f) => f.closed_by_event && f.completed_at));
+  for (const kind of ["visits_closed", "follow_ups_closed"]) {
+    const rows = full.history.filter((row) => row.kind === kind);
     assert.equal(rows.length, 1);
-    assert.equal((rows[0].details as { revision: number }).revision, converted.revision);
+    assert.equal((rows[0].details as { revision: number }).revision, full.revision);
+    assert.equal((rows[0].details as { source: string }).source, "booking");
+    assert.equal(rows[0].actor_staff_id, null);
   }
   assert.deepEqual(await bookingLinks(a.token, first), { revision: partial.revision, replayed: true });
-  assert.deepEqual(await bookingLinks(a.token, final), { revision: converted.revision, replayed: true });
+  assert.deepEqual(await bookingLinks(a.token, final), { revision: allHeld.revision, replayed: true });
   const quoteRetry = await recordSentQuote(a.token, sent);
   assert(quoteRetry.kind === "saved" && quoteRetry.replayed);
-  assert.deepEqual((await read()).history, converted.history);
-  const hold = (await coverage(a, converted)).links[0].id;
-  await bookingStatus(a, hold, "Inquiry");
-  const target = { event_id, revision: converted.revision };
-  const current = await bookingLinks(a.token, { ...target, action: "list" });
-  assert("review" in current);
-  await bookingLinks(a.token, {
-    ...target,
-    action: "reopen",
-    review: current.review,
-    request_id: randomUUID(),
-    owner: b.staff.id,
-    item: {
-      recipient_contact_id: quoted.contacts[0].id,
-      assignee_staff_id: a.staff.id,
-      action: "call",
-      due_at: "2099-03-17T09:00:00+05:30",
-      note: "Replace the Reception hold",
-    },
-  });
-  const reopened = await read();
-  assert.equal(reopened.stage, "quote_sent");
-  assert.equal(reopened.owner_staff_id, b.staff.id);
+  assert.deepEqual(await refresh(b, event_id), full);
+
+  await bookingStatus(b, reception, "Inquiry");
+  const oneLeft = await refresh(a, event_id);
+  assertBookingState(oneLeft, "confirmed", { held: 0, confirmed: 1 });
+  assert.deepEqual(oneLeft.follow_ups, full.follow_ups);
+  // Booking's writer supports reverting to Inquiry, but not the historical
+  // Cancelled enum. Let it clear occupancy, then seed that status and its
+  // matching history entry only on this disposable, now non-blocking row.
+  await bookingStatus(b, wedding, "Inquiry");
+  const cancelled = await db.query(
+    `update public.bookings set status='cancelled',
+       json=array_append(json, json[array_upper(json,1)] || jsonb_build_object('status','Cancelled'))
+     where id=$1 and status='inquiry' and not exists (
+       select from public.booking_occupancies where booking_id=$1)`,
+    [wedding],
+  );
+  assert.equal(cancelled.rowCount, 1);
+  const before = await bookingSnapshot(db, [reception, wedding]);
+  const restored = await refresh(b, event_id);
+  assertBookingState(restored, "quote_sent", { held: 0, confirmed: 0 });
+  assert.equal(restored.owner_staff_id, initial.owner_staff_id);
   assert.deepEqual(
-    reopened.history.filter((row) => row.kind === "quote_sent"),
+    restored.history.filter((row) => row.kind === "quote_sent"),
     evidence,
   );
-  assert.deepEqual(
-    reopened.follow_ups.filter((f) => !f.completed_at).map((f) => f.note),
-    ["Replace the Reception hold"],
-  );
-  assert.equal(reopened.follow_ups.filter((f) => f.closed_by_event).length, initial.follow_ups.length);
+  assert.deepEqual(restored.follow_ups, full.follow_ups);
   assert.deepEqual(await plans(), []);
+  const inactive = await coverage(a, restored);
+  assert.deepEqual(inactive.covered, []);
+  assert.deepEqual(
+    inactive.links.map((link) => [link.retired, link.booking?.status]),
+    [
+      [true, "inquiry"],
+      [true, "cancelled"],
+    ],
+  );
+  assert.deepEqual(await refresh(a, event_id), restored);
+  assert.deepEqual(await bookingSnapshot(db, [reception, wedding]), before);
   assert.deepEqual(
     (await plans(unrelated)).map((p) => p.id),
     [other.appointment_id],
   );
   const unaffected = await getEvent(b.client, unrelated);
   assert(unaffected?.follow_ups.every((f) => !f.completed_at));
-  console.log("Quote sent, partial hold, visit retirement, interrupted retries and scoped reopening passed");
+  console.log("Quote history, open work until full confirmation, retries and final cancellation passed");
 }
 
 async function verifyLoss(db: Client, input: CreateEvent, a: FixtureSession, b: FixtureSession) {
@@ -403,7 +417,6 @@ async function verifyLoss(db: Client, input: CreateEvent, a: FixtureSession, b: 
   const event_id = event.id;
   const receptionId = event.functions[0].id;
   const hold = (await reviewHold(a, event, 0)).command;
-  const reopen = nextStep(a, event);
   const loss = {
     event_id,
     request_id: randomUUID(),
@@ -420,88 +433,91 @@ async function verifyLoss(db: Client, input: CreateEvent, a: FixtureSession, b: 
     () => markEventLost(b.token, loss),
     "CR003",
   );
-  const afterHold = await getEvent(a.client, event_id);
-  assert.equal(afterHold?.stage, "new_inquiry");
+  const afterHold = await current(a, event_id);
+  assertBookingState(afterHold, "pre_confirmed", { held: 1, confirmed: 0 });
   assert.equal(afterHold.revision, 2);
   assert.deepEqual(afterHold.follow_ups, event.follow_ups);
   const held = (await coverage(a, afterHold)).links[0].id;
   const snapshot = () => bookingSnapshot(db, [held]);
+  const blocked = async (active: typeof event) => {
+    const before = await snapshot();
+    await assert.rejects(markEventLost(b.token, { ...loss, revision: active.revision }), { code: "CR003" });
+    await assert.rejects(
+      changeOpenStage(b.token, {
+        ...target(active),
+        stage: "quote_sent",
+        request_id: randomUUID(),
+      }),
+      { code: "CR003" },
+    );
+    await assert.rejects(
+      asStaff(b.token, (sql) =>
+        sql.query("update public.crm_events set stage='lost' where id=$1", [event_id]),
+      ),
+      { code: "CR003" },
+    );
+    assert.deepEqual(await current(a, event_id), active);
+    assert.deepEqual((await coverage(a, active)).covered, [receptionId]);
+    assert.deepEqual(await snapshot(), before);
+  };
+  await blocked(afterHold);
+  await bookingStatus(a, held, "Confirmed");
+  const confirmed = await refresh(b, event_id);
+  assertBookingState(confirmed, "confirmed", { held: 0, confirmed: 1 });
+  await blocked(confirmed);
+  await bookingStatus(a, held, "Inquiry");
+  const open = await refresh(b, event_id);
+  assertBookingState(open, "new_inquiry", { held: 0, confirmed: 0 });
+  assert.deepEqual(open.follow_ups, event.follow_ups);
   const unchanged = await snapshot();
-  const finalLink = (await reviewHold(a, afterHold, 1)).command;
-  const reviewedLoss = { ...loss, revision: 2, request_id: randomUUID() };
+  const nextHold = (await reviewHold(a, open, 1)).command;
+  const reviewedLoss = { ...loss, revision: open.revision, request_id: randomUUID() };
   await contend(
     db,
     event_id,
     () => markEventLost(b.token, reviewedLoss),
-    () => bookingLinks(a.token, finalLink),
+    () => bookingLinks(a.token, nextHold),
     "stale",
   );
-  const lost = await getEvent(a.client, event_id);
-  assert.equal(lost?.stage, "lost");
-  assert.equal(lost.revision, 3);
+  const lost = await current(a, event_id);
+  assert.equal(lost.stage, "lost");
+  assert.equal(lost.revision, open.revision + 1);
   assert.equal(lost.loss?.kind, "no_response");
   assert(lost.follow_ups.every((item) => item.closed_by_event));
   assert.equal(lost.history.filter((row) => row.kind === "hold_placed").length, 1);
   assert.equal(lost.history.filter((row) => row.kind === "no_response").length, 1);
-  assert(!lost.history.some((row) => row.kind === "stage_changed" || row.kind === "hold_released"));
   assert.deepEqual(await bookingLinks(a.token, hold), { revision: 2, replayed: true });
-  const retained = await bookingLinks(a.token, { action: "list", event_id, revision: 3 });
-  assert("links" in retained);
-  assert.deepEqual(retained.covered, [receptionId]);
+  assert((await markEventLost(b.token, reviewedLoss)).replayed);
+  const retained = await coverage(a, lost);
+  assert.deepEqual(retained.covered, []);
   assert.equal(retained.links.length, 1);
   assert.equal(retained.links[0].id, held);
-  assert.equal(retained.links[0].booking?.status, "preconfirmed");
-  await assert.rejects(
-    bookingLinks(a.token, {
-      ...reopen,
-      action: "reopen",
-      request_id: randomUUID(),
-      event_id,
-      revision: 3,
-      review: retained.review,
-      item: { ...reopen.item, recipient_contact_id: event.contacts[0].id },
-    }),
-    { kind: "stale" },
-  );
+  assert.equal(retained.links[0].booking?.status, "inquiry");
   await assert.rejects(reviewHold(a, lost, 1), { kind: "stale" });
+  assert.deepEqual(await current(a, event_id), lost);
+  const reopen = { ...target(lost), stage: "quote_sent", request_id: randomUUID() };
+  await changeOpenStage(b.token, reopen);
+  const reopened = await current(a, event_id);
+  assertBookingState(reopened, "quote_sent", { held: 0, confirmed: 0 });
+  assert.equal(reopened.owner_staff_id, event.owner_staff_id);
+  assert.deepEqual(reopened.follow_ups, lost.follow_ups);
+  assert.deepEqual(reopened.history.slice(0, lost.history.length), lost.history);
+  assert.equal(reopened.history.at(-1)?.kind, "inquiry_reopened");
+  assert.equal(reopened.sentPrice, undefined);
+  assert.deepEqual((await coverage(b, reopened)).links, retained.links);
+  assert((await changeOpenStage(b.token, reopen)).replayed);
+  assert((await markEventLost(b.token, reviewedLoss)).replayed);
+  assert.deepEqual(await current(b, event_id), reopened);
   assert.deepEqual(await snapshot(), unchanged);
-  // A partial hold stays linked. Only the loss decision can reopen this inquiry.
-  await reopenInquiry(a.token, {
-    event_id,
-    revision: lost.revision,
-    loss_id: lost.loss.id,
-    request_id: randomUUID(),
-    owner_staff_id: b.staff.id,
-    item: {
-      ...reopen.item,
-      recipient_contact_id: event.contacts[0].id,
-      note: "Check Wedding plans",
-    },
+  await markEventLost(a.token, {
+    ...loss, decision: "declined", reason: "Other", note: "Declined an external quote",
+    request_id: randomUUID(), revision: reopened.revision,
   });
-  const restored = await getEvent(a.client, event_id);
-  assert.equal(restored?.stage, "new_inquiry");
-  assert.deepEqual(restored.history.slice(0, -1), lost.history);
-  assert.equal(restored.history.at(-1)?.kind, "inquiry_reopened");
-  assert.deepEqual(
-    restored.follow_ups.filter((f) => f.closed_by_event),
-    lost.follow_ups,
-  );
-  assert.deepEqual(
-    restored.follow_ups.filter((f) => !f.completed_at).map((f) => f.note),
-    ["Check Wedding plans"],
-  );
-  const afterReopen = await bookingLinks(a.token, {
-    action: "list",
-    event_id,
-    revision: restored.revision,
-  });
-  assert("links" in afterReopen);
-  assert.deepEqual(afterReopen.covered, retained.covered);
-  assert.deepEqual(afterReopen.links, retained.links);
-  assert.deepEqual(await snapshot(), unchanged);
-  console.log(
-    "Verified partial link and loss contention in both orders with intact Booking rows and coverage",
-  );
+  const unpriced = await current(a, event_id);
+  assert.equal(unpriced.loss?.kind, "quote_declined");
+  assert.equal(unpriced.loss?.amount_paise, null);
+  assert.equal(unpriced.loss?.gst, null);
+  console.log("Verified both loss and hold race orders and blocked overrides with active reservations");
 }
 // Queue both real writers behind the same event lock in a known order.
 // The second connection can wait on the first waiter's tuple lock.
@@ -563,60 +579,55 @@ async function verifyChangedContact(
   assert.equal(reviewed.availability?.[r]["Blue House"].kind, "review");
   assert.equal(reviewed.actions?.[r], undefined);
   await assert.rejects(bookingLinks(a.token, stale), { kind: "stale" });
-  await assert.rejects(release(a, edited, 0), { kind: "scope" });
+  await assert.rejects(release(a, edited, 0), { kind: "changed" });
   await assert.rejects(reviewHold(a, edited, 0), { kind: "stale" });
-  // Another function can still be held. A mismatched sibling cannot close
-  // the inquiry or authorize release, even if the number still matches.
-  const second = await reviewHold(a, edited, 1);
-  assert.equal(second.preview.converts, false);
-  await bookingLinks(a.token, second.command);
+  // The contact no longer matches Booking. Refresh must preserve the last
+  // verified count and cannot authorize another reservation on this slot.
+  const firstId = reviewed.links[0].id;
+  const before = await bookingSnapshot(db, [firstId]);
+  const uncertain = await refresh(b, event_id);
+  assertBookingState(uncertain, "pre_confirmed", { held: 1, confirmed: 0, review: true });
+  assert.deepEqual(uncertain.follow_ups, original.follow_ups);
+  assert.deepEqual(await refresh(a, event_id), uncertain);
+  assert.deepEqual(await bookingSnapshot(db, [firstId]), before);
+  // A mismatch protects the held slot, but not unrelated service notes.
+  const updated = await changeFunction(a.token, {
+    eventId: event_id, revision: uncertain.revision, action: "edit", functionId: w,
+    value: functionInput({ ...functionDraft(uncertain.functions[1]), notes: "Bring extra chairs" }),
+  });
+  const reviewedEdit = await refresh(a, event_id);
+  assert.equal(reviewedEdit.functions[1].notes, "Bring extra chairs");
+  assertBookingState(reviewedEdit, "pre_confirmed", { held: 1, confirmed: 0, review: true });
+  assert.deepEqual(await bookingSnapshot(db, [firstId]), before);
+  await rename(updated, "Demo Bride");
+  const restored = await refresh(b, event_id);
+  assertBookingState(restored, "pre_confirmed", { held: 1, confirmed: 0 });
+  assert.deepEqual((await coverage(b, restored)).covered, [r]);
+  await bookingLinks(a.token, (await reviewHold(a, restored, 1)).command);
   const both = await current(a, event_id);
-  assert.equal(both.stage, "new_inquiry");
-  assert.deepEqual(both.follow_ups, original.follow_ups);
-  const currentLinks = await coverage(b, both);
-  assert.deepEqual(currentLinks.covered, [w]);
-  const ids = currentLinks.links.map((l) => l.id);
-  const snapshot = () => bookingSnapshot(db, ids);
-  const before = await snapshot();
+  assertBookingState(both, "pre_confirmed", { held: 2, confirmed: 0 });
+  const ids = (await coverage(b, both)).links.map((link) => link.id);
   const { command: end } = await release(a, both, 1);
   await assert.rejects(bookingLinks(outsider.token, end), { code: "42501" });
-  await rename(4, "Demo Bride");
+  const intact = await bookingSnapshot(db, ids);
+  await rename(both.revision, "Demo Updated");
   await assert.rejects(bookingLinks(a.token, end), { kind: "stale" });
-  const renamed = await current(a, event_id);
-  assert.deepEqual((await coverage(a, renamed)).covered, [r]);
-  assert.equal(renamed.stage, "new_inquiry");
-  assert.deepEqual(await snapshot(), before);
+  const mismatched = await refresh(a, event_id);
+  assertBookingState(mismatched, "pre_confirmed", { held: 2, confirmed: 0, review: true });
+  assert.deepEqual((await coverage(a, mismatched)).covered, []);
+  assert.deepEqual(await bookingSnapshot(db, ids), intact);
+  await rename(mismatched.revision, "Demo Bride");
   await bookingStatus(b, ids[1], "Inquiry");
-  const fresh = await current(a, event_id);
+  const fresh = await refresh(a, event_id);
   const ended = await coverage(a, fresh);
   assert.deepEqual(ended.covered, [r]);
   assert.equal(ended.links[1].booking?.status, "inquiry");
   assert.equal(ended.actions?.[w], "hold");
   const replacement = await reviewHold(a, fresh, 1);
-  assert(replacement.preview.converts);
   await bookingLinks(a.token, replacement.command);
-  const converted = await current(a, event_id);
-  assert.equal(converted.stage, "converted");
-  assert.deepEqual((await coverage(a, converted)).covered, [r, w]);
-  await rename(converted.revision, "Demo Updated");
-  const mismatched = await current(a, event_id);
-  assert.equal(mismatched.stage, "converted");
-  const invalid = await coverage(a, mismatched);
-  assert.equal(invalid.covered.length, 0);
-  const protectedIds = invalid.links.map((l) => l.id);
-  const intact = await bookingSnapshot(db, protectedIds);
-  const reopen = {
-    ...target(mismatched),
-    action: "reopen",
-    request_id: randomUUID(),
-    review: invalid.review,
-    ...nextStep(b, mismatched),
-  };
-  await bookingLinks(a.token, reopen);
-  assert.deepEqual(await bookingSnapshot(db, protectedIds), intact);
-  const open = await current(a, event_id);
-  assert.equal(open.stage, "new_inquiry");
-  assert.equal(open.follow_ups.filter((f) => !f.completed_at).length, 1);
-  assert.deepEqual((await coverage(a, open)).covered, []);
-  await rename(open.revision, "Demo Bride");
+  const replaced = await current(a, event_id);
+  assertBookingState(replaced, "pre_confirmed", { held: 2, confirmed: 0 });
+  assert.deepEqual((await coverage(a, replaced)).covered, [r, w]);
+  assert.deepEqual(replaced.follow_ups, original.follow_ups);
+  assert.deepEqual(await bookingSnapshot(db, [firstId]), before);
 }

@@ -459,6 +459,9 @@ export async function integration(db: Client) {
   assert.equal(reviewed.length, held.length + 2);
   assert.deepEqual(reviewed.slice(0, held.length), held);
   await verifyAppointments(db, a, b, outsider, browser(), input, race);
+  const reviewedWithVisit = await bookings();
+  assert.equal(reviewedWithVisit.length, reviewed.length + 1);
+  assert.deepEqual(reviewedWithVisit.slice(0, reviewed.length), reviewed);
   await verifyManualInquiry(a, b, outsider, a.staff.id);
   // Assign to a third fixture without any prior work, then try to revoke concurrently.
   const staff = (
@@ -581,13 +584,13 @@ export async function integration(db: Client) {
   console.log("Scoped section edits, stale writers, shared identity and timeline refresh passed");
   const sampleId = await createSampleCall(b.client, a.token, a.staff.id, b.staff.id);
   await verifyIntakeFollowUps(a, b, sampleId);
-  assert.deepEqual(await bookings(), reviewed);
-  assert.deepEqual(reviewed.slice(0, before.length), before);
+  assert.deepEqual(await bookings(), reviewedWithVisit);
+  assert.deepEqual(reviewedWithVisit.slice(0, before.length), before);
   console.log("Overlapping saves, optional reminders and unchanged existing Booking rows passed");
 
   await verifyCorrections(db, a, b);
   const corrected = await bookings();
-  assert.equal(corrected.length, reviewed.length + 4, "Expected three conversion holds and one reopening hold");
-  assert.deepEqual(corrected.slice(0, reviewed.length), reviewed);
+  assert.equal(corrected.length, reviewedWithVisit.length + 4, "Expected four correction holds");
+  assert.deepEqual(corrected.slice(0, reviewedWithVisit.length), reviewedWithVisit);
   await verifyFunctionDates(a, b);
 }

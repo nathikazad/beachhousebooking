@@ -172,10 +172,10 @@ export function QuoteOutcomeSheet({ event: latest, onDismiss, onPending, onChang
         {event.contacts[0].person.full_name}
         {sent && " · " + price(sent.amount_paise, sent.gst)}
       </p>
-      {!decision && (stale || (quoted && !sent)) ? (
+      {!decision && stale ? (
         <>
           <p role="alert">
-            {stale ? errors.stale : "Couldn’t find the sent quote. Reload before recording an outcome."}
+            {errors.stale}
           </p>
           <Button onClick={() => onChanged("refresh")}>Reload event</Button>
         </>
@@ -244,7 +244,7 @@ export function QuoteOutcomeSheet({ event: latest, onDismiss, onPending, onChang
             {unanswered
               ? "This closes the inquiry as No response. It won’t count as a decline."
               : quoted
-                ? "This closes the inquiry and keeps the original quote and event details."
+                ? "This closes the inquiry and keeps its quote history and event details."
                 : "This closes the inquiry without recording a sent quote."}
           </FormHint>
           {stale ? (

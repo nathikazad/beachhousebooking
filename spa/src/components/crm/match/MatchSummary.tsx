@@ -1,3 +1,4 @@
+import { needsStageReview } from "../../../utils/lib/crm/stages";
 import { personLabel, reference } from "../../../utils/lib/crm/labels";
 export { personLabel } from "../../../utils/lib/crm/labels";
 import { formatRupees, pricingAnswers, type PricingDraft } from "../../../utils/lib/crm/pricing";
@@ -17,7 +18,8 @@ const stages = {
   new_inquiry: "New inquiry",
   quote_sent: "Quote sent",
   lost: "Lost",
-  converted: "Converted",
+  pre_confirmed: "Pre-confirmed",
+  confirmed: "Confirmed",
 };
 
 export function SavedNames({ matches, choices }: { matches: Matches; choices: PersonChoice[] }) {
@@ -39,7 +41,8 @@ export function EventDetails({ event, matches }: { event: MatchedEvent; matches:
     <span className={s.details}>
       <span className={s.muted}>Existing event · Ref {reference(event.id, matches.events)}</span>
       <strong>
-        {stages[event.stage]}
+        {needsStageReview(event) ? "Review stage" : stages[event.stage]}
+        {event.booking_review && " · Check Booking"}
         {!canUpdate(event) && " · Closed"}
       </strong>
       <span>Primary contact · {event.primary}</span>

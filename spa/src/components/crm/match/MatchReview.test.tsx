@@ -130,7 +130,7 @@ it("clears choices on refresh, keeps closed events read only and returns the rig
 it("labels every stage and only allows updates to New inquiry and Quote sent", async () => {
   const user = userEvent.setup();
   const review = props();
-  const events = (["new_inquiry", "quote_sent", "lost", "converted"] as const).map((stage) => ({
+  const events = (["new_inquiry", "quote_sent", "lost", "confirmed"] as const).map((stage) => ({
     ...wedding,
     id: stage,
     stage,
@@ -139,7 +139,7 @@ it("labels every stage and only allows updates to New inquiry and Quote sent", a
   const radio = (name: RegExp) => screen.getByRole("radio", { name }) as HTMLInputElement;
   await user.click(radio(/Use Meera/));
   await user.click(radio(/Use Nisha/));
-  for (const stage of [/Lost · Closed/, /Converted · Closed/]) {
+  for (const stage of [/Lost · Closed/, /Confirmed · Closed/]) {
     const closed = radio(stage);
     expect(closed.disabled).toBe(true);
     await user.click(closed);

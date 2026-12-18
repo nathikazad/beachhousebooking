@@ -17,7 +17,17 @@ import { preconfirmedForm } from "../src/utils/lib/crm/holdReview.server";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import type { Decision } from "../src/utils/lib/crm/holds";
 import type { FixtureSession } from "./crm-integration";
-import { actor, inquiry, list, prepare, read, release, slots } from "./crm-reservation-fixtures";
+import {
+  actor,
+  assertBookingState,
+  inquiry,
+  list,
+  prepare,
+  read,
+  refresh,
+  release,
+  slots,
+} from "./crm-reservation-fixtures";
 
 // Require the second connection to be blocked on the first one in Postgres.
 // A Promise.all that happens to run sequentially cannot pass this check.
@@ -46,10 +56,7 @@ async function rejection(work: Promise<unknown>) {
 // check. Queue both connections at the same row, in a known order. Repeated
 // checks must give the same answer and the delayed write must be impossible.
 export async function checkBeforeWrite(db: Client, rep: FixtureSession, decision: Decision) {
-  const check =
-    decision.action === "remove_and_convert"
-      ? { action: "removal_result", event_id: decision.event_id, reference_id: decision.request_id }
-      : { action: "reconcile", decision };
+  const check = { action: "reconcile", decision };
   const lookup = () => bookingLinks(rep.token, check);
   await db.query("begin");
   let result, delayed;
@@ -144,7 +151,10 @@ export async function verifyReservationRaces(
         if (competitor === "crm") assert.equal((error as { kind?: string })?.kind, "conflict");
         else assert(error instanceof BookingConflictError);
       }
-      const linked = await list(a, await read(a, first.id));
+      const held = await read(a, first.id);
+      assertBookingState(held, "pre_confirmed", { held: 1, confirmed: 0 });
+      assert.equal(held.history.filter((row) => row.kind === "hold_placed").length, 1);
+      const linked = await list(a, held);
       assert.equal(linked.links.length, 1);
       assert.deepEqual(linked.covered, [first.functions[0].id]);
       assert.deepEqual(await bookingLinks(a.token, { action: "reconcile", decision: savedCommand }), {
@@ -187,7 +197,7 @@ export async function verifyReservationRaces(
     }
     const [winner, loser] = await Promise.all(attempts);
     assert.equal(winner, undefined);
-    const latest = await read(a, event.id);
+    const latest = await refresh(a, event.id);
     const final = await list(b, latest);
     const state = await fetchLatestBooking(bookingId);
     assert.equal(state.historyCount, historyCount + 1);
@@ -196,13 +206,17 @@ export async function verifyReservationRaces(
     ).rows;
     if (first === "confirm") {
       assert.equal((loser as { kind?: string })?.kind, "changed");
-      assert.deepEqual(latest, held);
+      assertBookingState(latest, "confirmed", { held: 0, confirmed: 1 });
+      assert.deepEqual(latest.follow_ups, held.follow_ups);
+      assert(!latest.history.some((row) => row.kind === "hold_released"));
+      assert.deepEqual(await refresh(b, event.id), latest);
       assert.deepEqual(final.covered, [held.functions[0].id]);
       assert.equal(final.links[0].booking?.status, "confirmed");
       assert.deepEqual(occupants, [{ status: "confirmed" }]);
     } else {
       if (first === "release") assert(loser instanceof StaleBookingError);
       else assert.equal((loser as { kind?: string })?.kind, "stale");
+      assertBookingState(latest, "new_inquiry", { held: 0, confirmed: 0 });
       assert.equal(latest.revision, held.revision + 1);
       assert.equal(latest.history.filter((h) => h.kind === "hold_released").length, 1);
       assert.deepEqual(latest.follow_ups, held.follow_ups);

@@ -354,6 +354,8 @@ export function presentActivity(
         return change("Hold placed", join(actor, "#" + text(d.booking_id), "Preconfirmed"));
       case "hold_released":
         return change("Hold released", join(actor, "#" + text(d.booking_id), "Returned to Inquiry"));
+      case "booking_status_changed":
+        return change("Booking status changed", join(actor, "#" + text(d.booking_id), bookingStatus(text(d.status))));
       case "booking_coverage_ended":
         return change("Booking coverage ended", join(actor, "#" + text(d.booking_id), bookingStatus(text(d.status))));
       case "booking_released":
@@ -369,7 +371,9 @@ export function presentActivity(
 
   return history.map((row) => {
     const at = local(row.occurred_at);
-    const actor = names.get(row.actor_staff_id) ?? "Staff member";
+    const actor = row.actor_staff_id
+      ? names.get(row.actor_staff_id) ?? "Staff member"
+      : fields(row.details).source === "migration" ? "Data migration" : "Booking";
     return {
       id: row.id,
       actor,

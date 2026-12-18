@@ -22,7 +22,7 @@ const fetchQuote = vi.fn();
 const changed = vi.fn();
 const event = {
   id: crypto.randomUUID(),
-  stage: "new_inquiry",
+  stage: "quote_sent",
   revision: 7,
   owner: { display_name: "Yasmin" },
   follow_ups: [
@@ -56,7 +56,7 @@ afterEach(() => {
 async function review() {
   fetchQuote.mockResolvedValueOnce(Response.json(preview));
   const view = render(<MarkQuoteSent event={event} onChanged={changed} />);
-  await click("Mark quote as sent");
+  await click("Record shared price");
   await screen.findByText(preview.amount);
   return view;
 }
@@ -145,7 +145,7 @@ it("checks a dismissed uncertain save before offering a revised quote and never 
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(changed).toHaveBeenLastCalledWith(true, expect.any(HTMLButtonElement));
   expect(sessionStorage.length).toBe(0);
-  await click("Record revised quote");
+  await click("Record shared price");
   expect(body(3)).toEqual({ mode: "preview", eventId: event.id, revision: 8 });
   expect(fetchQuote).toHaveBeenCalledTimes(4);
 });
@@ -166,10 +166,10 @@ it("retains only the staff and event scoped ID through reload, Back and a late c
 
   session.staff.id = "other";
   const restored = render(<MarkQuoteSent event={event} onChanged={changed} />);
-  expect(screen.getByRole("button", { name: "Mark quote as sent" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Record shared price" })).toBeTruthy();
   session.staff.id = "rep";
   restored.rerender(<MarkQuoteSent event={{ ...event, id: crypto.randomUUID() }} onChanged={changed} />);
-  expect(screen.getByRole("button", { name: "Mark quote as sent" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Record shared price" })).toBeTruthy();
   restored.rerender(<MarkQuoteSent event={event} onChanged={changed} />);
   await click("Check quote save");
   expect(body(2).retry_id).toBe(id);
@@ -203,18 +203,18 @@ it("distinguishes missing, failed and zero offers, and rechecks denied access", 
     .mockResolvedValueOnce(Response.json({ ...preview, amount: "₹0", terms: [] }))
     .mockResolvedValueOnce(new Response(null, { status: 403 }));
   render(<MarkQuoteSent event={{ ...event, stage: "quote_sent" }} onChanged={changed} />);
-  await click("Record revised quote");
+  await click("Record shared price");
   await screen.findByText(/Confirm and save the event quote/);
   expect(screen.queryByText("Mark as sent")).toBeNull();
   await click("Cancel");
-  await click("Record revised quote");
+  await click("Record shared price");
   await click("Try again");
   await screen.findByText("₹0");
   await click("Mark as sent");
   await waitFor(() => expect(session.recheck).toHaveBeenCalledOnce());
   expect(changed).not.toHaveBeenCalled();
 });
-it.each(["lost", "converted"])("has no action for %s", (stage) => {
+it.each(["lost", "confirmed", "new_inquiry", "pre_confirmed"])("has no action for %s", (stage) => {
   render(<MarkQuoteSent event={{ ...event, stage }} onChanged={changed} />);
   expect(screen.queryByRole("button")).toBeNull();
 });
@@ -229,12 +229,12 @@ it("Back closes the preview and ignores its late response after reopening", asyn
     )
     .mockResolvedValueOnce(Response.json({ ...preview, amount: "₹1" }));
   render(<MarkQuoteSent event={event} onChanged={changed} />);
-  await click("Mark quote as sent");
+  await click("Record shared price");
   act(() => {
     expect(dismissSentQuote()).toBe(true);
   });
   expect(screen.queryByRole("dialog")).toBeNull();
-  await click("Mark quote as sent");
+  await click("Record shared price");
   await screen.findByText("₹1");
   await act(async () => {
     release(Response.json(preview));

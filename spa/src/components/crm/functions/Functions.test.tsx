@@ -554,10 +554,10 @@ it("keeps a staged day across staff and Booking checks, discarding it when a rea
   expect(screen.getByLabelText("Date").matches(":disabled")).toBe(true);
 });
 
-it("keeps linked schedule fields locked on a converted event while saving the other details", async () => {
+it("keeps linked schedule fields locked on a fully confirmed event while saving the other details", async () => {
   const fetch = vi.fn().mockResolvedValue(success(7));
   vi.stubGlobal("fetch", fetch);
-  const record = { ...overnightEvent(), stage: "converted" };
+  const record = { ...overnightEvent(), stage: "confirmed", fully_confirmed: true };
   render(saved(record, vi.fn(), { linked: [sangeet.key] }));
   expect(screen.queryByRole("button", { name: "Add function" })).toBeNull();
   edit();
@@ -621,13 +621,13 @@ it("cancels an open deletion on refresh and keeps only permitted draft edits aft
   });
 });
 
-it("prevents submitting an open Add after conversion and still allows Back", async () => {
+it("prevents submitting an open Add after full confirmation and still allows Back", async () => {
   vi.stubGlobal("fetch", vi.fn());
   const { rerender } = render(saved());
   click("Add function");
   change("Function", "Dinner");
-  rerender(saved({ ...event, stage: "converted", revision: 7 }));
-  expect(screen.getByText(/Reopen this event/)).toBeTruthy();
+  rerender(saved({ ...event, stage: "confirmed", fully_confirmed: true, revision: 7 }));
+  expect(screen.getByText(/All functions are confirmed/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Add function" }).matches(":disabled")).toBe(true);
   await act(async () => {
     fireEvent.submit(screen.getByLabelText("Function").closest("form")!);
@@ -1037,4 +1037,17 @@ it("reports an explicit rejection separately from an uncertain save", async () =
   expect(screen.getByRole("alert").textContent).toContain("Change rejected");
   expect(screen.queryByText("Reload event")).toBeNull();
   expect(screen.getByDisplayValue("130").matches(":enabled")).toBe(true);
+});
+
+it("warns before deletion closes work for the remaining confirmed functions and never offers a false Undo", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(success(7));
+  vi.stubGlobal("fetch", fetch);
+  render(saved({ ...event, stage: "confirmed", confirmed_count: 2 }, vi.fn(), { linked: [wedding.key, haldi.key] }));
+  edit();
+  click("Delete");
+  screen.getByText(/closes open follow-ups and planned visits/);
+  expect(fetch).not.toHaveBeenCalled();
+  await act(async () => { confirm(); });
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(screen.queryByText("Undo")).toBeNull();
 });

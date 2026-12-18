@@ -8,7 +8,7 @@ const events = [
   { id: "planned", owner_staff_id: "a", stage: "lost", visit: { completed: 0, scheduled: true } },
   { id: "past", owner_staff_id: "a", stage: "quote_sent", visit: { completed: 1, scheduled: false } },
   { id: "other", owner_staff_id: "c", stage: "quote_sent", visit: { completed: 3, scheduled: false } },
-  { id: "unknown", owner_staff_id: "b", stage: "converted", visit: null },
+  { id: "unknown", owner_staff_id: "b", stage: "confirmed", visit: null },
 ].map((row) => ({
   ...row,
   functions: row.id === "both"
@@ -20,7 +20,7 @@ function ids(selection: Partial<EventFilters>) {
   return filterEvents(events, { ...noFilters, ...selection }).matches.map((event) => event.id);
 }
 
-it("keeps Converted in the daily list and only shows Lost when explicitly selected", () => {
+it("keeps Confirmed in the daily list and only shows Lost when explicitly selected", () => {
   expect(ids({})).toEqual(["new", "both", "past", "other", "unknown"]);
   expect(selectionCount(noFilters)).toBe(0);
   expect(ids({ stage: ["lost"] })).toEqual(["planned"]);
@@ -85,4 +85,12 @@ it("reports missing facts only for otherwise eligible search hits", () => {
   const lost = [{ ...events[2], visit: null }];
   expect(filterEvents(lost, selection).unavailable).toBe(0);
   expect(filterEvents(lost, { ...selection, stage: ["lost"] }).unavailable).toBe(1);
+});
+
+it("includes both automatic stages in daily results and distinguishes an explicit all-stage filter", () => {
+  const rows = STAGES.map(stage => ({ ...events[0], stage }));
+  expect(filterEvents(rows, noFilters).matches.map(row => row.stage)).toEqual([
+    "new_inquiry", "quote_sent", "pre_confirmed", "confirmed",
+  ]);
+  expect(filterEvents(rows, { ...noFilters, stage: STAGES }).matches).toEqual(rows);
 });

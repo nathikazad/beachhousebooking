@@ -217,7 +217,7 @@ function reviewSharedHold(items: ScheduledFunction[], end: string) {
   }
   return {
     periods: releasePeriods(shared, items, slots),
-    actions: holdActions("converted", items, [shared], slots),
+    actions: holdActions("new_inquiry", items, [shared], slots),
   };
 }
 
@@ -238,7 +238,7 @@ it("allows both venues on both days up to, but excluding, midnight in India", ()
 
 it("reviews every date and function of a shared hold, including an earlier or later actual boundary", () => {
   expect(releasePeriods(link, functions, availability)).toEqual(functions.map(holdPeriod));
-  expect(holdActions("converted", functions, [link], availability)).toEqual({
+  expect(holdActions("new_inquiry", functions, [link], availability)).toEqual({
     [wedding.id]: "release_hold",
     [reception.id]: "release_hold",
   });
@@ -281,7 +281,7 @@ it("requires all requested venues, an open inquiry and a successful read before 
   const free = { kind: "available" } as const;
   const slots = { [item.id]: { "Blue House": free, "Glass House": free } };
   expect(holdActions("quote_sent", [item], [], slots)).toEqual({ [item.id]: "hold" });
-  for (const status of ["lost", "converted"]) expect(holdActions(status, [item], [], slots)).toEqual({});
+  expect(holdActions("lost", [item], [], slots)).toEqual({});
   for (const data of [null, {}, { [item.id]: { "Blue House": free } }, availability])
     expect(holdActions("new_inquiry", [item], [], data)).toEqual({});
   expect(holdActions("new_inquiry", [item], [link], slots)).toEqual({});

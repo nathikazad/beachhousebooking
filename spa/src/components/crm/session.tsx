@@ -1,3 +1,4 @@
+import { syncBookingStages } from "../../utils/lib/crm/refreshBookingStage";
 import { SaveHandoff } from "./intake/handoff";
 import React, {
   createContext,
@@ -22,6 +23,10 @@ import s from "./workspace.module.css";
 import { Skelly } from "use-skelly/react";
 import { clearLearnedSpecs } from "use-skelly";
 
+function onEventPage() {
+  return /^\/crm\/event\/?$/.test(window.location.pathname);
+}
+
 type Session = {
   client: SupabaseClient;
   staff: CrmRows["crm_staff"];
@@ -30,6 +35,7 @@ type Session = {
   signOut: () => void;
   recheck: () => Promise<boolean>;
   listVersion: number;
+  syncFailed?: boolean;
 };
 const Context = createContext<Session | null>(null);
 export function useCrmSession() {
@@ -151,11 +157,23 @@ export default function CrmApp({ children }: { children: ReactNode }) {
               return false;
             }
             if (!staff?.active || staff.auth_user_id !== user.id) return denied();
-            if (refreshLists) listVersion++;
+            // Finish the Booking check before mounting readers or advancing their
+            // version. A failed request leaves the last verified CRM rows intact.
+            // Event details reconcile just their own inquiry before reading it.
+            const syncFailed = !onEventPage() && !(await syncBookingStages(token).catch((error) => {
+              if (error?.code === "42501") throw error;
+              return false;
+            }));
+            if (attempt !== epoch) return false;
+            if (storedCrmSession()?.token !== token) {
+              storageChanged();
+              return false;
+            }
+            if (refreshLists || (session?.syncFailed && !syncFailed)) listVersion++;
             const avatarUrl = [user.user_metadata?.avatar_url, user.user_metadata?.picture].find(
               (url): url is string => typeof url === "string" && url.startsWith("https://"),
             );
-            session = { staff, client, signOut, recheck, listVersion, avatarUrl, phoneEnding: user.phone?.slice(-4) };
+            session = { syncFailed, staff, client, signOut, recheck, listVersion, avatarUrl, phoneEnding: user.phone?.slice(-4) };
             setAccess({ kind: "ready", session });
             return true;
           } catch (error) {
@@ -205,11 +223,16 @@ export default function CrmApp({ children }: { children: ReactNode }) {
           refreshLists = true;
           schedule();
         }
+        function reconnect(event: Event) {
+          // Details defer their own refresh while a rep is editing.
+          if (!onEventPage()) resume(event);
+        }
         function hide() {
           pageHidden = true;
           cancelCheck();
           flushSync(() => setAccess({ kind: "checking", session }));
         }
+        window.addEventListener("online", reconnect);
         window.addEventListener("storage", storage);
         window.addEventListener("focus", resume);
         window.addEventListener("pagehide", hide);
@@ -217,6 +240,7 @@ export default function CrmApp({ children }: { children: ReactNode }) {
         unsubscribe = () => {
           cancelCheck();
           subscription.unsubscribe();
+          window.removeEventListener("online", reconnect);
           window.removeEventListener("storage", storage);
           window.removeEventListener("focus", resume);
           window.removeEventListener("pagehide", hide);
@@ -240,7 +264,14 @@ export default function CrmApp({ children }: { children: ReactNode }) {
           key={session.staff.auth_user_id + ":" + session.staff.id}
           visible={access.kind === "ready"}
         >
-          <Context.Provider value={session}>{children}</Context.Provider>
+          <Context.Provider value={session}>
+            {session.syncFailed && (
+              <p role="alert">Booking unavailable. Showing last verified stages.{" "}
+                <button type="button" onClick={session.recheck}>Refresh</button>
+              </p>
+            )}
+            {children}
+          </Context.Provider>
         </PrivateTree>
       )}
       {access.kind === "login" && <Login client={access.client} />}

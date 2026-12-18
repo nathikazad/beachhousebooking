@@ -2,7 +2,10 @@ import type { Session } from "../follow-ups/model";
 import type { Command, HoldReview, ReviewPeriod, Uncommitted } from "../../../utils/lib/crm/holds";
 import { bookingProblems, type BookingList, type BookingProblem } from "../../../utils/lib/crm/bookingLinks";
 
-type Identity = { client: Session["client"]; staff: Pick<Session["staff"], "auth_user_id"> };
+type Identity = {
+  client: Session["client"];
+  staff: Pick<Session["staff"], "auth_user_id">;
+};
 export type Problem = BookingProblem | "unexpected" | "session";
 
 export class RequestProblem extends Error {
@@ -39,7 +42,10 @@ export async function request(
     sent = true;
     const res = await fetch("/api/crm/booking-links", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + data.session.access_token },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + data.session.access_token,
+      },
       body: JSON.stringify(command),
       cache: "no-store",
       signal: controller.signal,
@@ -61,23 +67,19 @@ export async function request(
         /^[a-f0-9]{64}$/.test(result.proof) &&
         typeof result.customer === "string" &&
         result.customer.trim() &&
-        typeof result.converts === "boolean" &&
-        typeof result.reopens === "boolean" &&
         Array.isArray(result.periods) &&
         result.periods.every(validPeriod) &&
-        (action === "hold"
-          ? !result.reopens && result.periods.length === 1 && result.periods[0].functions.length === 1
-          : !result.converts) &&
+        (action !== "hold" || (result.periods.length === 1 && result.periods[0].functions.length === 1)) &&
         result.periods.some((p: ReviewPeriod) => p.functions.some((f) => f.id === command.function_id))
       )
         return result as HoldReview;
-    } else if (command.action === "removal_result" || command.action === "reconcile") {
+    } else if (command.action === "reconcile") {
       if (result?.committed === false && result.revision === undefined && result.replayed === undefined)
         return result as Uncommitted;
       if (
         Number.isSafeInteger(result?.revision) &&
         result.revision > 1 &&
-        (command.action === "removal_result" || result.revision === command.decision.revision + 1) &&
+        result.revision === command.decision.revision + 1 &&
         result.replayed === true &&
         result.committed === undefined
       )

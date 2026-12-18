@@ -167,12 +167,10 @@ venue before offering a hold. Use the primary event contact. A missing
 guest count can be saved with the hold. Zero is a valid count. It creates one Preconfirmed Event
 covering all selected venues, verifies the returned ID and inventory, then
 associates that exact ID. It never copies the CRM quote, notes, scans or
-stay requests into a reservation. A partial hold leaves the inquiry and
-reminders open. Full verified coverage converts it and closes outstanding
-follow-ups and planned visits once.
-If the final hold would complete the mappings but another reservation
-cannot be verified, require a fresh check before accepting it. Do not
-close work on a later read or ordinary edit. If the requested guest
+stay requests into a reservation. The first hold shows Pre-confirmed. All held still means
+Pre-confirmed. Only a confirmed Booking makes an inquiry Confirmed.
+Outstanding reminders and planned visits stay open until every function
+is confirmed or a rep records a loss. If the requested guest
 count changes, show the different Booking count alongside the request.
 Changing the inquiry does not edit the reservation.
 
@@ -184,9 +182,8 @@ on each India-local day it occupies. An end at midnight excludes the
 following day. Booking appends an Inquiry version that
 frees the dates and preserves reservation history and financial records.
 CRM retires only the reviewed coverage, records the actor and time, and
-retains inquiry notes and all unrelated mappings. When a converted inquiry
-loses coverage, reopening requires an owner and a new follow-up. Prior
-closed work stays closed. Keep hold discards the review.
+retains inquiry notes and all unrelated mappings. Releasing the last active link restores the
+last manual open stage. Closed work stays closed. Keep hold discards the review.
 
 The CRM-private `booking_references` table records the Booking ID, event,
 verified status, staff member and time. `booking_coverage` maps each reference
@@ -198,11 +195,16 @@ period in India time. An older request without precise times can show its
 one clear verified period. Do not infer a release across ambiguous dates,
 unmapped venues, extra periods or shared reservations.
 
-If Booking ends coverage outside CRM, flag the affected functions for
-review. A verified ended association on an open inquiry can be retired
-alongside a new hold or schedule change. A converted inquiry can reopen
-with a reviewed follow-up. Neither path releases unrelated inventory.
-Merely editing a function or refreshing an older link never closes work.
+On verified return and detail refresh, `POST /api/crm/reconcile` rechecks
+linked reservations. Lists compare active links in read-only batches.
+Only changed inquiries and detail refreshes take ordered locks. The manual decision stays in
+`crm_events.stage`. Readers use `booking_stage ?? stage`. Count distinct
+functions, with confirmed taking precedence over held. Only a verified
+non-blocking Booking state with empty inventory retires coverage. Missing
+or conflicting evidence preserves the last verified counts and flags the
+event for review. Historical closure and unknown prior stages have separate
+review flags. A Booking transition records its source and the responsible
+staff member when identifiable.
 
 The Booking mutation, coverage, history, event revision and
 `booking_receipts` share one commit. After an uncertain response, check
@@ -274,19 +276,14 @@ Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
   together. Closing an open event requires an active authenticated staff claim.
   The trigger records that actor and the new revision in `follow_ups_closed`,
   marks outstanding rows `closed_by_event` and leaves prior outcomes intact.
-  Reopening needs new work. Never count retired rows as completed actions.
-- `POST /api/crm/reopen` accepts the event ID, reviewed loss ID, revision,
-  request UUID, owner and one new reminder. Under the event lock,
-  `reopenInquiry` checks the latest loss by numeric revision and restores
-  its previous stage. A quoted loss must match the immutable sent offer.
-  No response can precede or follow a quote. The decision, owner change
-  and new reminder commit together. Previously closed work stays closed.
-  Retry the identical command after an uncertain response. The
-  `inquiry_reopened` history row doubles as a receipt scoped to the event,
-  actor and request UUID, even after another loss. The database enforces
-  receipt uniqueness and immutability and snapshots the new reminder.
-  Any partial Booking coverage stays linked. Reopening a converted event
-  is a separate operation with its own coverage review.
+  Never count retired rows as completed actions.
+- `POST /api/crm/open-stage` accepts an event ID, revision, request UUID
+  and New inquiry or Quote sent. It also reopens a recorded Lost inquiry.
+  Keep the owner unless inactive, when the rep must agree to take ownership.
+  No price, message or new reminder is implied. The immutable history entry
+  doubles as a receipt. Prior work and loss decisions stay on file. Older
+  clients receive a stale response and must reload before reopening.
+
 - Map failures with `classifyCrmError`. Return only its safe category and
   optional field path. Distinguish invalid input, denied access, changed retry,
   stale revision, retryable outage and unexpected failure.
@@ -641,5 +638,4 @@ For reopening a Lost event, read the latest of `quote_declined`,
 `inquiry_declined` and `no_response` under the event lock by descending
 numeric `details.revision`. Use `previous_stage` for all three. No response can
 occur before or after a quote and has a null reason. The loss preserves
-`owner_staff_id`. Verify the selected owner is active and install new work
-when reopening. Retain all prior decisions and their original quote references.
+`owner_staff_id`. Verify the selected owner is active when reopening. Retain all prior decisions and their original quote references.
