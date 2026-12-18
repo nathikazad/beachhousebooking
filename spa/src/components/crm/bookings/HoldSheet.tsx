@@ -11,6 +11,7 @@ import { answersFor, MissingFields, ReviewedSlots, type Answers } from "./HoldFi
 import { request, type Problem } from "./request";
 import { problemKind, useReservationSave } from "./useReservationSave";
 import s from "./bookings.module.css";
+import { LoadingLine } from "../ui/LoadingLine";
 
 export type Selection = { event: EventRecord; data: BookingList } & (
   | { mode: "hold" | "release_hold"; functionId: string }
@@ -263,7 +264,7 @@ export function HoldSheet({
                 Retry staff list
               </Button>
             ) : !result ? (
-              <p role="status">Checking staff…</p>
+              <LoadingLine />
             ) : (
               <ReopenFields
                 event={event}

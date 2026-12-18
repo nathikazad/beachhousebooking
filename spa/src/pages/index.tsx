@@ -26,7 +26,7 @@ const Home = () => {
   }, [router]);
 
   if (loading) {
-    return <div className={styles.container}><Skelly preset="generic" /></div>;
+    return <div className={styles.container}><Skelly preset="generic" className="w-full" /></div>;
   }
 
   return null;

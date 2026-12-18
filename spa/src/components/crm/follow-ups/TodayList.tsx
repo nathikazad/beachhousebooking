@@ -168,7 +168,12 @@ function Day({ session, scroll }: Props) {
       ) : loaded && !groups.overdue.length && !groups.today.length && !completed.length ? (
         <EmptyState tab="today" onAction={() => void router.push("/crm/events")} />
       ) : null}
-      <Skelly name="crm-today" loading={!loaded && !failed}>
+      {/* A retry or a new India day draws the skeleton over rows kept mounted, so focus
+          and controls survive. Before the first read there are no rows, so pass no
+          children and the learned layout reserves its own height. */}
+      <Skelly name="crm-today" loading={!loaded && !failed} style={{ display: "flex", flexDirection: "column", gap: "var(--crm-gap)" }}>
+      {items || failed ? (
+      <>
       {sections.map(
         ({ id, title, rows, urgent }) =>
           rows.length > 0 && (
@@ -249,6 +254,8 @@ function Day({ session, scroll }: Props) {
           )}
         </section>
       )}
+      </>
+      ) : undefined}
       </Skelly>
       {reminders.controls}
     </>

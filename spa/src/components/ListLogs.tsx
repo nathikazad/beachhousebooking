@@ -631,7 +631,7 @@ export default function ListLogs({ className }: ListLogsProps) {
       </div>
       <ListViewToggle mode={viewMode} onChange={setViewMode} />
 
-      <Skelly name={"log-list-" + viewMode} loading={loading}>
+      <Skelly name={"log-list-" + viewMode} loading={loading} learn={false}>
       {viewMode === "table" ? (
         <BookingListTable
           bookings={state.dbBookings}

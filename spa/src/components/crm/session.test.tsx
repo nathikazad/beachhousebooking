@@ -399,7 +399,9 @@ it("restores nested contacts and their sheet in order after a same-staff focus c
   const check = Promise.withResolvers<typeof staff>();
   vi.mocked(getCurrentStaff).mockReturnValueOnce(check.promise);
   window.dispatchEvent(new Event("focus"));
-  await screen.findAllByRole("status", { name: "Loading" });
+  // The staff check replaces the private tree with its own screen.
+  await screen.findByRole("heading", { name: "Blue House CRM" });
+  screen.getByRole("status", { name: "Loading" });
   expect(dialogs.every((dialog) => !dialog.isConnected && !dialog.open)).toBe(true);
   expect(screen.queryByDisplayValue("Nisha draft")).toBeNull();
   await act(async () => check.resolve(staff));

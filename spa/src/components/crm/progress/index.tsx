@@ -282,7 +282,7 @@ function Panel({ event, staff, client, active, recheck, readLatest, onLeaveState
         </div>
       )}
       <div className={s.list} ref={list} role="region" aria-label="Event history in India time" tabIndex={0}>
-        <Skelly name="crm-progress-timeline" loading={!timeline && !failed}>
+        <Skelly name="crm-progress-timeline" loading={!timeline && !failed} learn={false}>
           {timeline}
         </Skelly>
       </div>

@@ -614,7 +614,7 @@ export default function ListBooking({ className }: ListBookingProps) {
       >
         Load older
       </LoadingButton>}
-      <Skelly name={"booking-list-" + viewMode} loading={loading}>
+      <Skelly name={"booking-list-" + viewMode} loading={loading} learn={false}>
       {viewMode === "table" ? (
         <BookingListTable
           bookings={state.dbBookings}

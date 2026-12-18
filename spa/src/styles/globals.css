@@ -227,3 +227,7 @@ width: 100% !important;
   --skelly-highlight: #f6f7fa;
   --skelly-radius: 6px;
 }
+/* A learned skeleton paints an absolute overlay; keep it on its own content. */
+[data-skelly-container] {
+  position: relative;
+}

@@ -20,6 +20,7 @@ import { Button, CrmRoot, Header, MobileLayout } from "./ui";
 import { ModalVisibility } from "./ui/feedback";
 import s from "./workspace.module.css";
 import { Skelly } from "use-skelly/react";
+import { clearLearnedSpecs } from "use-skelly";
 
 type Session = {
   client: SupabaseClient;
@@ -105,6 +106,8 @@ export default function CrmApp({ children }: { children: ReactNode }) {
           if (disposed) return;
           flushSync(signedOut);
           signOutCrm(client);
+          // Learned skeleton sizes reveal how many rows staff could see.
+          clearLearnedSpecs();
           if (location.pathname.startsWith("/crm/")) location.replace("/crm");
         }
         function forgetOtherUser(id?: string) {

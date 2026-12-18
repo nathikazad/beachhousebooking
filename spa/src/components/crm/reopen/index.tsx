@@ -12,7 +12,7 @@ import { useCrmSession } from "../session";
 import { BottomSheet, Button, CheckboxTile, TextAction } from "../ui";
 import { useRead } from "../useRead";
 import s from "../follow-ups/work.module.css";
-import { Skelly } from "use-skelly/react";
+import { LoadingLine } from "../ui/LoadingLine";
 
 type Props = {
   event: EventRecord;
@@ -288,7 +288,7 @@ export function ReopenSheet({ event: latest, readLatest, onDismiss, onChanged, o
             disabled={pending || frozen}
           />
         ) : blocked ? null : !result ? (
-          <Skelly preset="generic" rows={1} />
+          <LoadingLine />
         ) : (
           <>
             <p role="alert">Couldn’t load active staff.{changes && " Your draft is still here."}</p>

@@ -160,10 +160,12 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
         <Button onClick={retry}>Try again</Button>
       </>
     );
+  // The list grows without bound, so a preset stands in rather than a learned layout.
+  if (!events) return <Skelly preset="feed" />;
   return (
-    <Skelly name="crm-events-timeline" loading={!events}>
-      {events && !events.length && empty}
-      {groupEvents(events ?? [], today).map((group) => (
+    <>
+      {!events.length && empty}
+      {groupEvents(events, today).map((group) => (
         <section data-month={group.key} key={group.key}>
           <div className={s.month}>
             <h2>
@@ -179,6 +181,6 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
           ))}
         </section>
       ))}
-    </Skelly>
+    </>
   );
 }

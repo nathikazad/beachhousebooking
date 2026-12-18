@@ -520,7 +520,7 @@ it("withdraws availability offline, then rechecks on reconnect without disturbin
   expect(screen.queryByText("Available")).toBeNull();
   screen.getByText(/Reconnect to check availability/);
   act(() => { window.dispatchEvent(new Event("online")); });
-  screen.getAllByRole("status", { name: "Loading" });
+  within(screen.getByRole("region", { name: "Functions" })).getByRole("status", { name: "Loading" });
   expect(screen.queryByText("Available")).toBeNull();
   await act(async () => pending.resolve({
     ...free, availability: { f: { "Blue House": { kind: "booked", bookingId: "8" } } },
@@ -541,7 +541,7 @@ it("rechecks live availability on return and drops a late response on the same e
   await screen.findByText("Available");
   await userEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
   await userEvent.click(screen.getByRole("tab", { name: "Event details" }));
-  await screen.findAllByRole("status", { name: "Loading" });
+  await within(screen.getByRole("region", { name: "Functions" })).findByRole("status", { name: "Loading" });
   expect(screen.queryByText("Available")).toBeNull();
   session.listVersion++;
   rerender(<EventPage />);
@@ -652,7 +652,8 @@ it.each(["replaced", "removed", "action", "moved", "progress"])(
     if (scenario === "action") within(original).getByText("Edit visit").focus();
 
     await act(async () => revision.resolve(2));
-    await screen.findAllByRole("status", { name: "Loading" });
+    const visits = screen.getByRole("heading", { name: /^Site visits/ }).closest("section")!;
+    await within(visits).findByRole("status", { name: "Loading" });
     expect(original.isConnected).toBe(false);
     const panel = screen.getByRole("tabpanel", { name: "Event details" });
     panel.scrollTop = 0;
