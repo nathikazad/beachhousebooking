@@ -1,7 +1,10 @@
 import type { CrmRows } from "./database.types";
 import type { Quote } from "./quotes";
 
-export type QuoteVersion = CrmRows["crm_quote_versions"] &
+// Extras and the two retired terms stay in the table until older app versions
+// are gone; nothing reads them.
+type RetiredColumns = "extras" | "deposit_terms" | "other_terms";
+export type QuoteVersion = Omit<CrmRows["crm_quote_versions"], RetiredColumns> &
   Pick<Quote, "gst"> & { actor: { display_name: string } | null };
 
 // History order never determines the current terms. A migrated event can

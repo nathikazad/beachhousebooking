@@ -1,8 +1,13 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(11);
-select ok(not exists (select from pg_proc where pronamespace='crm_private'::regnamespace
-  and proname='valid_quote_extras'),'Optional extras are retired');
+select plan(16);
+select ok(crm_private.valid_quote_extras('[{"name":"Valet","price_paise":null},{"name":"DJ","price_paise":0}]'),
+  'Unknown price and zero are separate answers');
+select ok(not crm_private.valid_quote_extras('[{"name":"DJ","price_paise":0.5}]'),'No fraction of a paisa');
+select ok(not crm_private.valid_quote_extras('[{"name":"DJ","price_paise":-1}]'),'No negative extra');
+select ok(not crm_private.valid_quote_extras('[{"name":"DJ","price_paise":9007199254740992}]'),'Safe prices');
+select ok(not crm_private.valid_quote_extras('[{"name":"DJ","price_paise":1,"private":true}]'),'Only known fields');
+select ok(not crm_private.valid_quote_extras('[{"name":"DJ","price_paise":"0"}]'),'No price coercion');
 select throws_ok($$select crm_private.save_event_pricing(gen_random_uuid(),1,'{}')$$,
   '42501',null,'Server requires an actor');
 set local role anon;

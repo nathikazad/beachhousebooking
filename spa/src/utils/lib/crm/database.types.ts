@@ -88,10 +88,13 @@ export interface CrmRows {
     amount_paise: number;
     gst: string | null;
     inclusions: string | null;
+    extras: unknown;
     deposit_paise: number | null;
+    deposit_terms: string | null;
     revision_note: string | null;
     actor_staff_id: string | null;
     created_at: string;
+    other_terms: string | null;
     imported_estimate: boolean;
   };
   crm_staff: {

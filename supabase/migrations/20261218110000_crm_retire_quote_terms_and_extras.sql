@@ -1,6 +1,10 @@
 -- Retire three quote answers staff no longer use: optional extras, refundable
 -- deposit terms and other terms. The refundable deposit amount stays. Past
 -- "quote sent" history keeps the terms it recorded at the time.
+--
+-- Stage 1 of 2. New versions store no extras or terms, but the columns stay so
+-- the app version still running during the deploy, and any tab opened before
+-- it, can read quotes. A later migration drops them once those are gone.
 
 create or replace function crm_private.save_event_pricing(target uuid, expected_revision integer, payload jsonb)
 returns integer language plpgsql set search_path = '' as $$
@@ -88,6 +92,4 @@ begin
   return result;
 end $$;
 
-alter table public.crm_quote_versions
-  drop column extras, drop column deposit_terms, drop column other_terms;
-drop function crm_private.valid_quote_extras(jsonb);
+alter table public.crm_quote_versions alter column extras set default '[]'::jsonb;

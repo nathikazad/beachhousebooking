@@ -133,15 +133,16 @@ select lives_ok($$select crm_private.save_event_pricing(id,revision,'{"budget_pa
 select throws_ok($$select crm_private.save_event_pricing(id,revision,'{"next_promise":"Only a promise"}')
   from crm_events where id=(select id from first_save)$$,'22023',null,'A pricing edit still needs the budget answer');
 -- Quote terms beyond the amount, GST, inclusions and deposit are retired.
-select ok(not exists (select from information_schema.columns where table_schema='public'
-  and table_name='crm_quote_versions' and column_name in ('extras','deposit_terms','other_terms')),
-  'No extras or quote terms storage');
+select is((select column_default from information_schema.columns where table_schema='public'
+  and table_name='crm_quote_versions' and column_name='extras'),'''[]''::jsonb',
+  'New quote versions store no extras while older readers keep the column');
 select lives_ok($$select crm_private.save_event_pricing(id,revision,jsonb_build_object('budget_paise',500,
   'quote',jsonb_build_object('amount_paise',100,'gst',null,'inclusions',null,'deposit_paise',50,'revision_note',null,
     'extras','[]'::jsonb,'deposit_terms','Old','other_terms','Old')))
   from crm_events where id=(select id from first_save)$$,'An older server can still send retired quote terms');
-select is((select deposit_paise from crm_quote_versions where event_id=(select id from first_save)
-  order by created_at desc limit 1),50::bigint,'The refundable deposit amount is kept');
+select is((select (deposit_paise,extras,deposit_terms,other_terms)::text from crm_quote_versions
+  where event_id=(select id from first_save) order by created_at desc limit 1),'(50,[],,)',
+  'The refundable deposit amount is kept and retired terms are not');
 
 -- A scheduled visit can be deleted. It stays for receipts and history but is no longer open.
 create function pg_temp.plan(op text, extra jsonb default '{}') returns jsonb language sql as $$
