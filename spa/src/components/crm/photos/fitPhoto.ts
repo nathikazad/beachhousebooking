@@ -1,10 +1,11 @@
 import { imageTypes, maxPhotoBytes } from "../../../utils/lib/crm/photos";
 
 // Phone cameras save 5–15 MB photos, but the host rejects uploads over about
-// 4.5 MB. Shrink a large photo on the device instead of refusing it. Each step
-// keeps the long side at least 1,800 px, which still reads handwriting and ticks.
-const EDGES = [3000, 2400, 1800];
-const QUALITIES = [0.85, 0.7];
+// 4.5 MB. A lossless copy would be larger still, so re-save the photo at full
+// resolution and near-maximum quality, which looks the same. Only a photo that
+// still doesn't fit steps down, never below 2,400 px on the long side.
+const EDGES = [4096, 3200, 2400];
+const QUALITIES = [0.92, 0.85];
 
 function encode(canvas: HTMLCanvasElement, quality: number) {
   return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
