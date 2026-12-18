@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(25);
+select plan(28);
 select ok(not exists(select from unnest(array['anon','authenticated','service_role']) r
   where has_function_privilege(r,'crm_private.set_open_stage(uuid,integer,text,uuid,boolean)','execute')
     or has_table_privilege(r,'public.crm_events','update')),
@@ -80,6 +80,21 @@ select throws_ok($$select crm_private.add_inquiry(id,7,'{}') from sample$$,
 insert into auth.users(id) values ('a5451a8a-0a9d-43c1-9e98-efbecb7fb3dd');
 insert into public.crm_staff(auth_user_id,display_name,active)
   values('a5451a8a-0a9d-43c1-9e98-efbecb7fb3dd','Former rep',false);
+-- A closed event does not block deactivation. Reopening due to Booking
+-- keeps the original owner visible and requires reassignment.
+update public.crm_staff set active=true where auth_user_id='a5451a8a-0a9d-43c1-9e98-efbecb7fb3dd';
+update public.crm_events set owner_staff_id=(select id from public.crm_staff
+  where auth_user_id='a5451a8a-0a9d-43c1-9e98-efbecb7fb3dd') where id=(select id from sample);
+set constraints all immediate;
+select lives_ok($$update public.crm_staff set active=false where auth_user_id='a5451a8a-0a9d-43c1-9e98-efbecb7fb3dd'$$,
+  'Fully confirmed work permits deactivation');
+update public.bookings set status='inquiry' where id=900007;
+update crm_private.booking_coverage set retired_at=clock_timestamp() where booking_id=900007;
+select lives_ok($$update public.crm_events set booking_stage=null,confirmed_count=0,fully_confirmed=false,
+  revision=8 where id=(select id from sample)$$, 'Cancellation retains an inactive owner');
+select ok((select legacy_review from public.crm_events where id=(select id from sample)),
+  'Inactive owner flagged for reassignment');
+set constraints all deferred;
 create temp table inactive_owner as select (crm_private.create_event(jsonb_build_object(
   'request_id',gen_random_uuid(),'owner_staff_id',public.crm_current_staff_id(),
   'channel','call','received_on','2026-12-17',

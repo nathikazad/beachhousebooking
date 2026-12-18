@@ -3,7 +3,7 @@ import { LOSS_KINDS, type Loss, type SentPrice } from "./outcomes";
 import { currentQuote, type QuoteVersion } from "./quoteHistory";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
-import { normalizePhone } from "./contracts";
+import { effectiveStage, normalizePhone } from "./contracts";
 
 type Staff = CrmRows["crm_staff"];
 export async function getCurrentStaff(client: SupabaseClient): Promise<Staff | null> {
@@ -87,6 +87,7 @@ export async function findPeopleByPhone(
 }
 
 export type EventRecord = CrmRows["crm_events"] & {
+  bookingUnverified?: boolean;
   sentPrice?: SentPrice;
   loss?: Loss;
   owner: Pick<Staff, "display_name"> & { active?: boolean };
@@ -244,7 +245,7 @@ export async function getEvent(
   }
   return {
     ...record,
-    stage: record.booking_stage ?? record.stage,
+    stage: effectiveStage(record),
     sentPrice: record.stage === "quote_sent" ? sent?.[0] : undefined,
     loss,
     previous_quotes: versions.filter((v) => v.id !== record.current_quote_version_id),

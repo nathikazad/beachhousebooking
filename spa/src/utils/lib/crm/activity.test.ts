@@ -612,3 +612,10 @@ it.each(["deleted", "restored", "completed"])("uses the saved task after a remin
     title: "Reminder " + operation, description: expect.stringContaining("Send menu"),
   });
 });
+
+it("distinguishes a migration from a later automatic Booking change", () => {
+  const rows = ["migration", "booking"].map((source) => ({
+    ...entry("stage_changed", { source, stage: "confirmed" }), actor_staff_id: null,
+  }));
+  expect(presentActivity(event, rows, names).map(row => row.actor)).toEqual(["Data migration", "Booking"]);
+});

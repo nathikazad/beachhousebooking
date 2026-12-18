@@ -1,3 +1,4 @@
+import { needsStageReview } from "../../../utils/lib/crm/contracts";
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { FiCheck, FiCheckCircle, FiChevronRight, FiCircle, FiClock, FiSend, FiXCircle } from "react-icons/fi";
 import { STAGES } from "../../../utils/lib/crm/contracts";
@@ -45,8 +46,9 @@ export function StageSheet({ event: latest, onDismiss, onChanged, onPending, onL
   );
   const stale = latest.id !== event.id || latest.revision !== event.revision;
   const automatic = event.stage === "pre_confirmed" || event.stage === "confirmed";
-  const unknown = event.manual_stage_unknown && !event.booking_stage;
+  const unknown = needsStageReview(event);
   const needsOwner = event.stage === "lost" && event.owner?.active === false;
+  const reassign = !automatic && event.stage !== "lost" && event.owner?.active === false;
   const locked = pending || !!retry || !!error || stale;
   function dismiss() {
     if (active.current) return;
@@ -90,7 +92,7 @@ export function StageSheet({ event: latest, onDismiss, onChanged, onPending, onL
               className={s.stage}
               aria-pressed={current}
               disabled={
-                locked || (!current && (!!hint || automatic || event.booking_review || (needsOwner && !assign)))
+                locked || (!current && (!!hint || automatic || reassign || (event.booking_review || event.bookingUnverified) || (needsOwner && !assign)))
               }
               onClick={() => {
                 if (current) return dismiss();
@@ -120,7 +122,8 @@ export function StageSheet({ event: latest, onDismiss, onChanged, onPending, onL
           The earlier stage is unknown. Check Progress updates, then choose the correct stage.
         </FormHint>
       )}
-      {needsOwner && !event.booking_review && (
+      {reassign && <FormHint>Choose an active owner in Event details before changing stage.</FormHint>}
+      {needsOwner && !(event.booking_review || event.bookingUnverified) && (
         <label className={s.assign}>
           <input
             type="checkbox"
@@ -131,7 +134,7 @@ export function StageSheet({ event: latest, onDismiss, onChanged, onPending, onL
           The previous owner is inactive. Assign this inquiry to me when reopening.
         </label>
       )}
-      {event.booking_review ? (
+      {(event.booking_review || event.bookingUnverified) ? (
         <FormHint>Check Booking and refresh before changing the stage.</FormHint>
       ) : automatic ? (
         <FormHint>

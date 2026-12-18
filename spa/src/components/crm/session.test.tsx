@@ -76,6 +76,36 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+it("discards the private screen if reconciliation detects revoked access", async () => {
+  show();
+  await screen.findByText(staff.id);
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 403 }));
+  await act(async () => expect(await current.recheck()).toBe(false));
+  await screen.findByText(/isn’t approved/);
+  expect(screen.queryByText(staff.id)).toBeNull();
+});
+
+it("keeps the list version stable during a Booking outage and refreshes once on recovery", async () => {
+  vi.mocked(fetch).mockRejectedValueOnce(Error("offline")).mockRejectedValueOnce(Error("offline"));
+  show();
+  await screen.findByText(staff.id);
+  const version = current.listVersion;
+  expect(current.syncFailed).toBe(true);
+  await act(async () => expect(await current.recheck()).toBe(true));
+  expect(current.listVersion).toBe(version);
+  await act(async () => expect(await current.recheck()).toBe(true));
+  expect(current.listVersion).toBe(version + 1);
+  expect(current.syncFailed).toBe(false);
+});
+
+it("refreshes list stages after reconnecting without a focus event", async () => {
+  show();
+  await screen.findByText(staff.id);
+  const version = current.listVersion;
+  window.dispatchEvent(new Event("online"));
+  await waitFor(() => expect(current.listVersion).toBe(version + 1));
+});
+
 it("uses the verified profile photo and only the last four phone digits for Account", async () => {
   const user = { ...session.user, phone: "919000000002", user_metadata: { picture: "https://example.com/p.jpg" } };
   auth.getUser.mockResolvedValue({ data: { user } });

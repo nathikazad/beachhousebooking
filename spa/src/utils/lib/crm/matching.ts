@@ -1,5 +1,5 @@
 import { array, boolean, lazy, mixed, number, object, string } from "yup";
-import { CrmInputError, normalizePhone, STAGES } from "./contracts";
+import { CrmInputError, normalizePhone, STAGES, workOpen } from "./contracts";
 import type { Quote } from "./quotes";
 
 export const MATCH_QUOTE_STATES = ["current", "unresolved", "empty"] as const;
@@ -100,7 +100,7 @@ export function parseMatch(input: unknown): MatchDecision | undefined {
 }
 
 export function canUpdate(event: MatchedEvent) {
-  return event.stage !== "lost" && (event.stage !== "confirmed" || event.fully_confirmed === false);
+  return workOpen(event);
 }
 
 // A reviewed match may fill an empty price. Otherwise the rep must agree

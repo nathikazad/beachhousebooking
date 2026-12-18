@@ -84,6 +84,7 @@ export async function projectBookings(
   commandRevision?: number,
   actor: string | null = null,
   released: string[] = [],
+  allowReview = false,
 ) {
   const revision = commandRevision ?? event.revision + 1;
   const retired: string[] = [];
@@ -95,7 +96,7 @@ export async function projectBookings(
     (event.stage === "lost" && summary.stage) ||
     (!commandRevision && !links.length && (event.booking_stage || event.booking_review))
   ) {
-    if (commandRevision) throw new BookingError("uncertain");
+    if (commandRevision && !allowReview) throw new BookingError("uncertain");
     if (!event.booking_review)
       await db.query(
         "update public.crm_events set booking_review=true, revision=$2, updated_at=clock_timestamp() where id=$1",
@@ -126,11 +127,12 @@ export async function projectBookings(
         where event_id=$1 and booking_id=$2 and retired_at is null`,
         [id, link.id, booking.status],
       );
+      if ((link.last_status ?? link.verified_status) === booking.status) continue;
       const author = await statusActor(db, link.id);
       authors.add(author);
       await coverageLog(db, id, author, revision).activity("booking_status_changed", {
         ...booking,
-        previous_status: link.last_status,
+        previous_status: link.last_status ?? link.verified_status,
         source: "booking",
       });
       changed = true;
@@ -148,6 +150,10 @@ export async function projectBookings(
     event.fully_confirmed === full
   )
     return;
+  // Only a passive refresh closes work on behalf of Booking. A rep
+  // removing the last open function is an explicit, attributed CRM action.
+  if (!commandRevision && full && !event.fully_confirmed)
+    await db.query("select set_config('crm.booking_closure',$1,true)", [id]);
   await db.query(
     `update public.crm_events set booking_stage=$2,held_count=$3,confirmed_count=$4,fully_confirmed=$5,
        booking_review=false,revision=$6,updated_by=coalesce($7,updated_by),updated_at=clock_timestamp() where id=$1`,

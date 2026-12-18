@@ -196,7 +196,8 @@ one clear verified period. Do not infer a release across ambiguous dates,
 unmapped venues, extra periods or shared reservations.
 
 On verified return and detail refresh, `POST /api/crm/reconcile` rechecks
-linked reservations under ordered locks. The manual decision stays in
+linked reservations. Lists compare active links in read-only batches.
+Only changed inquiries and detail refreshes take ordered locks. The manual decision stays in
 `crm_events.stage`. Readers use `booking_stage ?? stage`. Count distinct
 functions, with confirmed taking precedence over held. Only a verified
 non-blocking Booking state with empty inventory retires coverage. Missing
@@ -280,8 +281,8 @@ Use [the shared modules](../../spa/src/utils/lib/crm/) from the Pages Router.
   and New inquiry or Quote sent. It also reopens a recorded Lost inquiry.
   Keep the owner unless inactive, when the rep must agree to take ownership.
   No price, message or new reminder is implied. The immutable history entry
-  doubles as a receipt. Prior work and loss decisions stay on file. The
-  legacy reopen endpoint accepts older clients' explicit reminder requests.
+  doubles as a receipt. Prior work and loss decisions stay on file. Older
+  clients receive a stale response and must reload before reopening.
 
 - Map failures with `classifyCrmError`. Return only its safe category and
   optional field path. Distinguish invalid input, denied access, changed retry,

@@ -1,3 +1,4 @@
+import { workOpen } from "../../../utils/lib/crm/contracts";
 import React, { useEffect, useRef, useState } from "react";
 import { FiPlus } from "react-icons/fi";
 import { Toast } from "../ui";
@@ -23,7 +24,7 @@ export function EventSteps({
   onEditingChange,
   onChanged,
 }: StepsProps & { session: Session }) {
-  const active = event.stage !== "lost" && !event.fully_confirmed;
+  const active = workOpen(event);
   const rows = event.follow_ups.filter((w) => !w.completed_at);
   const section = useRef<HTMLElement>(null);
   const automatic = useRef(!!arrival?.prompt);

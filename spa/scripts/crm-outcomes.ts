@@ -80,6 +80,7 @@ export async function testOutcomes(
   const act = (command: unknown) => markEventLost(rep.token, command);
   await assert.rejects(markEventLost(outsider.token, decline), { code: "42501" });
   await assert.rejects(act({ ...decline, revision: 10 }), { code: "CR003" });
+  await assert.rejects(act({ ...decline, quote_id: null }), { code: "CR003" });
   await assert.rejects(act({ ...decline, quote_id: previous }), { code: "CR003" });
   await assert.rejects(act({ ...decline, note: "  " }), { code: "invalid_input" });
 

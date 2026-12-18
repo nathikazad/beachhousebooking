@@ -19,7 +19,7 @@ alter table crm_private.booking_coverage add column last_status text
   check (last_status in ('preconfirmed','confirmed'));
 alter table public.crm_event_history alter column actor_staff_id drop not null,
   add constraint crm_history_actor check (actor_staff_id is not null or
-    kind in ('stage_changed','booking_coverage_ended','booking_status_changed'));
+    kind in ('stage_changed','booking_coverage_ended','booking_status_changed','follow_ups_closed','visits_closed'));
 
 drop trigger crm_close_event_work on public.crm_events;
 drop trigger crm_close_appointments on public.crm_events;
@@ -54,11 +54,47 @@ end $$;
 
 -- A missing Booking is not a cancellation. Only retire a link with positive
 -- evidence from both the latest snapshot and the occupancy ledger.
+with retired as (
 update crm_private.booking_coverage c set retired_at=clock_timestamp()
 from public.bookings b
 where b.id=c.booking_id and c.retired_at is null and b.status in ('inquiry','quotation','cancelled')
   and lower(b.json[array_upper(b.json,1)]->>'status')=b.status::text
-  and not exists (select from public.booking_occupancies o where o.booking_id=b.id);
+  and b.json[array_upper(b.json,1)]#>>'{client,name}'=b.client_name
+  and b.json[array_upper(b.json,1)]#>>'{client,phone}'=b.client_phone_number
+  and not exists (select from public.booking_occupancies o where o.booking_id=b.id)
+returning c.event_id,c.booking_id,c.function_id,b.status
+)
+insert into public.crm_event_history(event_id,kind,details)
+select r.event_id,'booking_coverage_ended',jsonb_build_object(
+  'source','migration','booking_id',r.booking_id::text,'status',r.status,
+  'function_ids',jsonb_agg(r.function_id order by r.function_id))
+from retired r group by r.event_id,r.booking_id,r.status;
+
+-- Compare the complete current snapshot with the occupancy ledger. An
+-- unreadable legacy timestamp leaves the link pending staff verification.
+create function pg_temp.crm_inventory_matches(target bigint, snapshot jsonb) returns boolean
+language plpgsql stable set search_path = '' as $$
+declare matches boolean;
+begin
+  with periods as (
+    select item from jsonb_array_elements(case when snapshot->>'bookingType'='Stay'
+      then jsonb_build_array(snapshot) when snapshot->>'bookingType'='Event'
+      then snapshot->'events' else '[]'::jsonb end) item
+    where item->>'markForDeletion' is distinct from 'true'
+  ), expected as (
+    select replace(lower(property),' ','') as venue, (item->>'startDateTime')::timestamptz as starts_at,
+      (item->>'endDateTime')::timestamptz as ends_at
+    from periods left join lateral jsonb_array_elements_text(item->'properties') p(property) on true
+    where item->>'startDateTime' ~* '(Z|[+-][0-9]{2}:?[0-9]{2})$'
+      and item->>'endDateTime' ~* '(Z|[+-][0-9]{2}:?[0-9]{2})$'
+  ), actual as (
+    select property::text,starts_at,ends_at from public.booking_occupancies where booking_id=target
+  )
+  select not exists((table expected except all table actual) union all
+    (table actual except all table expected)) into matches;
+  return matches;
+exception when data_exception then return false;
+end $$;
 
 -- Conservative first pass. Verify each mapped function separately against
 -- the current client, day, times and occupied properties. The normal staff
@@ -71,6 +107,7 @@ with evidence as (
   left join public.crm_function_choices v on v.function_id=f.id
   cross join lateral (select b.json[array_upper(b.json,1)] as snapshot) s
   where c.retired_at is null and b.status in ('preconfirmed','confirmed')
+    and pg_temp.crm_inventory_matches(b.id,s.snapshot)
     and lower(s.snapshot->>'status')=b.status::text
     and s.snapshot#>>'{client,name}'=b.client_name and s.snapshot#>>'{client,phone}'=b.client_phone_number
     and exists (
@@ -79,6 +116,13 @@ with evidence as (
       and p.phone_e164 in (b.client_phone_number,'+91'||b.client_phone_number)
     )
     and not exists (select from public.booking_occupancies o where o.booking_id=b.id and o.status<>b.status)
+    and not exists (
+      select from public.booking_occupancies own join public.booking_occupancies other
+        on other.booking_id<>own.booking_id and other.property=own.property
+        and other.status in ('preconfirmed','confirmed')
+        and tstzrange(other.starts_at,other.ends_at,'[)') && tstzrange(own.starts_at,own.ends_at,'[)')
+      where own.booking_id=b.id
+    )
     and exists (
       select from public.booking_occupancies o where o.booking_id=b.id and o.status=b.status
         and o.starts_at < ((f.event_date+coalesce(f.end_time,time '24:00')
@@ -93,6 +137,8 @@ with evidence as (
 )
 update crm_private.booking_coverage c set last_status=e.status from evidence e
 where c.function_id=e.function_id and c.booking_id=e.booking_id;
+
+drop function pg_temp.crm_inventory_matches(bigint,jsonb);
 
 with audit as (
   select e.id,e.stage as prior,staff.active,
@@ -157,11 +203,25 @@ begin
       where c.event_id=new.id and c.retired_at is null and b.status='confirmed'))
   then raise exception 'Check all confirmations' using errcode='CR003'; end if;
   if old.stage<>new.stage then new.manual_stage_unknown:=false; end if;
+  if old.fully_confirmed and not new.fully_confirmed and not exists (
+    select from public.crm_staff where id=new.owner_staff_id and active for share
+  ) then new.legacy_review:=true; end if;
   return new;
 end $$;
 revoke all on function crm_private.guard_stage() from public,anon,authenticated,service_role;
 create trigger crm_guard_stage before update of stage,fully_confirmed on public.crm_events
   for each row execute function crm_private.guard_stage();
+
+-- An owner can leave after their final event closes. If Booking later
+-- reopens that inquiry, retain its owner and flag it for reassignment.
+create or replace function crm_private.guard_deactivation() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if exists (select from public.crm_events where owner_staff_id=old.id and stage<>'lost' and not fully_confirmed)
+    or exists (select from public.crm_follow_ups where assignee_staff_id=old.id and completed_at is null and deleted_at is null)
+  then raise exception 'Reassign outstanding work first' using errcode='23514'; end if;
+  return new;
+end $$;
 
 -- The event lock serializes this with closure. Also cover reopen/restore
 -- writes, rather than relying on the screen to disable the control.
@@ -179,20 +239,25 @@ create trigger crm_guard_outstanding_reminder before insert or update on public.
 create trigger crm_guard_outstanding_visit before insert or update on public.crm_visit_appointments
   for each row when (new.completed_visit_id is null and not new.closed_by_event and new.deleted_at is null)
   execute function crm_private.guard_outstanding_work();
+-- An automatic closure is not a call completed by the reader.
+alter table public.crm_follow_ups drop constraint crm_follow_ups_check,
+  add constraint crm_follow_ups_check check (closed_by_event or (completed_by is null) = (completed_at is null));
 create or replace function crm_private.close_event_work() returns trigger
 language plpgsql set search_path = '' as $$
 declare
   actor uuid := crm_private.require_active(public.crm_current_staff_id());
+  automatic boolean := new.fully_confirmed and current_setting('crm.booking_closure',true) = new.id::text;
   retired uuid[];
 begin
   with closed as (
     update public.crm_follow_ups
-      set completed_at=clock_timestamp(), completed_by=actor, closed_by_event=true
+      set completed_at=clock_timestamp(), completed_by=case when automatic then null else actor end, closed_by_event=true
       where event_id=new.id and completed_at is null and deleted_at is null returning id
   ) select array_agg(id order by id) into retired from closed;
   if retired is not null then
     insert into public.crm_event_history(event_id,actor_staff_id,kind,details)
-      values(new.id,actor,'follow_ups_closed',jsonb_build_object(
+      values(new.id,case when automatic then null else actor end,'follow_ups_closed',jsonb_build_object(
+        'source',case when automatic then 'booking' else 'crm' end,
         'follow_up_ids',retired,'stage',coalesce(new.booking_stage,new.stage),'revision',new.revision));
   end if;
   return new;
@@ -201,6 +266,7 @@ create or replace function crm_private.close_appointments() returns trigger
 language plpgsql set search_path = '' as $$
 declare
   actor uuid := crm_private.require_active(public.crm_current_staff_id());
+  automatic boolean := new.fully_confirmed and current_setting('crm.booking_closure',true) = new.id::text;
   retired uuid[];
 begin
   with closed as (
@@ -210,7 +276,8 @@ begin
   ) select array_agg(id order by id) into retired from closed;
   if retired is not null then
     insert into public.crm_event_history(event_id,actor_staff_id,kind,details)
-      values(new.id,actor,'visits_closed',jsonb_build_object(
+      values(new.id,case when automatic then null else actor end,'visits_closed',jsonb_build_object(
+        'source',case when automatic then 'booking' else 'crm' end,
         'appointment_ids',retired,'stage',coalesce(new.booking_stage,new.stage),'revision',new.revision));
   end if;
   return new;

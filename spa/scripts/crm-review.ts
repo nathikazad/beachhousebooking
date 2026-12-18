@@ -372,12 +372,12 @@ async function verifyOwnerChangeAfterLoss(a: FixtureSession, b: FixtureSession, 
   assert.equal(changes.find((row) => row.kind === "inquiry_declined")?.id, decision.id);
   assert.deepEqual(changes.find((row) => row.kind === "visits_closed")?.details, {
     appointment_ids: [visit.appointment_id],
-    stage: "lost",
+    stage: "lost", source: "crm",
     revision: closed.revision,
   });
   assert.deepEqual(changes.find((row) => row.kind === "follow_ups_closed")?.details, {
     follow_up_ids: [first.id, second.id].sort(),
-    stage: "lost",
+    stage: "lost", source: "crm",
     revision: closed.revision,
   });
   assert.deepEqual(closed.follow_ups.map((row) => row.id), [first.id, second.id]);

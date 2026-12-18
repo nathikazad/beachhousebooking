@@ -1,3 +1,4 @@
+import { needsStageReview } from "../../../utils/lib/crm/contracts";
 import React, { ReactNode, useState } from "react";
 import { FiChevronDown } from "react-icons/fi";
 import moment from "moment-timezone";
@@ -60,7 +61,7 @@ export function EventDetailsScreen({
       <span>{owner}</span>
     </>
   );
-  const badge = event.manual_stage_unknown && !event.booking_stage ? "Review stage" : <Stage value={event.stage} />;
+  const badge = needsStageReview(event) ? <span>Review stage</span> : <Stage value={event.stage} />;
   const details = (
     <>
       <div className={s.overview}>

@@ -1,3 +1,4 @@
+import { workOpen } from "../../utils/lib/crm/contracts";
 import { dismissDropdown } from "../../components/crm/ui/Dropdown";
 import { StageSheet } from "../../components/crm/outcomes/StageSheet";
 import type { DecisionChange } from "../../components/crm/outcomes/submit";
@@ -58,7 +59,7 @@ async function readEvent(client: Parameters<typeof getEvent>[0], id: string, sig
   const verified = await refreshBookingStage(client, id, signal);
   signal?.throwIfAborted();
   const event = await getEvent(client, id, signal);
-  if (!verified && event?.booking_stage) return { ...event, booking_review: true };
+  if (!verified && event?.booking_stage) return { ...event, bookingUnverified: true };
   return event;
 }
 
@@ -123,7 +124,7 @@ function Details({
   const { client, staff, recheck, listVersion } = session;
   const [record, setRecord] = useState(initial);
   const [bookingVersion, setBookingVersion] = useState(0);
-  const active = record.stage !== "lost" && !record.fully_confirmed;
+  const active = workOpen(record);
   const bookings = useBookingLinks(session, record, bookingVersion);
   const [offline, setOffline] = useState(false);
   const refreshBookings = useCallback(() => setBookingVersion(version => version + 1), []);
@@ -131,7 +132,8 @@ function Details({
     const disconnect = () => setOffline(true);
     const reconnect = () => {
       setOffline(false);
-      refreshBookings();
+      if (record.booking_stage || record.booking_review) setLastVersion(null);
+      else refreshBookings();
     };
     if (!navigator.onLine) disconnect();
     window.addEventListener("offline", disconnect);
@@ -140,7 +142,7 @@ function Details({
       window.removeEventListener("offline", disconnect);
       window.removeEventListener("online", reconnect);
     };
-  }, [refreshBookings]);
+  }, [record.booking_stage, record.booking_review, refreshBookings]);
   const visits = useVisitHistory(record);
   const [unresolvedVisit, setUnresolvedVisit] = useState(false);
   const [visitEditorOpen, setVisitEditorOpen] = useState(false);
@@ -271,7 +273,7 @@ function Details({
   const canCheck = !offline && visible && refresh === "ready" && lastVersion === listVersion;
   const paused = refresh === "ready" && lastVersion !== listVersion && !!(contactsOpen || section || draft);
   const reservation = useReservationPanel({
-    session, event: record, data: bookings, disabled: !canCheck || notesLocked || writingReminder || !!record.booking_review,
+    session, event: record, data: bookings, disabled: !canCheck || notesLocked || writingReminder || !!(record.booking_review || record.bookingUnverified),
     checking: visible && !offline && (refresh === "loading" ||
       (refresh === "ready" && lastVersion !== listVersion && !paused && bookings !== null)),
     onChanged(committed, revision) {
@@ -566,7 +568,7 @@ function Details({
       : paused ? "paused" as const
       : canCheck && bookings ? bookings.availability ?? null : undefined,
     refresh: canCheck && bookings !== undefined
-      ? !draft && !section && !writingReminder ? reloadSection : refreshBookings
+      ? !draft && !section && !pending && !writingReminder ? reloadSection : undefined
       : undefined,
   };
   return (
@@ -598,7 +600,7 @@ function Details({
       revisionCheck={<EventRevisionCheck event={record} posts={posts} readLatest={readLatest} />}
       onReturnToDetails={() => {
         visits.reload();
-        if (!draft && !section && !pending && !writingReminder) reloadSection();
+        if (record.booking_stage && !draft && !section && !pending && !writingReminder) reloadSection();
         else refreshBookings();
       }}
       progress={(active) => (
@@ -626,11 +628,14 @@ function Details({
         </div>
       )}
       <OutcomeToast message={outcome} />
-      {record.booking_review && (
+      {(record.booking_review || record.bookingUnverified) && (
         <div role="alert">
-          <p>Booking details need review. Showing the last verified stage.</p>
+          <p>{record.bookingUnverified ? "Couldn’t reach Booking." : "Booking details need review."} Showing the last verified stage.</p>
           <Button tone="secondary" disabled={editLocked} onClick={reloadSection}>Refresh event</Button>
         </div>
+      )}
+      {active && record.owner.active === false && (
+        <p role="status">This owner is inactive. Choose a new owner to continue follow-up.</p>
       )}
       {record.legacy_review && <p role="status">Review earlier stage changes and closed work in Progress updates.</p>}
       {record.stage === "lost" && record.loss && <LostDecision loss={record.loss} />}
@@ -708,7 +713,7 @@ function Details({
               authUserId={staff.auth_user_id}
               recheck={recheck}
               onChanged={onChanged}
-              disabled={refresh !== "ready" || writingReminder || !bookings || !!record.booking_review}
+              disabled={refresh !== "ready" || writingReminder || !bookings || !!(record.booking_review || record.bookingUnverified)}
               linked={bookings ? [
                 ...bookings.covered,
                 ...bookings.links.flatMap((link) => active && ended(link) ? [] : link.current),

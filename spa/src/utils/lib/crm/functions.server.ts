@@ -56,6 +56,8 @@ export async function changeFunction(token: string, input: unknown): Promise<num
         await readCoverage(db, eventId, event, true),
         next,
         event.actor,
+        [],
+        change.action === "edit",
       );
     return next;
   });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 import type { Client } from "pg";
 import { bookingLinks } from "../src/utils/lib/crm/bookingLinks.server";
-import { reopenInquiry } from "../src/utils/lib/crm/reopen.server";
+import { changeOpenStage } from "../src/utils/lib/crm/openStage.server";
 import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
 import type { FixtureSession } from "./crm-integration";
 import {
@@ -325,27 +325,14 @@ async function verifyLinkedCorrection(
       reason: null,
     });
     const lost = await current();
-    const relative = lost.contacts.find((c) => !c.is_primary)!;
-    await reopenInquiry(b.token, {
-      event_id,
-      revision: lost.revision,
-      loss_id: loss.id,
-      request_id: crypto.randomUUID(),
-      owner_staff_id: b.staff.id,
-      item: {
-        action: "call",
-        recipient_contact_id: relative.id,
-        assignee_staff_id: b.staff.id,
-        due_at: "2027-02-01T11:30:00+05:30",
-        note: "Fresh action",
-      },
+    assert.equal(lost.loss?.id, loss.id);
+    await changeOpenStage(b.token, {
+      event_id, revision: lost.revision, stage: "new_inquiry", request_id: crypto.randomUUID(),
     });
     const reopened = await current();
     const active = reopened.follow_ups.filter((f) => !f.completed_at);
-    assert.equal(active.length, 1);
-    assert.equal(active[0].recipient_contact_id, relative.id);
-    assert.equal(active[0].assignee_staff_id, b.staff.id);
-    assert.equal(reopened.owner_staff_id, b.staff.id);
+    assert.equal(active.length, 0);
+    assert.equal(reopened.owner_staff_id, lost.owner_staff_id);
     await assert.rejects(saveInquiry(a.token, command), { code: "CR003" });
     assert.deepEqual(await current(), reopened);
     assert.deepEqual(await asStaff(b.token, (tx) => listOriginals(tx, event_id)), []);
@@ -354,7 +341,7 @@ async function verifyLinkedCorrection(
     assert.equal((await saveInquiry(a.token, confirmed)).event_id, event_id);
     assert((await saveInquiry(a.token, confirmed)).replayed);
     const saved = await current();
-    assert.equal(saved.owner_staff_id, b.staff.id);
+    assert.equal(saved.owner_staff_id, lost.owner_staff_id);
     assert.equal(saved.functions.length, 3);
     assert.deepEqual((await list(b, saved)).links, afterRelease.links);
     assert.equal(coverage.links[0].booking?.status, "preconfirmed");
@@ -368,7 +355,7 @@ async function verifyLinkedCorrection(
     assert.deepEqual(await asStaff(b.token, (tx) => listOriginals(tx, event_id)), [
       { draft_id: command.photos.draft_id, sides: ["front", "back"] },
     ]);
-    console.log("Reopened correction rejected stale match and preserved owner, fresh action and release");
+    console.log("Reopened correction rejected stale match and preserved owner, closed work and release");
     return;
   }
   assert.equal((await saveInquiry(a.token, command)).event_id, event_id);

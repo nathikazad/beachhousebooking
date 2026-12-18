@@ -1,3 +1,4 @@
+import { needsStageReview } from "../../../utils/lib/crm/contracts";
 import { staffLabel } from "../../../utils/lib/crm/workspace";
 import React, { ReactNode, RefObject, useLayoutEffect, useCallback } from "react";
 import Link from "next/link";
@@ -69,7 +70,7 @@ function EventTimelineRow({
         )}
         <Portrait name={staffLabel(row.owner.display_name)} url={row.ownerPhotoUrl} />
         <span className={s.status}>
-          {row.manual_stage_unknown && row.stage === "new_inquiry" ? "Review stage" : <Stage value={row.stage} />}
+          {needsStageReview(row) ? "Review stage" : <Stage value={row.stage} />}
           {row.booking_review && <span>Check Booking</span>}
           <Visit visit={row.visit} />
           <span className={row.estimatePaise === null ? s.unknown : s.amount}>

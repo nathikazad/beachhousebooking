@@ -106,3 +106,10 @@ it("does not check a fallback stage until a rep verifies it", async () => {
   fireEvent.click(button("New inquiry"));
   await waitFor(() => expect(onChanged).toHaveBeenCalledWith("saved"));
 });
+
+it("directs the rep to reassign an inactive owner before changing manual stage", () => {
+  sheet("new_inquiry", { owner: { display_name: "Former rep", active: false } });
+  expect(screen.getByText(/Choose an active owner/)).toBeTruthy();
+  expect(button("Quote sent").matches(":disabled")).toBe(true);
+  expect(post).not.toHaveBeenCalled();
+});

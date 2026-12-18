@@ -1,3 +1,4 @@
+import { functionDraft, functionInput } from "../src/utils/lib/crm/functions";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
@@ -354,6 +355,8 @@ async function verifyQuotedConfirmation(
     const rows = full.history.filter((row) => row.kind === kind);
     assert.equal(rows.length, 1);
     assert.equal((rows[0].details as { revision: number }).revision, full.revision);
+    assert.equal((rows[0].details as { source: string }).source, "booking");
+    assert.equal(rows[0].actor_staff_id, null);
   }
   assert.deepEqual(await bookingLinks(a.token, first), { revision: partial.revision, replayed: true });
   assert.deepEqual(await bookingLinks(a.token, final), { revision: allHeld.revision, replayed: true });
@@ -506,6 +509,14 @@ async function verifyLoss(db: Client, input: CreateEvent, a: FixtureSession, b: 
   assert((await markEventLost(b.token, reviewedLoss)).replayed);
   assert.deepEqual(await current(b, event_id), reopened);
   assert.deepEqual(await snapshot(), unchanged);
+  await markEventLost(a.token, {
+    ...loss, decision: "declined", reason: "Other", note: "Declined an external quote",
+    request_id: randomUUID(), revision: reopened.revision,
+  });
+  const unpriced = await current(a, event_id);
+  assert.equal(unpriced.loss?.kind, "quote_declined");
+  assert.equal(unpriced.loss?.amount_paise, null);
+  assert.equal(unpriced.loss?.gst, null);
   console.log("Verified both loss and hold race orders and blocked overrides with active reservations");
 }
 // Queue both real writers behind the same event lock in a known order.
@@ -579,7 +590,16 @@ async function verifyChangedContact(
   assert.deepEqual(uncertain.follow_ups, original.follow_ups);
   assert.deepEqual(await refresh(a, event_id), uncertain);
   assert.deepEqual(await bookingSnapshot(db, [firstId]), before);
-  await rename(uncertain.revision, "Demo Bride");
+  // A mismatch protects the held slot, but not unrelated service notes.
+  const updated = await changeFunction(a.token, {
+    eventId: event_id, revision: uncertain.revision, action: "edit", functionId: w,
+    value: functionInput({ ...functionDraft(uncertain.functions[1]), notes: "Bring extra chairs" }),
+  });
+  const reviewedEdit = await refresh(a, event_id);
+  assert.equal(reviewedEdit.functions[1].notes, "Bring extra chairs");
+  assertBookingState(reviewedEdit, "pre_confirmed", { held: 1, confirmed: 0, review: true });
+  assert.deepEqual(await bookingSnapshot(db, [firstId]), before);
+  await rename(updated, "Demo Bride");
   const restored = await refresh(b, event_id);
   assertBookingState(restored, "pre_confirmed", { held: 1, confirmed: 0 });
   assert.deepEqual((await coverage(b, restored)).covered, [r]);

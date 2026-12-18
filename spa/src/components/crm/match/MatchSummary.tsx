@@ -1,3 +1,4 @@
+import { needsStageReview } from "../../../utils/lib/crm/contracts";
 import { personLabel, reference } from "../../../utils/lib/crm/labels";
 export { personLabel } from "../../../utils/lib/crm/labels";
 import { formatRupees, pricingAnswers, type PricingDraft } from "../../../utils/lib/crm/pricing";
@@ -40,7 +41,7 @@ export function EventDetails({ event, matches }: { event: MatchedEvent; matches:
     <span className={s.details}>
       <span className={s.muted}>Existing event · Ref {reference(event.id, matches.events)}</span>
       <strong>
-        {event.manual_stage_unknown && event.stage === "new_inquiry" ? "Review stage" : stages[event.stage]}
+        {needsStageReview(event) ? "Review stage" : stages[event.stage]}
         {event.booking_review && " · Check Booking"}
         {!canUpdate(event) && " · Closed"}
       </strong>

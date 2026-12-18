@@ -7,6 +7,10 @@ import type { ScheduledFunction } from "./holdReview.server";
 import type { Decision, Uncommitted } from "./holds";
 
 export class BookingError extends Error {
+  get code() {
+    return this.kind === "denied" ? "42501" : "CR003";
+  }
+
   constructor(readonly kind: BookingProblem) {
     super(kind);
   }
@@ -132,19 +136,20 @@ export async function readCoverage(db: QueryExecutor, id: string, event: EventSt
   return forEvent(id, event);
 }
 
-// A list refresh shares these reads across one bounded batch of locked
+// A list refresh shares these reads across one bounded batch of
 // inquiries. Scope the contact and schedule checks to each event.
-export async function loadCoverage(db: QueryExecutor, eventIds: string[], lock: boolean) {
+export async function loadCoverage(db: QueryExecutor, eventIds: string[], lock: boolean, activeOnly = false) {
   const refs: Reference[] = (
     await db.query(
       `
     select r.event_id,r.booking_id::text as id,r.verified_status,
-      min(c.last_status) filter(where c.retired_at is null) as last_status,
+      case when not bool_or(c.last_status is null) filter(where c.retired_at is null)
+        then min(c.last_status) filter(where c.retired_at is null) end as last_status,
       jsonb_object_agg(c.function_id,c.function_name) as names,
       array_agg(c.function_id order by c.function_id) as functions,
       coalesce(array_agg(c.function_id order by c.function_id) filter(where c.retired_at is null),'{}') as current
     from crm_private.booking_references r join crm_private.booking_coverage c using(event_id,booking_id)
-    where r.event_id=any($1::uuid[]) group by r.booking_id order by r.revision`,
+    where r.event_id=any($1::uuid[]) ${activeOnly ? "and c.retired_at is null" : ""} group by r.booking_id order by r.revision`,
       [eventIds],
     )
   ).rows;
@@ -173,7 +178,7 @@ export async function loadCoverage(db: QueryExecutor, eventIds: string[], lock: 
     `
     select c.event_id,c.is_primary,p.full_name as name,p.phone_e164 as phone
     from public.crm_event_contacts c join public.crm_people p on p.id=c.person_id
-    where c.event_id=any($1::uuid[]) order by p.id for share of p`,
+    where c.event_id=any($1::uuid[]) order by p.id ${lock ? "for share of p" : ""}`,
     [eventIds],
   );
   return (id: string, event: EventState) => {

@@ -1,3 +1,4 @@
+import { workOpen } from "../../../utils/lib/crm/contracts";
 import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { FiEdit2, FiCalendar, FiTrash2 } from "react-icons/fi";
 import { assertCurrentStaff, type EventRecord } from "../../../utils/lib/crm/reads";
@@ -115,7 +116,7 @@ function VisitHistory({
   const { visits, plans, reload, failed } = history;
   const [mode, setMode] = useState<VisitMode>();
   const [completedId, setCompletedId] = useState<string>();
-  const canPlan = event.stage !== "lost" && !event.fully_confirmed;
+  const canPlan = workOpen(event);
   const selected = canPlan && appointmentId ? plans?.find((plan) => plan.id === appointmentId) : undefined;
   const card = useRef<HTMLElement | null>(null);
   const notice = useRef<HTMLDivElement>(null);

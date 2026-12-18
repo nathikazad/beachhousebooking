@@ -188,3 +188,12 @@ it("attributes an external confirmation to its Booking author, never to the rep 
     ]);
   }
 });
+
+it("keeps unverified coverage under review on a permitted metadata edit", async () => {
+  const db: QueryExecutor = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+  await projectBookings(db, "event", event, coverage(held, missing), 5, "editor", [], true);
+  expect(db.query).toHaveBeenCalledTimes(1);
+  expect(db.query).toHaveBeenCalledWith(expect.stringContaining("booking_review=true"), ["event", 5]);
+  await expect(projectBookings(db, "event", event, coverage(held, missing), 5, "editor"))
+    .rejects.toMatchObject({ kind: "uncertain", code: "CR003" });
+});

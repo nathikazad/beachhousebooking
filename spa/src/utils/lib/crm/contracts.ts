@@ -23,6 +23,20 @@ export const OPEN_STAGES = ["new_inquiry", "quote_sent"] as const;
 export const STAGES = [...OPEN_STAGES, "pre_confirmed", "confirmed", "lost"] as const;
 export const isOpenStage = (stage: string) => OPEN_STAGES.some((value) => value === stage);
 
+// Booking overlays the manual sales stage. The remaining functions stay
+// actionable until every function is confirmed.
+export function effectiveStage<T extends string>(event: { stage: T; booking_stage?: T | null }) {
+  return event.booking_stage ?? event.stage;
+}
+
+export function workOpen(event: { stage: string; fully_confirmed?: boolean }) {
+  return event.stage !== "lost" && (event.fully_confirmed ?? (event.stage === "confirmed")) === false;
+}
+
+export function needsStageReview(event: { stage: string; manual_stage_unknown?: boolean }) {
+  return !!event.manual_stage_unknown && event.stage === "new_inquiry";
+}
+
 export class CrmInputError extends Error {
   readonly code = "invalid_input";
 
@@ -421,32 +435,6 @@ const change = {
   request_id: id,
   revision: number().integer().positive().max(2147483647).required(),
 };
-const reopen = object({
-  ...change,
-  loss_id: id,
-  owner_staff_id: id,
-  item: replacementSchema,
-})
-  .noUnknown()
-  .required();
-
-export function parseReopen(input: unknown) {
-  const command = validate(reopen, input);
-  return {
-    ...command,
-    event_id: command.event_id.toLowerCase(),
-    request_id: command.request_id.toLowerCase(),
-    loss_id: command.loss_id.toLowerCase(),
-    owner_staff_id: command.owner_staff_id.toLowerCase(),
-    item: {
-      ...command.item,
-      recipient_contact_id: command.item.recipient_contact_id.toLowerCase(),
-      assignee_staff_id: command.item.assignee_staff_id.toLowerCase(),
-    },
-  };
-}
-export type ReopenCommand = ReturnType<typeof parseReopen>;
-
 export const TASK_LIMIT = 2000;
 const taskSchema = object({
   task: label.max(TASK_LIMIT).test("visible", "Enter a task", hasProgressText).matches(/^[^\u0000]*$/),

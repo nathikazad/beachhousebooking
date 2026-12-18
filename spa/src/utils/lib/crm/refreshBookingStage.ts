@@ -10,6 +10,8 @@ export async function syncBookingStages(token: string, eventId?: string, signal?
     body: JSON.stringify({ eventId }),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
+  if (response.status === 401 || response.status === 403)
+    throw Object.assign(Error("Staff access changed"), { code: "42501", status: response.status });
   return response.status === 204;
 }
 
@@ -18,7 +20,8 @@ export async function refreshBookingStage(client: SupabaseClient, id: string, si
     const { data: { session }, error } = await client.auth.getSession();
     if (error || !session) return false;
     return await syncBookingStages(session.access_token, id, signal);
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "42501") throw error;
     signal?.throwIfAborted();
     return false;
   }

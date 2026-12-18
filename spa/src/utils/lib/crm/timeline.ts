@@ -2,6 +2,7 @@ import { LOSS_KINDS, LOSS_TITLES, type LossSummary } from "./outcomes";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
 import { assertCurrentStaff, completeFunctions, type FunctionPage } from "./reads";
+import { effectiveStage } from "./contracts";
 import { knownMonth } from "./functionDate";
 import { quoteIndicator, type QuoteIndicator } from "./pricing";
 import { projectVisits, selectVisitCounts, type VisitCounts } from "./visits";
@@ -66,7 +67,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
       rows.push({
         lossReason: loss?.kind === "no_response" ? LOSS_TITLES.no_response : loss?.reason ?? undefined,
         ...event,
-        stage: booking_stage ?? event.stage,
+        stage: effectiveStage({ ...event, booking_stage }),
         ...quoteIndicator({ estimate_paise, quote_needs_review }),
         ownerPhotoUrl: null,
         visit: projectVisits({ crm_visits, plans }),

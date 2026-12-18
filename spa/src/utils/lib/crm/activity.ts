@@ -371,7 +371,9 @@ export function presentActivity(
 
   return history.map((row) => {
     const at = local(row.occurred_at);
-    const actor = row.actor_staff_id ? names.get(row.actor_staff_id) ?? "Staff member" : "Booking";
+    const actor = row.actor_staff_id
+      ? names.get(row.actor_staff_id) ?? "Staff member"
+      : fields(row.details).source === "migration" ? "Data migration" : "Booking";
     return {
       id: row.id,
       actor,

@@ -43,16 +43,18 @@ export async function markEventLost(token: string, input: unknown) {
     if (event.booking_stage || event.booking_review || event.revision !== revision) stale();
     let amount: number | null = null;
     let gst = null;
-    if (event.stage === "quote_sent" && quote_id !== null) {
+    if (event.stage === "quote_sent") {
       const sent = await latestSentQuote(db, event_id);
-      if (!sent || sent.id !== quote_id) stale();
-      if (!isConsistentSentQuote(sent, revision)) throw Error("Inconsistent sent quote");
-      amount = sent.details.amount_paise;
-      gst = sent.details.snapshot.gst;
-    } else if (!["new_inquiry", "quote_sent"].includes(event.stage) || quote_id !== null) stale();
+      if ((sent?.id ?? null) !== quote_id) stale();
+      if (sent) {
+        if (!isConsistentSentQuote(sent, revision)) throw Error("Inconsistent sent quote");
+        amount = sent.details.amount_paise;
+        gst = sent.details.snapshot.gst;
+      }
+    } else if (event.stage !== "new_inquiry" || quote_id !== null) stale();
 
     const kind =
-      decision === "no_response" ? "no_response" : quote_id ? "quote_declined" : "inquiry_declined";
+      decision === "no_response" ? "no_response" : event.stage === "quote_sent" ? "quote_declined" : "inquiry_declined";
     // Stage triggers retire this event's work inside the same transaction.
     await db.query(
       `update public.crm_events set stage='lost', revision=revision+1,
