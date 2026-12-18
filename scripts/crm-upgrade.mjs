@@ -8,7 +8,7 @@ const { Client } = createRequire(new URL("../spa/package.json", import.meta.url)
 const migration = "20261217190000_crm_event_quote_and_overnight.sql";
 const matchReview = "20261217190100_crm_quote_match_review.sql";
 const retiredNotes = "20261218100000_crm_retire_next_step_and_service_notes.sql";
-const functionDates = "20261218110000_crm_function_dates.sql";
+const functionDates = "20261218140000_crm_function_dates.sql";
 const read = file => readFileSync("supabase/" + file, "utf8");
 
 export async function rehearseUpgrade(stack, signal) {
