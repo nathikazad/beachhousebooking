@@ -30,9 +30,9 @@ select throws_ok(format('update public.crm_functions set event_month=%L where id
 select throws_ok($$update public.crm_functions set event_date='2027-02-14' where id=(select fid from selected)$$,
   '23514',null,'A date and a month cannot coexist');
 select throws_ok($$update public.crm_functions set end_time='17:00' where id=(select fid from selected)$$,
-  '23514',null,'Month-only cannot have a time');
+  '23514','Choose an exact day before entering a time','The time guard rejects a new time on a month');
 select throws_ok($$select crm_private.change_function(target,1,'add',null,'{"name":"Dinner","start_time":"12:30"}')
-  from dates$$,'23514',null,'No new time-only answers');
+  from dates$$,'23514','Choose an exact day before entering a time','No new time-only answers');
 
 select is(crm_private.change_function(target,1,'edit',fid,'{"name":"Reception","event_date":null,"guest_count":42}'),
   2,'An old client can edit the guest count') from selected;

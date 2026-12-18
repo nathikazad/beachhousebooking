@@ -3,6 +3,7 @@ declare
   target uuid := (select d.target from date_upgrade d);
   saved uuid := (select (removed).id from crm_private.function_undo where event_id=target);
   legacy public.crm_functions;
+  rejected_by text;
   linked uuid := (select id from public.crm_functions where event_id=target and position=1);
 begin
   if exists (select from public.crm_functions where event_month is not null)
@@ -30,7 +31,19 @@ begin
       perform crm_private.change_function(target,4,'edit',legacy.id,
         (to_jsonb(legacy)-'event_month') || '{"start_time":"18:30"}');
       raise exception 'Changed a legacy time without an exact day';
-    exception when check_violation then null; end;
+    exception when check_violation then
+      if sqlerrm <> 'Choose an exact day before entering a time' then raise; end if;
+    end;
+    -- An unchanged historical time passes the legacy guard. The month
+    -- constraint independently prevents it from becoming a month-only slot.
+    begin
+      perform crm_private.change_function(target,4,'edit',legacy.id,
+        to_jsonb(legacy) || '{"event_month":"2027-02"}');
+      raise exception 'Assigned a month without clearing a legacy time';
+    exception when check_violation then
+      get stacked diagnostics rejected_by = constraint_name;
+      if rejected_by is distinct from 'crm_function_month' then raise; end if;
+    end;
     begin
       perform crm_private.change_function(target,4,'edit',linked,'{"name":"Wedding","event_month":"2027-02"}');
       raise exception 'Moved a booked function';

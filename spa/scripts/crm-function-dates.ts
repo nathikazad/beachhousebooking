@@ -51,6 +51,13 @@ export async function verifyFunctionDates(a: FixtureSession, b: FixtureSession) 
     assert.equal(groupEvents(filtered, "2027-02-12")[0].rows[0].first, "2027-02-14");
   }
   const [wedding, reception, haldi] = event.functions;
+  // Unlinked and otherwise editable. The old date cannot be removed while
+  // keeping its times, even if a stale client sends that combination.
+  await assert.rejects(changeFunction(b.token, {
+    eventId: event.id, action: "edit", functionId: wedding.id, revision: event.revision,
+    value: { ...functionInput(functionDraft(wedding)), event_date: null },
+  }), { code: "23514", message: "Choose an exact day before entering a time" });
+  assert.deepEqual(await read(b, event.id), event);
   const availability = await list(b, event);
   assert.deepEqual(Object.keys(availability.availability!), [wedding.id]);
   assert.deepEqual(availability.actions, { [wedding.id]: "hold" });
@@ -107,6 +114,15 @@ export async function verifyFunctionDates(a: FixtureSession, b: FixtureSession) 
   assert.equal(added.functions[3].event_month, "2027-03");
   const giveBack = await release(a, added, 0);
   await bookingLinks(a.token, giveBack.command);
-  assert.deepEqual((await read(b, event.id)).functions, added.functions);
-  console.log("Exact, month and undecided reload, matched append, hold gates, release, stale edits and retries passed");
+  const released = await read(b, event.id);
+  assert.deepEqual(released.functions, added.functions);
+  await changeFunction(a.token, {
+    eventId: event.id, revision: released.revision, action: "add",
+    value: { name: "Lunch", event_date: null, event_month: "2027-04" },
+  });
+  const manual = await read(b, event.id);
+  assert.deepEqual(manual.functions.slice(0, 4), released.functions);
+  const { name, event_date, event_month, start_time, end_time } = manual.functions[4];
+  assert.deepEqual([name, event_date, event_month, start_time, end_time], ["Lunch", null, "2027-04", null, null]);
+  console.log("Exact, month and undecided reload, manual Add, matched append, hold gates, release, stale edits and retries passed");
 }
