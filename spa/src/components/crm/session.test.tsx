@@ -143,6 +143,43 @@ it("associates local validation with the field to correct and never truncates in
   expect(auth.signInWithPassword).not.toHaveBeenCalled();
 });
 
+it("signs in with a US number and remembers the country on this device", async () => {
+  localStorage.removeItem("crm-sign-in-country");
+  const { user, phone, password, submit } = await login();
+  const country = screen.getByRole<HTMLSelectElement>("combobox", { name: "Country code" });
+  expect(country.value).toBe("IN");
+  await user.selectOptions(country, "US");
+  expect(screen.getByRole("textbox", { description: /\+1/ })).toBe(phone);
+  await user.type(phone, "9000000002");
+  await user.click(submit);
+  expect(screen.getByRole("alert").textContent).toBe("Enter a valid 10-digit US mobile number.");
+  await user.clear(phone);
+  await user.type(phone, "4155550123");
+  await user.type(password, "sample");
+  auth.signInWithPassword.mockResolvedValueOnce({ error: { status: 400 } });
+  await user.click(submit);
+  expect(auth.signInWithPassword).toHaveBeenCalledWith({ phone: "+14155550123", password: "sample" });
+  expect(phone.value).toBe("(415) 555-0123");
+  expect(localStorage.getItem("crm-sign-in-country")).toBe("US");
+  cleanup();
+  await login();
+  await waitFor(() =>
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Country code" }).value).toBe("US"),
+  );
+  localStorage.removeItem("crm-sign-in-country");
+});
+
+it("switches to India when a +91 number is pasted", async () => {
+  localStorage.setItem("crm-sign-in-country", "US");
+  const { user, phone } = await login();
+  await waitFor(() => expect(screen.getByRole<HTMLSelectElement>("combobox").value).toBe("US"));
+  await user.click(phone);
+  await user.paste("+91 90000 00002");
+  expect(screen.getByRole<HTMLSelectElement>("combobox").value).toBe("IN");
+  expect(phone.value).toBe("90000 00002");
+  localStorage.removeItem("crm-sign-in-country");
+});
+
 it("keeps field-specific guidance when the other field changes", async () => {
   const { user, phone, password, submit } = await login();
   await user.click(submit);

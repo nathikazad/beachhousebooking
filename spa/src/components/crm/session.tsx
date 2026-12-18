@@ -14,7 +14,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { crmBrowser, signInCrm, signOutCrm, storageKey, storedCrmSession } from "../../utils/lib/crm/browser";
 import { getCurrentStaff } from "../../utils/lib/crm/reads";
 import type { CrmRows } from "../../utils/lib/crm/database.types";
-import { toIndianAuthPhone } from "../../utils/lib/indianPhone";
+import { COUNTRIES, isCountry, readSignInPhone, type Country } from "../../utils/lib/crm/signInPhone";
+import { FiChevronDown } from "react-icons/fi";
 import { Button, CrmRoot, Header, MobileLayout } from "./ui";
 import { ModalVisibility } from "./ui/feedback";
 import s from "./workspace.module.css";
@@ -283,19 +284,18 @@ function LoginHeader() {
 }
 
 const loginErrors = {
-  mobile: "Enter a valid 10-digit Indian mobile number.",
+  mobile: "Enter a valid 10-digit mobile number.", // Named per country below.
   password: "Enter your password.",
   credentials: "Check your mobile number and password.",
   connection: "Couldn’t sign in. Check your connection and try again.",
 };
 
+const COUNTRY_KEY = "crm-sign-in-country";
 // Autofill may set the full number without an input event. Format again on submit.
-function formatMobile(input: HTMLInputElement) {
-  const national = input.value.replace(/^\s*\+91[\s-]*/, "");
-  const digits = national.replace(/[\s-]/g, "");
-  const phone = toIndianAuthPhone(digits);
-  input.value = phone ? digits.slice(0, 5) + " " + digits.slice(5) : national;
-  return phone;
+function formatMobile(input: HTMLInputElement, country: Country) {
+  const result = readSignInPhone(input.value, country);
+  input.value = result.display;
+  return result;
 }
 
 function Login({ client }: { client: SupabaseClient }) {
@@ -305,12 +305,33 @@ function Login({ client }: { client: SupabaseClient }) {
   const [visible, setVisible] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<keyof typeof loginErrors>();
+  // India is the default. Remember a US choice on this device.
+  const [country, setCountry] = useState<Country>("IN");
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(COUNTRY_KEY);
+      if (isCountry(saved)) setCountry(saved);
+    } catch {}
+  }, []);
+  function chooseCountry(next: Country) {
+    setCountry(next);
+    try {
+      localStorage.setItem(COUNTRY_KEY, next);
+    } catch {}
+  }
+  function readMobile(input: HTMLInputElement) {
+    const result = formatMobile(input, country);
+    if (result.country !== country) chooseCountry(result.country);
+    return result.phone;
+  }
   const mobileError = error === "mobile" || error === "credentials";
   const passwordError = error === "password" || error === "credentials";
   const requestFailed = error === "credentials" || error === "connection";
   const feedback = error && (
     <p id="crm-login-error" role="alert" className={s.loginError}>
-      {loginErrors[error]}
+      {error === "mobile"
+        ? `Enter a valid 10-digit ${country === "US" ? "US" : "Indian"} mobile number.`
+        : loginErrors[error]}
     </p>
   );
 
@@ -326,7 +347,7 @@ function Login({ client }: { client: SupabaseClient }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || !mobile.current || !password.current) return;
-    const phone = formatMobile(mobile.current);
+    const phone = readMobile(mobile.current);
     if (!phone) {
       setError("mobile");
       return mobile.current.focus();
@@ -358,8 +379,26 @@ function Login({ client }: { client: SupabaseClient }) {
         <h1>Sign in to Blue House CRM</h1>
         <label htmlFor="crm-mobile">Mobile number</label>
         <div className={s.loginField}>
-          <span id="crm-prefix" className={s.prefix}>
-            +91
+          <span className={s.prefix}>
+            <span aria-hidden="true">{COUNTRIES[country].flag}</span>
+            <span id="crm-prefix">{COUNTRIES[country].code}</span>
+            <FiChevronDown aria-hidden />
+            <select
+              aria-label="Country code"
+              value={country}
+              disabled={pending}
+              onChange={({ currentTarget }) => {
+                if (!isCountry(currentTarget.value)) return;
+                chooseCountry(currentTarget.value);
+                clearFeedback("mobile");
+              }}
+            >
+              {Object.entries(COUNTRIES).map(([id, { name, flag, code }]) => (
+                <option key={id} value={id}>
+                  {flag} {name} ({code})
+                </option>
+              ))}
+            </select>
           </span>
           <input
             ref={mobile}
@@ -374,10 +413,10 @@ function Login({ client }: { client: SupabaseClient }) {
             aria-invalid={mobileError}
             aria-describedby={mobileError ? "crm-prefix crm-login-error" : "crm-prefix"}
             onChange={({ currentTarget }) => {
-              if (currentTarget.value.includes("+")) formatMobile(currentTarget);
+              if (currentTarget.value.includes("+")) readMobile(currentTarget);
               clearFeedback("mobile");
             }}
-            onBlur={({ currentTarget }) => formatMobile(currentTarget)}
+            onBlur={({ currentTarget }) => readMobile(currentTarget)}
           />
         </div>
         {error === "mobile" && feedback}
