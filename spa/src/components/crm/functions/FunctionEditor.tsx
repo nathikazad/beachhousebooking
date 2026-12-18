@@ -1,4 +1,5 @@
 import { ViewOriginals } from "../photos/DraftOriginals";
+import { FunctionDateField } from "./FunctionDatePicker";
 import { FunctionChoices } from "./FunctionChoices";
 import { Modal, ModalVisibility } from "../ui/feedback";
 import React, { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -147,7 +148,7 @@ export function FunctionEditor({
   useEffect(() => {
     if (!visible) setDeleteRequested(undefined);
   }, [visible]);
-  function field(key: "name" | "guest_count" | "start_time" | "end_time" | "event_date") {
+  function field(key: "name" | "guest_count" | "start_time" | "end_time") {
     return {
       value: value[key],
       onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -179,6 +180,7 @@ export function FunctionEditor({
       initialFocus={titleRef}
       aria-label={original ? "Edit function" : "Add function"}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         if (!pending && !confirming) onBack();
       }}
@@ -269,15 +271,15 @@ export function FunctionEditor({
                 <option key={name} value={name} />
               ))}
             </datalist>
-            <DateTimeRow>
-              <TextField
-                label="Date"
-                disabled={disableSchedule}
-                type="date"
-                max="9999-12-31"
-                {...field("event_date")}
-                error={invalid === "event_date" ? "Check the date." : undefined}
-              />
+            <FunctionDateField
+              value={value}
+              disabled={disableSchedule || pending || !!recovery}
+              onChange={(next) => {
+                setInvalid(undefined);
+                onChange(next);
+              }}
+            />
+            {value.event_date && (
               <DateTimeRow>
                 <TextField
                   label="Start time (IST)"
@@ -294,7 +296,7 @@ export function FunctionEditor({
                   error={invalid === "end_time" ? "Check the time." : undefined}
                 />
               </DateTimeRow>
-            </DateTimeRow>
+            )}
           </fieldset>
         </form>
         <fieldset className={s.fields} disabled={pending || !!recovery}>

@@ -202,7 +202,7 @@ it("opens inquiry fields directly from review", async () => {
 it("discards one edit, applies the next and replays identical bytes after a lost response", async () => {
   const { click, post, onSaved, lookup } = start();
   await toReview(click);
-  expect(screen.getByText(/Date pending · Time pending/)).toBeTruthy();
+  expect(screen.getByText("Date not decided")).toBeTruthy();
   expect(screen.getByText("Budget unknown")).toBeTruthy();
   await click("Edit Wedding, function 1");
   change("Guests", "30");
@@ -444,6 +444,7 @@ it("keeps review edits and publishes nothing on discard", async () => {
 });
 
 it("keeps the whole wedding across intake, review, browser Back and submission", async () => {
+  vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
   const { click, post, router } = start();
   change("Full name", "Wedding Caller");
   change("Mobile number", "9876543210");
@@ -459,7 +460,10 @@ it("keeps the whole wedding across intake, review, browser Back and submission",
     expect(field("Function").value).toBe("");
     change("Function", name);
     change("Guests", guests);
-    change("Date", "2027-02-" + day);
+    await click("Date");
+    const calendar = within(screen.getByRole("dialog", { name: "Function date" }));
+    fireEvent.click(calendar.getByRole("button", { name: new RegExp(", " + day + " February 2027$") }));
+    fireEvent.click(calendar.getByRole("button", { name: "Done" }));
     expect(screen.queryByLabelText(/Schedule notes/)).toBeNull();
     await click("Save function");
   }

@@ -78,6 +78,7 @@ const functions = [
     choices: null,
     name: "Wedding",
     event_date: "2027-02-10",
+    event_month: null,
   },
 ];
 const event: EventRecord = {

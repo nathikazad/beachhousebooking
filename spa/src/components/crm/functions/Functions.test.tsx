@@ -22,6 +22,7 @@ const sangeet: FunctionItem = {
   guest_count: "100",
   notes: "Family arrives at 5 pm",
   event_date: "2027-02-13",
+  event_month: null,
   start_time: "18:00",
   end_time: "22:00",
   choices: { ...wedding.choices, venues: ["Meadow Lane"], dj: "yes", kitchen: "yes", valet: "yes" },
@@ -52,6 +53,9 @@ function Draft({
 }
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const edit = () => click(/Edit Sangeet/);
+const picker = () => within(screen.getByRole("dialog", { name: "Function date" }));
+const mode = (label: string) => fireEvent.click(picker().getByRole("radio", { name: label }));
+const applyDate = () => fireEvent.click(picker().getByRole("button", { name: "Done" }));
 const change = (name: string, value: string) =>
   fireEvent.change(screen.getByLabelText(name), { target: { value } });
 const cards = () => screen.getAllByRole("listitem").map((el) => el.textContent);
@@ -84,10 +88,95 @@ it("orders different days then local times, leaves unknown dates last and preser
     firstDate: haldi.event_date,
     lastDate: wedding.event_date,
   });
-  expect(functionPeriod([pending])).toBe("Date pending");
+  expect(functionPeriod([pending])).toBeNull();
   expect(functionPeriod([sangeet, { ...haldi, event_date: "2026-12-31" }])).toBe(
     "December 2026 – February 2027",
   );
+});
+
+it("starts with an unselected Exact date in the current India month and supports keyboard selection", async () => {
+  vi.setSystemTime(new Date("2027-12-31T18:30:00Z"));
+  render(<Draft items={[]} />);
+  click("Add function");
+  expect(screen.queryByLabelText("Start time (IST)")).toBeNull();
+  click("Date");
+  picker().getByRole("radio", { name: "Exact date", checked: true });
+  picker().getByText("January 2028");
+  expect(picker().queryByRole("button", { pressed: true })).toBeNull();
+  expect(picker().getByRole("button", { name: "Done" }).matches(":disabled")).toBe(true);
+  click("Previous month");
+  const first = picker().getByRole("button", { name: /, 1 December 2027$/ });
+  first.focus();
+  await userEvent.keyboard("{ArrowDown}{ArrowRight}{Enter}");
+  picker().getByRole("button", { name: /, 9 December 2027$/, pressed: true });
+  applyDate();
+  screen.getByText("9 Dec 2027");
+  expect(document.activeElement).toBe(screen.getByLabelText("Date"));
+  expect(screen.getByLabelText("Start time (IST)")).toHaveProperty("value", "");
+});
+
+it("stages downgrades until Done, keeps the editor through Back and clears old times only on commit", async () => {
+  const changed = vi.fn();
+  render(<Draft onChange={changed} />);
+  edit();
+  click("Date");
+  mode("Not decided");
+  click("Cancel");
+  expect(document.activeElement).toBe(screen.getByLabelText("Date"));
+  expect(screen.getByLabelText("Start time (IST)")).toHaveProperty("value", "18:00");
+  click("Date");
+  mode("Month only");
+  click("Next year");
+  click("February 2028");
+  act(() => { expect(dismissFunctionDialog()).toBe(true); });
+  expect(screen.getByLabelText("End time (IST)")).toHaveProperty("value", "22:00");
+  click("Date");
+  mode("Month only");
+  click("Next year");
+  click("February 2028");
+  applyDate();
+  expect(screen.getByLabelText("Date").textContent).toContain("February 2028");
+  expect(screen.queryByLabelText("Start time (IST)")).toBeNull();
+  click("Date");
+  mode("Exact date");
+  picker().getByText("February 2028");
+  expect(picker().queryByRole("button", { pressed: true })).toBeNull();
+  click(/, 29 February 2028$/);
+  applyDate();
+  expect(screen.getByLabelText("Start time (IST)")).toHaveProperty("value", "");
+  expect(screen.getByLabelText("End time (IST)")).toHaveProperty("value", "");
+  expect(changed).not.toHaveBeenCalled();
+  await act(async () => click("Done"));
+  expect(changed).toHaveBeenCalledWith([
+    wedding, { ...sangeet, event_date: "2028-02-29", start_time: "", end_time: "" }, haldi,
+  ]);
+});
+
+it.each([
+  { event_date: "2027-02-13", event_month: null, label: "13 Feb 2027" },
+  { event_date: "", event_month: "2027-03", label: "March 2027" },
+  { event_date: "", event_month: null, label: "Not decided" },
+])("seeds only the preceding date once on Add for $label", async ({ label, ...date }) => {
+  const source = { ...sangeet, ...date, ...(!date.event_date && { start_time: "", end_time: "" }) };
+  const changed = vi.fn();
+  render(<Draft items={[wedding, source]} onChange={changed} />);
+  click("Add function");
+  expect(screen.getByLabelText("Date").textContent).toContain(label);
+  expect(screen.getByLabelText("Guests")).toHaveProperty("value", "");
+  expect(screen.queryByDisplayValue("18:00")).toBeNull();
+  expect(screen.queryByRole("checkbox", { checked: true })).toBeNull();
+  change("Function", "Dinner");
+  await act(async () => click("Done"));
+  const added = changed.mock.calls[0][0][2];
+  expect(added.key).not.toBe(source.key);
+  expect(added).toEqual({ ...functionDraft(), key: added.key, name: "Dinner", ...date });
+  edit();
+  click("Date");
+  mode("Not decided");
+  applyDate();
+  await act(async () => click("Done"));
+  expect(changed.mock.calls[1][0][2]).toEqual(added);
+  expect(changed.mock.calls[1][0][1]).toMatchObject({ event_date: "", event_month: null, start_time: "", end_time: "" });
 });
 
 it("shows schedule and zeroes, edits one stable key and returns to the reordered cards", async () => {
@@ -98,7 +187,10 @@ it("shows schedule and zeroes, edits one stable key and returns to the reordered
   expect(cards()[1]).not.toContain(sangeet.notes);
   edit();
   change("Guests", "110");
-  change("Date", "2027-03-01");
+  click("Date");
+  click("Next month");
+  click(/, 1 March 2027$/);
+  applyDate();
   await act(async () => {
     click("Done");
   });
@@ -158,7 +250,11 @@ it("confirms the committed details, keeps working changes on Cancel, discards th
   render(<Draft />);
   edit();
   change("Function", "Other");
-  change("Date", "2028-01-12");
+  click("Date");
+  mode("Month only");
+  click("Next year");
+  click("January 2028");
+  applyDate();
   click("Delete");
   const sheet = within(screen.getByRole("dialog", { name: "Delete Sangeet?" }));
   expect(sheet.getByText(/13 Feb 2027/)).toBeTruthy();
@@ -454,7 +550,9 @@ it("cancels an open deletion on refresh and keeps only permitted draft edits aft
   edit();
   change("Guests", "142");
   change("Function", "Dinner");
-  change("Date", "2027-02-18");
+  click("Date");
+  click(/, 18 February 2027/);
+  applyDate();
   fireEvent.click(screen.getByLabelText("Annex"));
   click("Delete");
   rerender(saved(event, vi.fn(), { disabled: true }));
@@ -614,11 +712,12 @@ it("posts complete replacements including clears, and adds without a client-gene
   vi.stubGlobal("fetch", fetch);
   const { rerender } = render(saved());
   edit();
-  for (const field of ["Guests", "Date", "Start time (IST)", "End time (IST)"]) {
-    change(field, "");
-  }
+  change("Guests", "");
+  click("Date");
+  mode("Not decided");
+  applyDate();
   await submitEdit();
-  const cleared = { guest_count: null, event_date: null, start_time: null, end_time: null, notes: null };
+  const cleared = { guest_count: null, event_date: null, event_month: null, start_time: null, end_time: null, notes: null };
   expect(parseFunctionChange(JSON.parse(fetch.mock.calls[0][1].body))).toEqual({
     action: "edit",
     revision: 6,
@@ -637,7 +736,7 @@ it("posts complete replacements including clears, and adds without a client-gene
     action: "add",
     revision: 7,
     eventId: event.id,
-    value: { ...cleared, name: "Dinner", guest_count: 0, choices: functionDraft().choices },
+    value: { ...cleared, event_date: haldi.event_date, name: "Dinner", guest_count: 0, choices: functionDraft().choices },
   });
 });
 

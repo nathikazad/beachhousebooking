@@ -89,10 +89,12 @@ function FunctionRow({
             <FiCalendar aria-hidden />
             {schedule.date}
           </p>
-          <p>
-            <FiClock aria-hidden />
-            {schedule.time}
-          </p>
+          {schedule.time && (
+            <p>
+              <FiClock aria-hidden />
+              {schedule.time}
+            </p>
+          )}
           {linked && <p>Schedule from the linked reservation</p>}
         </>
       )}
@@ -120,6 +122,7 @@ function FunctionRow({
 }
 
 export function FunctionList({ value, onAdd, onEdit, pending, availability }: Props) {
+  const period = !value.some((item) => availability?.linkedPeriods?.[item.key]) && functionPeriod(value);
   return (
     <section className={s.list} aria-label="Functions" data-saved={availability ? "" : undefined}>
       {value.length ? (
@@ -127,7 +130,7 @@ export function FunctionList({ value, onAdd, onEdit, pending, availability }: Pr
           <div className={s.listHeading}>
             <h2>
               {value.length} {value.length === 1 ? "function" : "functions"}
-              {!value.some((item) => availability?.linkedPeriods?.[item.key]) && " · " + functionPeriod(value)}
+              {period && " · " + period}
             </h2>
             {availability && value.some((item) => canRefresh(item, availability)) && (
               <TextAction

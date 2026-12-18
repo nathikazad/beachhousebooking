@@ -69,9 +69,10 @@ To prove sharing, change only `--crm-heading` in `ui.module.css` from 18px to 20
 
 ### Native date and time regression check
 
-Use `DateTimeRow` around a date/time pair. Nest a second row for Start and End
-when both belong to a single date. Each native control keeps its own label,
-value, picker and validation as the row wraps.
+Use `DateTimeRow` around a date/time pair. A function has one Date button
+that opens `FunctionDatePicker`. Only exact dates show the native Start and
+End fields in their own wrapping row. Month only and Not decided leave the
+Date button at full width. Visits and reminders keep their own controls.
 
 Sign in to this worktree’s local CRM with a [synthetic CRM account](../../../../../supabase/README.md#crm-development).
 At 320×568, 390×844, 390×320 and desktop, open each form below and wait for it
@@ -106,6 +107,8 @@ browser zoom and physical keyboards separately. After Tab, visually confirm
 the hour, minutes, day period and year remain visible. The script cannot
 inspect individual segments inside native editors.
 
-In the function editor, press Shift+Tab from the first venue back through End,
-Start and Date. Check that each label stays inside the viewport and the focused
+In the function editor, try all three modes with the date sheet open.
+Check that Escape and Back discard changes and restore focus. With an exact
+date selected, press Shift+Tab from the first venue back through End, Start
+and Date. Check that each label stays inside the viewport and the focused
 editor stays above the action buttons. Repeat at 320×360 with doubled text.

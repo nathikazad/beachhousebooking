@@ -76,7 +76,7 @@ export function FunctionChoices({
   );
 }
 
-type SummaryItem = Pick<FunctionInput, "name" | "event_date" | "start_time" | "choices">;
+type SummaryItem = Pick<FunctionInput, "name" | "event_date" | "event_month" | "start_time" | "choices">;
 
 export function ServicesSummary({ items }: { items: readonly SummaryItem[] }) {
   if (!items.length) return null;

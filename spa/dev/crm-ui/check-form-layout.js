@@ -62,12 +62,18 @@
         if (!visible(form.querySelector('select[name="channel"]'))) fail("Missing or hidden Channel");
         break;
       case "Add function":
-      case "Edit function":
-        requireFields(form, "date", ["Date"]);
-        requireFields(form, "time", ["Start time (IST)", "End time (IST)"]);
+      case "Edit function": {
+        const dates = form.querySelectorAll('button[aria-label="Date"][aria-haspopup="dialog"]');
+        if (dates.length !== 1 || !visible(dates[0])) fail("Missing or hidden function date");
+        const exact = dates[0]?.dataset.dateStatus === "exact";
+        requireFields(form, "time", exact ? ["Start time (IST)", "End time (IST)"] : []);
         for (const service of ["DJ", "Kitchen", "Valet parking", "Beach setup", "Overnight stay"]) {
           requireFields(form, "radio", answers, service);
         }
+        break;
+      }
+      case "Function date":
+        requireFields(form, "radio", ["Exact date", "Month only", "Not decided"], "Date status");
         break;
       case "New reminder":
       case "Edit reminder":

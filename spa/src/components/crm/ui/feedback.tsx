@@ -123,6 +123,7 @@ export function BottomSheet({
   open,
   title,
   headerAction,
+  cancelLabel,
   onDismiss,
   pending,
   footer,
@@ -131,6 +132,7 @@ export function BottomSheet({
   open: boolean;
   title: string;
   headerAction?: ReactNode;
+  cancelLabel?: string;
   onDismiss: () => void;
   pending?: boolean;
   footer?: ReactNode;
@@ -162,16 +164,14 @@ export function BottomSheet({
       }}
     >
       <div>
-        <header data-action={headerAction ? "" : undefined}>
+        <header data-action={headerAction ? "" : undefined} data-cancel={cancelLabel ? "" : undefined}>
+          {cancelLabel && <TextAction disabled={pending} onClick={onDismiss}>{cancelLabel}</TextAction>}
           <h2 ref={titleRef} tabIndex={-1} id={heading}>
             {title}
           </h2>
-          <IconButton
-            icon="close"
-            label="Close"
-            disabled={pending}
-            onClick={onDismiss}
-          />
+          {!cancelLabel && (
+            <IconButton icon="close" label="Close" disabled={pending} onClick={onDismiss} />
+          )}
           {headerAction}
         </header>
         {children}
