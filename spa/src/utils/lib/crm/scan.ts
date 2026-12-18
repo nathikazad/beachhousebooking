@@ -2,7 +2,7 @@ import moment from "moment-timezone";
 import { array, boolean, mixed, number, object, string, type InferType } from "yup";
 import { CHANNELS, CrmInputError, normalizePhone } from "./contracts";
 import { SERVICES, ANSWERS, VENUES } from "./functionChoices";
-import { isCalendarDay, isCalendarMonth } from "./functionDate";
+import { isCalendarDay, isCalendarMonth, type FunctionDate } from "./functionDate";
 import { parseRupees } from "./pricing";
 import { sides, type PhotoSelection } from "./photos";
 
@@ -130,13 +130,13 @@ const dateField = (key: string) => key === "received_on" || key === "date" || ke
 
 // Preserve the actual transcription for comparison. A short year or an
 // unnamed month without a four-digit year is never a complete answer.
-export function readFunctionMonth(raw: string) {
+function readFunctionMonth(raw: string) {
   if (isCalendarMonth(raw)) return raw;
   const match = /^([a-z]+)\s+(\d{4})$/i.exec(raw);
   if (match) {
     const name = match[1].toLowerCase();
     const month = moment.months().findIndex((m, i) =>
-      [m.toLowerCase(), moment.monthsShort()[i].toLowerCase()].includes(name),
+      [m.toLowerCase(), moment.monthsShort(i).toLowerCase()].includes(name),
     );
     if (month >= 0 && match[2] !== "0000") return match[2] + "-" + String(month + 1).padStart(2, "0");
   }
@@ -144,11 +144,21 @@ export function readFunctionMonth(raw: string) {
   return numeric ? numeric[2] + "-" + numeric[1].padStart(2, "0") : null;
 }
 
+// Review and import must agree about when the paper establishes a day.
+export function readFunctionDate(cell?: Pick<Reading, "raw" | "uncertain">): FunctionDate {
+  if (cell && !cell.uncertain) {
+    if (isCalendarDay(cell.raw)) return { kind: "exact", day: cell.raw };
+    const month = readFunctionMonth(cell.raw);
+    if (month) return { kind: "month", month };
+  }
+  return { kind: "undecided" };
+}
+
 export function validReading(key: string, text: string) {
   try {
     if (key === "phone") normalizePhone(text);
     if (isPrice(key)) parseRupees(text, `${key}_paise`);
-    if (key === "event_date" && readFunctionMonth(text)) return true;
+    if (key === "event_date") return readFunctionDate({ raw: text, uncertain: false }).kind !== "undecided";
     if (dateField(key)) return isCalendarDay(text);
     if (key.endsWith("_time")) return /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
     if (key === "guest_count") return /^\d+$/.test(text) && Number(text) <= 2147483647;
@@ -168,7 +178,7 @@ export type ReviewReading = Reading & { reviewNote?: string };
 export function reviewFunctionReadings(row: ScanDraftV2["functions"][number]) {
   const values: Record<string, ReviewReading | undefined> = { ...row };
   const date = row.event_date;
-  if (date && !date.uncertain && isCalendarDay(date.raw)) return values;
+  if (readFunctionDate(date).kind === "exact") return values;
   const source = Object.values(row).find((cell) => cell);
   if (!date && source) values.event_date = { raw: "No date read", side: source.side, uncertain: false };
   for (const key of ["start_time", "end_time"] as const) {

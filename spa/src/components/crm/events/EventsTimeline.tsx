@@ -14,7 +14,7 @@ import { Skelly } from "use-skelly/react";
 function DateColumn({ first, last, month }: Pick<TimelineRow, "first" | "last" | "month">) {
   if (!first && month) return (
     <span className={s.date}>
-      <strong>{moment.monthsShort()[Number(month.slice(5)) - 1]}</strong>
+      <strong>{moment.monthsShort(Number(month.slice(5)) - 1)}</strong>
       {month.slice(0, 4)}
     </span>
   );

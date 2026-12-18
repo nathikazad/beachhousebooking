@@ -3,7 +3,7 @@ import { isOpenStage } from "./contracts";
 import { india } from "./today";
 import { requestedTime } from "./availability.server";
 import {
-  bookingProperty,
+  holdableSlot,
   matchesPeriod,
   propertyName,
   type Availability,
@@ -58,7 +58,7 @@ function everyDateMapped(period: { start: string; end: string }, affected: Sched
 // Both the action list and the locked review use the saved slot. In
 // particular a legacy hold payload cannot turn a month into a booking.
 function canHold(item: ScheduledFunction) {
-  return !item.linkedPeriod && !!requestedTime(item) && item.venues.length > 0 && item.venues.every(bookingProperty);
+  return !item.linkedPeriod && holdableSlot(item.day, item.start, item.end, item.venues) && !!requestedTime(item);
 }
 
 export function completeFunction(item: ScheduledFunction, fill: MissingDetails): ScheduledFunction | null {

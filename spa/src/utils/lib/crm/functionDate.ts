@@ -32,7 +32,7 @@ export function knownMonth({ event_date, event_month }: DateFields) {
 }
 
 export function monthLabel(month: string) {
-  return moment.months()[Number(month.slice(5)) - 1] + " " + month.slice(0, 4);
+  return moment.months(Number(month.slice(5)) - 1) + " " + month.slice(0, 4);
 }
 
 export function functionDateLabel(fields: DateFields, format = "D MMM YYYY") {

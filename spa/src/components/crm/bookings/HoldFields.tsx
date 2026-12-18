@@ -1,6 +1,6 @@
 import React from "react";
-import type { MissingDetails, HoldReview } from "../../../utils/lib/crm/holds";
-import { bookingProperty, savedSlot } from "../../../utils/lib/crm/bookingLinks";
+import type { HoldFill, HoldReview } from "../../../utils/lib/crm/holds";
+import { holdableSlot } from "../../../utils/lib/crm/bookingLinks";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { india } from "../../../utils/lib/crm/today";
 import { FormHint, ReviewRow, ReviewSection, TextField } from "../ui";
@@ -9,9 +9,8 @@ import s from "./bookings.module.css";
 type Item = EventRecord["functions"][number];
 export type Answers = { guest_count?: string };
 
-export function answersFor(item: Item, answers: Answers): MissingDetails | undefined {
-  if (!savedSlot(item.event_date, item.start_time, item.end_time) ||
-      !item.choices?.venues.length || !item.choices.venues.every(bookingProperty)) return;
+export function answersFor(item: Item, answers: Answers): HoldFill | undefined {
+  if (!holdableSlot(item.event_date, item.start_time, item.end_time, item.choices?.venues)) return;
   if (item.guest_count !== null) return {};
   if (answers.guest_count && /^\d+$/.test(answers.guest_count) && +answers.guest_count <= 2147483647)
     return { guest_count: +answers.guest_count };

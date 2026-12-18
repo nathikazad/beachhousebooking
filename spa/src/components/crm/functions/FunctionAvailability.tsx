@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { FiClock, FiInfo, FiLock } from "react-icons/fi";
 import {
   bookingProperty,
+  holdableSlot,
   savedSlot,
   isBookingId,
   type Availability,
@@ -211,6 +212,7 @@ function VenueStatus({
   return <Status venue={name}>Couldn’t check availability.</Status>;
 }
 
+// A single mapped venue can be checked even if a different venue prevents a hold.
 export function canRefresh(item: FunctionDraft, view: AvailabilityView) {
   if (view.locked?.includes(item.key) || view.linkedPeriods?.[item.key]) return true;
   return !view.closed && savedSlot(item.event_date, item.start_time, item.end_time)
@@ -266,7 +268,7 @@ export function FunctionAvailability({
         </div>
       ))}
       {action === "hold" && onAction && !closed && !linked && !period && !exceptions.length &&
-        savedSlot(item.event_date, item.start_time, item.end_time) && venues.every(bookingProperty) && (
+        holdableSlot(item.event_date, item.start_time, item.end_time, venues) && (
         <Button onClick={open}>Hold date</Button>
       )}
       {action === "release_hold" &&

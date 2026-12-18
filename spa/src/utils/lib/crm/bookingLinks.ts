@@ -124,6 +124,16 @@ export function savedSlot(day?: string | null, start?: string | null, end?: stri
     && start.slice(0, 5) < end.slice(0, 5);
 }
 
+// Both a new hold and its guest-count form require the whole saved slot.
+export function holdableSlot(
+  day: string | null,
+  start: string | null,
+  end: string | null,
+  venues?: readonly string[],
+) {
+  return !!venues?.length && venues.every(bookingProperty) && savedSlot(day, start, end);
+}
+
 const zone = "Asia/Kolkata";
 
 // Bare timestamps would depend on the server's time zone. Require the
