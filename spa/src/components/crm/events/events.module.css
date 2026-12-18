@@ -244,3 +244,16 @@ button.rep:enabled:active {
 .outcome:disabled {
   opacity: 0.65;
 }
+.stage[data-stage="pre_confirmed"] {
+  color: #80540c;
+}
+.stage[data-stage="confirmed"] {
+  color: #26735e;
+}
+.stage[data-stage="pre_confirmed"]::before,
+.stage[data-stage="confirmed"]::before {
+  border-color: currentColor;
+}
+.stage[data-stage="confirmed"]::before {
+  background: currentColor;
+}

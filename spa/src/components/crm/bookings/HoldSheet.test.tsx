@@ -56,8 +56,6 @@ const hold = {
   proof: "a".repeat(64),
   customer: "Demo Customer",
   periods: [period],
-  converts: false,
-  reopens: false,
 };
 const release = {
   ...hold,
@@ -99,7 +97,7 @@ afterEach(() => {
 });
 
 it("prefills a complete function and makes exactly one explicitly confirmed request", async () => {
-  fetcher.mockResolvedValueOnce(response({ ...hold, converts: true })).mockResolvedValueOnce(response(saved));
+  fetcher.mockResolvedValueOnce(response(hold)).mockResolvedValueOnce(response(saved));
   const { close } = sheet();
   expect(button("Confirm hold")).toHaveProperty("disabled", true);
   await screen.findByText("Wedding · Blue House");
@@ -107,7 +105,7 @@ it("prefills a complete function and makes exactly one explicitly confirmed requ
   screen.getByText("10:00 am – 4:00 pm IST");
   screen.getByText("Demo Customer");
   screen.getByText("250");
-  screen.getByText(/convert the event and close/);
+  expect(screen.queryByText(/close its open follow-ups/)).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(calls()).toEqual([
     { action: "review_hold", event_id: "event", revision: 4, function_id: "w", fill: {} },
@@ -227,21 +225,19 @@ it("shows a changed request alongside the actual guest count when releasing", as
   expect(calls()).toHaveLength(1);
 });
 
-it("reopens a converted inquiry with a visible owner and a real follow-up", async () => {
+it("releases a hold without changing the owner or adding a follow-up", async () => {
   fetcher
-    .mockResolvedValueOnce(response({ ...release, reopens: true }))
+    .mockResolvedValueOnce(response(release))
     .mockResolvedValueOnce(response(saved));
-  const { close } = sheet("release_hold", { ...event, stage: "converted" });
+  const { close } = sheet("release_hold", { ...event, stage: "pre_confirmed" });
   await screen.findByText("Reception · Glass House");
-  expect(await screen.findByLabelText("Event owner")).toHaveProperty("value", "b");
-  screen.getByText(/Releasing will reopen this event/);
+  expect(screen.queryByLabelText("Event owner")).toBeNull();
   click("Release hold");
   await waitFor(() => expect(close).toHaveBeenCalledWith({ revision: 5 }));
   expect(calls()[1]).toMatchObject({
     action: "release_hold",
     proof: release.proof,
     function_id: "w",
-    reopen: { owner: "b", item: { recipient_contact_id: "primary", assignee_staff_id: "a", action: "call" } },
   });
 });
 
@@ -383,97 +379,16 @@ const changedCoverage = {
     },
   ],
 };
-function reopen() {
-  const selection: Selection = {
-    event: { ...event, stage: "converted" },
-    data: changedCoverage,
-    mode: "reopen",
-  };
-  const props = { selection, session, close: vi.fn(), stale: false, refresh: vi.fn() };
-  return { ...props, ...render(<HoldSheet {...props} />) };
-}
-
-it.each(["release_hold", "reopen"])("requires a complete reminder before submitting %s", async (mode) => {
-  const releaseHold = mode === "release_hold";
-  if (releaseHold) {
-    fetcher.mockResolvedValueOnce(response({ ...release, reopens: true }));
-    sheet("release_hold", { ...event, stage: "converted" });
-    await screen.findByText("Reception · Glass House");
-  } else reopen();
-  const confirm = releaseHold ? "Release hold" : "Reopen with follow-up";
-  for (const label of ["Reminder date", "Time (IST)"]) {
-    const field = (await screen.findByLabelText(label)) as HTMLInputElement;
-    const value = field.value;
-    fireEvent.change(field, { target: { value: "" } });
-    expect(button(confirm)).toHaveProperty("disabled", true);
-    click(confirm);
-    expect(calls().map((c) => c.action)).toEqual(releaseHold ? ["review_release"] : []);
-    fireEvent.change(field, { target: { value } });
-    expect(button(confirm)).toHaveProperty("disabled", false);
-  }
-});
-
-it("preserves the owner and follow-up draft across Back, Close and an updated cancellation review", async () => {
-  const discard = vi.spyOn(window, "confirm").mockReturnValue(false);
-  fetcher.mockResolvedValueOnce(response({ kind: "changed" }, 409)).mockResolvedValueOnce(response(saved));
-  const props = reopen();
-  screen.getByText("Booking #53 · Inquiry");
-  screen.getByText("Check coverage for Wedding.");
-  screen.getByText(/won’t free any dates in Booking/);
-  fireEvent.change(await screen.findByLabelText("Event owner"), { target: { value: "a" } });
-  fireEvent.change(screen.getByLabelText(/Who will follow up/), { target: { value: "b" } });
-  fireEvent.change(screen.getByLabelText(/Note/), { target: { value: "Check the other dates" } });
-  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
-  click("Close");
-  expect(discard).toHaveBeenCalledTimes(2);
-  expect(props.close).not.toHaveBeenCalled();
-  click("Reopen with follow-up");
-  await screen.findByText(/Booking changed/);
-  expect(calls()[0]).toMatchObject({
-    action: "reopen",
-    review: "first",
-    owner: "a",
-    item: { assignee_staff_id: "b", note: "Check the other dates" },
-  });
-  click("Refresh event");
-  expect(props.refresh).toHaveBeenCalledOnce();
-  const latest = vi.fn();
-  props.rerender(<HoldSheet {...props} stale latest={latest} />);
-  expect(screen.queryByText("Reopen with follow-up")).toBeNull();
-  click("Review latest");
-  expect(latest).toHaveBeenCalledOnce();
-  props.rerender(
-    <HoldSheet
-      {...props}
-      selection={{ ...props.selection, data: { ...changedCoverage, review: "fresh" } }}
-    />,
-  );
-  await screen.findByDisplayValue("Check the other dates");
-  expect(screen.getByLabelText("Event owner")).toHaveProperty("value", "a");
-  expect(screen.getByLabelText(/Who will follow up/)).toHaveProperty("value", "b");
-  expect(fetcher).toHaveBeenCalledOnce();
-  click("Reopen with follow-up");
-  await waitFor(() => expect(props.close).toHaveBeenCalledWith({ revision: 5 }));
-  expect(calls()[1]).toMatchObject({
-    action: "reopen",
-    review: "fresh",
-    owner: "a",
-    item: { assignee_staff_id: "b", note: "Check the other dates" },
-  });
-  expect(calls()[0].request_id).not.toBe(calls()[1].request_id);
-});
-
-it.each(["hold", "release_hold", "reopen"] as const)(
+it.each(["hold", "release_hold"] as const)(
   "pins %s to the reviewed revision through delayed authentication and a newer event read",
   async (mode) => {
     const pending = Promise.withResolvers<typeof auth>();
-    if (mode !== "reopen") fetcher.mockResolvedValueOnce(response(mode === "hold" ? hold : release));
-    const props = mode === "reopen" ? reopen() : sheet(mode);
-    if (mode === "reopen") await screen.findByLabelText("Event owner");
-    else await screen.findByText("Wedding · Blue House");
+    fetcher.mockResolvedValueOnce(response(mode === "hold" ? hold : release));
+    const props = sheet(mode);
+    await screen.findByText("Wedding · Blue House");
     getSession.mockReturnValueOnce(pending.promise);
     fetcher.mockResolvedValueOnce(response({ kind: "stale" }, 409));
-    click(mode === "hold" ? "Confirm hold" : mode === "reopen" ? "Reopen with follow-up" : "Release hold");
+    click(mode === "hold" ? "Confirm hold" : "Release hold");
     props.rerender(<HoldSheet {...props} stale session={{ ...session, listVersion: 2 }} />);
     expect(calls().filter((c) => c.action === mode)).toHaveLength(0);
     await act(async () => pending.resolve(auth));
@@ -483,7 +398,7 @@ it.each(["hold", "release_hold", "reopen"] as const)(
         action: mode,
         revision: 4,
         event_id: "event",
-        ...(mode === "reopen" ? { review: "first" } : { proof: hold.proof, function_id: "w" }),
+        proof: hold.proof, function_id: "w",
       }),
     ]);
     expect(props.close).not.toHaveBeenCalled();

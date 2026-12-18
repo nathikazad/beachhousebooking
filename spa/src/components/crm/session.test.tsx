@@ -61,6 +61,7 @@ function show(beforeOpen?: Promise<void>) {
   );
 }
 beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
   localStorage.setItem(storageKey, JSON.stringify(session));
   stubDialog();
   vi.mocked(crmBrowser).mockResolvedValue({ auth } as never);
@@ -71,6 +72,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
 

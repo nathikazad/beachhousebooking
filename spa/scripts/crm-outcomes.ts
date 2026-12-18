@@ -121,6 +121,7 @@ export async function testOutcomes(
     quote_id: latest,
     amount_paise: 0,
     gst: null,
+    source: "crm",
     stage: "lost",
     previous_stage: "quote_sent",
     owner_staff_id: owner.staff.id,

@@ -5,10 +5,12 @@ const stages: Record<(typeof STAGES)[number], string> = {
   new_inquiry: "New",
   quote_sent: "Quote sent",
   lost: "Lost",
-  converted: "Converted",
+  pre_confirmed: "Pre-confirmed",
+  confirmed: "Confirmed",
 };
 
 export function stageLabel(stage: string) {
+  if (stage === "converted") return "Legacy booking coverage";
   return stages[stage as keyof typeof stages] ?? stage;
 }
 

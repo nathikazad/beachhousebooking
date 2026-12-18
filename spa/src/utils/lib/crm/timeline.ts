@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
 import { assertCurrentStaff, completeFunctions, type FunctionPage } from "./reads";
 import { knownMonth } from "./functionDate";
-import { isOpenStage } from "./contracts";
 import { quoteIndicator, type QuoteIndicator } from "./pricing";
 import { projectVisits, selectVisitCounts, type VisitCounts } from "./visits";
 import { orderFunctions } from "./functions";
@@ -18,11 +17,14 @@ type FunctionSummary = Pick<CrmRows["crm_functions"], "name" | "event_date" | "p
   start_time?: string | null;
 };
 type Summary = Pick<CrmRows["crm_events"], "id" | "stage" | "owner_staff_id"> & {
+  manual_stage_unknown?: boolean;
+  booking_review?: boolean;
   owner: { display_name: string };
   contacts: { person: { full_name: string } }[];
   functions: FunctionSummary[];
 };
 type TimelineRecord = Summary & FunctionPage<FunctionSummary> & Pick<CrmRows["crm_events"], "estimate_paise" | "quote_needs_review"> & VisitCounts & {
+  booking_stage?: string | null;
   losses?: LossSummary[];
 };
 export type TimelineEvent = Summary & EventIndicators & { lossReason?: string };
@@ -36,7 +38,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
   for (;;) {
     signal?.throwIfAborted();
     let query = selectVisitCounts(client, `
-      id, revision, stage, estimate_paise, quote_needs_review, owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
+      id, revision, stage, booking_stage, manual_stage_unknown, booking_review, estimate_paise, quote_needs_review, owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
       contacts:crm_event_contacts(person:crm_people(full_name)),
       ${functionFields}, function_total:crm_functions(count),
       losses:crm_event_history(kind,reason:details->>reason)
@@ -56,7 +58,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
     if (!data.length) break;
     for (const row of data) {
       await completeFunctions(client, row, functionFields, { signal, staffId });
-      const { estimate_paise, quote_needs_review, crm_visits, plans, losses,
+      const { booking_stage, estimate_paise, quote_needs_review, crm_visits, plans, losses,
         function_total: _total, revision: _revision, ...event } = row;
       if (!event.owner || !event.contacts[0]?.person || !event.functions.length)
         throw new Error("Incomplete event");
@@ -64,6 +66,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
       rows.push({
         lossReason: loss?.kind === "no_response" ? LOSS_TITLES.no_response : loss?.reason ?? undefined,
         ...event,
+        stage: booking_stage ?? event.stage,
         ...quoteIndicator({ estimate_paise, quote_needs_review }),
         ownerPhotoUrl: null,
         visit: projectVisits({ crm_visits, plans }),
@@ -118,7 +121,7 @@ function timelineRow(event: TimelineEvent, today: string) {
     f.event_date ? f.event_date >= today : f.event_month && f.event_month >= today.slice(0, 7),
   );
   const undecided = ordered.filter((f) => !knownMonth(f));
-  const waiting = isOpenStage(event.stage) && undecided.length;
+  const waiting = event.stage !== "lost" && undecided.length;
   const visible = upcoming.length ? upcoming : waiting ? undecided : ordered;
   const anchor = visible[0];
   const month = knownMonth(anchor);

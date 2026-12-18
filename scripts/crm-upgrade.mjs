@@ -9,6 +9,7 @@ const migration = "20261217190000_crm_event_quote_and_overnight.sql";
 const matchReview = "20261217190100_crm_quote_match_review.sql";
 const retiredNotes = "20261218100000_crm_retire_next_step_and_service_notes.sql";
 const functionDates = "20261218140000_crm_function_dates.sql";
+const bookingStages = "20261218150000_crm_booking_stages.sql";
 const read = file => readFileSync("supabase/" + file, "utf8");
 
 export async function rehearseUpgrade(stack, signal) {
@@ -131,10 +132,19 @@ export async function rehearseUpgrade(stack, signal) {
     await verifyDates(false);
     for (const step of ["populated function date upgrade", "repeat function date startup"]) {
       stage = step;
-      await start();
+      await start(bookingStages);
       await verifyDates(true);
     }
     console.log("Date upgrade, rollback, old-client replay, protected links and pending time-only Undo passed");
+    stage = "populated Booking stage upgrade and rollback";
+    const [fixture, verify] = read("tests/upgrades/bh110.sql").split("-- APPLY BH-110");
+    await query(fixture);
+    await query(read("migrations/" + bookingStages));
+    await query(verify);
+    await start();
+    await start();
+    for (const table of bookingTables) await equalRows("public." + table, "old_" + table);
+    console.log("Booking stage upgrade, legacy work retention, rollback and repeat startup passed");
     stage = "verify ledger entries";
     const { rows } = await query(`select (select count(*) from public.crm_quote_versions) as versions,
       (select count(current_quote_version_id) from public.crm_events) as selected,

@@ -5,6 +5,7 @@ import { mutateBookingState } from "../src/utils/lib/booking";
 import type { BookingForm } from "../src/utils/lib/bookingType";
 import { fetchLatestBooking } from "../src/utils/lib/db";
 import { bookingLinks } from "../src/utils/lib/crm/bookingLinks.server";
+import { reconcileBookings } from "../src/utils/lib/crm/reservationReconcile.server";
 import { createEvent } from "./crm-legacy-fixture";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { functionChoices } from "../src/utils/lib/crm/functionChoices";
@@ -43,6 +44,24 @@ export async function read(rep: FixtureSession, id: string) {
   return event;
 }
 export type RecordWithHistory = Awaited<ReturnType<typeof read>>;
+export async function refresh(rep: FixtureSession, id: string) {
+  await reconcileBookings(rep.token, id);
+  return read(rep, id);
+}
+
+export function assertBookingState(
+  event: RecordWithHistory,
+  stage: "pre_confirmed" | "confirmed" | "new_inquiry" | "quote_sent",
+  expected: { held: number; confirmed: number; full?: boolean; review?: boolean },
+) {
+  assert.equal(event.stage, stage);
+  assert.equal(event.booking_stage, stage === "pre_confirmed" || stage === "confirmed" ? stage : null);
+  assert.equal(event.held_count, expected.held);
+  assert.equal(event.confirmed_count, expected.confirmed);
+  assert.equal(event.fully_confirmed, expected.full ?? false);
+  assert.equal(event.booking_review, expected.review ?? false);
+}
+
 export async function inquiry(rep: FixtureSession, input: CreateEvent, functions: CreateEvent["functions"]) {
   const { event_id } = await createEvent(rep.token, { ...input, request_id: randomUUID(), functions });
   return read(rep, event_id);
@@ -75,19 +94,6 @@ export async function release(rep: FixtureSession, event: RecordWithHistory, ind
   return {
     preview,
     command: { ...fields, action: "release_hold" as const, proof: preview.proof, request_id: randomUUID() },
-  };
-}
-export function nextStep(rep: FixtureSession, event: RecordWithHistory) {
-  assert(rep.staff);
-  return {
-    owner: rep.staff.id,
-    item: {
-      recipient_contact_id: event.contacts[0].id,
-      assignee_staff_id: rep.staff.id,
-      action: "call" as const,
-      due_at: "2099-03-17T09:00:00+05:30",
-      note: "Replace the Reception hold",
-    },
   };
 }
 export function actor(rep: FixtureSession) {

@@ -11,6 +11,9 @@ export type MatchedEvent = {
   revision: number;
   quote_state: (typeof MATCH_QUOTE_STATES)[number];
   stage: (typeof STAGES)[number];
+  fully_confirmed?: boolean;
+  manual_stage_unknown?: boolean;
+  booking_review?: boolean;
   primary: string;
   owner: string;
   people: { id: string; relationship: string | null }[];
@@ -97,7 +100,7 @@ export function parseMatch(input: unknown): MatchDecision | undefined {
 }
 
 export function canUpdate(event: MatchedEvent) {
-  return event.stage === "new_inquiry" || event.stage === "quote_sent";
+  return event.stage !== "lost" && (event.stage !== "confirmed" || event.fully_confirmed === false);
 }
 
 // A reviewed match may fill an empty price. Otherwise the rep must agree

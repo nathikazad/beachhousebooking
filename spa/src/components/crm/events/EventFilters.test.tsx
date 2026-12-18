@@ -69,11 +69,11 @@ it("distinguishes All stages from the daily default and removes the whole scope 
   await click("Filters");
   await click("All stages");
   expect(button("All stages").getAttribute("aria-pressed")).toBe("true");
-  for (const stage of ["New inquiry", "Quote sent", "Converted", "Lost"]) {
+  for (const stage of ["New inquiry", "Quote sent", "Pre-confirmed", "Confirmed", "Lost"]) {
     expect(button(stage).getAttribute("aria-pressed")).toBe("true");
   }
   await click("Show 4 events");
-  button("Filters, 4 selected");
+  button("Filters, 5 selected");
   screen.getByText("4 shown");
   await click("Remove All stages filter");
   screen.getByText("3 shown");
@@ -134,7 +134,7 @@ it("previews the search subset before applying, renders portraits, then resets o
     within(stageGroup)
       .getAllByRole("button")
       .map((item) => item.textContent),
-  ).toEqual(["All stages", "New inquiry", "Quote sent", "Converted", "Lost"]);
+  ).toEqual(["All stages", "New inquiry", "Quote sent", "Pre-confirmed", "Confirmed", "Lost"]);
   await click("Tejas");
   await click("Yasmin");
   await click("Visited");

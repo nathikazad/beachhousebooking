@@ -9,7 +9,7 @@ import {
   bookingSnapshot,
   bookingStatus,
   list,
-  nextStep,
+  refresh,
   prepare,
   read,
   release,
@@ -225,7 +225,7 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
       assert.equal((await asStaff(b.token, (tx) => readOriginal(tx, draft_id, side))).version, photos[side]);
     assert.equal(saved.history.filter((h) => h.kind === "photos_attached").length, forms.length);
   }
-  await verifyLinkedCorrection(db, a, b, "convert");
+  await verifyLinkedCorrection(db, a, b, "mixed");
   await verifyLinkedCorrection(db, a, b, "reopen");
   console.log(
     "Corrected paper forms, shared family, closed match, optional reminders, exact originals, rollback and replay passed",
@@ -238,7 +238,7 @@ async function verifyLinkedCorrection(
   db: Client,
   a: FixtureSession,
   b: FixtureSession,
-  scenario: "convert" | "reopen",
+  scenario: "mixed" | "reopen",
 ) {
   assert(a.staff && b.staff);
   const now = new Date("2027-01-01T07:00:00Z");
@@ -261,11 +261,11 @@ async function verifyLinkedCorrection(
   const record = await current();
   const covered = record.functions[0].id;
   const first = await prepare(b, record, 0, { guest_count: 40 });
-  assert(!first.preview.converts);
   await bookingLinks(b.token, first.command);
-  const partial = await current();
+  let partial = await current();
   const reservation = (await list(b, partial)).links[0].id;
   if (!reopening) await bookingStatus(b, reservation, "Confirmed");
+  partial = await refresh(b,event_id);
   const coverage = await list(b, partial);
   assert.deepEqual(coverage.covered, [covered]);
   assert.equal(coverage.availability?.[covered]?.["Blue House"].kind, reopening ? "held_here" : "booked");
@@ -310,9 +310,15 @@ async function verifyLinkedCorrection(
   };
   if (reopening) {
     // The same open stage and phone after a loss do not revive a prior decision.
+    await assert.rejects(markEventLost(b.token,{event_id,revision:partial.revision,
+      request_id:crypto.randomUUID(),quote_id:null,decision:"no_response",reason:null}),{code:"CR003"});
+    await bookingLinks(b.token,(await release(b,partial,0)).command);
+    const released = await current();
+    const afterRelease = await list(b,released);
+    const releasedBooking = await bookingSnapshot(db,[reservation]);
     const loss = await markEventLost(b.token, {
       event_id,
-      revision: partial.revision,
+      revision: released.revision,
       request_id: crypto.randomUUID(),
       quote_id: null,
       decision: "no_response",
@@ -350,9 +356,9 @@ async function verifyLinkedCorrection(
     const saved = await current();
     assert.equal(saved.owner_staff_id, b.staff.id);
     assert.equal(saved.functions.length, 3);
-    assert.deepEqual((await list(b, saved)).links, coverage.links);
+    assert.deepEqual((await list(b, saved)).links, afterRelease.links);
     assert.equal(coverage.links[0].booking?.status, "preconfirmed");
-    assert.deepEqual(await bookingSnapshot(db, [reservation]), originalBooking);
+    assert.deepEqual(await bookingSnapshot(db, [reservation]), releasedBooking);
     assert.deepEqual(
       saved.follow_ups.filter((f) => f.completed_at),
       lost.follow_ups,
@@ -362,12 +368,12 @@ async function verifyLinkedCorrection(
     assert.deepEqual(await asStaff(b.token, (tx) => listOriginals(tx, event_id)), [
       { draft_id: command.photos.draft_id, sides: ["front", "back"] },
     ]);
-    console.log("Reopened correction rejected stale match and preserved owner, fresh action and hold");
+    console.log("Reopened correction rejected stale match and preserved owner, fresh action and release");
     return;
   }
   assert.equal((await saveInquiry(a.token, command)).event_id, event_id);
   const appended = await current();
-  assert.equal(appended.stage, "new_inquiry");
+  assert.equal(appended.stage, "confirmed");
   assert.equal(appended.functions.length, 3);
   assert.deepEqual((await list(b, appended)).links, coverage.links);
   assert.deepEqual(await bookingSnapshot(db, [reservation]), originalBooking);
@@ -379,7 +385,6 @@ async function verifyLinkedCorrection(
     photos: await uploadForm(a.token),
   };
   const lunch = await prepare(b, appended, 1, { guest_count: 50 });
-  assert(!lunch.preview.converts);
   await bookingLinks(b.token, lunch.command);
   const remaining = await current();
   const addedIndex = remaining.functions.findIndex((f) => f.name === dinner.name);
@@ -388,24 +393,23 @@ async function verifyLinkedCorrection(
   const openCoverage = await list(b, remaining);
   assert.equal(openCoverage.availability?.[addedId]?.["Glass House"].kind, "available");
   const final = await prepare(b, remaining, addedIndex);
-  assert(final.preview.converts);
   await bookingLinks(b.token, final.command);
-  const closed = await current();
-  assert.equal(closed.stage, "converted");
-  const complete = await list(b, closed);
+  const mixed = await current();
+  assert.equal(mixed.stage, "confirmed");
+  assert.equal(mixed.fully_confirmed,false);
+  const complete = await list(b, mixed);
   assert.equal(complete.covered.length, 3);
-  assert(closed.follow_ups.every((f) => f.closed_by_event && f.completed_at));
+  assert.deepEqual(mixed.follow_ups, appended.follow_ups);
   await assert.rejects(saveInquiry(a.token, pending), { code: "CR003" });
-  const fresh = await decision(closed.revision);
-  await assert.rejects(saveInquiry(a.token, { ...pending, match: fresh }), { code: "CR003" });
+  const fresh = await decision(mixed.revision);
   assert((await saveInquiry(a.token, command)).replayed);
   const separate = await saveInquiry(a.token, {
     ...pending,
     match: { ...fresh, event: { kind: "create" } },
   });
   assert.notEqual(separate.event_id, event_id);
-  assert.deepEqual(await current(), closed);
-  assert.deepEqual(await list(b, closed), complete);
+  assert.deepEqual(await current(), mixed);
+  assert.deepEqual(await list(b, mixed), complete);
   for (const [id, photos] of [
     [event_id, command.photos],
     [separate.event_id, pending.photos],
@@ -416,30 +420,18 @@ async function verifyLinkedCorrection(
   }
 
   // The corrected intake added this function. Releasing its hold must leave
-  // both earlier reservations intact and never revive the closed reminders.
+  // both earlier reservations and the existing reminders intact.
   const siblings = openCoverage.links.map((link) => link.id);
   const beforeRelease = await bookingSnapshot(db, siblings);
-  const last = await release(b, closed, addedIndex);
-  assert(last.preview.reopens);
-  const reopen = nextStep(b, closed);
-  reopen.item.recipient_contact_id = primary.id;
-  reopen.item.note = "Replace dinner hold";
-  const consent = { ...last.command, reopen };
+  const last = await release(b, mixed, addedIndex);
+  const consent = last.command;
   await bookingLinks(b.token, consent);
-  assert.deepEqual(await bookingLinks(b.token, consent), { revision: closed.revision + 1, replayed: true });
+  assert.deepEqual(await bookingLinks(b.token, consent), { revision: mixed.revision + 1, replayed: true });
   const opened = await current();
-  assert.equal(opened.stage, "new_inquiry");
-  assert.equal(opened.owner_staff_id, b.staff.id);
-  assert.deepEqual(opened.functions, closed.functions);
-  assert.deepEqual(
-    opened.follow_ups.filter((f) => f.closed_by_event),
-    closed.follow_ups,
-  );
-  const open = opened.follow_ups.filter((f) => !f.completed_at);
-  assert.equal(open.length, 1);
-  assert.equal(open[0].recipient_contact_id, primary.id);
-  assert.equal(open[0].assignee_staff_id, b.staff.id);
-  assert.equal(open[0].note, reopen.item.note);
+  assert.equal(opened.stage, "confirmed");
+  assert.equal(opened.owner_staff_id, mixed.owner_staff_id);
+  assert.deepEqual(opened.functions, mixed.functions);
+  assert.deepEqual(opened.follow_ups,mixed.follow_ups);
   const released = await list(b, opened);
   assert.deepEqual(released.covered, openCoverage.covered);
   assert.equal(released.links.find((link) => link.functions.includes(addedId))?.booking?.status, "inquiry");
@@ -451,6 +443,6 @@ async function verifyLinkedCorrection(
     { draft_id: command.photos.draft_id, sides: ["front", "back"] },
   ]);
   console.log(
-    "Corrected contact, partial holds, conversion, stale append, separate originals and release passed",
+    "Corrected contact, mixed holds and confirmations, stale append, separate originals and release passed",
   );
 }

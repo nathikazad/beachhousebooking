@@ -1,22 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { bookingProblems, bookingStatus, type BookingList } from "../../../utils/lib/crm/bookingLinks";
 import type { HoldReview, ReservationCommand } from "../../../utils/lib/crm/holds";
-import { listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
-import { ReopenFields } from "../reopen/ReopenFields";
-import { initialDraft, reminder } from "../reopen/model";
+import { type EventRecord } from "../../../utils/lib/crm/reads";
 import type { Session } from "../follow-ups/model";
 import { BottomSheet, Button, FormHint } from "../ui";
-import { useRead } from "../useRead";
 import { answersFor, MissingFields, ReviewedSlots, type Answers } from "./HoldFields";
 import { request, type Problem } from "./request";
 import { problemKind, useReservationSave } from "./useReservationSave";
 import s from "./bookings.module.css";
-import { LoadingLine } from "../ui/LoadingLine";
 
-export type Selection = { event: EventRecord; data: BookingList } & (
-  | { mode: "hold" | "release_hold"; functionId: string }
-  | { mode: "reopen" }
-);
+export type Selection = { event: EventRecord; data: BookingList } & {
+  mode: "hold" | "release_hold";
+  functionId: string;
+};
 
 export type SheetResult = { revision: number } | "refresh" | "conflict";
 
@@ -30,14 +26,13 @@ type Props = {
   refresh: () => void;
   latest?: () => void;
 };
-const title = { hold: "Hold this date?", release_hold: "Release this hold?", reopen: "Reopen event" };
-const confirm = { hold: "Confirm hold", release_hold: "Release hold", reopen: "Reopen with follow-up" };
-const retry = { hold: "Retry hold", release_hold: "Retry release", reopen: "Retry reopening" };
+const title = { hold: "Hold this date?", release_hold: "Release this hold?" };
+const confirm = { hold: "Confirm hold", release_hold: "Release hold" };
+const retry = { hold: "Retry hold", release_hold: "Retry release" };
 const withdrawn = {
   hold: "This event changed. You can no longer hold this date here. Check availability on the event.",
   release_hold:
     "This event changed. You can no longer release this hold here. Check the reservation on the event.",
-  reopen: "This event changed. You can no longer reopen it from this review.",
 };
 
 type Check = Extract<ReservationCommand, { action: "review_hold" | "review_release" }>;
@@ -92,7 +87,7 @@ function message(error: Problem) {
   if (error === "session") return "Couldn’t check your session. The change was not sent.";
   if (error === "unexpected" || error === "retry")
     return "Couldn’t check Booking. Check your connection and try again.";
-  if (error === "invalid") return "Check the details, including any new owner or reminder.";
+  if (error === "invalid") return "Check the details.";
   return bookingProblems[error];
 }
 
@@ -115,44 +110,20 @@ export function CoverageChanges({ data }: { data: BookingList }) {
   );
 }
 
-export function HoldSheet({
-  selection,
-  session,
-  stale,
-  checking,
-  unavailable,
-  close,
-  refresh,
-  latest,
-}: Props) {
-  const { event, mode, data } = selection;
-  const item =
-    selection.mode !== "reopen" ? event.functions.find((f) => f.id === selection.functionId) : undefined;
+export function HoldSheet({ selection, session, stale, checking, unavailable, close, refresh, latest }: Props) {
+  const { event, mode } = selection;
+  const item = event.functions.find((f) => f.id === selection.functionId);
   const [answers, setAnswers] = useState<Answers>({});
   const missing = mode === "hold" && item?.guest_count === null;
-  const reopen = mode === "reopen" || (mode === "release_hold" && event.stage === "converted");
-  const [owner, setOwner] = useState(event.owner_staff_id);
-  const [initial] = useState(() => initialDraft(event, session.staff.id, new Date()));
-  const [draft, setDraft] = useState(initial);
-  const dirty =
-    (missing && Object.keys(answers).length > 0) ||
-    (reopen && (owner !== event.owner_staff_id || JSON.stringify(initial) !== JSON.stringify(draft)));
+  const dirty = missing && Object.keys(answers).length > 0;
   const [version, setVersion] = useState(0);
-  const load = useCallback(
-    async () => ({ team: reopen ? await listActiveStaff(session.client) : [] }),
-    [session.client, reopen],
-  );
-  const { result, reload } = useRead(load);
-  const team = result && "data" in result ? result.data.team : [];
-  const canAssign =
-    !!draft.date &&
-    !!draft.time &&
-    team.some((m) => m.id === owner) &&
-    team.some((m) => m.id === draft.assignee_staff_id) &&
-    event.contacts.some((c) => c.id === draft.recipient_contact_id);
   const input = useMemo<Check | undefined>(() => {
     if (checking || stale || !item) return;
-    const target = { event_id: event.id, revision: event.revision, function_id: item.id };
+    const target = {
+      event_id: event.id,
+      revision: event.revision,
+      function_id: item.id,
+    };
     if (mode === "release_hold") return { ...target, action: "review_release" };
     const fill = answersFor(item, answers);
     if (fill) return { ...target, action: "review_hold", fill };
@@ -171,9 +142,9 @@ export function HoldSheet({
   const needsRefresh =
     stale || error === "stale" || error === "changed" || error === "scope" || error === "conflict";
   const frozen = !!busy || !!recovery || needsRefresh || needsCheck;
-  const reviewed = mode === "reopen" || (review?.value?.action === mode && review.value.reopens === reopen);
+  const reviewed = review?.value?.action === mode;
   const current = !checking && !needsRefresh && !needsCheck;
-  const ready = !checking && !frozen && (!reopen || canAssign) && reviewed;
+  const ready = !checking && !frozen && reviewed;
   const alert = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (!busy && (error || recovery)) alert.current?.focus();
@@ -197,24 +168,30 @@ export function HoldSheet({
     if (dirty && !window.confirm(warning + "Discard your unsaved changes?")) return;
     // A failed check invalidates the card even if the rep started another
     // review and dismissed it before it finished. Keep a parent read in flight.
-    const unverified = mode !== "reopen" && !checking && (error || !reviewed);
+    const unverified = !checking && (error || !reviewed);
     close(reload || recovery || needsRefresh || unverified ? "refresh" : undefined);
   }
 
   function commit() {
     if (!ready) return;
-    const base = { event_id: event.id, revision: event.revision, request_id: crypto.randomUUID() };
-    const work = { owner, item: reminder(draft) };
-    if (mode === "reopen") return void submit({ ...base, action: "reopen", review: data.review, ...work });
+    const base = {
+      event_id: event.id,
+      revision: event.revision,
+      request_id: crypto.randomUUID(),
+    };
     if (!input || !review?.value) return;
-    const consent = { ...base, proof: review.value.proof, function_id: input.function_id };
+    const consent = {
+      ...base,
+      proof: review.value.proof,
+      function_id: input.function_id,
+    };
     if (input.action === "review_hold") void submit({ ...consent, action: "hold", fill: input.fill });
-    else void submit({ ...consent, action: "release_hold", ...(reopen && { reopen: work }) });
+    else void submit({ ...consent, action: "release_hold" });
   }
 
   function reviewAgain() {
     clear();
-    reload();
+
     if (needsRefresh) {
       if (latest) latest();
       else if (dirty) refresh();
@@ -236,48 +213,8 @@ export function HoldSheet({
             }}
           />
         )}
-        {mode === "reopen" && (
-          <>
-            <CoverageChanges data={data} />
-            <p>
-              Reopen to follow up on uncovered functions. Other verified bookings stay linked. This won’t free
-              any dates in Booking.
-            </p>
-          </>
-        )}
         {input && !review && <p role="status">Checking Booking…</p>}
         {review?.value && current && <ReviewedSlots review={review.value} />}
-        {reopen && (
-          <>
-            {mode === "release_hold" && (
-              <p>Releasing will reopen this event. Choose its owner and next follow-up.</p>
-            )}
-            {result && "failed" in result ? (
-              <Button tone="secondary" onClick={reload}>
-                Retry staff list
-              </Button>
-            ) : !result ? (
-              <LoadingLine />
-            ) : (
-              <ReopenFields
-                event={event}
-                team={team}
-                staffId={session.staff.id}
-                draft={draft}
-                onDraft={(value) => {
-                  clear();
-                  setDraft(value);
-                }}
-                owner={owner}
-                onOwner={(value) => {
-                  clear();
-                  setOwner(value);
-                }}
-                disabled={frozen}
-              />
-            )}
-          </>
-        )}
         {busy === "checking" ? (
           <p role="status">Checking whether Booking saved the change…</p>
         ) : recovery && (recovery.step === "check" || (current && reviewed)) ? (

@@ -1,6 +1,8 @@
 import { functionChoices } from "../src/utils/lib/crm/functionChoices";
 import { plainQuote } from "../src/utils/lib/crm/quotes";
-import type { Race } from "./crm-integration";
+import { bookingLinks } from "../src/utils/lib/crm/bookingLinks.server";
+import { bookingStatus, list, prepare, refresh, slots } from "./crm-reservation-fixtures";
+import type { FixtureSession, Race } from "./crm-integration";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { loadVisitIndicators } from "../src/utils/lib/crm/visits";
@@ -19,7 +21,7 @@ import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
 type Account = { token: string; client: SupabaseClient };
 export async function verifyAppointments(
   db: Client,
-  owner: Account,
+  owner: FixtureSession,
   rep: Account,
   outsider: Account,
   anonymous: SupabaseClient,
@@ -44,7 +46,7 @@ export async function verifyAppointments(
         { ...input.follow_ups![1], recipient_key: "w" },
       ],
     });
-  const { event_id } = await create();
+  const { event_id } = await create({ functions: slots("2034-07-20", "2034-07-21").slice(0,1) });
   const other = await create({
     quote: plainQuote(32500000),
     functions: [
@@ -276,12 +278,13 @@ export async function verifyAppointments(
   assert.deepEqual(await summary(), { completed: 2, scheduled: false });
   await changeAppointment(owner.token, { ...plan, request_id: randomUUID() });
   assert.deepEqual(await summary(), { completed: 2, scheduled: true });
-  await asStaff(owner.token, (tx) =>
-    tx.query("update crm_events set stage='converted',revision=revision+1,updated_by=$2 where id=$1", [
-      event_id,
-      a.id,
-    ]),
-  );
+  const hold = await prepare(owner, await event(), 0);
+  await bookingLinks(owner.token,hold.command);
+  const held = await event();
+  assert.equal(held.stage, "pre_confirmed");
+  assert.deepEqual(await summary(), { completed: 2, scheduled: true });
+  await bookingStatus(owner,(await list(owner,held)).links[0].id,"Confirmed");
+  assert((await refresh(owner,event_id)).fully_confirmed);
   assert.deepEqual(await summary(), { completed: 2, scheduled: false });
   assert.deepEqual(await plans(), []);
   assert.deepEqual(await today(b), []);

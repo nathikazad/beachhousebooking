@@ -10,7 +10,7 @@ export interface CrmRows {
   crm_event_history: {
     id: string;
     event_id: string;
-    actor_staff_id: string;
+    actor_staff_id: string | null;
     occurred_at: string;
     kind: string;
     details: unknown;
@@ -36,6 +36,13 @@ export interface CrmRows {
     estimate_paise: number | null;
     current_quote_version_id: string | null;
     quote_needs_review: boolean;
+    booking_stage: string | null;
+    fully_confirmed: boolean;
+    booking_review: boolean;
+    held_count: number;
+    confirmed_count: number;
+    legacy_review: boolean;
+    manual_stage_unknown: boolean;
   };
   crm_follow_ups: {
     id: string;

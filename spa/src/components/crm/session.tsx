@@ -1,3 +1,4 @@
+import { syncBookingStages } from "../../utils/lib/crm/refreshBookingStage";
 import { SaveHandoff } from "./intake/handoff";
 import React, {
   createContext,
@@ -30,6 +31,7 @@ type Session = {
   signOut: () => void;
   recheck: () => Promise<boolean>;
   listVersion: number;
+  syncFailed?: boolean;
 };
 const Context = createContext<Session | null>(null);
 export function useCrmSession() {
@@ -151,11 +153,19 @@ export default function CrmApp({ children }: { children: ReactNode }) {
               return false;
             }
             if (!staff?.active || staff.auth_user_id !== user.id) return denied();
-            if (refreshLists) listVersion++;
+            // Finish the Booking check before mounting readers or advancing their
+            // version. A failed request leaves the last verified CRM rows intact.
+            const syncFailed = !(await syncBookingStages(token).catch(() => false));
+            if (attempt !== epoch) return false;
+            if (storedCrmSession()?.token !== token) {
+              storageChanged();
+              return false;
+            }
+            if (refreshLists || session?.syncFailed) listVersion++;
             const avatarUrl = [user.user_metadata?.avatar_url, user.user_metadata?.picture].find(
               (url): url is string => typeof url === "string" && url.startsWith("https://"),
             );
-            session = { staff, client, signOut, recheck, listVersion, avatarUrl, phoneEnding: user.phone?.slice(-4) };
+            session = { syncFailed, staff, client, signOut, recheck, listVersion, avatarUrl, phoneEnding: user.phone?.slice(-4) };
             setAccess({ kind: "ready", session });
             return true;
           } catch (error) {
@@ -240,7 +250,14 @@ export default function CrmApp({ children }: { children: ReactNode }) {
           key={session.staff.auth_user_id + ":" + session.staff.id}
           visible={access.kind === "ready"}
         >
-          <Context.Provider value={session}>{children}</Context.Provider>
+          <Context.Provider value={session}>
+            {session.syncFailed && (
+              <p role="alert">Booking unavailable. Showing last verified stages.{" "}
+                <button type="button" onClick={session.recheck}>Refresh</button>
+              </p>
+            )}
+            {children}
+          </Context.Provider>
         </PrivateTree>
       )}
       {access.kind === "login" && <Login client={access.client} />}

@@ -269,7 +269,7 @@ export async function testReopen(
     assert.equal(final.follow_ups.filter((f) => !f.completed_at).length, 1);
   }
   // A raw stage change has no decision to restore. A conversion belongs to Booking.
-  for (const stage of ["converted", "lost"]) {
+  for (const stage of ["lost"]) {
     await asStaff(a.token, (tx) =>
       tx.query(
         "update crm_events set stage=$2,updated_by=crm_current_staff_id(),revision=revision+1 where id=$1",

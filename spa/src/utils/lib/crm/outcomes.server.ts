@@ -12,7 +12,7 @@ export async function markEventLost(token: string, input: unknown) {
   return asStaff(token, async (db) => {
     const [event] = (
       await db.query(
-        `select stage, revision, owner_staff_id, public.crm_current_staff_id() as actor
+        `select stage, booking_stage, booking_review, revision, owner_staff_id, public.crm_current_staff_id() as actor
        from public.crm_events where id=$1 for no key update`,
         [event_id],
       )
@@ -40,16 +40,16 @@ export async function markEventLost(token: string, input: unknown) {
       return { id: receipt.id, replayed: true };
     }
 
-    if (event.revision !== revision) stale();
+    if (event.booking_stage || event.booking_review || event.revision !== revision) stale();
     let amount: number | null = null;
     let gst = null;
-    if (event.stage === "quote_sent") {
+    if (event.stage === "quote_sent" && quote_id !== null) {
       const sent = await latestSentQuote(db, event_id);
       if (!sent || sent.id !== quote_id) stale();
       if (!isConsistentSentQuote(sent, revision)) throw Error("Inconsistent sent quote");
       amount = sent.details.amount_paise;
       gst = sent.details.snapshot.gst;
-    } else if (event.stage !== "new_inquiry" || quote_id !== null) stale();
+    } else if (!["new_inquiry", "quote_sent"].includes(event.stage) || quote_id !== null) stale();
 
     const kind =
       decision === "no_response" ? "no_response" : quote_id ? "quote_declined" : "inquiry_declined";
@@ -69,6 +69,7 @@ export async function markEventLost(token: string, input: unknown) {
           kind,
           {
             stage: "lost",
+            source: "crm",
             previous_stage: event.stage,
             owner_staff_id: event.owner_staff_id,
             revision: revision + 1,

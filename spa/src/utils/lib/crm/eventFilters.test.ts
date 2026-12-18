@@ -8,7 +8,7 @@ const events = [
   { id: "planned", owner_staff_id: "a", stage: "lost", visit: { completed: 0, scheduled: true } },
   { id: "past", owner_staff_id: "a", stage: "quote_sent", visit: { completed: 1, scheduled: false } },
   { id: "other", owner_staff_id: "c", stage: "quote_sent", visit: { completed: 3, scheduled: false } },
-  { id: "unknown", owner_staff_id: "b", stage: "converted", visit: null },
+  { id: "unknown", owner_staff_id: "b", stage: "confirmed", visit: null },
 ].map((row) => ({
   ...row,
   functions: row.id === "both"
@@ -20,7 +20,7 @@ function ids(selection: Partial<EventFilters>) {
   return filterEvents(events, { ...noFilters, ...selection }).matches.map((event) => event.id);
 }
 
-it("keeps Converted in the daily list and only shows Lost when explicitly selected", () => {
+it("keeps Confirmed in the daily list and only shows Lost when explicitly selected", () => {
   expect(ids({})).toEqual(["new", "both", "past", "other", "unknown"]);
   expect(selectionCount(noFilters)).toBe(0);
   expect(ids({ stage: ["lost"] })).toEqual(["planned"]);

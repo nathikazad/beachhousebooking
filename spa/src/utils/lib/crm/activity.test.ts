@@ -181,7 +181,7 @@ it("uses the assignment snapshot and separates closed appointments from complete
   });
   expect(entries[5].content).toMatchObject({
     title: "Follow-ups closed",
-    description: "Yasmin · 1 closed · Converted",
+    description: "Yasmin · 1 closed · Legacy booking coverage",
   });
 });
 

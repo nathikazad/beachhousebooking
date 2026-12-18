@@ -69,7 +69,8 @@ function EventTimelineRow({
         )}
         <Portrait name={staffLabel(row.owner.display_name)} url={row.ownerPhotoUrl} />
         <span className={s.status}>
-          <Stage value={row.stage} />
+          {row.manual_stage_unknown && row.stage === "new_inquiry" ? "Review stage" : <Stage value={row.stage} />}
+          {row.booking_review && <span>Check Booking</span>}
           <Visit visit={row.visit} />
           <span className={row.estimatePaise === null ? s.unknown : s.amount}>
             {quoteLabel(row, "list")}

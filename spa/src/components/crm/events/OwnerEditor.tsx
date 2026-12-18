@@ -1,6 +1,6 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
-import { isOpenStage, type OwnerChange } from "../../../utils/lib/crm/contracts";
+import { type OwnerChange } from "../../../utils/lib/crm/contracts";
 import { eventStaff } from "../intake/Review";
 import type { EditingState } from "../follow-ups";
 import { useCrmSession } from "../session";
@@ -34,7 +34,7 @@ export function OwnerEditor({ event, onDismiss, onChanged, onEditingChange }: Pr
   const [retry, setRetry] = useState<OwnerChange>();
   const [problem, setProblem] = useState<string>();
   const available = team?.some((rep) => rep.id === choice);
-  const open = isOpenStage(baseline.stage);
+  const open = baseline.stage !== "lost" && !baseline.fully_confirmed;
   const dirty = choice !== baseline.owner_staff_id;
   useLayoutEffect(() => {
     onEditingChange?.(pending ? "pending" : dirty || retry ? "dirty" : "open");

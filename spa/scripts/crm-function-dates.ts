@@ -10,7 +10,7 @@ import { functionDraft, functionInput } from "../src/utils/lib/crm/functions";
 import { changeFunction } from "../src/utils/lib/crm/functions.server";
 import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
 import type { FixtureSession } from "./crm-integration";
-import { list, prepare, read, release, target } from "./crm-reservation-fixtures";
+import { assertBookingState, bookingStatus, list, prepare, read, refresh, release, target } from "./crm-reservation-fixtures";
 
 export async function verifyFunctionDates(a: FixtureSession, b: FixtureSession) {
   assert(a.staff);
@@ -62,7 +62,6 @@ export async function verifyFunctionDates(a: FixtureSession, b: FixtureSession) 
   assert.deepEqual(Object.keys(availability.availability!), [wedding.id]);
   assert.deepEqual(availability.actions, { [wedding.id]: "hold" });
   const hold = await prepare(a, event, 0);
-  assert.equal(hold.preview.converts, false);
   const fill = { event_date: "2027-02-15", start_time: "15:00", end_time: "20:00", guest_count: 30 };
   for (const fn of [reception, haldi]) {
     const fields = { ...target(event), function_id: fn.id, fill };
@@ -73,7 +72,12 @@ export async function verifyFunctionDates(a: FixtureSession, b: FixtureSession) 
   await bookingLinks(a.token, hold.command);
   assert.deepEqual(await bookingLinks(a.token, hold.command), { revision: 2, replayed: true });
   const held = await read(b, event.id);
-  assert.equal(held.stage, "new_inquiry");
+  assertBookingState(held, "pre_confirmed", { held: 1, confirmed: 0 });
+  const refreshed = searchEvents(await listTimeline(a.client, a.staff.id), people, "9850000138").events;
+  const filtered = filterEvents(refreshed, {
+    ...noFilters, date: ["undecided"], stage: ["pre_confirmed"], staff: [a.staff.id],
+  });
+  assert.deepEqual(filtered.matches.map((row) => row.id), [held.id]);
   assert.deepEqual((await list(b, held)).actions, { [wedding.id]: "release_hold" });
   const downgrade = { ...functionDraft(wedding), event_date: "", start_time: "", end_time: "" };
   await assert.rejects(changeFunction(b.token, {
@@ -83,6 +87,7 @@ export async function verifyFunctionDates(a: FixtureSession, b: FixtureSession) 
   assert.deepEqual(await read(a, event.id), held);
 
   const matches = await checkInquiry(b.token, contacts);
+  assert.equal(matches.events[0].stage, "pre_confirmed");
   assert.deepEqual(matches.events[0].functions[1], {
     name: "Reception", date: null, month: "2027-02", venues: ["Glass House"],
   });
@@ -110,11 +115,25 @@ export async function verifyFunctionDates(a: FixtureSession, b: FixtureSession) 
   await saveInquiry(b.token, append);
   assert.deepEqual(await saveInquiry(b.token, append), { ...saved, replayed: true });
   const added = await read(a, event.id);
+  assertBookingState(added, "pre_confirmed", { held: 1, confirmed: 0 });
   assert.deepEqual(added.functions.slice(0, 3), edited.functions);
   assert.equal(added.functions[3].event_month, "2027-03");
-  const giveBack = await release(a, added, 0);
+  // An undecided date is still an open function when the exact date is confirmed.
+  const booking = (await list(b, added)).links[0].id;
+  await bookingStatus(b, booking, "Confirmed");
+  const confirmed = await refresh(a, added.id);
+  assertBookingState(confirmed, "confirmed", { held: 0, confirmed: 1 });
+  assert.deepEqual(confirmed.functions, added.functions);
+  const match = (await checkInquiry(b.token, contacts)).events[0];
+  assert.equal(match.stage, "confirmed");
+  assert.equal(match.fully_confirmed, false);
+  await bookingStatus(b, booking, "Preconfirmed");
+  const again = await refresh(a, added.id);
+  assertBookingState(again, "pre_confirmed", { held: 1, confirmed: 0 });
+  const giveBack = await release(a, again, 0);
   await bookingLinks(a.token, giveBack.command);
   const released = await read(b, event.id);
+  assertBookingState(released, "new_inquiry", { held: 0, confirmed: 0 });
   assert.deepEqual(released.functions, added.functions);
   await changeFunction(a.token, {
     eventId: event.id, revision: released.revision, action: "add",

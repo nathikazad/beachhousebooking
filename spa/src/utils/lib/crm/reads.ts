@@ -89,7 +89,7 @@ export async function findPeopleByPhone(
 export type EventRecord = CrmRows["crm_events"] & {
   sentPrice?: SentPrice;
   loss?: Loss;
-  owner: Pick<Staff, "display_name">;
+  owner: Pick<Staff, "display_name"> & { active?: boolean };
   contacts: (CrmRows["crm_event_contacts"] & { person: CrmRows["crm_people"] })[];
   functions: (CrmRows["crm_functions"] & { choices: CrmRows["crm_function_choices"] | null })[];
   previous_quotes: QuoteVersion[];
@@ -160,7 +160,7 @@ export async function getEvent(
     .from("crm_events")
     .select(
       `
-    *, owner:crm_staff!owner_staff_id(display_name), contacts:crm_event_contacts(*,person:crm_people(*)),
+    *, owner:crm_staff!owner_staff_id(display_name,active), contacts:crm_event_contacts(*,person:crm_people(*)),
     sent:crm_event_history(id,amount_paise:details->amount_paise,gst:details->snapshot->>gst),
     losses:crm_event_history(id,kind,previous_stage:details->>previous_stage,
       owner_staff_id:details->>owner_staff_id,reason:details->>reason,note:details->>note,
@@ -244,6 +244,7 @@ export async function getEvent(
   }
   return {
     ...record,
+    stage: record.booking_stage ?? record.stage,
     sentPrice: record.stage === "quote_sent" ? sent?.[0] : undefined,
     loss,
     previous_quotes: versions.filter((v) => v.id !== record.current_quote_version_id),

@@ -15,7 +15,7 @@ import { listToday } from "../src/utils/lib/crm/today";
 import { readProgress } from "../src/utils/lib/crm/progress";
 import { presentActivity } from "../src/utils/lib/crm/activity";
 import { getEventWithHistory } from "./crm-record";
-import { bookingSnapshot, bookingStatus, prepare, slots } from "./crm-reservation-fixtures";
+import { bookingSnapshot, bookingStatus, prepare, refresh, slots } from "./crm-reservation-fixtures";
 import type { FixtureSession, Race } from "./crm-integration";
 
 export async function verifyReview(
@@ -207,13 +207,14 @@ async function verifyOwnerChangeWithBookings(
   const ids: string[] = [];
   const reservations = () => bookingSnapshot(db, ids);
   const first = await prepare(b, initial, 0);
-  assert(!first.preview.converts);
   await bookingLinks(b.token, first.command);
-  const partial = await read();
+  let partial = await read();
   ids.push((await list(partial.revision)).links[0].id);
   await bookingStatus(b, ids[0], "Confirmed");
   const original = await reservations();
-  assert.equal(partial.stage, "new_inquiry");
+  assert.equal(partial.stage, "pre_confirmed");
+  partial = await refresh(b,event_id);
+  assert.equal(partial.stage, "confirmed");
   assert.equal(partial.owner_staff_id, a.staff.id);
   const mapping = await list(partial.revision);
   assert.deepEqual(mapping.covered, [reception]);
@@ -230,43 +231,39 @@ async function verifyOwnerChangeWithBookings(
   const moved = await read();
   assert.equal(moved.revision, partial.revision + 1);
   assert.equal(moved.owner_staff_id, b.staff.id);
-  assert.equal(moved.stage, "new_inquiry");
+  assert.equal(moved.stage, "confirmed");
   assert.deepEqual(moved.contacts, initial.contacts);
   assert.deepEqual(moved.follow_ups, initial.follow_ups);
   assert.deepEqual((await list(moved.revision)).links, mapping.links);
   assert.deepEqual(await reservations(), original);
 
   const last = await prepare(b, moved, 1);
-  assert(last.preview.converts);
   await bookingLinks(b.token, last.command);
-  const converted = await read();
-  assert.equal(converted.revision, moved.revision + 1);
-  assert.equal(converted.stage, "converted");
-  assert.equal(converted.owner_staff_id, b.staff.id);
-  assert.deepEqual(
-    converted.follow_ups.map((item) => item.id),
-    initial.follow_ups.map((item) => item.id),
-  );
-  assert(converted.follow_ups.every((item) => item.closed_by_event && item.completed_at));
-  assert.deepEqual((await list(converted.revision)).covered, [reception, wedding]);
+  const mixed = await read();
+  assert.equal(mixed.revision, moved.revision + 1);
+  assert.equal(mixed.stage, "confirmed");
+  assert.equal(mixed.owner_staff_id, b.staff.id);
+  assert.deepEqual(mixed.follow_ups, initial.follow_ups);
+  assert.deepEqual((await list(mixed.revision)).covered, [reception, wedding]);
   assert.deepEqual(await reservations(), original);
 
-  ids.push((await list(converted.revision)).links[1].id);
-  // Losing coverage permits an explicit reopen only. A transfer cannot revive or replace retired work.
+  ids.push((await list(mixed.revision)).links[1].id);
+  await bookingStatus(b,ids[1],"Confirmed");
+  const full = await refresh(b,event_id);
+  assert(full.fully_confirmed);
+  assert(full.follow_ups.every((item) => item.closed_by_event && item.completed_at));
   const owner_staff_id = a.staff.id;
-  const rejectTransfers = async () => {
-    for (const revision of [moved.revision, converted.revision]) {
-      await assert.rejects(
-        changeOwner(a.token, { event_id, revision, owner_staff_id, request_id: randomUUID() }),
-        { code: "CR003" },
-      );
-      assert.deepEqual(await read(), converted);
-    }
-  };
-  await rejectTransfers();
+  for (const revision of [mixed.revision,full.revision]) {
+    await assert.rejects(changeOwner(a.token,{event_id,revision,owner_staff_id,request_id:randomUUID()}),{code:"CR003"});
+    assert.deepEqual(await read(),full);
+  }
   await bookingStatus(b, ids[1], "Inquiry");
-  assert.deepEqual((await list(converted.revision)).covered, [reception]);
-  await rejectTransfers();
+  const reopened = await refresh(b,event_id);
+  assert.equal(reopened.stage,"confirmed");
+  assert.equal(reopened.fully_confirmed,false);
+  assert.deepEqual((await list(reopened.revision)).covered, [reception]);
+  await changeOwner(a.token,{event_id,revision:reopened.revision,owner_staff_id,request_id:randomUUID()});
+  assert.deepEqual((await read()).follow_ups,full.follow_ups);
 }
 
 async function verifyVisitTransfer(a: FixtureSession, b: FixtureSession, input: CreateEvent) {
