@@ -54,11 +54,13 @@ dialog > div > .groups {
 }
 .group > div:first-child {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: var(--crm-md);
   align-items: center;
   min-height: var(--crm-target);
 }
 .group h3 {
+  margin-right: auto;
   font-weight: 600;
   letter-spacing: -0.02em;
 }
@@ -90,6 +92,7 @@ dialog > div > .groups {
 .options button > span {
   overflow-wrap: anywhere;
 }
+.group > div:first-child button svg,
 .options button svg,
 .active .chip svg {
   width: 12px;
@@ -103,7 +106,7 @@ dialog > div > .groups {
   height: 22px;
   font-size: 10px;
 }
-.group > div button[aria-label],
+.group > div:first-child button,
 .active button:last-child {
   font-size: 14px;
 }
@@ -133,6 +136,12 @@ dialog > div > .groups {
   background: var(--crm-subtle);
   width: 30px;
   height: 30px;
+}
+.active .remove {
+  min-height: var(--crm-target);
+}
+.remove:active .chip {
+  background: var(--crm-tint);
 }
 .chip {
   display: flex;

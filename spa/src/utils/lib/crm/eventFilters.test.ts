@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { STAGES } from "./contracts";
 import { filterEvents, noFilters, selectionCount, type EventFilters, type FilterEvent } from "./eventFilters";
 
 const events = [
@@ -19,21 +20,31 @@ function ids(selection: Partial<EventFilters>) {
   return filterEvents(events, { ...noFilters, ...selection }).matches.map((event) => event.id);
 }
 
+it("keeps Converted in the daily list and only shows Lost when explicitly selected", () => {
+  expect(ids({})).toEqual(["new", "both", "past", "other", "unknown"]);
+  expect(selectionCount(noFilters)).toBe(0);
+  expect(ids({ stage: ["lost"] })).toEqual(["planned"]);
+  expect(filterEvents(events, { ...noFilters, stage: STAGES })).toEqual({ matches: events, unavailable: 0 });
+  for (let mask = 1; mask < 2 ** STAGES.length; mask++) {
+    const stage = STAGES.filter((_, index) => mask & (1 << index));
+    const expected = events.filter((event) => stage.some((value) => value === event.stage));
+    expect(ids({ stage })).toEqual(expected.map((event) => event.id));
+  }
+});
+
 it("matches any date on any function once and retains siblings for the event", () => {
   expect(ids({ date: ["exact"] })).toEqual(["both"]);
-  expect(ids({ date: ["month"] })).toEqual(["both", "planned"]);
+  expect(ids({ date: ["month"] })).toEqual(["both"]);
   expect(ids({ date: ["undecided"] })).toEqual(["new", "both", "past", "other", "unknown"]);
-  expect(ids({ date: ["month", "exact"] })).toEqual(["both", "planned"]);
-  expect(ids({ date: ["month"], staff: ["a"], visit: ["scheduled"] })).toEqual(["planned"]);
+  expect(ids({ date: ["month", "exact"] })).toEqual(["both"]);
+  expect(ids({ date: ["month", "exact"], stage: STAGES })).toEqual(["both", "planned"]);
+  const scheduled = { ...noFilters, date: ["month"], staff: ["a"], visit: ["scheduled"] } satisfies EventFilters;
+  expect(ids(scheduled)).toEqual([]);
+  expect(ids({ ...scheduled, stage: ["lost"] })).toEqual(["planned"]);
   const selected = filterEvents(events, { ...noFilters, date: ["month"], stage: ["quote_sent"], visit: ["visited"] });
   expect(selected).toEqual({ matches: [events[1]], unavailable: 0 });
   expect(selected.matches[0].functions).toHaveLength(3);
   expect(filterEvents(events, { ...noFilters, date: ["exact"], visit: ["scheduled"] }).unavailable).toBe(0);
-});
-
-it("keeps unrestricted stages, original order and each row's details", () => {
-  expect(filterEvents(events, noFilters)).toEqual({ matches: events, unavailable: 0 });
-  expect(ids({ stage: ["new_inquiry", "lost"] })).toEqual(["new", "planned"]);
 });
 
 it("matches any selected value in each group and requires all groups", () => {
@@ -45,10 +56,11 @@ it("matches any selected value in each group and requires all groups", () => {
 });
 
 it("never treats an appointment as a completion or counts a return visit twice", () => {
-  expect(ids({ visit: ["not_visited"] })).toEqual(["new", "planned"]);
-  expect(ids({ visit: ["scheduled"] })).toEqual(["both", "planned"]);
+  expect(ids({ visit: ["not_visited"] })).toEqual(["new"]);
+  expect(ids({ visit: ["scheduled"] })).toEqual(["both"]);
   expect(ids({ visit: ["visited"] })).toEqual(["both", "past", "other"]);
-  expect(ids({ visit: ["scheduled", "visited"] })).toEqual(["both", "planned", "past", "other"]);
+  expect(ids({ visit: ["scheduled", "visited"] })).toEqual(["both", "past", "other"]);
+  expect(ids({ stage: STAGES, visit: ["scheduled", "visited"] })).toEqual(["both", "planned", "past", "other"]);
 });
 
 it("reports missing facts only for otherwise eligible search hits", () => {
@@ -57,4 +69,7 @@ it("reports missing facts only for otherwise eligible search hits", () => {
   expect(filterEvents(hits, selection)).toEqual({ matches: [], unavailable: 1 });
   expect(filterEvents(hits, { ...selection, staff: ["a"] }).unavailable).toBe(0);
   expect(filterEvents(hits, { ...selection, stage: ["quote_sent"] }).unavailable).toBe(0);
+  const lost = [{ ...events[2], visit: null }];
+  expect(filterEvents(lost, selection).unavailable).toBe(0);
+  expect(filterEvents(lost, { ...selection, stage: ["lost"] }).unavailable).toBe(1);
 });

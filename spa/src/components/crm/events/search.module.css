@@ -37,9 +37,39 @@
   color: var(--crm-muted);
   margin: 32px auto;
 }
-.empty h2 {
+.empty h2,
+.lost h2 {
   font-size: var(--crm-heading);
   color: var(--crm-ink);
   font-weight: 600;
   margin-bottom: var(--crm-xs);
+}
+.offer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--crm-sm);
+  color: var(--crm-muted);
+  font-size: var(--crm-caption);
+}
+.offer button {
+  flex-shrink: 0;
+  max-width: 55%;
+}
+.lost {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--crm-md);
+  text-align: center;
+  color: var(--crm-muted);
+  margin-top: clamp(24px, 15dvh, 135px);
+}
+.lost > svg {
+  width: 28px;
+  height: 28px;
+}
+.lost button {
+  max-width: 200px;
+  margin-top: var(--crm-sm);
 }

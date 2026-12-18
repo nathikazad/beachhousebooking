@@ -62,6 +62,45 @@ const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => userEvent.click(button(name));
 const dialog = () => screen.getByRole("dialog");
 
+it("distinguishes All stages from the daily default and removes the whole scope in one tap", async () => {
+  render(<List hits={events} />);
+  screen.getByText("3 shown");
+  expect(screen.queryByRole("group", { name: "Active filters" })).toBeNull();
+  await click("Filters");
+  await click("All stages");
+  expect(button("All stages").getAttribute("aria-pressed")).toBe("true");
+  for (const stage of ["New inquiry", "Quote sent", "Converted", "Lost"]) {
+    expect(button(stage).getAttribute("aria-pressed")).toBe("true");
+  }
+  await click("Show 4 events");
+  button("Filters, 4 selected");
+  screen.getByText("4 shown");
+  await click("Remove All stages filter");
+  screen.getByText("3 shown");
+  await click("Filters");
+  await click("All stages");
+  await click("Clear inquiry stage");
+  await click("Show 3 events");
+  button("Filters");
+});
+
+it("removes one stage at a time and keeps the other groups in force", async () => {
+  render(<List hits={events} />);
+  await click("Filters");
+  await click("Scheduled");
+  await click("Quote sent");
+  await click("Lost");
+  await click("Show 2 events");
+  await click("Remove Quote sent filter");
+  screen.getByText("1 shown");
+  button("Filters, 2 selected");
+  await click("Remove Lost filter");
+  screen.getByText("1 shown");
+  button("Filters, 1 selected");
+  await click("Clear all");
+  screen.getByText("3 shown");
+});
+
 it("previews any function on the search hits and keeps the date chips through dismissal", async () => {
   render(<List hits={events.slice(0, 2)} />);
   await click("Filters");
@@ -95,11 +134,11 @@ it("previews the search subset before applying, renders portraits, then resets o
     within(stageGroup)
       .getAllByRole("button")
       .map((item) => item.textContent),
-  ).toEqual(["New inquiry", "Quote sent", "Lost", "Converted"]);
+  ).toEqual(["All stages", "New inquiry", "Quote sent", "Converted", "Lost"]);
   await click("Tejas");
   await click("Yasmin");
   await click("Visited");
-  screen.getByText("3 shown");
+  screen.getByText("2 shown");
   await click("Show 2 events");
   screen.getByText("2 shown");
   screen.getByRole("img", { name: "Tejas" });
@@ -110,7 +149,7 @@ it("previews the search subset before applying, renders portraits, then resets o
   await click("Show 0 events");
   screen.getByText("Lost");
   await click("Reset filters");
-  screen.getByText("3 shown");
+  screen.getByText("2 shown");
   expect(screen.queryByText("Clear all")).toBeNull();
 });
 
@@ -124,7 +163,7 @@ it("discards group or full clears on Close, Escape and backdrop dismissal", asyn
     await userEvent.click(trigger);
     expect(button("Quote sent").getAttribute("aria-pressed")).toBe("true");
     await userEvent.click(within(dialog()).getByText("Clear all"));
-    button("Show 4 events");
+    button("Show 3 events");
     if (reason === "close") await click("Close");
     if (reason === "escape") fireEvent(dialog(), new Event("cancel", { cancelable: true }));
     if (reason === "backdrop") await userEvent.click(dialog());
@@ -132,7 +171,7 @@ it("discards group or full clears on Close, Escape and backdrop dismissal", asyn
     screen.getByText("2 shown");
   }
   await click("Clear all");
-  screen.getByText("4 shown");
+  screen.getByText("3 shown");
 });
 
 it("clears each group independently and refreshes a draft without inventing a zero count", async () => {
@@ -148,7 +187,7 @@ it("clears each group independently and refreshes a draft without inventing a ze
   button("Show 1 event");
   await click("Clear sales associate");
   const notice = screen.getByText(/Visit details unavailable for 1 event/);
-  expect(notice.closest("footer")?.contains(button("Show 2 events"))).toBe(true);
+  expect(notice.closest("footer")?.contains(button("Show 1 event"))).toBe(true);
   rerender(<List />);
   expect(button("Loading events…")).toHaveProperty("disabled", true);
   rerender(<List hits={events.slice(0, 2)} />);
