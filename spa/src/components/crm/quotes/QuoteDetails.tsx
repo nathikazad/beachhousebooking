@@ -16,7 +16,7 @@ import {
 import styles from "./quotes.module.css";
 
 const inputAmount = (value: number | null) => (value === null ? "" : formatRupees(value).slice(1));
-function amount(value: string, path: "amount_paise" | "price_paise" | "deposit_paise" = "amount_paise") {
+function amount(value: string, path: "amount_paise" | "deposit_paise" = "amount_paise") {
   try {
     return parseRupees(value, path);
   } catch {
@@ -63,16 +63,7 @@ export function QuoteDetails({ quote, firstInput, previousNote, onDone, onCancel
   const [price, setPrice] = useState(firstInput ?? inputAmount(quote?.amount_paise ?? null));
   const [gst, setGst] = useState(quote?.gst ?? "");
   const [included, setIncluded] = useState(quote?.inclusions ?? "");
-  const [extras, setExtras] = useState(() =>
-    (quote?.extras ?? []).map((extra) => ({
-      key: crypto.randomUUID(),
-      name: extra.name,
-      price: inputAmount(extra.price_paise),
-    })),
-  );
   const [deposit, setDeposit] = useState(inputAmount(quote?.deposit_paise ?? null));
-  const [terms, setTerms] = useState(quote?.deposit_terms ?? "");
-  const [other, setOther] = useState(quote?.other_terms ?? "");
   const [note, setNote] = useState(quote?.revision_note ?? "");
   const [submitted, setSubmitted] = useState(false);
 
@@ -82,11 +73,7 @@ export function QuoteDetails({ quote, firstInput, previousNote, onDone, onCancel
     setSubmitted(true);
     const amount_paise = amount(price);
     const deposit_paise = amount(deposit, "deposit_paise");
-    if (
-      amount_paise == null ||
-      deposit_paise === undefined ||
-      extras.some((extra) => !extra.name.trim() || amount(extra.price, "price_paise") === undefined)
-    ) {
+    if (amount_paise == null || deposit_paise === undefined) {
       requestAnimationFrame(() =>
         heading.current?.closest("dialog")?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
       );
@@ -96,13 +83,7 @@ export function QuoteDetails({ quote, firstInput, previousNote, onDone, onCancel
       amount_paise,
       gst: gst ? (gst as Gst) : null,
       inclusions: included.trim() || null,
-      extras: extras.map((extra) => ({
-        name: extra.name.trim(),
-        price_paise: amount(extra.price, "price_paise")!,
-      })),
       deposit_paise,
-      deposit_terms: terms.trim() || null,
-      other_terms: other.trim() || null,
       revision_note: note.trim() || null,
     });
   }
@@ -164,47 +145,6 @@ export function QuoteDetails({ quote, firstInput, previousNote, onDone, onCancel
           value={included}
           onChange={(e) => setIncluded(e.target.value)}
         />
-        <div>
-          <div className={styles.bar}>
-            <h3>Optional extras and prices</h3>
-            <TextAction
-              onClick={() => setExtras([...extras, { key: crypto.randomUUID(), name: "", price: "" }])}
-            >
-              + Add extra
-            </TextAction>
-          </div>
-          {extras.map((extra, i) => {
-            const patch = (change: Partial<typeof extra>) =>
-              setExtras(extras.map((row) => (row.key === extra.key ? { ...row, ...change } : row)));
-            return (
-              <div key={extra.key} className={styles.extra}>
-                <TextField
-                  form={detached}
-                  label={"Extra " + (i + 1)}
-                  value={extra.name}
-                  error={submitted && !extra.name.trim() ? "Name this extra or remove it." : undefined}
-                  onChange={(e) => patch({ name: e.target.value })}
-                />
-                <TextField
-                  form={detached}
-                  label={"Price " + (i + 1) + " (₹)"}
-                  inputMode="decimal"
-                  placeholder="Unknown"
-                  value={extra.price}
-                  error={amount(extra.price, "price_paise") === undefined ? invalid : undefined}
-                  onChange={(e) => patch({ price: e.target.value })}
-                />
-                <TextAction
-                  danger
-                  aria-label={"Remove extra " + (i + 1)}
-                  onClick={() => setExtras(extras.filter((row) => row.key !== extra.key))}
-                >
-                  Remove
-                </TextAction>
-              </div>
-            );
-          })}
-        </div>
         <TextField
           form={detached}
           label="Refundable deposit quoted (₹)"
@@ -212,20 +152,6 @@ export function QuoteDetails({ quote, firstInput, previousNote, onDone, onCancel
           inputMode="decimal"
           error={amount(deposit, "deposit_paise") === undefined ? invalid : undefined}
           onChange={(e) => setDeposit(e.target.value)}
-        />
-        <TextAreaField
-          form={detached}
-          label="Refundable deposit terms"
-          rows={2}
-          value={terms}
-          onChange={(e) => setTerms(e.target.value)}
-        />
-        <TextAreaField
-          form={detached}
-          label="Other terms"
-          rows={2}
-          value={other}
-          onChange={(e) => setOther(e.target.value)}
         />
         {previousNote && (
           <FormHint>Staff note on the saved quote · {previousNote}</FormHint>

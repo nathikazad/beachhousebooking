@@ -32,13 +32,25 @@ const complete = object({
   .noUnknown()
   .required();
 
+// Deleting a plan carries no time, and its note is always null.
+const remove = object({
+  event_id: id,
+  request_id: id,
+  note: string().nullable().defined().oneOf([null]),
+  ...existing,
+  operation: mixed<"delete">().oneOf(["delete"]).required(),
+})
+  .noUnknown()
+  .required();
+
 // Validate shape here. Only the locked write can tell a past plan from a retry.
 export function parseAppointment(input: unknown) {
   if (!input || typeof input !== "object" || !("operation" in input)) throw new CrmInputError("operation");
-  const schema = input.operation === "complete" ? complete : input.operation === "edit" ? edit : schedule;
+  const schemas = { complete, edit, delete: remove, schedule } as const;
+  const schema = schemas[input.operation as keyof typeof schemas] ?? schedule;
   try {
     const value = schema.validateSync(input, { strict: true });
-    return { ...value, note: value.note?.trim() || null };
+    return { ...value, note: "note" in value ? value.note?.trim() || null : null };
   } catch (error) {
     if (error instanceof ValidationError) throw new CrmInputError(error.path || "input");
     throw error;

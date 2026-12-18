@@ -111,6 +111,7 @@ export function openAppointments<
 >(query: T, prefix: "" | "plans." = "") {
   query.is(prefix + "completed_visit_id", null);
   query.eq(prefix + "closed_by_event", false);
+  query.is(prefix + "deleted_at", null);
   return query;
 }
 

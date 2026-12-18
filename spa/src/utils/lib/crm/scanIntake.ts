@@ -13,7 +13,7 @@ function answer(cell?: Reading) {
 }
 
 // A single fully legible amount can open a draft for staff to check.
-// Neither Continue nor a reread adds a quote. Free text is not an extras list.
+// Neither Continue nor a reread adds a quote.
 export function paperQuote(reading: ScanDraftV2): Quote | undefined {
   if (reading.prices.length !== 1) return;
   const amount_paise = parseRupees(answer(reading.prices[0].amount), "amount_paise");
@@ -24,10 +24,7 @@ export function paperQuote(reading: ScanDraftV2): Quote | undefined {
     amount_paise,
     gst: (Object.keys(GST_LABELS) as Gst[]).find((key) => GST_LABELS[key].toLowerCase() === gst) ?? null,
     inclusions: answer(q.inclusions) || null,
-    extras: [],
     deposit_paise: parseRupees(answer(q.deposit), "deposit_paise"),
-    deposit_terms: answer(q.deposit_terms) || null,
-    other_terms: answer(q.other_terms) || null,
     revision_note: null,
   };
 }

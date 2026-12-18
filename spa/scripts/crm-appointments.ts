@@ -326,7 +326,50 @@ export async function verifyAppointments(
   const projected = (await listTimeline(owner.client, a.id)).find((row) => row.id === eventId);
   assert.deepEqual(projected?.visit, { completed: 1, scheduled: false });
   assert.equal(projected?.estimatePaise, 32500000);
+
+  // Deleting a plan removes it from open reads but keeps it for receipts and history.
+  const doomed = await changeAppointment(rep.token, { ...plan, event_id: eventId, request_id: randomUUID() });
+  const scheduled = await quoted();
+  assert.deepEqual(
+    (await readAppointments(rep.client, eventId)).map((p) => p.id),
+    [doomed.appointment_id],
+  );
+  const removal = {
+    operation: "delete",
+    event_id: eventId,
+    request_id: randomUUID(),
+    appointment_id: doomed.appointment_id,
+    version: 1,
+    note: null,
+  };
+  await assert.rejects(changeAppointment(rep.token, { ...removal, scheduled_at: plan.scheduled_at }), {
+    code: "invalid_input",
+  });
+  assert.deepEqual(await changeAppointment(rep.token, removal), {
+    appointment_id: doomed.appointment_id,
+    replayed: false,
+  });
+  assert.deepEqual(await changeAppointment(rep.token, removal), {
+    appointment_id: doomed.appointment_id,
+    replayed: true,
+  });
+  await assert.rejects(changeAppointment(rep.token, { ...removal, request_id: randomUUID(), version: 2 }), {
+    code: "CR003",
+  });
+  assert.deepEqual(await readAppointments(rep.client, eventId), []);
+  assert.deepEqual((await loadVisitIndicators(owner.client, [eventId])).get(eventId), {
+    completed: 1,
+    scheduled: false,
+  });
+  const deleted = await quoted();
+  assert.equal(deleted.stage, "quote_sent");
+  assert.equal(deleted.revision, scheduled.revision + 1);
+  assert.equal(deleted.history.length, scheduled.history.length + 1);
+  const removed = deleted.history.at(-1)!;
+  assert.equal(removed.kind, "visit_deleted");
+  assert.equal(removed.actor_staff_id, b.id);
+  assert.equal((removed.details as { appointment_id: string }).appointment_id, doomed.appointment_id);
   console.log(
-    "Appointment access, India owner day, edit and completion races, replay, rollback and closure passed",
+    "Appointment access, India owner day, edit and completion races, deletion, replay, rollback and closure passed",
   );
 }

@@ -55,10 +55,7 @@ export const fields = {
   quote: {
     gst: "GST",
     inclusions: "Includes",
-    extras: "Extras and prices",
     deposit: "Refundable deposit",
-    deposit_terms: "Deposit terms",
-    other_terms: "Other terms",
   },
   next_steps: {
     action: "Action",
@@ -154,18 +151,24 @@ export function needsCheck(key: string, value: Reading) {
     isPrice(key) ||
     ticks.includes(key) ||
     key === "gst" ||
-    key === "extras" ||
     key === "venues"
   );
 }
 
 export function parseReading(input: unknown, photos: ScanSelection): ScanDraftV2 {
-  // Older readers can still send a corner reference, a next step or service
-  // notes. Discard only those retired keys before strict validation so they
-  // never become required paper checks.
+  // Older readers can still send a corner reference, a next step, service
+  // notes or retired quote terms. Discard only those keys before strict
+  // validation so they never become required paper checks.
   if (input && typeof input === "object" && !Array.isArray(input)) {
     const reading = { ...(input as Record<string, unknown>) };
-    const { inquiry, functions } = reading;
+    const { inquiry, functions, quote } = reading;
+    if (quote && typeof quote === "object" && !Array.isArray(quote)) {
+      const { extras: _extras, deposit_terms: _deposit, other_terms: _other, ...current } = quote as Record<
+        string,
+        unknown
+      >;
+      reading.quote = current;
+    }
     if (inquiry && typeof inquiry === "object" && !Array.isArray(inquiry)) {
       const { form_number: _form, next_promise: _promise, ...current } = inquiry as Record<string, unknown>;
       reading.inquiry = current;

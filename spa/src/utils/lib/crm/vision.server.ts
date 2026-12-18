@@ -23,7 +23,7 @@ Use uncertain true only for genuine ambiguity such as unclear handwriting, confl
 alternative readings or unclear money units. Keep the original fragment, including any unit.
 Never guess a multiplier or expand shorthand. Use INR rupees, never paise.
 Use uncertain false for clear readings. Staff already check legible phone numbers, dates,
-prices, GST, extras, venues and ticks. Use YYYY-MM-DD and 24-hour HH:mm only when unambiguous.
+prices, GST, venues and ticks. Use YYYY-MM-DD and 24-hour HH:mm only when unambiguous.
 Channel is call, whatsapp, walk_in or other.
 For ${ticks.join(", ")} use yes, no or unsure only if explicitly marked. A blank pair is unanswered.
 Venues are comma-separated, known labels are ${VENUES.join(", ")}. Do not guess a match.
@@ -45,7 +45,7 @@ Keep Quote annotations apart from the general budget. Do not treat a line item a
 Transcribe each written event total or fragment as a separate prices[].amount.
 Keep covered digits, crossed-out prices and revisions uncertain. If several totals
 appear, keep every mark uncertain. Never choose one or combine their terms.
-Put GST, inclusions, extras, deposits and other terms in quote. Do not include
+Put GST, inclusions and the refundable deposit amount in quote. Do not include
 customer budget, individual charges or deposits in prices.
 Back: read general budget, next steps and four Progress Updates rows separately.
 Ignore printed guidance. Only record a row when it has an answer.

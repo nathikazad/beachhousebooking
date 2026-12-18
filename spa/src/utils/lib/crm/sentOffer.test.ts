@@ -6,19 +6,13 @@ import { readSentOffer } from "./sentOffer.server";
 vi.mock("./quotes.server", () => ({ readCurrentOffer: vi.fn() }));
 const db = { query: vi.fn() };
 
-it("preserves the selected terms but omits private revision notes and optional charges from the total", async () => {
+it("preserves the selected terms but omits private revision notes", async () => {
   const snapshot = offerSnapshot({
     ...plainQuote(32500001),
     id: crypto.randomUUID(),
     gst: "included",
-    extras: [
-      { name: "Valet", price_paise: 0 },
-      { name: "DJ", price_paise: null },
-    ],
     inclusions: "Two rooms",
     deposit_paise: 2500000,
-    deposit_terms: "After check-out",
-    other_terms: "Valid today",
     revision_note: "Private",
   });
   vi.mocked(readCurrentOffer).mockResolvedValueOnce(snapshot);
@@ -27,15 +21,11 @@ it("preserves the selected terms but omits private revision notes and optional c
   expect(result).toEqual({
     snapshot,
     amount: "₹3,25,000.01",
-    text: "Tax · GST included\nIncludes · Two rooms\nOptional extra · Valet · ₹0\nOptional extra · DJ · Price unknown\nRefundable deposit · ₹25,000\nDeposit terms · After check-out\nOther terms · Valid today",
+    text: "Tax · GST included\nIncludes · Two rooms\nRefundable deposit · ₹25,000",
     terms: [
       { label: "Tax", value: "GST included" },
       { label: "Includes", value: "Two rooms" },
-      { label: "Optional extra", value: "Valet · ₹0" },
-      { label: "Optional extra", value: "DJ · Price unknown" },
       { label: "Refundable deposit", value: "₹25,000" },
-      { label: "Deposit terms", value: "After check-out" },
-      { label: "Other terms", value: "Valid today" },
     ],
   });
   expect(JSON.stringify(result)).not.toContain("Private");

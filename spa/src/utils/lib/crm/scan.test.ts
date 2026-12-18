@@ -195,7 +195,7 @@ it("flags legible sensitive fields for staff review while keeping clear answers 
       contacts: [{ phone: front("9876543210") }],
       functions: [{ name: front("Lunch"), dj: front("no"), venues: front("Annex") }],
       prices: [{ amount: back("3.50") }],
-      quote: { deposit: back("1"), gst: back("GST included"), extras: back("Coffee ₹50") },
+      quote: { deposit: back("1"), gst: back("GST included") },
     },
     photos,
   );
@@ -271,6 +271,7 @@ it("keeps only each function’s overnight answer and leaves missing or doubtful
 });
 
 it("can suggest one clear total with terms, without adding it on import or treating a budget as a quote", () => {
+  // An older reader can still send retired quote terms. They are dropped, not checked.
   const reading = parseReading(
     {
       ...form,
@@ -286,13 +287,13 @@ it("can suggest one clear total with terms, without adding it on import or treat
     },
     photos,
   );
-  expect(paperQuote(reading)).toMatchObject({
+  expect(Object.keys(reading.quote).sort()).toEqual(["deposit", "gst", "inclusions"]);
+  expect(paperQuote(reading)).toEqual({
     amount_paise: 0,
     gst: "included",
     deposit_paise: 1005,
-    extras: [],
     inclusions: "Lunch",
-    other_terms: "Valid until May",
+    revision_note: null,
   });
   const draft = startScannedIntake(newIntake(new Date(), "staff"), reading, 0);
   expect(draft.budget).toBe("50000");

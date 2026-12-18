@@ -294,7 +294,6 @@ async function verifyQuotedConversion(input: CreateEvent, a: FixtureSession, b: 
   const terms = {
     ...plainQuote(21000000),
     inclusions: "Valet and venue",
-    deposit_terms: "Return at checkout",
   };
   const { event_id } = await createEvent(a.token, {
     ...input,

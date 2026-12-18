@@ -8,7 +8,7 @@ import {
   type VisitCommand,
 } from "../../../utils/lib/crm/visits";
 import { useCrmSession } from "../session";
-import { BottomSheet, Button, DateTimeRow, TextAreaField, TextField } from "../ui";
+import { BottomSheet, Button, DateTimeRow, TextAction, TextAreaField, TextField } from "../ui";
 import s from "./visits.module.css";
 
 export type VisitMode = { kind: "log" | "schedule" } | { kind: "edit" | "complete"; plan: Appointment };
@@ -75,12 +75,13 @@ export function VisitSheet({
   onClose: (outcome: "saved" | "cancel" | "refresh") => void;
 }) {
   const { client, staff, recheck } = useCrmSession();
+  // Only a plan carries a note. A logged or completed visit records just its time.
   const planning = mode.kind === "schedule" || mode.kind === "edit";
   const [fields, setFields] = useState(() => {
     const previous = retry?.command;
     // Only the opaque key survives a reload. Never silently move the plan to now + 1h.
     if (retry && !previous && mode.kind === "schedule") return { date: "", time: "", note: "" };
-    if (!previous) return initialFields(mode);
+    if (!previous || !("scheduled_at" in previous || "visited_at" in previous)) return initialFields(mode);
     const time = "scheduled_at" in previous ? previous.scheduled_at : previous.visited_at;
     return { ...visitFields(new Date(time)), note: previous.note ?? "" };
   });
@@ -103,7 +104,7 @@ export function VisitSheet({
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (busy.current || conflict || tooLong) return;
+    if (busy.current || conflict || (planning && tooLong)) return;
     const instant = visitInstant(fields.date, fields.time);
     if (!submitted) {
       const future = Date.parse(instant) > Date.now();
@@ -119,8 +120,19 @@ export function VisitSheet({
       setError("Check the note for invalid characters.");
       return;
     }
-    const command =
-      submitted ?? createCommand(retry?.id ?? crypto.randomUUID(), eventId, mode, instant, fields.note);
+    const note = planning ? fields.note : "";
+    await send(submitted ?? createCommand(retry?.id ?? crypto.randomUUID(), eventId, mode, instant, note));
+  }
+
+  async function remove() {
+    if (busy.current || conflict || mode.kind !== "edit") return;
+    if (!window.confirm("Delete this scheduled visit? It will be removed from Today and the event.")) return;
+    const { id, version } = mode.plan;
+    const request_id = crypto.randomUUID();
+    await send({ operation: "delete", event_id: eventId, request_id, appointment_id: id, version, note: null });
+  }
+
+  async function send(command: VisitCommand | AppointmentCommand) {
     busy.current = true;
     setPending(true);
     setError("");
@@ -138,7 +150,9 @@ export function VisitSheet({
       } else if (result === "invalid") {
         remember(retry ? { id: retry.id, mode } : undefined);
         setError(
-          planning
+          "operation" in command && command.operation === "delete"
+            ? "Couldn’t delete this visit. Close and check the visit history."
+            : planning
             ? "Choose a future date and time in India."
             : "Check your device clock and the visit time in India. Use Schedule a visit for future visits.",
         );
@@ -187,30 +201,37 @@ export function VisitSheet({
             onChange={(e) => change("time", e.target.value)}
           />
         </DateTimeRow>
-        <div data-sheet-field="">
-          <TextAreaField
-            label="Notes · Optional"
-            hint={count}
-            error={tooLong ? `${count} · Remove ${excess.toLocaleString("en-IN")}` : undefined}
-            rows={2}
-            placeholder="Add a note…"
-            value={fields.note}
-            disabled={disabled}
-            onChange={(e) => change("note", e.target.value)}
-          />
-          <span role="status" className="sr-only">
-            {tooLong && `Over the ${noteLimit}-character limit. Shorten your note to save.`}
-            {wasTooLong && !tooLong && "Your note is within the character limit."}
-          </span>
-        </div>
+        {planning && (
+          <div data-sheet-field="">
+            <TextAreaField
+              label="Notes · Optional"
+              hint={count}
+              error={tooLong ? `${count} · Remove ${excess.toLocaleString("en-IN")}` : undefined}
+              rows={2}
+              placeholder="Add a note…"
+              value={fields.note}
+              disabled={disabled}
+              onChange={(e) => change("note", e.target.value)}
+            />
+            <span role="status" className="sr-only">
+              {tooLong && `Over the ${noteLimit}-character limit. Shorten your note to save.`}
+              {wasTooLong && !tooLong && "Your note is within the character limit."}
+            </span>
+          </div>
+        )}
         {error && (
           <p className={s.error} role="alert">
             {error}
           </p>
         )}
-        <Button type="submit" pending={pending} disabled={conflict || tooLong}>
+        <Button type="submit" pending={pending} disabled={conflict || (planning && tooLong)}>
           {pending ? "Saving…" : retry ? "Retry visit" : actions[mode.kind]}
         </Button>
+        {mode.kind === "edit" && !submitted && (
+          <TextAction danger disabled={disabled} onClick={() => void remove()}>
+            Delete visit
+          </TextAction>
+        )}
       </form>
     </BottomSheet>
   );

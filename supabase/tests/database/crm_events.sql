@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(53);
+select plan(61);
 select hasnt_column('public', 'crm_event_contacts', 'responsibilities', 'Only the relationship is recorded for a contact role');
 select set_config('request.jwt.claims',jsonb_build_object('sub',
   (select auth_user_id from public.crm_staff order by id limit 1))::text,true);
@@ -132,6 +132,36 @@ select lives_ok($$select crm_private.save_event_pricing(id,revision,'{"budget_pa
   from crm_events where id=(select id from first_save)$$,'An older server can still send a next step');
 select throws_ok($$select crm_private.save_event_pricing(id,revision,'{"next_promise":"Only a promise"}')
   from crm_events where id=(select id from first_save)$$,'22023',null,'A pricing edit still needs the budget answer');
+-- Quote terms beyond the amount, GST, inclusions and deposit are retired.
+select ok(not exists (select from information_schema.columns where table_schema='public'
+  and table_name='crm_quote_versions' and column_name in ('extras','deposit_terms','other_terms')),
+  'No extras or quote terms storage');
+select lives_ok($$select crm_private.save_event_pricing(id,revision,jsonb_build_object('budget_paise',500,
+  'quote',jsonb_build_object('amount_paise',100,'gst',null,'inclusions',null,'deposit_paise',50,'revision_note',null,
+    'extras','[]'::jsonb,'deposit_terms','Old','other_terms','Old')))
+  from crm_events where id=(select id from first_save)$$,'An older server can still send retired quote terms');
+select is((select deposit_paise from crm_quote_versions where event_id=(select id from first_save)
+  order by created_at desc limit 1),50::bigint,'The refundable deposit amount is kept');
+
+-- A scheduled visit can be deleted. It stays for receipts and history but is no longer open.
+create function pg_temp.plan(op text, extra jsonb default '{}') returns jsonb language sql as $$
+  select crm_private.change_appointment(jsonb_build_object('operation',op,'request_id',gen_random_uuid(),
+    'event_id',(select id from first_save),'note',null) || extra)
+$$;
+create temp table planned as select (pg_temp.plan('schedule',jsonb_build_object('scheduled_at',
+  to_char(now()+interval '2 days','YYYY-MM-DD"T"HH24:MI:SS"Z"')))->>'appointment_id')::uuid as id;
+select lives_ok($$select pg_temp.plan('delete',jsonb_build_object('appointment_id',id,'version',1)) from planned$$,
+  'Delete a scheduled visit');
+select ok((select deleted_at is not null and deleted_by=public.crm_current_staff_id()
+  from crm_visit_appointments join planned using(id)),'Deletion is attributed');
+select is((select count(*) from crm_event_history where kind='visit_deleted'
+  and details->>'appointment_id'=(select id::text from planned)),1::bigint,'Deletion is audited');
+select throws_ok($$select pg_temp.plan('delete',jsonb_build_object('appointment_id',id,'version',2)) from planned$$,
+  'CR003',null,'A deleted visit cannot be changed again');
+create temp table second_plan as select (pg_temp.plan('schedule',jsonb_build_object('scheduled_at',
+  to_char(now()+interval '3 days','YYYY-MM-DD"T"HH24:MI:SS"Z"')))->>'appointment_id')::uuid as id;
+select throws_ok($$select pg_temp.plan('delete',jsonb_build_object('appointment_id',id,'version',1,
+  'scheduled_at','2099-01-01T00:00:00Z')) from second_plan$$,'22023',null,'Delete carries no time');
 set constraints all immediate;
 select * from finish();
 rollback;

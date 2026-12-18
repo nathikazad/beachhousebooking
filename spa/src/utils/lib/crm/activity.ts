@@ -302,6 +302,8 @@ export function presentActivity(
           true,
         );
       }
+      case "visit_deleted":
+        return change("Visit deleted", join(actor, when(d.scheduled_at), text(d.note)), true);
       case "visits_closed": {
         const count = Array.isArray(d.appointment_ids) ? d.appointment_ids.length : 0;
         return change(

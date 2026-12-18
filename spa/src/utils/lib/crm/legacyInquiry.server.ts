@@ -67,7 +67,8 @@ function singleOffer(value: unknown): Quote | undefined {
     "other_terms" in terms
   )
     return;
-  const offer = { ...terms, other_terms: null };
+  // Optional extras and deposit terms are retired; keep the rest of the offer.
+  const { extras: _extras, deposit_terms: _terms, ...offer } = terms;
   if (quoteSchema.isValidSync(offer, { strict: true })) return quoteSchema.cast(offer);
 }
 

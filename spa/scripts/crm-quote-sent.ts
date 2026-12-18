@@ -49,10 +49,7 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
     ...plainQuote(32500001),
     gst: "extra_18" as const,
     inclusions: "Valet",
-    extras: [{ name: "Room", price_paise: 650000 }],
     deposit_paise: 2500000,
-    deposit_terms: "Return after check-out",
-    other_terms: "Valid this week",
     revision_note: "Private correction",
   };
   const pricing = { budget_paise: 123456 };
@@ -79,7 +76,7 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
   assert.doesNotMatch(JSON.stringify(shown), /Staff only|Private/);
   assert.deepEqual(
     shown.terms.map((term) => term.label),
-    ["Tax", "Includes", "Optional extra", "Refundable deposit", "Deposit terms", "Other terms"],
+    ["Tax", "Includes", "Refundable deposit"],
   );
   const confirm = await preview(eventId, initial.revision);
   await assert.rejects(recordSentQuote(owner.token, confirm), { code: "CR003" });
@@ -135,7 +132,7 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
     stage: "quote_sent",
     revision: saved.revision,
     terms:
-      "Tax · 18% GST extra\nIncludes · Valet\nOptional extra · Room · ₹6,500\nRefundable deposit · ₹25,000\nDeposit terms · Return after check-out\nOther terms · Valid this week",
+      "Tax · 18% GST extra\nIncludes · Valet\nRefundable deposit · ₹25,000",
     fingerprint: confirm.fingerprint,
     request_id: confirm.request_id,
   });
@@ -169,8 +166,7 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
   const revised = {
     ...first,
     gst: "included" as const,
-    extras: [{ name: "Sound", price_paise: null }],
-    other_terms: "New validity",
+    inclusions: "Valet and sound",
   };
   const edit = async (revision: number, amount_paise: number) =>
     editPricing(owner.token, {

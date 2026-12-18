@@ -6,7 +6,7 @@ vi.mock("../../../utils/lib/crm/appointments", async (original) => ({
   readAppointments: vi.fn(async () => []),
 }));
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { changedVisitRevision, readVisits, type Visit } from "../../../utils/lib/crm/visits";
 import { stubDialog } from "../ui/stubDialog";
@@ -86,21 +86,57 @@ it("defaults to India now, blocks a later minute, and discards cancelled fields"
   const form = await open();
   expect(form.getByDisplayValue("2026-12-18")).toBeTruthy();
   expect(form.getByDisplayValue("00:05")).toBeTruthy();
+  expect(form.queryByRole("textbox")).toBeNull();
   fireEvent.change(form.getByLabelText("Visit time"), { target: { value: "00:06" } });
-  await user.type(form.getByRole("textbox"), "Cancelled");
   await user.click(form.getByText("Log a visit", { selector: "button" }));
   expect(form.getByRole("alert").textContent).toContain("Schedule a visit");
   await user.click(form.getByLabelText("Close"));
   expect(fetch).not.toHaveBeenCalled();
   expect(onChanged).not.toHaveBeenCalled();
-  expect((await open()).getByDisplayValue("")).toBeTruthy();
+  const reopened = await open();
+  expect(reopened.getByDisplayValue("2026-12-18")).toBeTruthy();
+  expect(reopened.getByDisplayValue("00:05")).toBeTruthy();
+});
+
+it("logs or completes a visit with only its time, never a note", async () => {
+  vi.mocked(readAppointments).mockResolvedValue([planned]);
+  const { user, open, fetch, onChanged } = await setup();
+  const log = await open();
+  expect(log.queryByRole("textbox")).toBeNull();
+  expect(log.queryByText(/Notes/)).toBeNull();
+  fireEvent.change(log.getByLabelText("Visit date"), { target: { value: "2026-12-10" } });
+  fetch.mockResolvedValueOnce(Response.json({ visit_id: crypto.randomUUID() }));
+  await user.click(log.getByRole("button", { name: "Log a visit" }));
+  await screen.findByText("Visit logged");
+  expect(fetch.mock.calls[0][0]).toBe("/api/crm/visits");
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+    request_id: expect.any(String),
+    event_id: event.id,
+    visited_at: "2026-12-10T00:05:00+05:30",
+    note: null,
+  });
+  await user.click(screen.getByRole("button", { name: "Mark complete" }));
+  const complete = within(screen.getByRole("dialog"));
+  expect(complete.queryByRole("textbox")).toBeNull();
+  expect(complete.queryByText(planned.note)).toBeNull();
+  fetch.mockResolvedValueOnce(Response.json({ appointment_id: planned.id }));
+  await user.click(complete.getByRole("button", { name: "Mark complete" }));
+  expect(parseAppointment(JSON.parse(fetch.mock.calls[1][1].body))).toEqual({
+    operation: "complete",
+    event_id: event.id,
+    request_id: expect.any(String),
+    appointment_id: planned.id,
+    version: planned.version,
+    visited_at: "2026-12-18T00:05:00+05:30",
+    note: null,
+  });
+  expect(onChanged).toHaveBeenCalledTimes(2);
 });
 
 it("holds pending, retries a lost reply unchanged and lets an identical return visit through", async () => {
   const { user, open, fetch, onChanged } = await setup();
   const form = await open();
   fireEvent.change(form.getByLabelText("Visit date"), { target: { value: "2026-12-10" } });
-  await user.type(form.getByRole("textbox"), " Backdated ");
   let fail!: () => void;
   fetch.mockImplementationOnce(
     () =>
@@ -114,7 +150,7 @@ it("holds pending, retries a lost reply unchanged and lets an identical return v
   expect(screen.getByRole("dialog")).toBeTruthy();
   fail();
   await form.findByRole("alert");
-  expect((form.getByRole("textbox") as HTMLTextAreaElement).disabled).toBe(true);
+  expect((form.getByLabelText("Visit date") as HTMLInputElement).disabled).toBe(true);
   const first: Visit = {
     number: 1,
     recorded_by: "rep",
@@ -123,7 +159,7 @@ it("holds pending, retries a lost reply unchanged and lets an identical return v
     visited_at: "2026-12-10T00:05:00+05:30",
     recorded_at: "2026-12-17T18:35Z",
     recorder: { display_name: "Thejas" },
-    note: "Backdated",
+    note: null,
   };
   vi.mocked(readVisits).mockResolvedValue([first]);
   fetch.mockResolvedValueOnce(Response.json({ visit_id: first.id, replayed: true }));
@@ -136,14 +172,13 @@ it("holds pending, retries a lost reply unchanged and lets an identical return v
     request_id: expect.any(String),
     event_id: event.id,
     visited_at: first.visited_at,
-    note: first.note,
+    note: null,
   });
   const second = { ...first, number: 2, id: crypto.randomUUID() };
   vi.mocked(readVisits).mockResolvedValue([second, first]);
   fetch.mockResolvedValueOnce(Response.json({ visit_id: second.id }));
   const next = await open();
   fireEvent.change(next.getByLabelText("Visit date"), { target: { value: "2026-12-10" } });
-  await user.type(next.getByRole("textbox"), "Backdated");
   await user.click(next.getByRole("button", { name: "Log a visit" }));
   await screen.findByText("Site visits · 2 completed");
   expect(screen.getAllByText("Logged by Tejas")).toHaveLength(2);
@@ -181,7 +216,7 @@ it("does not send the previous rep’s draft after an account change", async () 
 it("reuses an unresolved command after dismissal even when the history read predates commit", async () => {
   const { user, fetch, open } = await setup();
   const form = await open();
-  await user.type(form.getByRole("textbox"), "Private draft");
+  fireEvent.change(form.getByLabelText("Visit date"), { target: { value: "2026-12-10" } });
   fetch.mockRejectedValueOnce(Error("timeout"));
   await user.click(form.getByRole("button", { name: "Log a visit" }));
   await form.findByRole("alert");
@@ -190,7 +225,7 @@ it("reuses an unresolved command after dismissal even when the history read pred
   expect(screen.getByText("Log a separate visit")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Retry visit" }));
   const retry = within(screen.getByRole("dialog"));
-  expect(retry.getByDisplayValue("Private draft")).toBeTruthy();
+  expect(retry.getByDisplayValue("2026-12-10")).toBeTruthy();
   fetch.mockResolvedValueOnce(Response.json({ visit_id: crypto.randomUUID(), replayed: true }));
   await user.click(retry.getByRole("button", { name: "Retry visit" }));
   await screen.findByText("Visit logged");
@@ -201,7 +236,7 @@ it("reuses an unresolved command after dismissal even when the history read pred
 it("keeps only the scoped retry ID across reload and reconciles a late commit", async () => {
   const { user, fetch, open, view, onChanged } = await setup();
   const form = await open();
-  await user.type(form.getByRole("textbox"), "Private draft");
+  fireEvent.change(form.getByLabelText("Visit date"), { target: { value: "2026-12-10" } });
   fetch.mockRejectedValueOnce(Error("timeout"));
   await user.click(form.getByRole("button", { name: "Log a visit" }));
   await form.findByRole("alert");
@@ -213,8 +248,8 @@ it("keeps only the scoped retry ID across reload and reconciles a late commit", 
   await screen.findByText("No completed visits yet.");
   await user.click(screen.getByRole("button", { name: "Retry visit" }));
   const retry = within(screen.getByRole("dialog"));
-  expect(retry.queryByDisplayValue("Private draft")).toBeNull();
-  await user.type(retry.getByRole("textbox"), "Private draft");
+  expect(retry.queryByDisplayValue("2026-12-10")).toBeNull();
+  fireEvent.change(retry.getByLabelText("Visit date"), { target: { value: "2026-12-10" } });
   fetch.mockRejectedValueOnce(Error("timeout"));
   await user.click(retry.getByRole("button", { name: "Retry visit" }));
   await retry.findByRole("alert");
@@ -246,10 +281,8 @@ const planned = {
 };
 
 it.each([
-  ["Log a visit", "Log a visit"],
   ["Schedule a visit", "Schedule a visit"],
   ["Edit visit", "Save changes"],
-  ["Mark complete", "Mark complete"],
 ])("%s keeps the whole paste and saves only the corrected note", async (trigger, action) => {
   vi.mocked(readAppointments).mockResolvedValueOnce([planned]);
   const { user, fetch, onChanged } = await setup();
@@ -285,9 +318,7 @@ it.each([
   expect(dialog.getByRole("status").textContent).toMatch(/within the character limit/i);
   await user.tab();
   expect(document.activeElement).toBe(submit);
-  const result =
-    trigger === "Log a visit" ? { visit_id: crypto.randomUUID() } : { appointment_id: planned.id };
-  fetch.mockResolvedValueOnce(Response.json(result));
+  fetch.mockResolvedValueOnce(Response.json({ appointment_id: planned.id }));
   await user.keyboard("{Enter}");
   expect(fetch).toHaveBeenCalledOnce();
   expect(JSON.parse(fetch.mock.calls[0][1].body).note).toBe(exact);
@@ -295,8 +326,9 @@ it.each([
 });
 
 it("counts emoji and line breaks like the server and keeps typing past the limit", async () => {
-  const { user, open, fetch } = await setup();
-  const dialog = await open();
+  const { user, fetch } = await setup();
+  await user.click(screen.getByRole("button", { name: "Schedule a visit" }));
+  const dialog = within(screen.getByRole("dialog"));
   const input = dialog.getByRole("textbox") as HTMLTextAreaElement;
   const prefix = "a".repeat(1997) + "🌴";
   await user.click(input);
@@ -408,6 +440,50 @@ it("edits only the selected appointment, cancels without saving and completes wi
   expect(onChanged).toHaveBeenCalledTimes(2);
 });
 
+it("deletes a scheduled visit only after confirmation", async () => {
+  vi.mocked(readAppointments).mockResolvedValue([planned]);
+  const { user, fetch, onChanged } = await setup();
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  await user.click(screen.getByText("Edit visit"));
+  const form = within(screen.getByRole("dialog"));
+  await user.click(form.getByRole("button", { name: "Delete visit" }));
+  expect(confirm).toHaveBeenCalledWith(
+    "Delete this scheduled visit? It will be removed from Today and the event.",
+  );
+  expect(fetch).not.toHaveBeenCalled();
+  expect(form.getByDisplayValue(planned.note)).toBeTruthy();
+  confirm.mockReturnValue(true);
+  vi.mocked(readAppointments).mockResolvedValue([]);
+  fetch.mockResolvedValueOnce(Response.json({ appointment_id: planned.id, replayed: false }));
+  await user.click(form.getByRole("button", { name: "Delete visit" }));
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch.mock.calls[0][0]).toBe("/api/crm/appointments");
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+    operation: "delete",
+    event_id: event.id,
+    request_id: expect.any(String),
+    appointment_id: planned.id,
+    version: planned.version,
+    note: null,
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByText(planned.note)).toBeNull());
+  expect(onChanged).toHaveBeenCalledOnce();
+});
+
+it("offers Delete visit only when editing a plan", async () => {
+  vi.mocked(readAppointments).mockResolvedValue([planned]);
+  const { user, open } = await setup();
+  for (const trigger of ["Schedule a visit", "Mark complete"]) {
+    await user.click(screen.getByRole("button", { name: trigger }));
+    expect(within(screen.getByRole("dialog")).queryByText("Delete visit")).toBeNull();
+    await user.click(within(screen.getByRole("dialog")).getByLabelText("Close"));
+  }
+  expect((await open()).queryByText("Delete visit")).toBeNull();
+});
+
 it("checks an empty visit history once and never shows a stale plan after conflict", async () => {
   vi.mocked(readAppointments).mockResolvedValueOnce([]);
   const { user, fetch, onChanged, view } = await setup();
@@ -420,8 +496,6 @@ it("checks an empty visit history once and never shows a stale plan after confli
   await user.click(form.getByText("Mark complete"));
   expect((await form.findByRole("alert")).textContent).toContain("record changed");
   expect(form.getByLabelText("Visit time").hasAttribute("disabled")).toBe(true);
-  await user.type(form.getByRole("textbox"), "Discard me");
-  expect(form.getByRole("alert").textContent).toContain("record changed");
   vi.mocked(readAppointments).mockResolvedValue([]);
   await user.click(form.getByText("Mark complete"));
   expect(fetch).toHaveBeenCalledOnce();
