@@ -238,7 +238,7 @@ export async function verifyLegacyReservations(
   await assert.rejects(list(b, other), { kind: "stale" });
   await assert.rejects(list(outsider, edited), { code: "42501" });
   const details = await list(b, edited);
-  const hold = { holder: user.displayName, start, end };
+  const hold = { bookingId: stay, holder: user.displayName, start, end };
   assert.deepEqual(details.availability?.[edit.functionId], {
     "Blue House": { kind: "available" },
     "Glass House": { kind: "held", ...hold },
