@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useId, useState } from "react";
+import React, { useContext, useId, useState } from "react";
 import moment from "moment-timezone";
 import { FiCalendar, FiChevronLeft, FiChevronRight } from "react-icons/fi";
 import {
@@ -28,9 +28,6 @@ export function FunctionDateField({ value, disabled, onChange }: FieldProps) {
   const description = useId();
   const visible = useContext(ModalVisibility);
   const blank = !value.event_date && value.event_month === undefined;
-  useEffect(() => {
-    if (disabled || !visible) setOpen(false);
-  }, [disabled, visible]);
   return (
     <>
       <button
@@ -53,9 +50,10 @@ export function FunctionDateField({ value, disabled, onChange }: FieldProps) {
           <FiCalendar aria-hidden />
         </span>
       </button>
-      {open && !disabled && visible && (
+      {open && (
         <FunctionDatePicker
           value={value}
+          disabled={disabled || !visible}
           onCancel={() => setOpen(false)}
           onDone={(date) => {
             onChange(withFunctionDate(value, date));
@@ -69,13 +67,14 @@ export function FunctionDateField({ value, disabled, onChange }: FieldProps) {
 
 type PickerProps = {
   value: FunctionDraft;
+  disabled: boolean;
   onCancel: () => void;
   onDone: (date: FunctionDate) => void;
 };
 
 // Opening or paging the calendar never chooses a day. Only Done writes to the
 // outer draft, so dismissal also preserves times when trying another mode.
-function FunctionDatePicker({ value, onCancel, onDone }: PickerProps) {
+function FunctionDatePicker({ value, disabled, onCancel, onDone }: PickerProps) {
   const initial = functionDate(value);
   const [mode, setMode] = useState<FunctionDate["kind"]>(
     !value.event_date && value.event_month === undefined ? "exact" : initial.kind,
@@ -107,7 +106,7 @@ function FunctionDatePicker({ value, onCancel, onDone }: PickerProps) {
       cancelLabel="Cancel"
       onDismiss={onCancel}
       headerAction={
-        <TextAction disabled={!selection} onClick={() => selection && onDone(selection)}>
+        <TextAction disabled={disabled || !selection} onClick={() => !disabled && selection && onDone(selection)}>
           Done
         </TextAction>
       }

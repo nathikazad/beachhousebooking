@@ -45,6 +45,8 @@ export function nextFunction(previous?: FunctionDraft): FunctionDraft {
 
 export function withFunctionDate(draft: FunctionDraft, choice: FunctionDate): FunctionDraft {
   if (choice.kind === "exact") return { ...draft, event_date: choice.day, event_month: null };
+  // Confirming the existing answer must not erase a hidden time on a legacy row.
+  if (choice.kind === "undecided" && !draft.event_date && draft.event_month === null) return draft;
   return {
     ...draft,
     event_date: "",

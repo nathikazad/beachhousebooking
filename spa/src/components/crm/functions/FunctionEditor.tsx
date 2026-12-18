@@ -271,7 +271,9 @@ export function FunctionEditor({
                 <option key={name} value={name} />
               ))}
             </datalist>
+            {/* A confirmed link discards an open picker. Temporary rechecks only pause it. */}
             <FunctionDateField
+              key={scheduleLocked ? "linked" : "editable"}
               value={value}
               disabled={disableSchedule || pending || !!recovery}
               onChange={(next) => {

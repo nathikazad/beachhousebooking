@@ -92,8 +92,9 @@ schedule notes. Undo restores the original function and choices.
 Keep a real calendar day in `event_date` or a four-digit year and month in
 `event_month` as `YYYY-MM`. Two nulls mean **Not decided**. No backfill is
 needed. Time-only answers from older forms survive unrelated edits and
-Undo. Only a saved exact day can receive new start or end times. Committing
-a partial date clears both. The overnight service answer is independent.
+Undo, including reconfirming an unchanged Not decided answer. Only a saved
+exact day can receive new start or end times. Changing to month-only or
+downgrading an exact date clears both. Overnight service is independent.
 
 Intake copies only the previous function’s date when a rep manually adds
 another function. Read the previous row in insertion order, even when the

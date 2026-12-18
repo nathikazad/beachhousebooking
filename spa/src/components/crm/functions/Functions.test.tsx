@@ -13,6 +13,7 @@ import {
   functionPeriod,
 } from "../../../utils/lib/crm/functions";
 import { stubDialog } from "../ui/stubDialog";
+import { ModalVisibility } from "../ui/feedback";
 import { dismissFunctionDialog, DraftFunctions, SavedFunctions, type FunctionItem } from "./index";
 
 const wedding = { ...functionDraft(), name: "Wedding", guest_count: "120", event_date: "2027-02-14" };
@@ -509,6 +510,49 @@ async function deleteSangeet() {
     confirm();
   });
 }
+
+it("keeps an older time when confirming Not decided and saving another edit", async () => {
+  const fetch = vi.fn().mockResolvedValue(success(7));
+  vi.stubGlobal("fetch", fetch);
+  const legacy = overnightEvent();
+  Object.assign(legacy.functions[0], { event_date: null, start_time: "18:15:00", end_time: null });
+  render(saved(legacy));
+  edit();
+  click("Date");
+  picker().getByRole("radio", { name: "Not decided", checked: true });
+  applyDate();
+  expect(screen.queryByLabelText("Start time (IST)")).toBeNull();
+  change("Guests", "125");
+  await submitEdit();
+  expect(JSON.parse(fetch.mock.calls[0][1].body).value).toMatchObject({
+    event_date: null, event_month: null, start_time: "18:15", end_time: null, guest_count: 125,
+  });
+});
+
+it("keeps a staged day across staff and Booking checks, discarding it when a real link arrives", () => {
+  const view = (visible: boolean, disabled = false, linked: string[] = []) => (
+    <ModalVisibility.Provider value={visible}>{saved(event, vi.fn(), { disabled, linked })}</ModalVisibility.Provider>
+  );
+  const { rerender } = render(view(true));
+  edit();
+  click("Date");
+  click(/, 18 February 2027$/);
+  click("Next month");
+  expect(picker().getByRole("button", { name: "Done" })).toHaveProperty("disabled", true);
+  click("Previous month");
+  rerender(view(false));
+  expect(document.querySelector("dialog[open]")).toBeNull();
+  rerender(view(true, true));
+  expect(picker().getByRole("button", { name: "Done" })).toHaveProperty("disabled", true);
+  picker().getByRole("button", { name: /, 18 February 2027$/, pressed: true });
+  rerender(view(true));
+  expect(picker().getByRole("button", { name: "Done" })).toHaveProperty("disabled", false);
+  picker().getByRole("button", { name: /, 18 February 2027$/, pressed: true });
+  rerender(view(true, false, [sangeet.key]));
+  expect(screen.queryByRole("dialog", { name: "Function date" })).toBeNull();
+  expect(screen.getByLabelText("Date").textContent).toContain("13 Feb 2027");
+  expect(screen.getByLabelText("Date").matches(":disabled")).toBe(true);
+});
 
 it("keeps linked schedule fields locked on a converted event while saving the other details", async () => {
   const fetch = vi.fn().mockResolvedValue(success(7));
