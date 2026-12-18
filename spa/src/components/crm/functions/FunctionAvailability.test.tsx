@@ -139,6 +139,20 @@ it("keeps venue checks separate and the other event sheet read only with the act
   expect(refresh).toHaveBeenCalledOnce();
 });
 
+it("opens the held reservation in Booking from hold details, only for an ID Booking can open", async () => {
+  stubDialog();
+  const { rerender } = render(list(check({ kind: "held_elsewhere", ...hold, bookingId: "71" })));
+  await userEvent.click(screen.getByRole("button", { name: "View details" }));
+  const link = within(screen.getByRole("dialog")).getByRole("link", { name: /View booking/ });
+  expect(link.getAttribute("href")).toBe(location.origin + "/protected/booking/71");
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  for (const bookingId of [undefined, "9007199254740993", "x"]) {
+    rerender(list(check({ kind: "held", ...hold, bookingId })));
+    expect(within(screen.getByRole("dialog")).queryByRole("link")).toBeNull();
+  }
+});
+
 it("returns focus to the same function when checking again replaces the trigger", async () => {
   stubDialog();
   const view = render(

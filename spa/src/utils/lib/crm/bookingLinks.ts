@@ -41,7 +41,14 @@ export function ended({ booking }: Pick<Link, "booking">) {
 export type VenueAvailability =
   | { kind: "available" | "unsupported" | "review" }
   | { kind: "booked"; bookingId: string }
-  | { kind: "held_here" | "held_elsewhere" | "held"; holder: string | null; start: string; end: string };
+  | {
+      kind: "held_here" | "held_elsewhere" | "held";
+      holder: string | null;
+      start: string;
+      end: string;
+      // Older responses omit the held reservation.
+      bookingId?: string;
+    };
 // Keyed by saved function ID, then the exact CRM venue. An absent check
 // (including an older server response) never means the time is free.
 export type Availability = Record<string, Record<string, VenueAvailability>>;

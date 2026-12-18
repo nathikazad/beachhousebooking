@@ -15,7 +15,7 @@ import { restoreFocus } from "../ui/layout";
 import ui from "../ui/ui.module.css";
 import s from "./functions.module.css";
 import { LoadingLine } from "../ui/LoadingLine";
-import { bookingUrl } from "../../../../crm-path";
+import { appUrl } from "../../../../crm-path";
 
 export type AvailabilityView = {
   data: Availability | "offline" | "paused" | null | undefined;
@@ -62,6 +62,28 @@ function validHold(hold: Hold) {
   );
 }
 
+// Booking parses its route ID as a number, so a rounded ID would open another reservation.
+function opensInBooking(id: string) {
+  return isBookingId(id) && Number.isSafeInteger(Number(id));
+}
+
+// The reservation opens in a new window at Booking's own address, so an
+// installed CRM never shows Booking pages inside its own window.
+function BookingLink({ id }: { id: string }) {
+  if (!opensInBooking(id)) return null;
+  return (
+    <a
+      className={ui.button}
+      data-tone="secondary"
+      href={appUrl("/protected/booking/" + id, location)}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      View booking ↗
+    </a>
+  );
+}
+
 function HoldDetails({ venue, hold, refresh }: { venue: string; hold: Hold; refresh?: () => void }) {
   const [open, setOpen] = useState(false);
   const returnFocus = useRef<() => void>();
@@ -105,6 +127,7 @@ function HoldDetails({ venue, hold, refresh }: { venue: string; hold: Hold; refr
             <ReviewRow label="Time" value={start.format("h:mm a") + " – " + end.format("h:mm a") + " IST"} />
             <ReviewRow label="Status" value="Preconfirmed" />
           </ReviewSection>
+          {hold.bookingId && <BookingLink id={hold.bookingId} />}
         </div>
       </BottomSheet>
     </>
@@ -155,20 +178,12 @@ function VenueStatus({
       return <Status venue={name}>Couldn’t verify this time. Check the reservation in Booking.</Status>;
     case "booked":
       if (!isBookingId(result.bookingId)) break;
-      if (!Number.isSafeInteger(Number(result.bookingId)))
+      if (!opensInBooking(result.bookingId))
         return <Status venue={name} kind="booked">Booked · Check the reservation in Booking.</Status>;
       return (
         <>
           <Status venue={name} kind="booked">Booked</Status>
-          <a
-            className={ui.button}
-            data-tone="secondary"
-            href={bookingUrl("/protected/booking/" + result.bookingId, location)}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            View booking ↗
-          </a>
+          <BookingLink id={result.bookingId} />
         </>
       );
     case "held_here":

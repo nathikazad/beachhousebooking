@@ -4,7 +4,10 @@
 
 - Project `beachhousebooking-hr`, team scope `bluehouse-f4244860`. Pass
   `--scope=bluehouse-f4244860`; the CLI's default team is a different one.
-- Live URL: https://beachhousebooking-hr.vercel.app (no custom domain).
+- Live URLs: Booking https://beachhousebooking-hr.vercel.app and CRM
+  https://bluehouse-crm.vercel.app, both on this project (no custom domain).
+  `vercel.json` routes by host, so check both after shipping: `/crm` on
+  Booking and other paths on CRM redirect to the owning host.
 - Node 26.x. Preview builds share production settings, including the
   database, so treat a preview as production.
 - `vercel link` and `vercel env pull` write production secrets. Run them in a
