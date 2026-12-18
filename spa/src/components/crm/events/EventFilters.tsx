@@ -1,13 +1,13 @@
 import React, { ReactNode, useRef, useState } from "react";
-import { FiCheck, FiClock, FiFilter, FiMapPin, FiSlash, FiUser } from "react-icons/fi";
+import { FiCheck, FiClock, FiFilter, FiMapPin, FiSlash, FiUser, FiX } from "react-icons/fi";
 import {
+  dailyStages,
   type EventFilters,
   type FilterEvent,
   filterEvents,
   noFilters,
   selectionCount,
 } from "../../../utils/lib/crm/eventFilters";
-import { STAGES } from "../../../utils/lib/crm/contracts";
 import { repLabels, stageLabel } from "../../../utils/lib/crm/labels";
 import type { TimelineEvent } from "../../../utils/lib/crm/timeline";
 import { Portrait } from "./EventIndicators";
@@ -18,7 +18,7 @@ import s from "./filters.module.css";
 type Option<T extends string> = { value: T; label: string; icon?: ReactNode; unavailable?: boolean };
 const unavailableAssociate = "Unavailable associate";
 
-const stages = STAGES.map((value) => ({
+const stages = ([...dailyStages, "lost"] as const).map((value) => ({
   value,
   label: value === "new_inquiry" ? "New inquiry" : stageLabel(value),
   icon: value === "lost" ? <FiSlash aria-hidden /> : undefined,
@@ -76,6 +76,7 @@ function FilterGroup<T extends string>({
   options,
   selected,
   onChange,
+  selectAllLabel,
   portraits,
   emptyMessage,
 }: {
@@ -83,16 +84,27 @@ function FilterGroup<T extends string>({
   options: Option<T>[];
   selected: readonly T[];
   onChange: (values: T[]) => void;
+  selectAllLabel?: string;
   portraits?: boolean;
   emptyMessage?: string;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const allSelected = selected.length === options.length;
   return (
     <section role="group" aria-label={label} className={s.group}>
       <div>
         <h3 ref={heading} tabIndex={-1}>
           {label}
         </h3>
+        {selectAllLabel && (
+          <TextAction
+            aria-pressed={allSelected}
+            onClick={() => onChange(allSelected ? [] : options.map(({ value }) => value))}
+          >
+            {selectAllLabel}
+            {allSelected && <FiCheck aria-hidden />}
+          </TextAction>
+        )}
         {selected.length > 0 && (
           <TextAction
             aria-label={"Clear " + label.toLowerCase()}
@@ -248,6 +260,7 @@ export function EventFilterSheet({
         />
         <FilterGroup
           label="Inquiry stage"
+          selectAllLabel="All stages"
           options={stages}
           selected={draft.stage}
           onChange={(stage) => setDraft({ ...draft, stage })}
@@ -265,10 +278,11 @@ export function EventFilterSheet({
 
 export function ActiveFilters({ filters, staff, onApply }: Controls) {
   if (!selectionCount(filters)) return null;
-  const chips = [
-    ...stages.filter(({ value }) => filters.stage.includes(value)),
-    ...visits.filter(({ value }) => filters.visit.includes(value)),
-  ];
+  const allStages = filters.stage.length === stages.length;
+  const stageChips: Option<string>[] = allStages
+    ? [{ value: "all", label: "All stages" }]
+    : stages.filter(({ value }) => filters.stage.includes(value));
+  const chips = visits.filter(({ value }) => filters.visit.includes(value));
   return (
     <div className={s.active} role="group" aria-label="Active filters">
       {filters.staff.length > 0 && (
@@ -284,6 +298,26 @@ export function ActiveFilters({ filters, staff, onApply }: Controls) {
           })}
         </div>
       )}
+      {stageChips.map(({ value, label, icon }) => (
+        <button
+          key={value}
+          type="button"
+          className={s.remove}
+          aria-label={"Remove " + label + " filter"}
+          onClick={() =>
+            onApply({
+              ...filters,
+              stage: allStages ? [] : filters.stage.filter((stage) => stage !== value),
+            })
+          }
+        >
+          <span className={s.chip} data-value={value}>
+            {icon}
+            {label}
+            <FiX aria-hidden />
+          </span>
+        </button>
+      ))}
       {chips.map(({ value, label, icon }) => (
         <span key={value} className={s.chip} data-value={value}>
           {icon}

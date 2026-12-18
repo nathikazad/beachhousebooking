@@ -15,7 +15,7 @@ import { listReminders } from "../src/utils/lib/crm/today";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
 import { listSearchContacts } from "../src/utils/lib/crm/searchContacts";
 import { searchEvents } from "../src/utils/lib/crm/eventSearch";
-import { filterEvents } from "../src/utils/lib/crm/eventFilters";
+import { filterEvents, noFilters } from "../src/utils/lib/crm/eventFilters";
 
 import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
 
@@ -40,13 +40,13 @@ export async function testReopen(
       assert(event);
       return event;
     };
-    const matches = async (query: string, staff: string, stage: "lost" | "quote_sent" | "new_inquiry") => {
+    const matches = async (query: string, staff: string, stage?: "lost" | "quote_sent" | "new_inquiry") => {
       const rows = await listTimeline(b.client, rep);
       const contacts = await listSearchContacts(b.client, rep);
       return filterEvents(searchEvents(rows, contacts, query).events, {
+        ...noFilters,
         staff: [staff],
-        stage: [stage],
-        visit: [],
+        stage: stage ? [stage] : [],
       }).matches.filter((e) => e.id === event_id);
     };
     await changeAppointment(a.token, {
@@ -99,6 +99,7 @@ export async function testReopen(
     assert.equal(closed.loss?.reason, "Price too high");
     assert(closed.follow_ups.length && closed.follow_ups.every((f) => f.closed_by_event && f.completed_at));
     assert.equal((await matches("Demo Bride", owner, "lost")).length, 1);
+    assert.equal((await matches("Demo Bride", owner)).length, 0);
     assert.equal((await matches("9876543210", owner, "lost")).length, 1);
     assert.equal((await matches("9876543210", rep, "lost")).length, 0);
     const appointments = async () =>
@@ -173,6 +174,8 @@ export async function testReopen(
     const active = await read();
     const stage = quoted ? "quote_sent" : "new_inquiry";
     assert.equal(active.stage, stage);
+    assert.equal((await matches("9876543210", rep)).length, 1);
+    assert.equal((await matches("9876543210", rep, "lost")).length, 0);
     assert.equal(active.loss, undefined);
     assert.deepEqual(
       active.sentPrice,

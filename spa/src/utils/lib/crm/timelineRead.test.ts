@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
+import { filterEvents, noFilters } from "./eventFilters";
 import { listTimeline } from "./timeline";
 
 function pagedClient(failAfterFirst = false) {
@@ -23,7 +24,7 @@ function pagedClient(failAfterFirst = false) {
         quote_needs_review: !cursor,
         plans: [{ count: cursor ? 1 : 0 }],
         crm_visits: [{ count: cursor ? 2 : 0 }],
-        stage: "new_inquiry",
+        stage: cursor ? "new_inquiry" : "lost",
         owner_staff_id: "rep",
         owner: { display_name: "Staff" },
         contacts: [{ person: { full_name: "Customer" } }],
@@ -53,6 +54,12 @@ it("pages through a low server cap and checks access at the end", async () => {
 });
 it("rejects a partial timeline if a later page fails", async () => {
   await expect(listTimeline(pagedClient(true).client, "rep")).rejects.toMatchObject({ code: "network" });
+});
+it("finds later daily results even when the first database page is entirely Lost", async () => {
+  const rows = await listTimeline(pagedClient().client, "rep");
+  expect(filterEvents(rows, noFilters).matches.map((row) => row.id)).toEqual(["b"]);
+  const history = filterEvents(rows, { ...noFilters, stage: ["lost"] });
+  expect(history.matches.map((row) => row.id)).toEqual(["a"]);
 });
 it("does not publish one staff member's result to another session", async () => {
   await expect(listTimeline(pagedClient().client, "different")).rejects.toMatchObject({ code: "42501" });

@@ -2,7 +2,7 @@ import { ActiveFilters, FilterMenu, FilterEmpty, staffOptions, VisitNotice } fro
 import { useEventsView } from "./events/EventsView";
 import { takeTimelinePosition } from "./events/returnPosition";
 import { filterEvents, noFilters, selectionCount, type EventFilters } from "../../utils/lib/crm/eventFilters";
-import { NoSearchMatches, useEventSearch } from "./events/EventSearch";
+import { LostInquiries, NoSearchMatches, useEventSearch } from "./events/EventSearch";
 import { EventsTimeline } from "./events/EventsTimeline";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
@@ -116,7 +116,7 @@ function Events() {
   const today = useIndiaDate();
   const scroll = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const { filters, setFilters, selectedOwners } = useEventsView();
+  const { query, filters, setFilters, selectedOwners } = useEventsView();
   const search = useEventSearch();
   const choices = useMemo(
     () => search.allEvents && staffOptions([
@@ -125,12 +125,18 @@ function Events() {
     ]),
     [search.allEvents, selectedOwners],
   );
-  const result = useMemo(
-    () => search.events && filterEvents(search.events, filters),
-    [search.events, filters],
-  );
-  const count = result?.matches.length;
   const narrowed = search.active || selectionCount(filters) > 0;
+  const result = useMemo(() => {
+    if (!search.events) return;
+    const visible = filterEvents(search.events, filters);
+    // Count exactly what the shortcut would show. Keep it available
+    // without a search when every inquiry is Lost.
+    const offerLost = !filters.stage.length && (search.active || (!narrowed && !visible.matches.length));
+    const lostOnly: EventFilters = { ...filters, stage: ["lost"] };
+    const hidden = offerLost ? filterEvents(search.events, lostOnly).matches.length : 0;
+    return { ...visible, hidden, lostOnly };
+  }, [search.events, search.active, narrowed, filters]);
+  const count = result?.matches.length;
 
   const emptyAdd = useRef<HTMLButtonElement>(null);
   const empty = !narrowed && search.allEvents?.length === 0;
@@ -142,6 +148,19 @@ function Events() {
   }
 
   const controls = { filters, staff: choices, onApply: apply };
+  const noMatches = search.active && !search.events?.length ? (
+    <NoSearchMatches clear={search.clear} />
+  ) : (
+    <FilterEmpty onReset={() => apply(noFilters)} unavailable={!!result?.unavailable} />
+  );
+  const lostOffer = result && result.hidden > 0 && (
+    <LostInquiries
+      count={result.hidden}
+      query={query.trim()}
+      withResults={!!count}
+      onShow={() => apply(result.lostOnly)}
+    />
+  );
   return (
     <Shell
       tab="events"
@@ -164,23 +183,23 @@ function Events() {
         <>
           {search.controls}
           <ActiveFilters {...controls} />
-          <span className="sr-only" role="status">
-            {narrowed && count !== undefined && (count === 1 ? "1 matching event" : count + " matching events")}
+          <span className="sr-only" role="status" aria-atomic="true">
+            {narrowed && count !== undefined && (
+              <span>{count === 1 ? "1 matching event" : count + " matching events"}</span>
+            )}
+            {!!result?.hidden && (
+              <> {narrowed && "in this list. "}{result.hidden} lost {result.hidden === 1 ? "inquiry" : "inquiries"} hidden.</>
+            )}
           </span>
           {!!result?.unavailable && <VisitNotice count={result.unavailable} />}
+          {lostOffer}
           <EventsTimeline
             scroll={scroll}
             staffId={staff.id}
             today={today}
             events={result?.matches}
             matchedNames={search.matchedNames}
-            empty={
-              search.active && !search.events?.length ? (
-                <NoSearchMatches clear={search.clear} />
-              ) : (
-                <FilterEmpty onReset={() => apply(noFilters)} unavailable={!!result?.unavailable} />
-              )
-            }
+            empty={lostOffer ? null : noMatches}
             failed={search.failed}
             retry={search.retry}
           />
