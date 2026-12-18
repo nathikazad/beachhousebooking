@@ -15,6 +15,7 @@ import { restoreFocus } from "../ui/layout";
 import ui from "../ui/ui.module.css";
 import s from "./functions.module.css";
 import { LoadingLine } from "../ui/LoadingLine";
+import { bookingUrl } from "../../../../crm-path";
 
 export type AvailabilityView = {
   data: Availability | "offline" | "paused" | null | undefined;
@@ -162,7 +163,7 @@ function VenueStatus({
           <a
             className={ui.button}
             data-tone="secondary"
-            href={"/protected/booking/" + result.bookingId}
+            href={bookingUrl("/protected/booking/" + result.bookingId, location)}
             target="_blank"
             rel="noopener noreferrer"
           >

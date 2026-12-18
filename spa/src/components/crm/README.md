@@ -11,8 +11,13 @@ Use the shared [UI](ui/README.md) and keep unsaved drafts inside the keyed
 staff tree. Never put a customer, phone, notes or a token into the URL.
 
 - Today lives at `/crm`, Events at `/crm/events` and one event at
-  `/crm/event?id=<uuid>`. Use normal document links between Booking and CRM
-  so each gets its own service worker and manifest. Inside CRM use Next links.
+  `/crm/event?id=<uuid>`. Inside CRM use Next links.
+- Production serves CRM from `bluehouse-crm.vercel.app` and Booking from
+  `beachhousebooking-hr.vercel.app`, so an installed app never captures the
+  other's links. [vercel.json](../../../../vercel.json) routes by host: `/` on the
+  CRM host opens `/crm`, other paths there go to Booking, and `/crm` on Booking
+  goes to CRM. Local dev and previews serve both from one origin. Link to Booking
+  with `bookingUrl()` from [crm-path.js](../../../crm-path.js) in a new tab.
 - Enter details opens `/crm/new`. Intake keeps its draft inside the staff gate.
   Submit the same command on an uncertain retry. A confirmed save opens Event details.
   A fresh creation offers one optional reminder in the signed-in staff tree.
@@ -31,8 +36,8 @@ staff tree. Never put a customer, phone, notes or a token into the URL.
   and requests local revocation. If offline, remote revocation cannot be
   guaranteed. Previously issued JWTs may work for reads until expiry while
   membership remains active. Booking retains its existing global logout, which can invalidate
-  other sessions of the same Auth account. Both apps share an origin and its
-  security boundary. CRM does not store offline records.
+  other sessions of the same Auth account. In production each app has its own
+  origin, storage and worker; locally they share one. CRM does not store offline records.
 
 ## Reproduce locally
 

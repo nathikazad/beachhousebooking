@@ -161,7 +161,7 @@ it("keeps unlinked holds distinct from a verified association and removes stale 
   screen.getByRole("status", { name: "Loading" });
   rerender(list(check({ kind: "booked", bookingId: "25" })));
   const link = screen.getByRole("link", { name: /View booking/ });
-  expect(link.getAttribute("href")).toBe("/protected/booking/25");
+  expect(link.getAttribute("href")).toBe(location.origin + "/protected/booking/25");
   expect(link.getAttribute("target")).toBe("_blank");
   expect(link.getAttribute("rel")).toBe("noopener noreferrer");
   expect(screen.queryByText(/Release hold|View details/)).toBeNull();
@@ -172,7 +172,7 @@ it("keeps Booked visible but never opens a different numeric reservation through
   screen.getByText(/Booked · Check the reservation/);
   expect(screen.queryByRole("link")).toBeNull();
   rerender(list(check({ kind: "booked", bookingId: "9007199254740991" })));
-  expect(screen.getByRole("link").getAttribute("href")).toBe("/protected/booking/9007199254740991");
+  expect(screen.getByRole("link").getAttribute("href")).toBe(location.origin + "/protected/booking/9007199254740991");
 });
 
 it("removes a positive result on every uncertain read, offers retry and leaves draft cards alone", async () => {
