@@ -88,7 +88,7 @@ access boundaries or depend on several systems agreeing.
 
 ## CRM UI regression checks
 
-For conductor-led fixes and features on `release/crm`, classify the likely harm before
+For conductor-led CRM fixes and features, classify the likely harm before
 planning and confirm against the actual diff before review. Linear priority
 and file count do not determine reviewer count.
 
@@ -115,7 +115,7 @@ at least one independent review. Batch full checks for Light and Standard.
    from the first untested merge**, whichever comes first. Check any
    outstanding changes at handoff and before promotion. Skip unchanged
    commits. Keep one run in flight and count it toward the two heavy jobs.
-3. The regression owner pins the latest `origin/release/crm` SHA in a clean
+3. The regression owner pins the latest SHA to be shipped in a clean
    isolated worktree. After Setup, run `node scripts/worktree.mjs check`,
    `node scripts/crm-db.mjs test`, `node scripts/worktree.mjs build` and the
    [local PWA and Booking smoke checks](spa/src/components/crm/README.md#reproduce-locally).
