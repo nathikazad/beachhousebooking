@@ -86,7 +86,8 @@ dialog or intake screen. Leave the editor open during the check.
 | Where to run | Date/time inputs | Radio options |
 | --- | --- | --- |
 | Primary contact or Event contacts at `/crm/new` | 1 | 4 |
-| Add function, then Edit function from review and a saved event | 3 | 15 across five services |
+| Add function, then Edit function from review and a saved event | Date button plus 2 times for an exact day, otherwise no times | 15 across five services |
+| Function date sheet within either editor | Calendar, month grid or Not decided | 3 date statuses |
 | New reminder or Edit reminder | Inline calendar and time wheel | 0 |
 | Reopen inquiry? or Reopen event | 2 | 7 |
 | Site visits → Schedule a visit | 2 | 0 |
@@ -94,7 +95,7 @@ dialog or intake screen. Leave the editor open during the check.
 
 Success returns `width`, `height`, `inputs` and `radios`. At each scale the
 script checks for missing or hidden fields and options, undersized native
-editors, radio targets smaller than 44×44px, split radio words and horizontal
+editors, radio or calendar targets smaller than 44×44px, split words or calendar days and horizontal
 overflow. A transparent radio still needs a visible label and a measurable
 target. Failures include the scale and the affected control or container.
 

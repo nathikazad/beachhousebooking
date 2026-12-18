@@ -126,9 +126,7 @@
       }
     }
 
-    for (const radio of radios) {
-      const label = radio.labels[0];
-      if (radio.offsetWidth < 44 || radio.offsetHeight < 44) fail(`${label.innerText} target too small`);
+    function checkWords(label) {
       const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         for (const word of node.data.matchAll(/\S+/g)) {
@@ -138,6 +136,23 @@
           if (range.getClientRects().length > 1) fail(`${word[0]} split across lines`);
         }
       }
+    }
+    for (const radio of radios) {
+      const label = radio.labels[0];
+      if (radio.offsetWidth < 44 || radio.offsetHeight < 44) fail(`${label.innerText} target too small`);
+      checkWords(label);
+    }
+    if (title === "Function date") {
+      for (const label of root.querySelectorAll("header, strong, button[aria-pressed]")) checkWords(label);
+      for (const option of root.querySelectorAll("button[aria-pressed]")) {
+        if (option.offsetWidth < 44 || option.offsetHeight < 44) fail(`${option.innerText} target too small`);
+      }
+    }
+    if (title === "Add function" || title === "Edit function") {
+      for (const field of root.querySelectorAll('input[list], input[inputmode="numeric"]')) {
+        if (field.labels[0]) checkWords(field.labels[0]);
+      }
+      checkWords(root.querySelector("button[data-date-status]"));
     }
     return { inputs: inputs.length, radios: radios.length };
   }

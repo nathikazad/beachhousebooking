@@ -218,10 +218,15 @@ label.field:has(:focus-visible),
   order: -1;
   margin-inline: -12px -8px;
 }
+.sheet > div:has(> header[data-cancel]) {
+  container-type: inline-size;
+  max-height: none;
+}
 .sheet header[data-cancel] {
   display: grid;
   grid-template-columns: minmax(min-content, 1fr) minmax(0, 2fr) minmax(min-content, 1fr);
   text-align: center;
+  overflow-wrap: normal;
 }
 .sheet header[data-cancel] .action:first-child {
   justify-self: start;
@@ -229,6 +234,15 @@ label.field:has(:focus-visible),
 .sheet header[data-cancel] .action:last-child {
   justify-self: end;
   font-weight: 600;
+}
+@container (width < 18em) {
+  .sheet header[data-cancel] {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 0;
+  }
+  .sheet header[data-cancel] h2 {
+    grid-area: 1 / 1 / 2 / -1;
+  }
 }
 .sheet header[data-action] .action {
   align-self: center;

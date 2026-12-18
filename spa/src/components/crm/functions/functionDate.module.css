@@ -51,6 +51,11 @@
   font-size: 17px;
   font-weight: 600;
 }
+@container (width < 18em) {
+  .pager {
+    gap: 0;
+  }
+}
 .pager button {
   width: var(--crm-target);
   height: var(--crm-target);
@@ -73,6 +78,11 @@
   font-size: var(--crm-field);
   font-weight: 500;
 }
+.days {
+  /* On narrow screens the seven targets can use part of the sheet inset. */
+  margin-inline: clamp(calc(4px - var(--crm-edge)), calc((100% - 7 * var(--crm-target)) / 2), 0px);
+  font-variant-numeric: tabular-nums;
+}
 .days small {
   color: var(--crm-muted);
   font-size: var(--crm-caption);
@@ -87,8 +97,10 @@
 .days span {
   display: grid;
   place-items: center;
-  width: min(100%, 40px);
+  width: min(100%, max(40px, 2.2ch));
   min-height: 40px;
+  white-space: nowrap;
+  letter-spacing: -0.035em;
   border-radius: 50%;
 }
 .months {
