@@ -13,8 +13,9 @@ export async function getCurrentStaff(client: SupabaseClient): Promise<Staff | n
 }
 
 // RLS may end a paged read early instead of returning a permission error.
-export async function assertCurrentStaff(client: SupabaseClient, staffId: string) {
-  if ((await getCurrentStaff(client))?.id !== staffId)
+export async function assertCurrentStaff(client: SupabaseClient, staffId?: string) {
+  const current = await getCurrentStaff(client);
+  if (!current?.id || (staffId !== undefined && current.id !== staffId))
     throw Object.assign(new Error("Staff access changed"), { code: "42501" });
 }
 
@@ -114,7 +115,7 @@ export async function completeFunctions<T>(
   client: SupabaseClient,
   event: FunctionPage<T>,
   fields: string,
-  signal?: AbortSignal,
+  { signal, staffId }: { signal?: AbortSignal; staffId?: string } = {},
 ) {
   const total = event.function_total[0].count;
   const { functions } = event;
@@ -130,7 +131,12 @@ export async function completeFunctions<T>(
     if (signal) query.abortSignal(signal);
     const { data, error } = await query.maybeSingle<{ functions: T[] }>();
     if (error) throw error;
-    if (!data?.functions.length) throw Error("Incomplete event. Reload to see the latest details.");
+    if (!data?.functions.length) {
+      // A missing revision may also mean RLS has just hidden the event.
+      signal?.throwIfAborted();
+      await assertCurrentStaff(client, staffId);
+      throw Error("Incomplete event. Reload to see the latest details.");
+    }
     functions.push(...data.functions);
   }
 }
@@ -189,7 +195,7 @@ export async function getEvent(
   >();
   if (error) throw error;
   if (!data) return null;
-  await completeFunctions(client, data, functionFields, signal);
+  await completeFunctions(client, data, functionFields, { signal });
   const { sent, losses, contact_total, work_total, version_total, function_total: _total, versions, ...record } = data;
   // Embedded lists can stop at the API row limit. Never splice two event
   // revisions together or offer an incomplete quote for editing.

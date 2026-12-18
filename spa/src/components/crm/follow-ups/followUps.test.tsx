@@ -81,7 +81,7 @@ const functions = [
     event_month: null,
   },
 ];
-it("describes a reminder or visit with each function’s own date precision", () => {
+it("describes a Today visit with each function’s own date precision", () => {
   expect(context([
     { name: "Haldi", event_date: null, event_month: null, start_time: null },
     { name: "Reception", event_date: null, event_month: "2027-02", start_time: null },

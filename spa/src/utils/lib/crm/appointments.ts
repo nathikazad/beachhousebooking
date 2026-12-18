@@ -3,7 +3,7 @@ import { openAppointments, visitTimestamp, visitNote } from "./visits";
 import { mixed, number, object, string, ValidationError } from "yup";
 import { CrmInputError, OPEN_STAGES } from "./contracts";
 import type { CrmRows } from "./database.types";
-import { dayEnd, india } from "./today";
+import { completeTodayFunctions, dayEnd, india, todayEventFields, type TodayContext, type TodayPage } from "./today";
 
 const id = string().uuid().required();
 const common = { event_id: id, request_id: id, note: visitNote };
@@ -63,10 +63,7 @@ export type Appointment = Pick<Plan, "id" | "scheduled_at" | "version" | "note">
   scheduler: { display_name: string };
 };
 export type TodayAppointment = Pick<Plan, "id" | "event_id" | "scheduled_at" | "note"> & {
-  event: {
-    contacts: { person: { full_name: string } }[];
-    functions: Pick<CrmRows["crm_functions"], "name" | "event_date" | "event_month" | "start_time">[];
-  };
+  event: TodayContext;
 };
 
 type Cursor = Pick<Plan, "id" | "scheduled_at">;
@@ -109,13 +106,11 @@ export function readAppointments(client: SupabaseClient, eventId: string, signal
   );
 }
 
-export function listOwnerAppointments(client: SupabaseClient, staffId: string, now: Date) {
+export async function listOwnerAppointments(client: SupabaseClient, staffId: string, now: Date): Promise<TodayAppointment[]> {
   const startOfDay = india(now).startOf("day");
-  return openPlans<TodayAppointment>(
+  const rows = await openPlans<TodayAppointment & TodayPage>(
     client,
-    `id,event_id,scheduled_at,note,
-     event:crm_events!inner(contacts:crm_event_contacts(person:crm_people(full_name)),
-       functions:crm_functions(name,event_date,event_month,start_time))`,
+    `id,event_id,scheduled_at,note,${todayEventFields}`,
     (query) =>
       query
         .eq("event.owner_staff_id", staffId)
@@ -125,4 +120,6 @@ export function listOwnerAppointments(client: SupabaseClient, staffId: string, n
         .gte("scheduled_at", startOfDay.toISOString())
         .lt("scheduled_at", new Date(dayEnd(now)).toISOString()),
   );
+  await completeTodayFunctions(client, staffId, rows);
+  return rows.map(({ event: { contacts, functions }, ...row }) => ({ ...row, event: { contacts, functions } }));
 }

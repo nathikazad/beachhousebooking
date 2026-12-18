@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
-import { belongsOnToday, dayEnd, groupToday, india, listToday, type Reminder } from "./today";
+import { belongsOnToday, dayEnd, groupToday, india, listReminders, listToday, type Reminder } from "./today";
+import { listOwnerAppointments } from "./appointments";
 import { parseFollowUpChange } from "./contracts";
 
 const midnight = new Date("2026-12-17T18:30:00Z");
@@ -87,6 +88,7 @@ it("continues past a smaller REST cap with stable order and a strict midnight bo
         const offset = url.searchParams.has("or") ? 2 : 0;
         const data = Array.from({ length: Math.min(3 - offset, 2) }, (_, i) => ({
           id: String(offset + i),
+          event: { revision: 1, contacts: [], functions: [], function_total: [{ count: 0 }] },
           due_at: midnight.toISOString(),
         }));
         return new Response(JSON.stringify(data), {
@@ -109,4 +111,39 @@ it("continues past a smaller REST cap with stable order and a strict midnight bo
     "lt.2026-12-18T18:30:00.000Z",
   ]);
   expect(requests[0].searchParams.get("due_at")).toBe("lt.2026-12-18T18:30:00.000Z");
+});
+
+it.each(["reminder", "visit"])("completes the %s context at one revision after a short page", async (kind) => {
+  const first = { name: "Wedding", event_date: "2027-02-14", event_month: null, start_time: null };
+  const next = { name: "Reception", event_date: null, event_month: "2027-02", start_time: null };
+  let continuations = 0;
+  const client = createClient("http://127.0.0.1:1", "test", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (input) => {
+        const { pathname, searchParams } = new URL(String(input));
+        if (pathname.endsWith("/crm_events")) {
+          continuations++;
+          expect(searchParams.get("id")).toBe("eq.event");
+          expect(searchParams.get("revision")).toBe("eq.7");
+          expect(searchParams.get("functions.offset")).toBe("1");
+          expect(searchParams.get("functions.order")).toBe("position.asc");
+          return Response.json([{ functions: [next] }]);
+        }
+        expect(searchParams.get("select")).toContain("function_total:crm_functions(count)");
+        return Response.json(["one", "two"].map((id) => ({
+          id, event_id: "event",
+          event: { revision: 7, contacts: [], functions: [first], function_total: [{ count: 2 }] },
+        })));
+      },
+    },
+  });
+  const read = kind === "visit" ? listOwnerAppointments : listReminders;
+  const rows = await read(client, "staff", midnight);
+  expect(continuations).toBe(1);
+  expect(rows).toHaveLength(2);
+  for (const row of rows) {
+    expect(row.event.functions).toEqual([first, next]);
+    expect(row.event).not.toHaveProperty("function_total");
+  }
 });

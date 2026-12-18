@@ -26,6 +26,23 @@ it("opens all siblings after a short embedded function page", async () => {
   expect(event?.functions).toEqual([{ name: "Wedding" }, { name: "Reception", event_month: "2027-02" }]);
 });
 
+it.each([true, false])("distinguishes a missing function page from staff revocation (active=%s)", async (active) => {
+  const client = createClient("http://127.0.0.1:1", "test", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (input) => {
+        const { pathname, searchParams } = new URL(String(input));
+        if (pathname.endsWith("/crm_current_staff")) return Response.json(active ? { id: "staff" } : []);
+        if (searchParams.has("revision")) return Response.json([]);
+        return Response.json([{ id: "e", revision: 4, functions: [{}], function_total: [{ count: 2 }] }]);
+      },
+    },
+  });
+  const event = getEvent(client, "e");
+  if (active) await expect(event).rejects.toThrow("Incomplete event");
+  else await expect(event).rejects.toMatchObject({ code: "42501" });
+});
+
 it("resolves staff under one account even if the session changes between requests", async () => {
   const identities = [
     { id: crypto.randomUUID(), auth_user_id: crypto.randomUUID(), active: true, display_name: "A" },

@@ -55,7 +55,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
     if (error) throw error;
     if (!data.length) break;
     for (const row of data) {
-      await completeFunctions(client, row, functionFields, signal);
+      await completeFunctions(client, row, functionFields, { signal, staffId });
       const { estimate_paise, quote_needs_review, crm_visits, plans, losses,
         function_total: _total, revision: _revision, ...event } = row;
       if (!event.owner || !event.contacts[0]?.person || !event.functions.length)

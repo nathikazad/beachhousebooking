@@ -2,15 +2,15 @@ import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import { listTimeline } from "./timeline";
 
-function pagedClient(failAfterFirst = false, nested?: "complete" | "stale") {
+function pagedClient(failAfterFirst = false, nested?: "complete" | "stale" | "revoked") {
   const transport = vi.fn(async (url: URL | RequestInfo) => {
     const { pathname, searchParams } = new URL(String(url));
-    if (pathname.endsWith("/crm_current_staff")) return Response.json({ id: "rep" });
+    if (pathname.endsWith("/crm_current_staff")) return Response.json(nested === "revoked" ? [] : { id: "rep" });
     if (searchParams.has("revision")) {
       expect(searchParams.get("revision")).toBe("eq.4");
       expect(searchParams.get("functions.offset")).toBe("1");
       expect(searchParams.get("functions.order")).toBe("position.asc");
-      return Response.json(nested === "stale" ? [] : [
+      return Response.json(nested !== "complete" ? [] : [
         { functions: [{ position: 2, name: "Reception", event_date: null, event_month: "2027-02" }] },
       ]);
     }
@@ -68,6 +68,8 @@ it("reads a later function without mixing revisions or leaking pagination metada
   expect(row.functions[1].event_month).toBe("2027-02");
   expect(row).not.toHaveProperty("function_total");
   await expect(listTimeline(pagedClient(false, "stale").client, "rep")).rejects.toThrow("Incomplete event");
+  await expect(listTimeline(pagedClient(false, "revoked").client, "rep")).rejects.toMatchObject({ code: "42501" });
+  await expect(listTimeline(pagedClient(false, "stale").client, "other")).rejects.toMatchObject({ code: "42501" });
 });
 
 it("rejects a partial timeline if a later page fails", async () => {
