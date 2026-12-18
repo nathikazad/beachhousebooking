@@ -2,13 +2,12 @@ import React, { useRef, useState } from "react";
 import type { Appointment, AppointmentCommand } from "../../../utils/lib/crm/appointments";
 import {
   submitVisit,
-  VISIT_NOTE_LIMIT,
   visitFields,
   visitInstant,
   type VisitCommand,
 } from "../../../utils/lib/crm/visits";
 import { useCrmSession } from "../session";
-import { BottomSheet, Button, DateTimeRow, TextAction, TextAreaField, TextField } from "../ui";
+import { BottomSheet, Button, DateTimeRow, TextAction, TextField } from "../ui";
 import s from "./visits.module.css";
 
 export type VisitMode = { kind: "log" | "schedule" } | { kind: "edit" | "complete"; plan: Appointment };
@@ -19,13 +18,12 @@ const titles = {
   complete: "Complete visit",
 };
 const actions = { ...titles, edit: "Save changes", complete: "Mark complete" };
-const noteLimit = VISIT_NOTE_LIMIT.toLocaleString("en-IN");
 
 function initialFields(mode: VisitMode) {
   if (mode.kind === "edit")
-    return { ...visitFields(new Date(mode.plan.scheduled_at)), note: mode.plan.note ?? "" };
+    return visitFields(new Date(mode.plan.scheduled_at));
   const when = new Date(Date.now() + (mode.kind === "schedule" ? 3600000 : 0));
-  return { ...visitFields(when), note: "" };
+  return visitFields(when);
 }
 
 function createCommand(
@@ -33,9 +31,9 @@ function createCommand(
   event_id: string,
   mode: VisitMode,
   instant: string,
-  note: string,
 ): VisitCommand | AppointmentCommand {
-  const base = { event_id, request_id, note: note.trim() || null };
+  // Visits and plans record only their time. Saving a plan clears any old note.
+  const base = { event_id, request_id, note: null };
   switch (mode.kind) {
     case "log":
       return { ...base, visited_at: instant };
@@ -75,15 +73,14 @@ export function VisitSheet({
   onClose: (outcome: "saved" | "cancel" | "refresh") => void;
 }) {
   const { client, staff, recheck } = useCrmSession();
-  // Only a plan carries a note. A logged or completed visit records just its time.
   const planning = mode.kind === "schedule" || mode.kind === "edit";
   const [fields, setFields] = useState(() => {
     const previous = retry?.command;
     // Only the opaque key survives a reload. Never silently move the plan to now + 1h.
-    if (retry && !previous && mode.kind === "schedule") return { date: "", time: "", note: "" };
+    if (retry && !previous && mode.kind === "schedule") return { date: "", time: "" };
     if (!previous || !("scheduled_at" in previous || "visited_at" in previous)) return initialFields(mode);
     const time = "scheduled_at" in previous ? previous.scheduled_at : previous.visited_at;
-    return { ...visitFields(new Date(time)), note: previous.note ?? "" };
+    return visitFields(new Date(time));
   });
   const submitted = retry?.command;
   const [pending, setPending] = useState(false);
@@ -91,20 +88,14 @@ export function VisitSheet({
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
   const disabled = pending || !!submitted || conflict;
-  // Native maxLength drops the end of a paste before we can validate the draft.
-  const excess = fields.note.length - VISIT_NOTE_LIMIT;
-  const tooLong = excess > 0;
-  const count = `${fields.note.length.toLocaleString("en-IN")} of ${noteLimit} characters`;
-  const [wasTooLong, setWasTooLong] = useState(false);
   function change(key: keyof typeof fields, value: string) {
-    if (key === "note") setWasTooLong(tooLong);
     setError("");
     setFields({ ...fields, [key]: value });
   }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (busy.current || conflict || (planning && tooLong)) return;
+    if (busy.current || conflict) return;
     const instant = visitInstant(fields.date, fields.time);
     if (!submitted) {
       const future = Date.parse(instant) > Date.now();
@@ -116,12 +107,7 @@ export function VisitSheet({
             : "Choose the actual visit time, now or earlier.",
         );
     }
-    if (fields.note.includes("\u0000")) {
-      setError("Check the note for invalid characters.");
-      return;
-    }
-    const note = planning ? fields.note : "";
-    await send(submitted ?? createCommand(retry?.id ?? crypto.randomUUID(), eventId, mode, instant, note));
+    await send(submitted ?? createCommand(retry?.id ?? crypto.randomUUID(), eventId, mode, instant));
   }
 
   async function remove() {
@@ -201,30 +187,12 @@ export function VisitSheet({
             onChange={(e) => change("time", e.target.value)}
           />
         </DateTimeRow>
-        {planning && (
-          <div data-sheet-field="">
-            <TextAreaField
-              label="Notes · Optional"
-              hint={count}
-              error={tooLong ? `${count} · Remove ${excess.toLocaleString("en-IN")}` : undefined}
-              rows={2}
-              placeholder="Add a note…"
-              value={fields.note}
-              disabled={disabled}
-              onChange={(e) => change("note", e.target.value)}
-            />
-            <span role="status" className="sr-only">
-              {tooLong && `Over the ${noteLimit}-character limit. Shorten your note to save.`}
-              {wasTooLong && !tooLong && "Your note is within the character limit."}
-            </span>
-          </div>
-        )}
         {error && (
           <p className={s.error} role="alert">
             {error}
           </p>
         )}
-        <Button type="submit" pending={pending} disabled={conflict || (planning && tooLong)}>
+        <Button type="submit" pending={pending} disabled={conflict}>
           {pending ? "Saving…" : retry ? "Retry visit" : actions[mode.kind]}
         </Button>
         {mode.kind === "edit" && !submitted && (

@@ -62,7 +62,7 @@ begin
     update public.crm_events set revision=revision+1,updated_by=actor,updated_at=clock_timestamp()
       where id=target returning * into inquiry;
     insert into public.crm_event_history(event_id,actor_staff_id,kind,details)
-      values(target,actor,'visit_deleted',jsonb_build_object('appointment_id',plan.id,
+      values(target,actor,'visit_plan_deleted',jsonb_build_object('appointment_id',plan.id,
         'scheduled_at',plan.scheduled_at,'note',plan.note,'revision',inquiry.revision));
     insert into crm_private.appointment_receipts(actor_id,request_id,fingerprint,appointment_id)
       values(actor,submission,digest,plan.id);

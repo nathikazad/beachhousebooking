@@ -366,7 +366,7 @@ export async function verifyAppointments(
   assert.equal(deleted.revision, scheduled.revision + 1);
   assert.equal(deleted.history.length, scheduled.history.length + 1);
   const removed = deleted.history.at(-1)!;
-  assert.equal(removed.kind, "visit_deleted");
+  assert.equal(removed.kind, "visit_plan_deleted");
   assert.equal(removed.actor_staff_id, b.id);
   assert.equal((removed.details as { appointment_id: string }).appointment_id, doomed.appointment_id);
   console.log(

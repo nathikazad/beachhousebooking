@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(61);
+select plan(68);
 select hasnt_column('public', 'crm_event_contacts', 'responsibilities', 'Only the relationship is recorded for a contact role');
 select set_config('request.jwt.claims',jsonb_build_object('sub',
   (select auth_user_id from public.crm_staff order by id limit 1))::text,true);
@@ -154,7 +154,7 @@ select lives_ok($$select pg_temp.plan('delete',jsonb_build_object('appointment_i
   'Delete a scheduled visit');
 select ok((select deleted_at is not null and deleted_by=public.crm_current_staff_id()
   from crm_visit_appointments join planned using(id)),'Deletion is attributed');
-select is((select count(*) from crm_event_history where kind='visit_deleted'
+select is((select count(*) from crm_event_history where kind='visit_plan_deleted'
   and details->>'appointment_id'=(select id::text from planned)),1::bigint,'Deletion is audited');
 select throws_ok($$select pg_temp.plan('delete',jsonb_build_object('appointment_id',id,'version',2)) from planned$$,
   'CR003',null,'A deleted visit cannot be changed again');
@@ -162,6 +162,26 @@ create temp table second_plan as select (pg_temp.plan('schedule',jsonb_build_obj
   to_char(now()+interval '3 days','YYYY-MM-DD"T"HH24:MI:SS"Z"')))->>'appointment_id')::uuid as id;
 select throws_ok($$select pg_temp.plan('delete',jsonb_build_object('appointment_id',id,'version',1,
   'scheduled_at','2099-01-01T00:00:00Z')) from second_plan$$,'22023',null,'Delete carries no time');
+-- A logged visit can be deleted. Its number is never reused and a retry recovers.
+create temp table logged as select (crm_private.record_visit((select id from first_save),gen_random_uuid(),
+  now()-interval '1 hour',null)->>'visit_id')::uuid as id;
+create temp table removal as select gen_random_uuid() as request_id;
+create function pg_temp.delete_visit() returns jsonb language sql as $$
+  select crm_private.delete_visit(jsonb_build_object('event_id',(select id from first_save),
+    'request_id',(select request_id from removal),'visit_id',(select id from logged)))
+$$;
+select is(pg_temp.delete_visit()->'replayed','false'::jsonb,'Delete a logged visit');
+select is(pg_temp.delete_visit()->'replayed','true'::jsonb,'A retried delete recovers its receipt');
+select ok((select deleted_at is not null and deleted_by=public.crm_current_staff_id()
+  from crm_visits join logged using(id)),'Visit deletion is attributed');
+select is((select count(*) from crm_event_history where kind='visit_deleted'
+  and details->>'visit_id'=(select id::text from logged)),1::bigint,'Visit deletion is audited once');
+select throws_ok($$select crm_private.delete_visit(jsonb_build_object('event_id',(select id from first_save),
+  'request_id',gen_random_uuid(),'visit_id',(select id from logged)))$$,'CR003',null,'A deleted visit stays deleted');
+select ok((crm_private.record_visit((select id from first_save),gen_random_uuid(),now()-interval '1 minute',null)
+  ->>'number')::integer > (select number from crm_visits join logged using(id)),'Deleted numbers are not reused');
+select throws_ok($$select crm_private.delete_visit(jsonb_build_object('event_id',(select id from first_save),
+  'request_id',gen_random_uuid(),'visit_id',(select id from logged),'note','x'))$$,'22023',null,'Delete takes only its IDs');
 set constraints all immediate;
 select * from finish();
 rollback;

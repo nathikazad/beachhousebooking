@@ -122,5 +122,8 @@ export interface CrmRows {
     recorded_at: string;
     request_id: string;
     kind: string;
+    deleted_at: string | null;
+    deleted_by: string | null;
+    delete_request_id: string | null;
   };
 }

@@ -13,7 +13,7 @@ import { plainQuote } from "../src/utils/lib/crm/quotes";
 import { editQuotePricing } from "../src/utils/lib/crm/pricing.server";
 import { readCurrentOffer } from "../src/utils/lib/crm/quotes.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
-import { logVisit } from "../src/utils/lib/crm/visits.server";
+import { logVisit, removeVisit } from "../src/utils/lib/crm/visits.server";
 import { loadVisitIndicators, readVisits } from "../src/utils/lib/crm/visits";
 
 type Account = { token: string; client: SupabaseClient };
@@ -178,5 +178,53 @@ export async function verifyVisits(
   assert.deepEqual(await currentOffer(), selected);
   assert.equal(final?.history.filter((h) => h.kind === "visit_logged").length, 5);
   assert.deepEqual(await summary(), { completed: 5, scheduled: false });
-  console.log("Visit history, access, cross-owner logging, retries, concurrent returns and rollback passed");
+
+  // Deleting a visit logged by mistake hides it everywhere but never frees its number.
+  const [latest] = await readVisits(owner.client, event_id);
+  assert.equal(latest.number, 5);
+  const removal = { event_id, request_id: randomUUID(), visit_id: latest.id };
+  await assert.rejects(removeVisit(rep.token, { ...removal, number: 5 }), { code: "invalid_input" });
+  assert.deepEqual(await removeVisit(rep.token, removal), { visit_id: latest.id, replayed: false });
+  assert.deepEqual(await removeVisit(rep.token, removal), { visit_id: latest.id, replayed: true });
+  await assert.rejects(removeVisit(rep.token, { ...removal, request_id: randomUUID() }), { code: "CR003" });
+  await assert.rejects(removeVisit(owner.token, removal), { code: "CR003" });
+  assert.deepEqual(
+    (await readVisits(owner.client, event_id)).map((visit) => visit.number),
+    [4, 3, 1, 2],
+  );
+  assert.deepEqual(await summary(), { completed: 4, scheduled: false });
+  assert.deepEqual((await listTimeline(rep.client, staff.id)).find((row) => row.id === event_id)?.visit, {
+    completed: 4,
+    scheduled: false,
+  });
+  const kept = await db.query("select number, deleted_by from crm_visits where id=$1", [latest.id]);
+  assert.deepEqual(kept.rows, [{ number: 5, deleted_by: staff.id }]);
+  const deleted = await getEvent(owner.client, event_id);
+  assert(deleted && final);
+  assert.equal(deleted.revision, final.revision + 1);
+  const entry = deleted.history.at(-1)!;
+  assert.equal(entry.kind, "visit_deleted");
+  assert.equal(entry.actor_staff_id, staff.id);
+  assert.deepEqual(entry.details, {
+    visit_id: latest.id,
+    number: 5,
+    visited_at: latest.visited_at,
+    revision: deleted.revision,
+  });
+  assert.deepEqual(presentActivity(deleted, [entry], new Map([[staff.id, staff.display_name]]))[0].content, {
+    type: "change",
+    title: "Site visit 5 deleted",
+    description: staff.display_name + " · 2 Jan 2025, 12:05 am",
+    visit: true,
+  });
+  const next = await logVisit(rep.token, { ...command, request_id: randomUUID(), note: null });
+  assert.equal(next.number, 6);
+  assert.deepEqual(
+    (await readVisits(owner.client, event_id)).map((visit) => visit.number),
+    [6, 4, 3, 1, 2],
+  );
+  assert.deepEqual(await summary(), { completed: 5, scheduled: false });
+  console.log(
+    "Visit history, access, cross-owner logging, retries, concurrent returns, rollback and deletion passed",
+  );
 }

@@ -302,8 +302,12 @@ export function presentActivity(
           true,
         );
       }
-      case "visit_deleted":
-        return change("Visit deleted", join(actor, when(d.scheduled_at), text(d.note)), true);
+      case "visit_plan_deleted":
+        return change("Planned visit deleted", join(actor, when(d.scheduled_at), text(d.note)), true);
+      case "visit_deleted": {
+        const number = typeof d.number === "number" ? " " + d.number : "";
+        return change("Site visit" + number + " deleted", join(actor, when(d.visited_at)), true);
+      }
       case "visits_closed": {
         const count = Array.isArray(d.appointment_ids) ? d.appointment_ids.length : 0;
         return change(

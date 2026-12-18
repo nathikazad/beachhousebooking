@@ -17,7 +17,7 @@ function RecordView({
   onChanged,
 }: {
   event: { id: string; revision: number; stage: string };
-  onChanged: () => void;
+  onChanged: (committed?: boolean) => void;
 }) {
   const [writes, setWrites] = React.useState(0);
   const record = { ...event, revision: event.revision + writes };
@@ -28,7 +28,7 @@ function RecordView({
       history={history}
       onChanged={(committed) => {
         if (committed) setWrites((n) => n + 1);
-        onChanged();
+        onChanged(committed);
       }}
     />
   );
@@ -63,7 +63,7 @@ afterEach(() => {
   session.user.id = "original";
 });
 const event = { id: crypto.randomUUID(), revision: 1, stage: "new_inquiry" };
-async function setup() {
+async function setup(logged: Visit[] = []) {
   stubDialog();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-17T18:35:00Z"));
@@ -71,9 +71,9 @@ async function setup() {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
   const onChanged = vi.fn();
-  vi.mocked(readVisits).mockResolvedValue([]);
+  vi.mocked(readVisits).mockResolvedValue(logged);
   const view = render(<RecordView event={event} onChanged={onChanged} />);
-  await screen.findByText("No completed visits yet.");
+  await screen.findByText(logged.length ? `Site visits · ${logged.length} completed` : "No completed visits yet.");
   const open = async () => {
     await user.click(screen.getByRole("button", { name: "Log a visit" }));
     return within(screen.getByRole("dialog"));
@@ -281,69 +281,25 @@ const planned = {
 };
 
 it.each([
-  ["Schedule a visit", "Schedule a visit"],
-  ["Edit visit", "Save changes"],
-])("%s keeps the whole paste and saves only the corrected note", async (trigger, action) => {
-  vi.mocked(readAppointments).mockResolvedValueOnce([planned]);
+  ["Schedule a visit", "Schedule a visit", "schedule"],
+  ["Edit visit", "Save changes", "edit"],
+])("%s has no Notes field and saves the plan without a note", async (trigger, action, operation) => {
+  vi.mocked(readAppointments).mockResolvedValue([planned]);
   const { user, fetch, onChanged } = await setup();
   await user.click(screen.getByRole("button", { name: trigger }));
   const dialog = within(screen.getByRole("dialog"));
-  const initialLength = trigger === "Edit visit" ? planned.note.length : 0;
-  const input = dialog.getByRole("textbox", {
-    name: "Notes · Optional",
-    description: `${initialLength} of 2,000 characters`,
-  }) as HTMLTextAreaElement;
-  const submit = dialog.getByRole("button", { name: action }) as HTMLButtonElement;
-  const ending = "\nFINAL: Guest needs wheelchair access by north door.";
-  const exact = "QA room walkthrough. 🌴\n".padEnd(2000 - ending.length, "Check the ramp. ") + ending;
-  const extra = "Walkthrough. ".repeat(10);
-  await user.click(input);
-  input.select();
-  await user.paste(extra + exact);
-  expect(input.value).toBe(extra + exact);
-  expect(input.getAttribute("aria-invalid")).toBe("true");
-  expect(dialog.getByRole("textbox", { description: /2,130 of 2,000 characters.*Remove 130/ })).toBe(input);
-  expect(dialog.getByRole("status").textContent).toMatch(/over the 2,000-character limit/i);
-  expect(submit.disabled).toBe(true);
-  fireEvent.submit(input.form!);
-  expect(fetch).not.toHaveBeenCalled();
-  expect(onChanged).not.toHaveBeenCalled();
-  expect(sessionStorage.length).toBe(0);
-
-  input.setSelectionRange(0, extra.length);
-  await user.keyboard("{Backspace}");
-  expect(input.value).toBe(exact);
-  expect(input.getAttribute("aria-invalid")).not.toBe("true");
-  expect(dialog.getByRole("textbox", { description: "2,000 of 2,000 characters" })).toBe(input);
-  expect(dialog.getByRole("status").textContent).toMatch(/within the character limit/i);
-  await user.tab();
-  expect(document.activeElement).toBe(submit);
+  expect(dialog.queryByRole("textbox")).toBeNull();
+  expect(dialog.queryByText(/Notes|characters/)).toBeNull();
+  // Editing keeps the plan's time but clears its old note.
+  expect(dialog.queryByDisplayValue(planned.note)).toBeNull();
   fetch.mockResolvedValueOnce(Response.json({ appointment_id: planned.id }));
-  await user.keyboard("{Enter}");
+  await user.click(dialog.getByRole("button", { name: action }));
   expect(fetch).toHaveBeenCalledOnce();
-  expect(JSON.parse(fetch.mock.calls[0][1].body).note).toBe(exact);
+  expect(fetch.mock.calls[0][0]).toBe("/api/crm/appointments");
+  const sent = JSON.parse(fetch.mock.calls[0][1].body);
+  expect(sent).toMatchObject({ operation, note: null });
+  expect(parseAppointment(sent).note).toBeNull();
   expect(onChanged).toHaveBeenCalledOnce();
-});
-
-it("counts emoji and line breaks like the server and keeps typing past the limit", async () => {
-  const { user, fetch } = await setup();
-  await user.click(screen.getByRole("button", { name: "Schedule a visit" }));
-  const dialog = within(screen.getByRole("dialog"));
-  const input = dialog.getByRole("textbox") as HTMLTextAreaElement;
-  const prefix = "a".repeat(1997) + "🌴";
-  await user.click(input);
-  await user.paste(prefix);
-  expect(dialog.getByRole("textbox", { description: "1,999 of 2,000 characters" })).toBe(input);
-  await user.keyboard("{Enter}");
-  expect(dialog.getByRole("status").textContent).toBe("");
-  expect(dialog.getByRole("textbox", { description: "2,000 of 2,000 characters" })).toBe(input);
-  await user.keyboard("!");
-  expect(input.value).toBe(prefix + "\n!");
-  expect(dialog.getByRole("textbox", { description: /Remove 1$/ })).toBe(input);
-  await user.keyboard("{Backspace}{Enter}");
-  expect(input.value).toBe(prefix + "\n\n");
-  fireEvent.submit(input.form!);
-  expect(fetch).not.toHaveBeenCalled();
 });
 
 it("schedules for the future, retries the exact save, and keeps plans separate from the count", async () => {
@@ -358,7 +314,6 @@ it("schedules for the future, retries the exact save, and keeps plans separate f
   expect(form.getByRole("alert").textContent).toContain("future");
   expect(fetch).not.toHaveBeenCalled();
   fireEvent.change(time, { target: { value: "05:00" } });
-  await user.type(form.getByRole("textbox"), "Meet early");
   fetch.mockRejectedValueOnce(Error());
   await user.click(submit);
   await form.findByRole("alert");
@@ -371,7 +326,7 @@ it("schedules for the future, retries the exact save, and keeps plans separate f
   expect(parseAppointment(JSON.parse(fetch.mock.calls[0][1].body))).toMatchObject({
     operation: "schedule",
     scheduled_at: planned.scheduled_at,
-    note: planned.note,
+    note: null,
   });
   expect(await screen.findByText("Scheduled by Tejas")).toBeTruthy();
   expect(screen.getByText("Site visits · 0 completed")).toBeTruthy();
@@ -385,12 +340,12 @@ it("edits only the selected appointment, cancels without saving and completes wi
   await user.click(card.getByText("Edit visit"));
   const edit = within(screen.getByRole("dialog"));
   expect(edit.getByDisplayValue("05:00")).toBeTruthy();
-  await user.type(edit.getByRole("textbox"), " cancelled");
+  fireEvent.change(edit.getByLabelText("Planned time"), { target: { value: "07:00" } });
   await user.click(edit.getByLabelText("Close"));
   expect(fetch).not.toHaveBeenCalled();
   await user.click(card.getByText("Edit visit"));
   const form = within(screen.getByRole("dialog"));
-  expect(form.getByDisplayValue(planned.note)).toBeTruthy();
+  expect(form.getByDisplayValue("05:00")).toBeTruthy();
   fireEvent.change(form.getByLabelText("Planned time"), { target: { value: "06:00" } });
   const updated = { ...planned, version: 2, scheduled_at: "2026-12-18T06:00:00+05:30" };
   vi.mocked(readAppointments).mockResolvedValue([updated, second]);
@@ -401,6 +356,7 @@ it("edits only the selected appointment, cancels without saving and completes wi
     appointment_id: planned.id,
     version: 1,
     scheduled_at: updated.scheduled_at,
+    note: null,
   });
   await screen.findByText(/6:00 am/);
   await user.click(screen.getAllByText("Mark complete")[0]);
@@ -452,7 +408,7 @@ it("deletes a scheduled visit only after confirmation", async () => {
     "Delete this scheduled visit? It will be removed from Today and the event.",
   );
   expect(fetch).not.toHaveBeenCalled();
-  expect(form.getByDisplayValue(planned.note)).toBeTruthy();
+  expect(screen.getByRole("dialog")).toBeTruthy();
   confirm.mockReturnValue(true);
   vi.mocked(readAppointments).mockResolvedValue([]);
   fetch.mockResolvedValueOnce(Response.json({ appointment_id: planned.id, replayed: false }));
@@ -516,7 +472,6 @@ it("keeps only a scheduling key across reload and retries a lost response withou
   const { user, fetch, view, onChanged } = await setup();
   await user.click(screen.getByRole("button", { name: "Schedule a visit" }));
   const form = within(screen.getByRole("dialog"));
-  await user.type(form.getByRole("textbox"), "Private tour");
   fetch.mockRejectedValueOnce(Error("timeout"));
   await user.click(form.getByRole("button", { name: "Schedule a visit" }));
   await form.findByRole("alert");
@@ -528,7 +483,6 @@ it("keeps only a scheduling key across reload and retries a lost response withou
   await screen.findByText("No completed visits yet.");
   await user.click(screen.getByRole("button", { name: "Retry visit" }));
   const retry = within(screen.getByRole("dialog"));
-  expect(retry.queryByDisplayValue("Private tour")).toBeNull();
   const date = retry.getByLabelText("Planned date") as HTMLInputElement;
   const time = retry.getByLabelText("Planned time") as HTMLInputElement;
   expect([date.value, time.value]).toEqual(["", ""]);
@@ -536,7 +490,6 @@ it("keeps only a scheduling key across reload and retries a lost response withou
   expect(fetch).toHaveBeenCalledOnce();
   fireEvent.change(date, { target: { value: "2026-12-18" } });
   fireEvent.change(time, { target: { value: "01:05" } });
-  await user.type(retry.getByRole("textbox"), "Private tour");
   fetch.mockResolvedValueOnce(Response.json({ appointment_id: planned.id, replayed: true }));
   await user.click(retry.getByRole("button", { name: "Retry visit" }));
   expect(fetch.mock.calls[1][1].body).toBe(fetch.mock.calls[0][1].body);
@@ -563,4 +516,125 @@ it("discards a snapshot split by another rep completing an appointment", async (
   expect(readVisits).toHaveBeenCalledTimes(2);
   expect(readAppointments).toHaveBeenCalledTimes(2);
   expect(vi.mocked(changedVisitRevision).mock.calls.map((call) => call[2])).toEqual([1, 2]);
+});
+
+const logged: Visit = {
+  id: crypto.randomUUID(),
+  number: 2,
+  recorded_by: "rep",
+  request_id: crypto.randomUUID(),
+  visited_at: "2026-12-10T10:00:00+05:30",
+  recorded_at: "2026-12-10T10:05:00+05:30",
+  recorder: { display_name: "Yasmin" },
+  note: null,
+};
+const row = () => screen.getByRole("button", { name: /Site visit 2/ });
+
+it("reveals Delete on a logged visit by tap and hides it on a second tap", async () => {
+  const { user, fetch } = await setup([logged]);
+  expect(row().getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  await user.click(row());
+  expect(row().getAttribute("aria-expanded")).toBe("true");
+  const remove = screen.getByRole("button", { name: "Delete" });
+  expect(row().getAttribute("aria-controls")).toBe(remove.id);
+  expect(remove.id).toBe("delete-visit-" + logged.id);
+  await user.click(row());
+  expect(row().getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("reveals Delete on a left swipe and hides it on a right swipe, ignoring short or vertical drags", async () => {
+  // jsdom has no PointerEvent, so pointer coordinates would otherwise be dropped.
+  vi.stubGlobal(
+    "PointerEvent",
+    class extends MouseEvent {
+      pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) {
+        super(type, init);
+        this.pointerId = init.pointerId ?? 0;
+      }
+    },
+  );
+  await setup([logged]);
+  const swipe = (dx: number, dy = 0) => {
+    fireEvent.pointerDown(row(), { pointerId: 1, clientX: 200, clientY: 100 });
+    fireEvent.pointerUp(row(), { pointerId: 1, clientX: 200 + dx, clientY: 100 + dy });
+  };
+  swipe(-30);
+  expect(row().getAttribute("aria-expanded")).toBe("false");
+  swipe(-60, 80);
+  expect(row().getAttribute("aria-expanded")).toBe("false");
+  swipe(-60);
+  expect(row().getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+  // The click a browser fires after the swipe must not toggle the row back.
+  fireEvent.click(row(), { detail: 1 });
+  expect(row().getAttribute("aria-expanded")).toBe("true");
+  swipe(60);
+  expect(row().getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+});
+
+it("deletes a logged visit only after confirmation and reports it once", async () => {
+  const { user, fetch, onChanged } = await setup([logged]);
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  await user.click(row());
+  await user.click(screen.getByRole("button", { name: "Delete" }));
+  expect(confirm).toHaveBeenCalledWith("Delete site visit 2? It will be removed from this event.");
+  expect(fetch).not.toHaveBeenCalled();
+  expect(onChanged).not.toHaveBeenCalled();
+  confirm.mockReturnValue(true);
+  vi.mocked(readVisits).mockResolvedValue([]);
+  fetch.mockResolvedValueOnce(Response.json({ visit_id: logged.id, replayed: false }));
+  await user.click(screen.getByRole("button", { name: "Delete" }));
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch.mock.calls[0][0]).toBe("/api/crm/visits/delete");
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+    event_id: event.id,
+    request_id: expect.any(String),
+    visit_id: logged.id,
+  });
+  expect(await screen.findByText("Visit deleted")).toBeTruthy();
+  expect(onChanged).toHaveBeenCalledExactlyOnceWith(true);
+  await screen.findByText("No completed visits yet.");
+});
+
+it.each([
+  [409, "This visit changed"],
+  [503, "Couldn’t confirm the delete"],
+])("keeps a %s delete reply on screen and rereads the history", async (status, message) => {
+  const { user, fetch, onChanged } = await setup([logged]);
+  vi.stubGlobal("confirm", () => true);
+  await user.click(row());
+  fetch.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status }));
+  const reads = vi.mocked(readVisits).mock.calls.length;
+  await user.click(screen.getByRole("button", { name: "Delete" }));
+  expect((await screen.findByRole("alert")).textContent).toContain(message);
+  await waitFor(() => expect(vi.mocked(readVisits).mock.calls.length).toBeGreaterThan(reads));
+  expect(onChanged).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+});
+
+it("rechecks staff access when a delete is denied", async () => {
+  const { user, fetch, onChanged } = await setup([logged]);
+  vi.stubGlobal("confirm", () => true);
+  await user.click(row());
+  fetch.mockResolvedValueOnce(Response.json({ kind: "denied" }, { status: 403 }));
+  await user.click(screen.getByRole("button", { name: "Delete" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("staff access");
+  expect(recheck).toHaveBeenCalled();
+  expect(onChanged).not.toHaveBeenCalled();
+});
+
+it("locks logged visits while a sheet is open", async () => {
+  const { user, open } = await setup([logged]);
+  await user.click(row());
+  const form = await open();
+  expect((row() as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "Delete", hidden: true }) as HTMLButtonElement).disabled).toBe(true);
+  await user.click(form.getByLabelText("Close"));
+  expect((row() as HTMLButtonElement).disabled).toBe(false);
 });

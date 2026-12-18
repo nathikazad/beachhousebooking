@@ -630,7 +630,8 @@ it("opens the exact visit from Today without opening a form and tabs to its own 
   expect(document.activeElement).toBe(within(selected).getByRole("button", { name: "Edit visit" }));
   await user.keyboard("{Enter}");
   expect(screen.getByDisplayValue("17:23")).toBeTruthy();
-  expect(screen.getByDisplayValue(eveningVisit.note)).toBeTruthy();
+  // A plan's note shows on its card; the edit sheet changes only the time.
+  expect(within(screen.getByRole("dialog")).queryByRole("textbox")).toBeNull();
   await user.click(screen.getByLabelText("Close"));
   await user.tab();
   expect(document.activeElement).toBe(within(selected).getByRole("button", { name: "Mark complete" }));
@@ -779,7 +780,7 @@ it.each([false, true])("restores the selected card after a staff check replaces 
   const original = await screen.findByRole("article", { name: /Selected visit/ });
   if (editing) {
     await userEvent.click(within(original).getByText("Edit visit"));
-    within(screen.getByRole("dialog")).getByLabelText("Notes · Optional").focus();
+    within(screen.getByRole("dialog")).getByLabelText("Planned time").focus();
   }
   view.rerender(page(false));
   // The private host detaches during verification, which drops DOM focus.
