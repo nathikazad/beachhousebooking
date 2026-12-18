@@ -73,3 +73,11 @@ it("reports missing facts only for otherwise eligible search hits", () => {
   expect(filterEvents(lost, selection).unavailable).toBe(0);
   expect(filterEvents(lost, { ...selection, stage: ["lost"] }).unavailable).toBe(1);
 });
+
+it("includes both automatic stages in daily results and distinguishes an explicit all-stage filter", () => {
+  const rows = STAGES.map(stage => ({ ...events[0], stage }));
+  expect(filterEvents(rows, noFilters).matches.map(row => row.stage)).toEqual([
+    "new_inquiry", "quote_sent", "pre_confirmed", "confirmed",
+  ]);
+  expect(filterEvents(rows, { ...noFilters, stage: STAGES }).matches).toEqual(rows);
+});

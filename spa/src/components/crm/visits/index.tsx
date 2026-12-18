@@ -1,4 +1,4 @@
-import { workOpen } from "../../../utils/lib/crm/contracts";
+import { workOpen } from "../../../utils/lib/crm/stages";
 import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { FiEdit2, FiCalendar, FiTrash2 } from "react-icons/fi";
 import { assertCurrentStaff, type EventRecord } from "../../../utils/lib/crm/reads";

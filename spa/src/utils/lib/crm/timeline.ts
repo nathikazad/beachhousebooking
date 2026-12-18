@@ -2,7 +2,7 @@ import { LOSS_KINDS, LOSS_TITLES, type LossSummary } from "./outcomes";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
 import { assertCurrentStaff, completeFunctions, type FunctionPage } from "./reads";
-import { effectiveStage } from "./contracts";
+import { effectiveStage } from "./stages";
 import { knownMonth } from "./functionDate";
 import { quoteIndicator, type QuoteIndicator } from "./pricing";
 import { projectVisits, selectVisitCounts, type VisitCounts } from "./visits";

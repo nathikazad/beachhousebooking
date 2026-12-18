@@ -19,23 +19,7 @@ import {
 
 export const CHANNELS = ["call", "whatsapp", "walk_in", "other"] as const;
 export const ACTIONS = ["call", "send_quote", "visit", "other"] as const;
-export const OPEN_STAGES = ["new_inquiry", "quote_sent"] as const;
-export const STAGES = [...OPEN_STAGES, "pre_confirmed", "confirmed", "lost"] as const;
-export const isOpenStage = (stage: string) => OPEN_STAGES.some((value) => value === stage);
-
-// Booking overlays the manual sales stage. The remaining functions stay
-// actionable until every function is confirmed.
-export function effectiveStage<T extends string>(event: { stage: T; booking_stage?: T | null }) {
-  return event.booking_stage ?? event.stage;
-}
-
-export function workOpen(event: { stage: string; fully_confirmed?: boolean }) {
-  return event.stage !== "lost" && (event.fully_confirmed ?? (event.stage === "confirmed")) === false;
-}
-
-export function needsStageReview(event: { stage: string; manual_stage_unknown?: boolean }) {
-  return !!event.manual_stage_unknown && event.stage === "new_inquiry";
-}
+export { OPEN_STAGES, STAGES, isOpenStage } from "./stages";
 
 export class CrmInputError extends Error {
   readonly code = "invalid_input";

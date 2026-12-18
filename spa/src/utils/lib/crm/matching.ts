@@ -1,5 +1,6 @@
 import { array, boolean, lazy, mixed, number, object, string } from "yup";
-import { CrmInputError, normalizePhone, STAGES, workOpen } from "./contracts";
+import { CrmInputError, normalizePhone } from "./contracts";
+import { STAGES, workOpen } from "./stages";
 import type { Quote } from "./quotes";
 
 export const MATCH_QUOTE_STATES = ["current", "unresolved", "empty"] as const;

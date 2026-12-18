@@ -1,4 +1,4 @@
-import { workOpen } from "../../../utils/lib/crm/contracts";
+import { workOpen } from "../../../utils/lib/crm/stages";
 import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
 import { type OwnerChange } from "../../../utils/lib/crm/contracts";

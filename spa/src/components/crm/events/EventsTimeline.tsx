@@ -1,4 +1,4 @@
-import { needsStageReview } from "../../../utils/lib/crm/contracts";
+import { needsStageReview } from "../../../utils/lib/crm/stages";
 import { staffLabel } from "../../../utils/lib/crm/workspace";
 import React, { ReactNode, RefObject, useLayoutEffect, useCallback } from "react";
 import Link from "next/link";

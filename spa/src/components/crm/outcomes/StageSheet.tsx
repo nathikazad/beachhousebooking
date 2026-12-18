@@ -1,7 +1,6 @@
-import { needsStageReview } from "../../../utils/lib/crm/contracts";
+import { needsStageReview, STAGES } from "../../../utils/lib/crm/stages";
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { FiCheck, FiCheckCircle, FiChevronRight, FiCircle, FiClock, FiSend, FiXCircle } from "react-icons/fi";
-import { STAGES } from "../../../utils/lib/crm/contracts";
 import { stageLabel } from "../../../utils/lib/crm/labels";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { useCrmSession } from "../session";

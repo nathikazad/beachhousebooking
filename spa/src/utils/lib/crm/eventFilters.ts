@@ -1,5 +1,5 @@
 import { functionDate, type DateFields, type FunctionDate } from "./functionDate";
-import { STAGES } from "./contracts";
+import { dailyStages, type STAGES } from "./stages";
 import type { TimelineEvent } from "./timeline";
 
 export type EventFilters = {
@@ -13,7 +13,7 @@ export const noFilters: EventFilters = { staff: [], stage: [], visit: [], date: 
 
 // An empty selection is the daily list. Explicitly selecting every stage
 // also includes Lost, so it must stay distinct from clearing the group.
-export const dailyStages = STAGES.filter((value) => value !== "lost");
+export { dailyStages };
 
 export function selectionCount(filters: EventFilters) {
   return filters.staff.length + filters.stage.length + filters.visit.length + filters.date.length;

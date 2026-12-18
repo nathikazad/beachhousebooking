@@ -1,4 +1,4 @@
-import { workOpen } from "../../../utils/lib/crm/contracts";
+import { workOpen } from "../../../utils/lib/crm/stages";
 import React, { useEffect, useRef, useState } from "react";
 import { FiPlus } from "react-icons/fi";
 import { Toast } from "../ui";

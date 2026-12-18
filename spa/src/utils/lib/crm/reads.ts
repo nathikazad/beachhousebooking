@@ -3,7 +3,8 @@ import { LOSS_KINDS, type Loss, type SentPrice } from "./outcomes";
 import { currentQuote, type QuoteVersion } from "./quoteHistory";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
-import { effectiveStage, normalizePhone } from "./contracts";
+import { effectiveStage } from "./stages";
+import { normalizePhone } from "./contracts";
 
 type Staff = CrmRows["crm_staff"];
 export async function getCurrentStaff(client: SupabaseClient): Promise<Staff | null> {

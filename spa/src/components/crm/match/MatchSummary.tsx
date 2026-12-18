@@ -1,4 +1,4 @@
-import { needsStageReview } from "../../../utils/lib/crm/contracts";
+import { needsStageReview } from "../../../utils/lib/crm/stages";
 import { personLabel, reference } from "../../../utils/lib/crm/labels";
 export { personLabel } from "../../../utils/lib/crm/labels";
 import { formatRupees, pricingAnswers, type PricingDraft } from "../../../utils/lib/crm/pricing";

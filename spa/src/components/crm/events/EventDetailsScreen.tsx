@@ -1,4 +1,4 @@
-import { needsStageReview } from "../../../utils/lib/crm/contracts";
+import { needsStageReview } from "../../../utils/lib/crm/stages";
 import React, { ReactNode, useState } from "react";
 import { FiChevronDown } from "react-icons/fi";
 import moment from "moment-timezone";

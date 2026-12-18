@@ -1,4 +1,4 @@
-import { workOpen } from "../../utils/lib/crm/contracts";
+import { workOpen } from "../../utils/lib/crm/stages";
 import { dismissDropdown } from "../../components/crm/ui/Dropdown";
 import { StageSheet } from "../../components/crm/outcomes/StageSheet";
 import type { DecisionChange } from "../../components/crm/outcomes/submit";
