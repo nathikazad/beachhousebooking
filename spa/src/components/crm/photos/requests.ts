@@ -11,7 +11,8 @@ export class ImageRejected extends Error {}
 export class DraftRejected extends Error {}
 
 const limitMB = maxPhotoBytes / (1024 * 1024);
-export const photoSizeError = `This photo is too large. Choose one up to ${limitMB} MB or use the camera.`;
+// Photos are shrunk on the device first, so this only appears if that failed.
+export const photoSizeError = `This photo is still over ${limitMB} MB after resizing. Use the camera instead.`;
 
 export async function requestPhotos(
   { client, staff, recheck }: PhotoSession,
