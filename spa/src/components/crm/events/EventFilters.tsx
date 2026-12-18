@@ -1,4 +1,5 @@
-import React, { ReactNode, useRef, useState } from "react";
+import React, { ReactNode, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/router";
 import { FiCheck, FiClock, FiFilter, FiMapPin, FiSlash, FiUser } from "react-icons/fi";
 import {
   type EventFilters,
@@ -161,6 +162,19 @@ export function FilterMenu({
   onOpen: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const router = useRouter();
+  useEffect(() => {
+    if (!open) return;
+    // Browser Back dismisses the draft without leaving Events and losing
+    // the search, applied filters or scroll position.
+    router.beforePopState(({ as }) => {
+      if (as === router.asPath) return true;
+      history.forward();
+      setOpen(false);
+      return false;
+    });
+    return () => router.beforePopState(() => true);
+  }, [open, router]);
   useFocusFallback(open || selectionCount(props.filters) > 0, emptyAdd);
   // A delayed read may finish after the user has started editing a draft.
   if (empty && !open) return null;
