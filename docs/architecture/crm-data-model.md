@@ -52,7 +52,7 @@ their own activity.
 | crm_people | Full name and indexed non-unique E.164 phone. Multiple people may share a number. |
 | crm_events | Owner staff ID, date received, channel, referral, legacy form number, bride name, notes, customer budget, current quote pointer and quoted amount in paise, next promise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
 | crm_event_contacts | Current event/person membership with a unique pair, relationship and primary flag. Exactly one primary per saved event. |
-| crm_functions | At least one per event. Stable ID, display position, name, optional date, local times, guests and notes. Derive date range from known dates. Group by earliest date or show date pending if none. |
+| crm_functions | At least one per event. Stable ID, insertion position, name, optional exact date or month, local times, guests and notes. |
 | crm_follow_ups | Each reminder has task text, due instant, event, assigned rep and creator. Completion and deletion each record actor and time. Outstanding means both completed_at and deleted_at are null. The generated linked_recipient_id enforces the same-event contact for open structured work. |
 | crm_visits | Each completed visit has a permanent number within its event. Actual time, recording staff, recorded time and optional note. A staff member’s request UUID makes a retry safe. |
 | crm_event_history | Append-only for app callers. Event, kind, actor, server time and details such as revision or affected reminder IDs. |
@@ -86,6 +86,24 @@ explicit Yes stays in the function editor. Neither the answer nor a tick
 on a paper form creates another record. Guests, venues and dates describe
 the function. Saving a service change preserves any previously stored
 schedule notes. Undo restores the original function and choices.
+
+### Function dates
+
+Keep a real calendar day in `event_date` or a four-digit year and month in
+`event_month` as `YYYY-MM`. Two nulls mean **Not decided**. No backfill is
+needed. Time-only answers from older forms survive unrelated edits and
+Undo. Only a saved exact day can receive new start or end times. Committing
+a partial date clears both. The overnight service answer is independent.
+
+Intake copies only the previous function’s date when a rep manually adds
+another function. Read the previous row in insertion order, even when the
+cards have been sorted. Import every scanned row independently. A scanned
+month needs an explicit year. Corrections take precedence over rereads.
+
+Omitted month keys preserve original edit and receipt semantics. Include
+the month in match review only when known. Apply the additive CRM migration
+before clients can send month answers. Leave the schema in place during
+an application rollback to preserve those answers.
 
 ### Availability on saved functions
 

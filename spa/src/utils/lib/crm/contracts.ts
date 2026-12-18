@@ -1,3 +1,4 @@
+import { isCalendarDay, isCalendarMonth, type DateFields } from "./functionDate";
 import { quoteSchema } from "./quotes";
 import { optionalChoices, venueChoices } from "./functionChoices";
 import { parsePhoneNumberFromString } from "libphonenumber-js/core";
@@ -70,15 +71,16 @@ const key = string().trim().required();
 const text = string().transform((value) => value?.trim() || null);
 const label = text.matches(/\S/).required();
 const optional = text.nullable();
-const isDate = (value: string) =>
-  !value.startsWith("0000-") && moment.utc(value, "YYYY-MM-DD", true).isValid();
-const date = optional.test("date", "Invalid date", (value) => !value?.trim() || isDate(value));
+const month = string()
+  .nullable()
+  .test("month", "Invalid month", (value) => value == null || isCalendarMonth(value));
+const date = optional.test("date", "Invalid date", (value) => !value?.trim() || isCalendarDay(value));
 const time = optional
   .matches(/^(?:([01]\d|2[0-3]):[0-5]\d(:00)?|\s*)$/)
   .transform((value) => value?.slice(0, 5) ?? null);
 const guests = number().integer().min(0).max(2147483647).nullable();
-// The hold sheet can fill unanswered questions only. Use the same bounds
-// and ordering as the function editor, without accepting empty answers.
+// Keep the old hold command shape for idempotent replay. Fresh holds
+// validate the saved schedule and can fill only a missing guest count.
 export const missingDetails = object({
   event_date: date.required().matches(/\S/).optional(),
   start_time: time.required().matches(/\S/).optional(),
@@ -174,10 +176,28 @@ const functionFields = {
   guest_count: guests,
   notes: optional,
 };
-const functionSchema = object({ ...functionFields, choices: optionalChoices }).noUnknown().required();
+type Schedule = DateFields & { start_time?: string | null; end_time?: string | null };
+
+function validMonth(item: Schedule) {
+  return !item.event_month ||
+    ![item.event_date, item.start_time, item.end_time].some((v) => typeof v === "string" && v.trim());
+}
+
+// Omission is meaningful. Older clients did not send event_month and their
+// existing receipt fingerprints and complete-replacement key set must survive.
+const functionSchema = object({ ...functionFields, event_month: month, choices: optionalChoices })
+  .noUnknown()
+  .required()
+  .test("month", "A month cannot have a day or times", validMonth);
 
 export type FunctionInput = InferType<typeof functionSchema>;
 
+function requireDatedTimes(item: Schedule, path: string) {
+  if (!item.event_date && (item.start_time || item.end_time)) throw new CrmInputError(path);
+}
+
+// A saved time-only row may retain its original times on an unrelated edit.
+// The database checks against the locked row. Creates always require a day for times.
 export function parseFunction(input: unknown): FunctionInput {
   return validate(functionSchema, input);
 }
@@ -216,6 +236,7 @@ export function parseFunctionChange(input: unknown): FunctionChange {
     throw new CrmInputError("action");
   }
   const command = validate(functionChanges[action], input);
+  if (command.action === "add") requireDatedTimes(command.value, "value.event_date");
   // An omitted field in a replacement must not silently erase a saved answer.
   if (command.action === "edit") {
     for (const key of Object.keys(functionFields)) {
@@ -225,7 +246,7 @@ export function parseFunctionChange(input: unknown): FunctionChange {
   return command;
 }
 
-const receivedOn = string().required().test("date", "Invalid date", isDate);
+const receivedOn = string().required().test("date", "Invalid date", isCalendarDay);
 const channel = mixed<(typeof CHANNELS)[number]>().oneOf(CHANNELS).required();
 
 const pageVersion = number().integer().positive().max(2147483647);
@@ -269,6 +290,16 @@ export type CreateEvent = Omit<InferType<typeof createSchema>, "contacts"> & {
 export type SaveResult = { event_id: string; replayed: boolean };
 
 export function parseEvent(input: unknown): CreateEvent {
+  const event = parseEventForReceipt(input);
+  requireDatedFunctions(event);
+  return event;
+}
+
+export function requireDatedFunctions(event: CreateEvent) {
+  event.functions.forEach((item, i) => requireDatedTimes(item, "functions[" + i + "].event_date"));
+}
+
+export function parseEventForReceipt(input: unknown): CreateEvent {
   const event = validate(createSchema, input);
   const keys = new Set<string>();
   const people = new Set<string>();
@@ -331,13 +362,15 @@ const functionEdit = object({
   child_id: id,
   name: functionFields.name,
   event_date: functionFields.event_date.defined(),
+  event_month: month,
   start_time: functionFields.start_time.defined(),
   end_time: functionFields.end_time.defined(),
   guest_count: functionFields.guest_count.defined(),
   notes: functionFields.notes.defined(),
 })
   .noUnknown()
-  .required();
+  .required()
+  .test("month", "A month cannot have a day or times", validMonth);
 
 export function parseSectionEdit(input: unknown) {
   if (!input || typeof input !== "object" || !("section" in input)) throw new CrmInputError("section");
