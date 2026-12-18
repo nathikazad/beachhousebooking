@@ -213,6 +213,9 @@ it("sends two stripped copies over loopback, bounds the response and rejects red
     expect(prompt.text).toContain("unclear money units");
     expect(prompt.text).toContain("uncertain false for clear readings");
     expect(prompt.text).toContain("two Event Name panels independently");
+    expect(prompt.text).toContain("functions[].event_date only, use YYYY-MM");
+    expect(prompt.text).toContain("Never add a day");
+    expect(prompt.text).toContain("Never borrow a date");
     expect(prompt.text).not.toContain("service_notes");
     expect(prompt.text).toContain("four Progress Updates rows");
     expect(prompt.text).toContain("event handwriting in inquiry.notes");

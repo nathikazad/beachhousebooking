@@ -1,5 +1,5 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
-import { fields, needsCheck, type Reading, type ScanDraftV2 } from "../../../utils/lib/crm/scan";
+import { fields, needsCheck, reviewFunctionReadings, type ReviewReading, type ScanDraftV2 } from "../../../utils/lib/crm/scan";
 import { sides, type Side } from "../../../utils/lib/crm/photos";
 import {
   BottomSheet,
@@ -16,13 +16,13 @@ import { Photo, label } from "./Photo";
 import type { PhotoDraft } from "./usePhotos";
 import s from "./photos.module.css";
 
-type Answers = Record<string, Reading | undefined>;
+type Answers = Record<string, ReviewReading | undefined>;
 type Block = { title: string; labels: Record<string, string>; values: Answers };
 
 function sections(scan: ScanDraftV2) {
   const blocks: Block[] = [];
   scan.functions.forEach((values, i) => {
-    blocks.push({ title: "Paper function " + (i + 1), labels: fields.functions, values });
+    blocks.push({ title: "Paper function " + (i + 1), labels: fields.functions, values: reviewFunctionReadings(values) });
   });
   if (!scan.functions.length) blocks.push({ title: "Functions", labels: fields.functions, values: {} });
   const { budget, notes, ...inquiry } = scan.inquiry;
@@ -156,6 +156,7 @@ export function ScanReview({ reading, draft, backRef, onBack, onContinue, canImp
                       <span className={s.transcript}>
                         {cell.raw}
                         {cell.uncertain && " · Unclear"} {!page && <small>{label[cell.side]}</small>}
+                        {cell.reviewNote && <small>{cell.reviewNote}</small>}
                       </span>
                     ) : (
                       "Not provided"

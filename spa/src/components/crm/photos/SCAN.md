@@ -54,13 +54,21 @@ functions by their array index across two reads.
 | --- | --- | --- |
 | Inquiry date, channel, referral, bride | inquiry.received_on, channel, referral_source, bride_name | Prepares inquiry fields. The source picker preserves explicit channel and referral pairs. A confident referral alone uses the neutral other channel. Staff supplies any missing date or source. |
 | Each person, mobile, role | contacts[].full_name, phone, relationship | Creates local keys. Staff chooses the primary when multiple people appear. Shared phones require the normal match decision. |
-| Each function, schedule and guests | functions[].name, event_date, start_time, end_time, guest_count | One keyed function per row. Legacy v1 functions[].notes are validated and ignored. Zero guests stays zero. Times are local IST. |
+| Each function, schedule and guests | functions[].name, event_date, start_time, end_time, guest_count | One keyed function per row. Legacy v1 functions[].notes are validated and ignored. Zero guests stays zero. Times are local IST and import only with an exact day. |
 | Venues, tick boxes and notes | functions[].venues, dj, kitchen, valet, beach_setup, stay_requested | Imports exact comma-separated venue labels and explicit yes, no or unsure. Unknown labels and doubtful marks stay visible in review and leave the editor unset. |
 | General budget (reverse) | inquiry.budget | Keep the customer budget separate from the quote. |
 | Each written total or fragment | prices[].amount | Compare each mark with its original page. Multiple totals, even equal ones, leave the quote blank. Never use a charge, deposit or customer budget as the total. |
 | Terms | quote.gst, inclusions, extras, deposit, deposit_terms, other_terms | A single clear total offers a draft for staff to check. Only exact GST labels and clear inclusions and terms prefill. Staff enter extras and prices. Continue and reread never save a quote or record a send. |
 | What are next steps? (reverse) | next_steps[].action, recipient, assignee, due_date, due_time, note | Written actions remain for comparison. Add a reminder separately after saving. |
 | Handwriting and progress rows (reverse Date, Sales Associate Name, Notes) | inquiry.notes and progress[].date, author, notes | General handwriting, including schedule annotations, goes into event notes for review. Historical progress remains for comparison. No impersonation or backdating. |
+
+A clear function date reads as `YYYY-MM-DD`. A clear month with a written
+four-digit year reads as `YYYY-MM` and fills only `event_month`. All other date
+fields require a real day. Leave an ambiguous date or a missing year for
+staff to check. A missing date prompts a check on that paper row. Never
+copy dates across scanned panels. Keep written times available for comparison
+until staff choose a day and enter the time. A reread never replaces edited
+answers, including an explicit choice of Not decided.
 
 `needsCheck` flags sensitive answers even when legible. Invalid digits, dates,
 amounts, counts and ticks keep their original text with uncertainty set.

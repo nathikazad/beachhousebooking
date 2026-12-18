@@ -27,7 +27,11 @@ it("keeps checks with their function after edits, moves, removal and Undo", () =
   const lunch = draft.functions[0];
   const checks = scanChecks(reading, draft);
   const visible = () => visibleChecks(checks, draft);
-  expect(visible().map((check) => check.group)).toEqual([
+  expect(visible().filter((check) => check.field === "Date").map((check) => [check.group, check.raw])).toEqual([
+    ["Paper function 1 · Lunch", "No date read"],
+    ["Paper function 2 · Dinner", "No date read"],
+  ]);
+  expect(visible().filter((check) => check.field === "Overnight stay").map((check) => check.group)).toEqual([
     "Paper function 1 · Lunch",
     "Paper function 2 · Dinner",
   ]);
@@ -40,7 +44,7 @@ it("keeps checks with their function after edits, moves, removal and Undo", () =
     raw: "yes",
   });
   draft.functions.pop();
-  expect(visible().map((item) => item.raw)).toEqual(["no"]);
+  expect(visible().map((item) => item.raw)).toEqual(["no", "No date read"]);
   draft.functions.push(lunch);
   expect(visible().map((item) => item.id)).toEqual(checks.map((item) => item.id));
 });

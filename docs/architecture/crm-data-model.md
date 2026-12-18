@@ -100,6 +100,16 @@ another function. Read the previous row in insertion order, even when the
 cards have been sorted. Import every scanned row independently. A scanned
 month needs an explicit year. Corrections take precedence over rereads.
 
+Events shows each inquiry once. Use its earliest upcoming day or month in
+India, with real days before month-only answers in the same month. A month
+stays upcoming through its last day. Keep an open inquiry with elapsed dates
+and an undecided function in Date not decided. Preserve past sections for
+other elapsed dates. There is no automatic reminder or stage change.
+Date status matches any selected status on any function, alongside the
+existing search, staff, stage and visit filters. Keep the complete inquiry
+when a single function matches. List and detail reads finish truncated
+function lists at the same event revision before displaying them.
+
 Omitted month keys preserve original edit and receipt semantics. Include
 the month in match review only when known. Apply the additive CRM migration
 before clients can send month answers. Leave the schema in place during
@@ -557,7 +567,8 @@ A saved row's position is its insertion order and may have gaps.
 
 For a saved event, POST one change to `/api/crm/functions` with the staff
 bearer token, eventId, revision and action. Add takes a value. Edit takes a
-functionId and the six schedule fields, including nulls for cleared answers.
+functionId and the complete schedule, including both `event_date` and
+`event_month` with nulls for cleared answers.
 The editor also sends a complete `choices` object. An older client can omit
 that object to keep the saved choices unchanged. Delete and restore take only the functionId alongside the event
 target and action. Use the returned revision for Undo. A stale revision

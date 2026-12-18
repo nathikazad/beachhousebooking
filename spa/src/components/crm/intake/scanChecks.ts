@@ -1,5 +1,5 @@
 import type { IntakeDraft } from "../../../utils/lib/crm/intake";
-import { fields, needsCheck, type ScanDraftV2, type Reading } from "../../../utils/lib/crm/scan";
+import { fields, needsCheck, reviewFunctionReadings, type ScanDraftV2, type ReviewReading } from "../../../utils/lib/crm/scan";
 import type { PaperCheck } from "./PaperChecks";
 
 // Called once against the unsorted seeded arrays. Later readings are never
@@ -9,7 +9,7 @@ export function scanChecks(reading: ScanDraftV2, draft: IntakeDraft) {
   function add(
     group: string,
     labels: Record<string, string>,
-    values: Record<string, Reading | undefined>,
+    values: Record<string, ReviewReading | undefined>,
     subject?: PaperCheck["subject"],
   ) {
     for (const [key, cell] of Object.entries(values)) {
@@ -28,7 +28,9 @@ export function scanChecks(reading: ScanDraftV2, draft: IntakeDraft) {
     add("Paper contact " + (i + 1), fields.contacts, row, { kind: "contact", key: draft.contacts[i].key }),
   );
   reading.functions.forEach((row, i) =>
-    add("Paper function " + (i + 1), fields.functions, row, { kind: "function", key: draft.functions[i].key }),
+    add("Paper function " + (i + 1), fields.functions, reviewFunctionReadings(row), {
+      kind: "function", key: draft.functions[i].key,
+    }),
   );
   reading.prices.forEach((row, i) => add("Written price " + (i + 1), fields.prices, row));
   add("Quote details", fields.quote, reading.quote);

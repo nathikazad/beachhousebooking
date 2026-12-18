@@ -2,9 +2,10 @@ import { GST_LABELS, type Gst, type Quote } from "./quotes";
 import { parseRupees } from "./pricing";
 import { CHANNELS } from "./contracts";
 import { functionDraft } from "./functions";
+import { isCalendarDay } from "./functionDate";
 import type { IntakeDraft } from "./intake";
 import { SERVICES, ANSWERS, functionChoices } from "./functionChoices";
-import { readVenues, type Reading, type ScanDraftV2 } from "./scan";
+import { readFunctionMonth, readVenues, type Reading, type ScanDraftV2 } from "./scan";
 
 // Apply once on Continue, never on arrival of a model response. After any
 // manual edit (including clearing a field), rereads are for comparison only.
@@ -65,14 +66,17 @@ export function startScannedIntake(initial: IntakeDraft, reading: ScanDraftV2, p
       : initial.contacts,
     functions: functions.map((f) => {
       const draft = functionDraft();
+      const date = answer(f.event_date);
+      const exact = isCalendarDay(date);
       return {
         ...draft,
         name: answer(f.name),
         choices: choicesFromPaper(f),
-        event_date: answer(f.event_date),
+        event_date: exact ? date : "",
+        event_month: exact ? null : readFunctionMonth(date),
         guest_count: answer(f.guest_count),
-        start_time: answer(f.start_time),
-        end_time: answer(f.end_time),
+        start_time: exact ? answer(f.start_time) : "",
+        end_time: exact ? answer(f.end_time) : "",
       };
     }),
   };

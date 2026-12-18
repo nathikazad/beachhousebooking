@@ -2,6 +2,7 @@ import moment from "moment-timezone";
 import { array, boolean, mixed, number, object, string, type InferType } from "yup";
 import { CHANNELS, CrmInputError, normalizePhone } from "./contracts";
 import { SERVICES, ANSWERS, VENUES } from "./functionChoices";
+import { isCalendarDay, isCalendarMonth } from "./functionDate";
 import { parseRupees } from "./pricing";
 import { sides, type PhotoSelection } from "./photos";
 
@@ -130,11 +131,28 @@ function isPrice(key: string): key is (typeof priceFields)[number] {
 }
 const dateField = (key: string) => key === "received_on" || key === "date" || key.endsWith("_date");
 
+// Preserve the actual transcription for comparison. A short year or an
+// unnamed month without a four-digit year is never a complete answer.
+export function readFunctionMonth(raw: string) {
+  if (isCalendarMonth(raw)) return raw;
+  const match = /^([a-z]+)\s+(\d{4})$/i.exec(raw);
+  if (match) {
+    const name = match[1].toLowerCase();
+    const month = moment.months().findIndex((m, i) =>
+      [m.toLowerCase(), moment.monthsShort()[i].toLowerCase()].includes(name),
+    );
+    if (month >= 0 && match[2] !== "0000") return match[2] + "-" + String(month + 1).padStart(2, "0");
+  }
+  const numeric = /^(0?[1-9]|1[0-2])\/(?!0000)(\d{4})$/.exec(raw);
+  return numeric ? numeric[2] + "-" + numeric[1].padStart(2, "0") : null;
+}
+
 export function validReading(key: string, text: string) {
   try {
     if (key === "phone") normalizePhone(text);
     if (isPrice(key)) parseRupees(text, `${key}_paise`);
-    if (dateField(key)) return !text.startsWith("0000") && moment.utc(text, "YYYY-MM-DD", true).isValid();
+    if (key === "event_date" && readFunctionMonth(text)) return true;
+    if (dateField(key)) return isCalendarDay(text);
     if (key.endsWith("_time")) return /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
     if (key === "guest_count") return /^\d+$/.test(text) && Number(text) <= 2147483647;
     if (key === "channel") return CHANNELS.some((c) => c === text);
@@ -146,9 +164,27 @@ export function validReading(key: string, text: string) {
   }
 }
 
-export function needsCheck(key: string, value: Reading) {
+export type ReviewReading = Reading & { reviewNote?: string };
+
+// These prompts belong only to review. Do not add answers to the original
+// reading or discard a written time just because its date is incomplete.
+export function reviewFunctionReadings(row: ScanDraftV2["functions"][number]) {
+  const values: Record<string, ReviewReading | undefined> = { ...row };
+  const date = row.event_date;
+  if (date && !date.uncertain && isCalendarDay(date.raw)) return values;
+  const source = Object.values(row).find((cell) => cell);
+  if (!date && source) values.event_date = { raw: "No date read", side: source.side, uncertain: false };
+  for (const key of ["start_time", "end_time"] as const) {
+    const cell = row[key];
+    if (cell) values[key] = { ...cell, reviewNote: "Enter this time after choosing an exact date." };
+  }
+  return values;
+}
+
+export function needsCheck(key: string, value: ReviewReading) {
   return (
     value.uncertain ||
+    !!value.reviewNote ||
     key === "phone" ||
     dateField(key) ||
     isPrice(key) ||
