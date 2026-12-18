@@ -99,7 +99,7 @@ export async function verifyBookingLinks(
   for (const rep of [a, b]) {
     const own = await coverage(rep, await read());
     const foreign = await coverage(rep, second);
-    const expected = {
+    const expected: { bookingId: string; holder: string; start: string; end: string } = {
       bookingId: reception,
       holder: a.staff.display_name,
       start: preview.periods[0].start,
