@@ -27,7 +27,13 @@ const session = {
   },
 };
 vi.mock("../session", () => ({ useCrmSession: () => session }));
-vi.mock("../../../utils/lib/crm/reads", () => ({ listActiveStaff: vi.fn() }));
+vi.mock("../../../utils/lib/crm/reads", () => ({
+  listActiveStaff: vi.fn(),
+  // The membership lookup notices a staff record now linked to another account.
+  assertCurrentStaff: vi.fn(async () => {
+    throw Object.assign(new Error("Staff access changed"), { code: "42501" });
+  }),
+}));
 const customer = crypto.randomUUID();
 const planner = crypto.randomUUID();
 const loss = {

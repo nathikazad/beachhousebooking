@@ -13,7 +13,7 @@ import { Workspace } from "./Workspace";
 import type { BookingList } from "../../utils/lib/crm/bookingLinks";
 import { plainQuote } from "../../utils/lib/crm/quotes";
 import { functionChoices } from "../../utils/lib/crm/functionChoices";
-import { getEvent, readEventRevision, listActiveStaff, type EventRecord } from "../../utils/lib/crm/reads";
+import { getEvent, readEventRevision, listActiveStaff, assertCurrentStaff, type EventRecord } from "../../utils/lib/crm/reads";
 import { listSearchContacts } from "../../utils/lib/crm/searchContacts";
 import { readProgress } from "../../utils/lib/crm/progress";
 import { readVisits, visitIndicator } from "../../utils/lib/crm/visits";
@@ -65,7 +65,7 @@ vi.mock("./bookings/request", async (original) => ({
 }));
 vi.mock("./photos/requests", () => ({ requestPhotos: vi.fn(async () => Response.json([])) }));
 vi.mock("./session", () => ({ useCrmSession: () => session }));
-vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), readEventRevision: vi.fn(async () => 1), listActiveStaff: vi.fn(), assertCurrentStaff: async () => {} }));
+vi.mock("../../utils/lib/crm/reads", () => ({ getEvent: vi.fn(), readEventRevision: vi.fn(async () => 1), listActiveStaff: vi.fn(), assertCurrentStaff: vi.fn(async () => {}) }));
 vi.mock("../../utils/lib/crm/visits", async (original) => ({
   ...(await original<typeof import("../../utils/lib/crm/visits")>()),
   readVisits: vi.fn(async () => []),
@@ -359,7 +359,7 @@ it("keeps Account and Events navigation available without Team review on Today",
   expect(router.push).toHaveBeenCalledWith("/crm/events");
 });
 
-it("checks approval on empty, refreshes on return and shows undated events and opens both intake paths", async () => {
+it("confirms approval quietly on empty, refreshes on return and shows undated events and opens both intake paths", async () => {
   stubDialog();
   session.recheck.mockResolvedValue(true);
   vi.mocked(listTimeline)
@@ -376,7 +376,9 @@ it("checks approval on empty, refreshes on return and shows undated events and o
     ]);
   const { rerender } = render(<Workspace tab="events" />, { wrapper: EventsView });
   await screen.findByText("No events yet");
-  expect(session.recheck).toHaveBeenCalledOnce();
+  // An empty list confirms membership without the full staff check that hides the CRM.
+  expect(assertCurrentStaff).toHaveBeenCalledOnce();
+  expect(session.recheck).not.toHaveBeenCalled();
   screen.getByText("Scan a paper form or enter the details to add your first event.");
   expect(screen.queryByRole("searchbox")).toBeNull();
   expect(screen.queryByRole("button", { name: "Filters" })).toBeNull();
