@@ -7,6 +7,8 @@ import { createRequire } from "node:module";
 const { Client } = createRequire(new URL("../spa/package.json", import.meta.url))("pg");
 const migration = "20261217190000_crm_event_quote_and_overnight.sql";
 const matchReview = "20261217190100_crm_quote_match_review.sql";
+const retiredNotes = "20261218100000_crm_retire_next_step_and_service_notes.sql";
+const functionDates = "20261218140000_crm_function_dates.sql";
 const read = file => readFileSync("supabase/" + file, "utf8");
 
 export async function rehearseUpgrade(stack, signal) {
@@ -85,22 +87,65 @@ export async function rehearseUpgrade(stack, signal) {
     await query(read("tests/upgrades/bh102.sql"));
     for (const step of ["populated reminder upgrade", "repeat startup"]) {
       stage = step;
-      await start();
+      await start(retiredNotes);
       await recover();
       stage = "verify reminder upgrade";
       await query(read("tests/upgrades/bh102-verify.sql"));
       await equalRows("old_reminders", "upgraded_reminders");
     }
     console.log("Reminder backfill and repeat startup preserved all legacy fields and lifecycle states");
+    // The previous migration retires a column still used in BH-101's typed
+    // checkpoint. Compare that checkpoint before retirement, then advance
+    // to the release immediately preceding the new date fields.
+    stage = "advance past retired service notes";
+    await start(functionDates);
+    await query(`create temp view retained_choices as
+      select function_id,venues,dj,kitchen,valet,beach_setup,stay_requested from old_choices`);
+    await equalRows("public.crm_function_choices", "retained_choices");
+    stage = "prepare populated date upgrade";
+    await query(read("tests/upgrades/bh108.sql"));
+    const verifyDates = async (upgraded) => {
+      stage = "verify date " + (upgraded ? "upgrade" : "rollback");
+      if (upgraded) await query(read("tests/upgrades/bh108-verify.sql"));
+      else {
+        const { rows } = await query(`select count(*) from information_schema.columns
+          where table_schema='public' and table_name='crm_functions' and column_name='event_month'`);
+        assert.equal(rows[0].count, "0");
+      }
+      await query(`create or replace temp view date_functions as
+        select to_jsonb(f)-'event_month' as body from public.crm_functions f;
+        create or replace temp view date_undo as
+        select to_jsonb(u) #- '{removed,event_month}' as body from crm_private.function_undo u`);
+      await equalRows("date_functions", "prior_functions");
+      await equalRows("date_undo", "prior_undo");
+      await equalRows("crm_private.booking_references", "prior_references");
+      await equalRows("crm_private.booking_coverage", "prior_coverage");
+      await equalRows("public.crm_event_history", "prior_history");
+      for (const table of bookingTables) await equalRows("public." + table, "old_" + table);
+    };
+    stage = "trial function date migration";
+    await query("begin");
+    await query(read("migrations/" + functionDates));
+    await verifyDates(true);
+    await query("rollback");
+    await verifyDates(false);
+    for (const step of ["populated function date upgrade", "repeat function date startup"]) {
+      stage = step;
+      await start();
+      await verifyDates(true);
+    }
+    console.log("Date upgrade, rollback, old-client replay, protected links and pending time-only Undo passed");
     stage = "verify ledger entries";
     const { rows } = await query(`select (select count(*) from public.crm_quote_versions) as versions,
       (select count(current_quote_version_id) from public.crm_events) as selected,
       (select count(*) from public.crm_events where quote_needs_review) as flagged,
       (select count(*) from crm_private.bh101_recovery) as recovered,
       (select count(*) from worktree.applied where name='${migration}') as deployments,
-      (select count(*) from worktree.applied where name='${matchReview}') as match_deployments`);
+      (select count(*) from worktree.applied where name='${matchReview}') as match_deployments,
+      (select count(*) from worktree.applied where name='${functionDates}') as date_deployments`);
     assert.equal(rows[0].deployments, "1");
     assert.equal(rows[0].match_deployments, "1");
+    assert.equal(rows[0].date_deployments, "1");
     console.log("CRM upgrade, recovery, repeat deployment and unchanged Booking rows passed", rows[0]);
   } catch (error) {
     // Do not print driver errors containing SQL values or connection details.

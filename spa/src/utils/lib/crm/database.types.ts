@@ -74,6 +74,7 @@ export interface CrmRows {
     end_time: string | null;
     guest_count: number | null;
     notes: string | null;
+    event_month: string | null;
   };
   crm_people: {
     id: string;

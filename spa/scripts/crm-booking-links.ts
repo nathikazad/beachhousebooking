@@ -19,7 +19,7 @@ import { bookingLinks } from "../src/utils/lib/crm/bookingLinks.server";
 
 import { changeFunction } from "../src/utils/lib/crm/functions.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
-import { filterEvents } from "../src/utils/lib/crm/eventFilters";
+import { filterEvents, noFilters } from "../src/utils/lib/crm/eventFilters";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 
 import {
@@ -99,7 +99,8 @@ export async function verifyBookingLinks(
   for (const rep of [a, b]) {
     const own = await coverage(rep, await read());
     const foreign = await coverage(rep, second);
-    const expected: { holder: string; start: string; end: string } = {
+    const expected: { bookingId: string; holder: string; start: string; end: string } = {
+      bookingId: reception,
       holder: a.staff.display_name,
       start: preview.periods[0].start,
       end: preview.periods[0].end,
@@ -193,9 +194,9 @@ export async function verifyBookingLinks(
   );
   const visible = async (owner: string, stage: "converted" | "new_inquiry") =>
     filterEvents(await listTimeline(a.client, a.staff!.id), {
+      ...noFilters,
       staff: [owner],
       stage: [stage],
-      visit: [],
     }).matches.some((e) => e.id === id);
   assert(await visible(a.staff.id, "converted"));
 

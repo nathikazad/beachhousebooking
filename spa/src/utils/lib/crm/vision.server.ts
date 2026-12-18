@@ -24,6 +24,10 @@ alternative readings or unclear money units. Keep the original fragment, includi
 Never guess a multiplier or expand shorthand. Use INR rupees, never paise.
 Use uncertain false for clear readings. Staff already check legible phone numbers, dates,
 prices, GST, venues and ticks. Use YYYY-MM-DD and 24-hour HH:mm only when unambiguous.
+For functions[].event_date only, use YYYY-MM when just a month and a four-digit year
+are clearly written. Never add a day. Keep fragments with a missing year, a short year,
+an unclear day or alternative dates uncertain. Leave blank dates unanswered. Never borrow a date
+or a time from another panel, the inquiry date, the current year or a printed example.
 Channel is call, whatsapp, walk_in or other.
 For ${ticks.join(", ")} use yes, no or unsure only if explicitly marked. A blank pair is unanswered.
 Venues are comma-separated, known labels are ${VENUES.join(", ")}. Do not guess a match.

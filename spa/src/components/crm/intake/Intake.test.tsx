@@ -202,7 +202,7 @@ it("opens inquiry fields directly from review", async () => {
 it("discards one edit, applies the next and replays identical bytes after a lost response", async () => {
   const { click, post, onSaved, lookup } = start();
   await toReview(click);
-  expect(screen.getByText(/Date pending · Time pending/)).toBeTruthy();
+  expect(screen.getByText("Date not decided")).toBeTruthy();
   expect(screen.getByText("Budget unknown")).toBeTruthy();
   await click("Edit Wedding, function 1");
   change("Guests", "30");
@@ -444,6 +444,7 @@ it("keeps review edits and publishes nothing on discard", async () => {
 });
 
 it("keeps the whole wedding across intake, review, browser Back and submission", async () => {
+  vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
   const { click, post, router } = start();
   change("Full name", "Wedding Caller");
   change("Mobile number", "9876543210");
@@ -459,7 +460,10 @@ it("keeps the whole wedding across intake, review, browser Back and submission",
     expect(field("Function").value).toBe("");
     change("Function", name);
     change("Guests", guests);
-    change("Date", "2027-02-" + day);
+    await click("Date");
+    const calendar = within(screen.getByRole("dialog", { name: "Function date" }));
+    fireEvent.click(calendar.getByRole("button", { name: new RegExp(", " + day + " February 2027$") }));
+    fireEvent.click(calendar.getByRole("button", { name: "Done" }));
     expect(screen.queryByLabelText(/Schedule notes/)).toBeNull();
     await click("Save function");
   }
@@ -585,7 +589,7 @@ it("keeps a malformed lookup editable, then retries without skipping review", as
   await click("Done");
   lookup.mockResolvedValueOnce(Response.json(sameNameMatches));
   await click("Save event");
-  expect(screen.getByText("Sangeet · Date unknown")).toBeTruthy();
+  expect(screen.getByText("Sangeet · Date not decided")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -614,7 +618,7 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
     expect(screen.getByText("Existing event · Ref bbbbbb2")).toBeTruthy();
     expect(screen.getByText("Reception · 3 May 2027 · Annex")).toBeTruthy();
     expect(screen.getByText("Incoming functions")).toBeTruthy();
-    expect(screen.getByText("Wedding · Date unknown")).toBeTruthy();
+    expect(screen.getByText("Wedding · Date not decided")).toBeTruthy();
     expect(screen.getByText(/owner, primary contact, existing roles and original notes stay/)).toBeTruthy();
     expect(screen.getByText(/incoming event notes under “Inquiry added” in Progress updates/)).toBeTruthy();
     expect(
@@ -1313,6 +1317,51 @@ it("renews rejected uploads then offers manual paper fields after provider failu
   await click("Enter details instead");
   expect(field(bride).value).toBe("Sample");
 });
+
+it("retains corrected and missing paper dates through a conflicting reread and an uncertain retry", async () => {
+  const { post, click, cell, result } = await scannedForm();
+  const first = {
+    ...result,
+    inquiry: { channel: cell("call"), received_on: cell("2026-12-01") },
+    functions: [
+      { name: cell("Wedding"), event_date: cell("2027-02-14"), start_time: cell("16:00") },
+      { name: cell("Reception"), event_date: cell("2027-02"), start_time: cell("18:00") },
+      { name: cell("Haldi") },
+    ],
+  };
+  post.mockResolvedValueOnce(Response.json(first));
+  await click("Read both pages");
+  expect(screen.getByText("No date read")).toBeTruthy();
+  expect(screen.getByText(/Enter this time after/)).toBeTruthy();
+  await click("Continue");
+  expect(screen.getByText("February 2027")).toBeTruthy();
+  await click("Edit Reception, function 2");
+  await click("Date");
+  fireEvent.click(screen.getByRole("radio", { name: "Exact date" }));
+  fireEvent.click(screen.getByRole("button", { name: /, 15 February 2027$/ }));
+  const dateSheet = within(screen.getByRole("dialog", { name: "Function date" }));
+  fireEvent.click(dateSheet.getByRole("button", { name: "Done" }));
+  expect(field("Start time (IST)").value).toBe("");
+  await click("Done");
+  await click("Review photos");
+  post.mockResolvedValueOnce(Response.json({
+    ...first, functions: first.functions.map((fn) => ({ ...fn, event_date: cell("2027-05-10") })),
+  }));
+  await click("Read both pages");
+  await click("Return to details");
+  confirmPaper();
+  post.mockRejectedValueOnce(new Error("lost response"))
+    .mockResolvedValueOnce(Response.json({ event_id: id, replayed: true }));
+  await click("Save event");
+  await click("Retry save");
+  const body = post.mock.calls.at(-1)![1].body;
+  expect(body).toBe(post.mock.calls.at(-2)![1].body);
+  expect(JSON.parse(body).functions).toMatchObject([
+    { event_date: "2027-02-14", event_month: null, start_time: "16:00" },
+    { event_date: "2027-02-15", event_month: null, start_time: null },
+    { event_date: null, event_month: null, start_time: null },
+  ]);
+}, 15000);
 
 it("identifies incomplete contacts and functions and distinguishes paper order from schedule order", async () => {
   const { post, click, cell, result } = await scannedForm();

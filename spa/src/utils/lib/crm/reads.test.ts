@@ -2,6 +2,47 @@ import { createClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import { getEvent, getCurrentStaff, listActiveStaff } from "./reads";
 
+it("opens all siblings after a short embedded function page", async () => {
+  const client = createClient("http://127.0.0.1:1", "test", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (input) => {
+        const { searchParams } = new URL(String(input));
+        if (searchParams.has("revision")) {
+          expect(searchParams.get("revision")).toBe("eq.3");
+          expect(searchParams.get("functions.offset")).toBe("1");
+          expect(searchParams.get("select")).toContain("choices:crm_function_choices");
+          return Response.json([{ functions: [{ name: "Reception", event_month: "2027-02" }] }]);
+        }
+        return Response.json([{
+          id: "event", revision: 3, functions: [{ name: "Wedding" }], contacts: [], follow_ups: [], versions: [],
+          current_quote_version_id: null, estimate_paise: null, function_total: [{ count: 2 }],
+          contact_total: [{ count: 0 }], work_total: [{ count: 0 }], version_total: [{ count: 0 }],
+        }]);
+      },
+    },
+  });
+  const event = await getEvent(client, "event");
+  expect(event?.functions).toEqual([{ name: "Wedding" }, { name: "Reception", event_month: "2027-02" }]);
+});
+
+it.each([true, false])("distinguishes a missing function page from staff revocation (active=%s)", async (active) => {
+  const client = createClient("http://127.0.0.1:1", "test", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (input) => {
+        const { pathname, searchParams } = new URL(String(input));
+        if (pathname.endsWith("/crm_current_staff")) return Response.json(active ? { id: "staff" } : []);
+        if (searchParams.has("revision")) return Response.json([]);
+        return Response.json([{ id: "e", revision: 4, functions: [{}], function_total: [{ count: 2 }] }]);
+      },
+    },
+  });
+  const event = getEvent(client, "e");
+  if (active) await expect(event).rejects.toThrow("Incomplete event");
+  else await expect(event).rejects.toMatchObject({ code: "42501" });
+});
+
 it("resolves staff under one account even if the session changes between requests", async () => {
   const identities = [
     { id: crypto.randomUUID(), auth_user_id: crypto.randomUUID(), active: true, display_name: "A" },
@@ -65,7 +106,7 @@ it.each([false, true])(
                 follow_ups: [{ id: "old", completed_at: "done" }],
                 functions: [],
                 current_quote_version_id: null, estimate_paise: null, versions: [],
-                version_total: [{ count: 0 }],
+                function_total: [{ count: 0 }], version_total: [{ count: 0 }],
                 contact_total: [{ count: 2 }],
                 work_total: [{ count: 2 }],
               },
@@ -111,7 +152,7 @@ it.each([true, false])(
                 revision: 3,
                 current_quote_version_id: "old", estimate_paise: 1200, functions: [], contacts: [], follow_ups: [],
                 versions: [{ id: "new", amount_paise: 1400 }],
-                contact_total: [{ count: 0 }], work_total: [{ count: 0 }], version_total: [{ count: 2 }],
+                contact_total: [{ count: 0 }], work_total: [{ count: 0 }], function_total: [{ count: 0 }], version_total: [{ count: 2 }],
               },
             ]);
           expect(url.searchParams.get("revision")).toBe("eq.3");
@@ -144,7 +185,7 @@ it("distinguishes the staff member who recorded a loss even when names normalize
         return Response.json([{
           id: "event", stage: "lost", revision: 2, contacts: [], follow_ups: [], current_quote_version_id: null, estimate_paise: null, versions: [], functions: [],
           losses: [{ kind: "no_response", actor_staff_id: "rep-00000002" }],
-          version_total: [{ count: 0 }], contact_total: [{ count: 0 }], work_total: [{ count: 0 }],
+          function_total: [{ count: 0 }], version_total: [{ count: 0 }], contact_total: [{ count: 0 }], work_total: [{ count: 0 }],
         }]);
       },
     },

@@ -1,4 +1,4 @@
-import { CrmInputError, parseEvent } from "./contracts";
+import { CrmInputError, parseEventForReceipt } from "./contracts";
 import { splitLegacyContact } from "./legacyContact.server";
 import { plainQuote, quoteSchema, type Quote } from "./quotes";
 import { string } from "yup";
@@ -79,7 +79,7 @@ export function prepareInquiry(raw: Record<string, unknown>) {
   const { contacts, functions, quotes, estimate_paise, ...fields } = raw;
   const people = Array.isArray(contacts) ? contacts.map(splitLegacyContact) : [];
   const rows = Array.isArray(functions) ? functions.map(splitFunction) : [];
-  const event = parseEvent({
+  const event = parseEventForReceipt({
     ...fields,
     contacts: people.map((p) => p.contact),
     functions: rows.map((r) => r.fn),

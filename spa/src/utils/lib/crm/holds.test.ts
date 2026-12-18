@@ -58,7 +58,7 @@ it("accepts only reviewed commands and checks the exact decision on recovery", (
     expect(() => parseReservationCommand(input)).toThrow("invalid_input");
 });
 
-it("only fills unanswered fields and shares the function editor validation and venue order", () => {
+it("keeps historical receipt shapes but fills only a missing guest count on a saved slot", () => {
   const missing = { ...wedding, day: null, start: null, end: null, guests: null, venues: [] };
   const fill = {
     event_date: "2027-02-12",
@@ -69,13 +69,11 @@ it("only fills unanswered fields and shares the function editor validation and v
   };
   const reviewed = parseReservationCommand({ ...command, fill });
   if (reviewed.action !== "hold") throw Error("Wrong command");
-  expect(completeFunction(missing, reviewed.fill)).toEqual({
-    ...wedding,
-    start: "10:00",
-    end: "16:00",
-    venues: ["Blue House", "Glass House"],
-    guests: 0,
+  expect(reviewed.fill).toEqual({
+    ...fill, start_time: "10:00", end_time: "16:00", venues: ["Blue House", "Glass House"]
   });
+  expect(completeFunction(missing, reviewed.fill)).toBeNull();
+  expect(completeFunction({ ...wedding, guests: null }, { guest_count: 0 })).toEqual({ ...wedding, guests: 0 });
   for (const [key, value] of Object.entries(reviewed.fill)) {
     expect(completeFunction(wedding, { [key]: value })).toBeNull();
     const { [key as keyof typeof fill]: _, ...rest } = reviewed.fill;
@@ -287,7 +285,9 @@ it("requires all requested venues, an open inquiry and a successful read before 
   for (const data of [null, {}, { [item.id]: { "Blue House": free } }, availability])
     expect(holdActions("new_inquiry", [item], [], data)).toEqual({});
   expect(holdActions("new_inquiry", [item], [link], slots)).toEqual({});
-  expect(holdActions("new_inquiry", [{ ...item, day: null }], [], {})).toEqual({ [item.id]: "complete" });
+  for (const change of [{ day: null }, { start: null }, { end: null }, { venues: [] }, { end: "02:00" }]) {
+    expect(holdActions("new_inquiry", [{ ...item, ...change }], [], slots)).toEqual({});
+  }
 });
 
 it("never offers a partial hold or completion for a function requesting Daffodil", () => {

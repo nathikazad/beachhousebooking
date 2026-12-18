@@ -2,14 +2,15 @@ import React, { ReactNode, useState } from "react";
 import { FiChevronDown } from "react-icons/fi";
 import moment from "moment-timezone";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
+import { functionDateLabel } from "../../../utils/lib/crm/functionDate";
 import { describeFunctions, type EventIndicators } from "../../../utils/lib/crm/timeline";
 import { Header, MobileLayout, ReviewRow, Tabs, TextAction } from "../ui";
 import { Stage, Visit, Portrait } from "./EventIndicators";
 import { quoteLabel } from "../../../utils/lib/crm/pricing";
 import s from "./events.module.css";
 
-function dateRange(first: string | null, last: string | null) {
-  if (!first || !last) return "Date pending";
+function dateRange({ first, last, count, primary }: ReturnType<typeof describeFunctions>) {
+  if (!first || !last) return count > 1 ? count + " functions" : functionDateLabel(primary);
   const from = moment.utc(first);
   const to = moment.utc(last);
   if (first === last) return from.format("D MMM YYYY");
@@ -63,7 +64,7 @@ export function EventDetailsScreen({
     <>
       <div className={s.overview}>
         <h2>
-          {summary.name} · {dateRange(summary.first, summary.last)}
+          {summary.name} · {dateRange(summary)}
         </h2>
         <div>
           {onOutcome ? (

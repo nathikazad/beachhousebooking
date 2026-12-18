@@ -1,4 +1,5 @@
-import React, { ReactNode, useRef, useState } from "react";
+import React, { ReactNode, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/router";
 import { FiCheck, FiClock, FiFilter, FiMapPin, FiSlash, FiUser, FiX } from "react-icons/fi";
 import {
   dailyStages,
@@ -8,11 +9,12 @@ import {
   noFilters,
   selectionCount,
 } from "../../../utils/lib/crm/eventFilters";
+import { dateStatuses } from "../../../utils/lib/crm/functionDate";
 import { repLabels, stageLabel } from "../../../utils/lib/crm/labels";
 import type { TimelineEvent } from "../../../utils/lib/crm/timeline";
 import { Portrait } from "./EventIndicators";
 import { useFocusFallback } from "../ui/useFocusFallback";
-import { BottomSheet, Button, TextAction } from "../ui";
+import { BottomSheet, Button, TextAction, rememberRoute, useDirectSheetBack } from "../ui";
 import s from "./filters.module.css";
 
 type Option<T extends string> = { value: T; label: string; icon?: ReactNode; unavailable?: boolean };
@@ -81,7 +83,7 @@ function FilterGroup<T extends string>({
   emptyMessage,
 }: {
   label: string;
-  options: Option<T>[];
+  options: readonly Option<T>[];
   selected: readonly T[];
   onChange: (values: T[]) => void;
   selectAllLabel?: string;
@@ -172,6 +174,21 @@ export function FilterMenu({
   onOpen: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  useDirectSheetBack(open, setOpen);
+  const router = useRouter();
+  useEffect(() => {
+    if (!open) return;
+    // Browser Back dismisses the draft without leaving Events and losing
+    // the search, applied filters or scroll position.
+    const restoreRoute = rememberRoute();
+    router.beforePopState(({ as }) => {
+      if (as === router.asPath) return true;
+      restoreRoute();
+      setOpen(false);
+      return false;
+    });
+    return () => router.beforePopState(() => true);
+  }, [open, router]);
   useFocusFallback(open || selectionCount(props.filters) > 0, emptyAdd);
   // A delayed read may finish after the user has started editing a draft.
   if (empty && !open) return null;
@@ -271,6 +288,12 @@ export function EventFilterSheet({
           selected={draft.visit}
           onChange={(visit) => setDraft({ ...draft, visit })}
         />
+        <FilterGroup
+          label="Date status"
+          options={dateStatuses}
+          selected={draft.date}
+          onChange={(date) => setDraft({ ...draft, date })}
+        />
       </div>
     </BottomSheet>
   );
@@ -282,7 +305,10 @@ export function ActiveFilters({ filters, staff, onApply }: Controls) {
   const stageChips: Option<string>[] = allStages
     ? [{ value: "all", label: "All stages" }]
     : stages.filter(({ value }) => filters.stage.includes(value));
-  const chips = visits.filter(({ value }) => filters.visit.includes(value));
+  const chips: Option<string>[] = [
+    ...visits.filter(({ value }) => filters.visit.includes(value)),
+    ...dateStatuses.filter(({ value }) => filters.date.includes(value)),
+  ];
   return (
     <div className={s.active} role="group" aria-label="Active filters">
       {filters.staff.length > 0 && (

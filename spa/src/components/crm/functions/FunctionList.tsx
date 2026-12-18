@@ -3,7 +3,7 @@ import { india } from "../../../utils/lib/crm/today";
 import React from "react";
 import { FiCalendar, FiClock, FiEdit2, FiMapPin, FiPlus, FiRefreshCw, FiUsers } from "react-icons/fi";
 import { Button, TextAction } from "../ui";
-import { FunctionAvailability, type AvailabilityView } from "./FunctionAvailability";
+import { canRefresh, FunctionAvailability, type AvailabilityView } from "./FunctionAvailability";
 import {
   functionPeriod,
   orderFunctions,
@@ -89,10 +89,12 @@ function FunctionRow({
             <FiCalendar aria-hidden />
             {schedule.date}
           </p>
-          <p>
-            <FiClock aria-hidden />
-            {schedule.time}
-          </p>
+          {schedule.time && (
+            <p>
+              <FiClock aria-hidden />
+              {schedule.time}
+            </p>
+          )}
           {linked && <p>Schedule from the linked reservation</p>}
         </>
       )}
@@ -120,6 +122,7 @@ function FunctionRow({
 }
 
 export function FunctionList({ value, onAdd, onEdit, pending, availability }: Props) {
+  const period = !value.some((item) => availability?.linkedPeriods?.[item.key]) && functionPeriod(value);
   return (
     <section className={s.list} aria-label="Functions" data-saved={availability ? "" : undefined}>
       {value.length ? (
@@ -127,9 +130,9 @@ export function FunctionList({ value, onAdd, onEdit, pending, availability }: Pr
           <div className={s.listHeading}>
             <h2>
               {value.length} {value.length === 1 ? "function" : "functions"}
-              {!value.some((item) => availability?.linkedPeriods?.[item.key]) && " · " + functionPeriod(value)}
+              {period && " · " + period}
             </h2>
-            {availability && (
+            {availability && value.some((item) => canRefresh(item, availability)) && (
               <TextAction
                 aria-label="Refresh availability"
                 onClick={availability.refresh}

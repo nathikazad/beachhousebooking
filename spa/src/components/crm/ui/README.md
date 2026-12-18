@@ -67,11 +67,21 @@ Compare Intake and Saved event to B1 and Events 04 at 390×844, then 320×568. E
 
 To prove sharing, change only `--crm-heading` in `ui.module.css` from 18px to 20px, restart the gallery and inspect both detail headings. Both should compute to 20px, while Booking has no such variable. Restore the token to 18px, restart and check both again.
 
+### Back and Forward in date and filter sheets
+
+The function date picker and Events filters use `useDirectSheetBack` alongside
+their route guards. It adds a temporary entry on direct visits and reloads
+only when it can preserve Forward. Keep an existing Forward destination
+intact. On browsers without the Navigation API, leave an existing history
+stack alone too. When no temporary entry is safe, Back to a different
+document may leave the page. Keep this guard local to sheets tested for it.
+
 ### Native date and time regression check
 
-Use `DateTimeRow` around a date/time pair. Nest a second row for Start and End
-when both belong to a single date. Each native control keeps its own label,
-value, picker and validation as the row wraps.
+Use `DateTimeRow` around a date/time pair. A function has one Date button
+that opens `FunctionDatePicker`. Only exact dates show the native Start and
+End fields in their own wrapping row. Month only and Not decided leave the
+Date button at full width. Visits and reminders keep their own controls.
 
 Sign in to this worktree’s local CRM with a [synthetic CRM account](../../../../../supabase/README.md#crm-development).
 At 320×568, 390×844, 390×320 and desktop, open each form below and wait for it
@@ -85,7 +95,8 @@ dialog or intake screen. Leave the editor open during the check.
 | Where to run | Date/time inputs | Radio options |
 | --- | --- | --- |
 | Primary contact or Event contacts at `/crm/new` | 1 | 4 |
-| Add function, then Edit function from review and a saved event | 3 | 15 across five services |
+| Add function, then Edit function from review and a saved event | Date button plus 2 times for an exact day, otherwise no times | 15 across five services |
+| Function date sheet within either editor | Calendar, month grid or Not decided | 3 date statuses |
 | New reminder or Edit reminder | Inline calendar and time wheel | 0 |
 | Reopen inquiry? or Reopen event | 2 | 7 |
 | Site visits → Schedule a visit | 2 | 0 |
@@ -93,7 +104,7 @@ dialog or intake screen. Leave the editor open during the check.
 
 Success returns `width`, `height`, `inputs` and `radios`. At each scale the
 script checks for missing or hidden fields and options, undersized native
-editors, radio targets smaller than 44×44px, split radio words and horizontal
+editors, radio or calendar targets smaller than 44×44px, split words or calendar days and horizontal
 overflow. A transparent radio still needs a visible label and a measurable
 target. Failures include the scale and the affected control or container.
 
@@ -106,6 +117,8 @@ browser zoom and physical keyboards separately. After Tab, visually confirm
 the hour, minutes, day period and year remain visible. The script cannot
 inspect individual segments inside native editors.
 
-In the function editor, press Shift+Tab from the first venue back through End,
-Start and Date. Check that each label stays inside the viewport and the focused
+In the function editor, try all three modes with the date sheet open.
+Check that Escape and Back discard changes and restore focus. With an exact
+date selected, press Shift+Tab from the first venue back through End, Start
+and Date. Check that each label stays inside the viewport and the focused
 editor stays above the action buttons. Repeat at 320×360 with doubled text.

@@ -44,6 +44,24 @@ it("shows an empty result only after a successful read", () => {
   expect(screen.getByText("No events yet")).toBeTruthy();
 });
 
+it("does not borrow a later day for a month-only or unknown anchor", () => {
+  const month = { ...row, id: "monthly", functions: [
+    { position: 1, name: "Reception", event_date: null, event_month: "2027-02" },
+    { position: 2, name: "Wedding", event_date: "2027-03-14" },
+  ] };
+  const undecided = { ...row, id: "unknown", functions: [
+    { position: 1, name: "Haldi", event_date: null },
+  ] };
+  render(<EventsTimeline {...props} events={[month, undecided]} />);
+  const [monthly, unknown] = screen.getAllByRole("link");
+  screen.getByRole("heading", { name: "February 2027" });
+  screen.getByRole("heading", { name: "Date not decided" });
+  expect(monthly.textContent).toContain("Feb2027");
+  expect(monthly.textContent).toContain("Day undecided");
+  expect(unknown.textContent).toContain("—");
+  expect(document.body.textContent).not.toMatch(/14|Invalid date|March/);
+});
+
 it("keeps each wedding on one link with its range and real indicators", () => {
   render(<EventsTimeline {...props} events={[row]} />);
   expect(screen.getByRole("heading").textContent).toBe("January 2027");

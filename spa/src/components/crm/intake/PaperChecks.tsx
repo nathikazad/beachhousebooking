@@ -14,6 +14,7 @@ export type PaperCheck = {
   raw: string;
   side: Side;
   uncertain: boolean;
+  reviewNote?: string;
   subject?: { kind: "contact" | "function"; key: string };
 };
 
@@ -83,6 +84,7 @@ export function PaperChecks({
             )}
           </div>
           {item.uncertain && <small>Unclear on paper</small>}
+          {item.reviewNote && <small>{item.reviewNote}</small>}
         </div>
       ))}
     </details>

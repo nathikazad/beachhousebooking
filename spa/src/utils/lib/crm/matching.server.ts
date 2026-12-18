@@ -1,7 +1,7 @@
 import { prepareInquiry } from "./legacyInquiry.server";
 import { applyInquiryPricing } from "./pricing.server";
 import type { QueryExecutor } from "../helper";
-import { CrmInputError, type CreateEvent, type SaveResult } from "./contracts";
+import { CrmInputError, requireDatedFunctions, type CreateEvent, type SaveResult } from "./contracts";
 import { attachPhotos } from "./photos.server";
 import { asStaff, insertFunctionChoices, saveIntakeProgress } from "./events.server";
 import {
@@ -82,6 +82,7 @@ export async function saveMatchedInquiry(
       .rows[0].saved;
   }
 
+  requireDatedFunctions(event);
   if (prepared?.blocked) throw new CrmInputError(prepared.blocked);
   if (event.follow_ups?.length) throw new CrmInputError("follow_ups");
 

@@ -9,7 +9,12 @@ const events = [
   { id: "past", owner_staff_id: "a", stage: "quote_sent", visit: { completed: 1, scheduled: false } },
   { id: "other", owner_staff_id: "c", stage: "quote_sent", visit: { completed: 3, scheduled: false } },
   { id: "unknown", owner_staff_id: "b", stage: "converted", visit: null },
-] satisfies (FilterEvent & { id: string })[];
+].map((row) => ({
+  ...row,
+  functions: row.id === "both"
+    ? [{ event_date: "2027-02-14" }, { event_month: "2027-02" }, {}]
+    : row.id === "planned" ? [{ event_month: "2027-02" }] : [{}],
+})) satisfies (FilterEvent & { id: string })[];
 
 function ids(selection: Partial<EventFilters>) {
   return filterEvents(events, { ...noFilters, ...selection }).matches.map((event) => event.id);
@@ -27,8 +32,23 @@ it("keeps Converted in the daily list and only shows Lost when explicitly select
   }
 });
 
+it("matches any date on any function once and retains siblings for the event", () => {
+  expect(ids({ date: ["exact"] })).toEqual(["both"]);
+  expect(ids({ date: ["month"] })).toEqual(["both"]);
+  expect(ids({ date: ["undecided"] })).toEqual(["new", "both", "past", "other", "unknown"]);
+  expect(ids({ date: ["month", "exact"] })).toEqual(["both"]);
+  expect(ids({ date: ["month", "exact"], stage: STAGES })).toEqual(["both", "planned"]);
+  const scheduled = { ...noFilters, date: ["month"], staff: ["a"], visit: ["scheduled"] } satisfies EventFilters;
+  expect(ids(scheduled)).toEqual([]);
+  expect(ids({ ...scheduled, stage: ["lost"] })).toEqual(["planned"]);
+  const selected = filterEvents(events, { ...noFilters, date: ["month"], stage: ["quote_sent"], visit: ["visited"] });
+  expect(selected).toEqual({ matches: [events[1]], unavailable: 0 });
+  expect(selected.matches[0].functions).toHaveLength(3);
+  expect(filterEvents(events, { ...noFilters, date: ["exact"], visit: ["scheduled"] }).unavailable).toBe(0);
+});
+
 it("matches any selected value in each group and requires all groups", () => {
-  const selection: EventFilters = { staff: ["a", "b"], stage: ["quote_sent", "lost"], visit: ["visited"] };
+  const selection: EventFilters = { ...noFilters, staff: ["a", "b"], stage: ["quote_sent", "lost"], visit: ["visited"] };
   expect(selectionCount(selection)).toBe(5);
   expect(ids(selection)).toEqual(["both", "past"]);
   expect(ids({ ...selection, visit: ["scheduled", "visited"] })).toEqual(["both", "planned", "past"]);

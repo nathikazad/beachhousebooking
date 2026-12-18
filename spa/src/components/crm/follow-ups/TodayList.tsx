@@ -9,13 +9,14 @@ import { type SavedFollowUp } from "./Editor";
 import { useReminders } from "./Reminders";
 import { useVisitReturn } from "./useVisitReturn";
 import { Skelly } from "use-skelly/react";
+import { functionDateLabel } from "../../../utils/lib/crm/functionDate";
 import { orderFunctions } from "../../../utils/lib/crm/functions";
 import type { Session } from "./model";
 import s from "./work.module.css";
 
 export const context = (functions: TodayAppointment["event"]["functions"]) =>
   orderFunctions(functions)
-    .map((f) => f.name + " · " + (f.event_date ? india(f.event_date).format("D MMM YYYY") : "Date pending"))
+    .map((f) => f.name + " · " + functionDateLabel(f))
     .join(" / ");
 
 type Work = Reminder | TodayAppointment;

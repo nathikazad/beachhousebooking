@@ -392,7 +392,7 @@ it("confirms approval quietly on empty, refreshes on return and shows undated ev
   expect(document.activeElement).toBe(add);
   session.listVersion++;
   rerender(<Workspace tab="events" />);
-  await screen.findByText("Date pending");
+  await screen.findByText("Date not decided");
   expect(screen.queryByText("No events yet")).toBeNull();
   screen.getByRole("searchbox");
   expect(screen.getByText("No quote yet")).toBeTruthy();
@@ -422,7 +422,7 @@ it("reads the saved owner and reminder with its India date", async () => {
   await screen.findByText("Tejas");
   expect(screen.getByRole("button",{name:/^Call Sample/}).textContent).toContain("18 Dec 2099 · 12:05 am");
   expect(screen.getByRole("link", { name: "Call Sample" }).getAttribute("href")).toBe("tel:+919876543210");
-  for (const label of ["Date pending", "From 6 pm IST", "0 guests", "₹0"])
+  for (const label of ["Date not decided", "From 6 pm IST", "0 guests", "₹0"])
     expect(screen.getByText(label)).toBeTruthy();
 });
 
@@ -2069,12 +2069,16 @@ it("keeps an all-Lost list searchable and counts each inquiry once across shared
   stubDialog();
   const closed = {
     ...record, stage: "lost", lossReason: "Price too high", estimatePaise: null, ownerPhotoUrl: null,
-    functions: [{ name: "Wedding", position: 1, event_date: "2099-02-18" }],
+    functions: [{ name: "Wedding", position: 1, event_date: null, event_month: "2099-02" }],
     visit: visitIndicator(1),
   };
   const second = { ...closed, id: "second", visit: visitIndicator(0) };
   const other = { ...closed, id: "other", owner_staff_id: "other", owner: { display_name: "Yasmin" } };
-  const rows = [closed, second, other];
+  const exact = {
+    ...closed, id: "exact",
+    functions: [{ name: "Wedding", position: 1, event_date: "2099-02-18" }],
+  };
+  const rows = [closed, second, other, exact];
   vi.mocked(listTimeline).mockResolvedValue(rows);
   const person = { full_name: "Ananya Rao", phone_e164: "+919123456780" };
   vi.mocked(listSearchContacts).mockResolvedValue([
@@ -2083,34 +2087,39 @@ it("keeps an all-Lost list searchable and counts each inquiry once across shared
   ]);
   render(<Workspace tab="events" />, { wrapper: EventsView });
   const click = (name: string) => userEvent.click(screen.getByRole("button", { name }));
-  await screen.findByText("3 lost inquiries are hidden");
+  await screen.findByText("4 lost inquiries are hidden");
   expect(screen.queryByText("No events yet")).toBeNull();
   expect(screen.queryByText("Reset filters")).toBeNull();
   expect(screen.queryByText("February 2099")).toBeNull();
   expect(screen.queryByRole("link")).toBeNull();
   await userEvent.type(screen.getByRole("searchbox"), "Ananya");
   await screen.findByText("No matches in this list");
-  screen.getByText("3 lost inquiries match “Ananya”");
+  screen.getByText("4 lost inquiries match “Ananya”");
   await click("Filters");
   await click("Tejas");
   await click("Visited");
+  await click("Month only");
   await click("Show 0 events");
   screen.getByText("1 lost inquiry matches “Ananya”");
   await click("Show lost inquiry");
   screen.getByDisplayValue("Ananya");
+  screen.getByRole("button", { name: "Filters, 4 selected" });
+  screen.getByText("February 2099");
   screen.getByText("1 event");
   const row = screen.getByRole("link");
   expect(row.dataset.event).toBe(closed.id);
-  within(row).getByText("Wedding · Price too high");
+  within(row).getByText("Wedding · Price too high · Day undecided");
   within(row).getByRole("img", { name: "Assigned to Tejas" });
   await click("Remove Lost filter");
+  screen.getByRole("button", { name: "Filters, 3 selected" });
+  screen.getByText("Month only");
   screen.getByText("1 lost inquiry matches “Ananya”");
   await click("Clear all");
   const input = screen.getByRole("searchbox");
   fireEvent.change(input, { target: { value: "+91 (91234) 56780" } });
-  screen.getByText("3 lost inquiries match “+91 (91234) 56780”");
+  screen.getByText("4 lost inquiries match “+91 (91234) 56780”");
   await click("Show lost inquiries");
-  expect(screen.getAllByRole("link")).toHaveLength(3);
+  expect(screen.getAllByRole("link")).toHaveLength(4);
   await click("Clear all");
   screen.getByDisplayValue("+91 (91234) 56780");
   fireEvent.change(input, { target: { value: "Nobody" } });
@@ -2218,7 +2227,7 @@ it("filters search hits before grouping, returns once and clears filters indepen
   screen.getByText("2 matching events");
   expect(screen.queryByText(/lost inquiry/i)).toBeNull();
   expect(screen.getAllByText("1 event")).toHaveLength(2);
-  expect(screen.queryByText("Date pending")).toBeNull();
+  expect(screen.queryByText("Date not decided")).toBeNull();
   expect(listSearchContacts).toHaveBeenCalledOnce();
   const row = screen.getByRole("link", { name: /Relative past/ });
   within(row).getByText("2 visits");
@@ -2233,6 +2242,32 @@ it("filters search hits before grouping, returns once and clears filters indepen
   within(screen.getByRole("link", { name: /Relative past/ })).getByText("3 visits");
   screen.getByText("2 matching events");
   screen.getByDisplayValue("Rel");
+  const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
+  await click("Filters, 4 selected");
+  await click("Month only");
+  screen.getByRole("button", { name: "Show 0 events" });
+  act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm" })).toBe(false);
+  });
+  expect(forward).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  screen.getByText("2 matching events");
+  screen.getByDisplayValue("Rel");
+  expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm" })).toBe(true);
+  const currentEntry = { index: 0 };
+  vi.stubGlobal("navigation", { currentEntry, entries: () => [] });
+  const go = vi.spyOn(history, "go").mockImplementation(() => {});
+  await click("Filters, 4 selected");
+  await click("Month only");
+  currentEntry.index = 1;
+  act(() => {
+    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/event?id=past" })).toBe(false);
+  });
+  expect(go).toHaveBeenCalledWith(-1);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  screen.getByText("2 matching events");
+  screen.getByDisplayValue("Rel");
+  currentEntry.index = 0;
   await click("Filters, 4 selected");
   await click("Clear inquiry stage");
   await click("Lost");
@@ -2256,7 +2291,7 @@ it("filters search hits before grouping, returns once and clears filters indepen
       <Workspace tab="events" />
     </EventsView>,
   );
-  await screen.findByText("Date pending");
+  await screen.findByText("Date not decided");
   screen.getByRole("button", { name: "Filters" });
   expect(screen.getAllByRole("link")).toHaveLength(3);
 });
@@ -2307,7 +2342,7 @@ it("preserves filter edits through a failed focus refresh and returns focus on c
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce([event]);
   const view = render(<Workspace tab="events" />, { wrapper: EventsView });
-  await screen.findByText("Date pending");
+  await screen.findByText("Date not decided");
   const trigger = screen.getByRole("button", { name: "Filters" });
   await userEvent.click(trigger);
   const sheet = within(screen.getByRole("dialog"));

@@ -1,4 +1,10 @@
 import { CrmInputError, parseFunction, type FunctionInput } from "./contracts";
+import {
+  compareFunctionDates,
+  functionDateLabel,
+  monthLabel,
+  type FunctionDate,
+} from "./functionDate";
 import type { EventRecord } from "./reads";
 import { functionChoices, type FunctionChoices } from "./functionChoices";
 
@@ -7,6 +13,8 @@ export type FunctionDraft = {
   name: string;
   guest_count: string;
   event_date: string;
+  // Undefined on the untouched first field so its calendar opens unselected.
+  event_month?: string | null;
   start_time: string;
   end_time: string;
   notes: string;
@@ -20,9 +28,31 @@ export function functionDraft(row?: EventRecord["functions"][number]): FunctionD
     name: row?.name ?? "",
     guest_count: row?.guest_count?.toString() ?? "",
     event_date: row?.event_date ?? "",
+    event_month: row ? row.event_month ?? null : undefined,
     start_time: row?.start_time?.slice(0, 5) ?? "",
     end_time: row?.end_time?.slice(0, 5) ?? "",
     notes: row?.notes ?? "",
+  };
+}
+
+// Only an explicit Add starts with the preceding answer. An imported or
+// existing function is always read on its own, even if its date is blank.
+export function nextFunction(previous?: FunctionDraft): FunctionDraft {
+  const draft = functionDraft();
+  if (!previous) return draft;
+  return { ...draft, event_date: previous.event_date, event_month: previous.event_month ?? null };
+}
+
+export function withFunctionDate(draft: FunctionDraft, choice: FunctionDate): FunctionDraft {
+  if (choice.kind === "exact") return { ...draft, event_date: choice.day, event_month: null };
+  // Confirming the existing answer must not erase a hidden time on a legacy row.
+  if (choice.kind === "undecided" && !draft.event_date && draft.event_month === null) return draft;
+  return {
+    ...draft,
+    event_date: "",
+    event_month: choice.kind === "month" ? choice.month : null,
+    start_time: "",
+    end_time: "",
   };
 }
 
@@ -33,6 +63,7 @@ export function functionInput(draft: FunctionDraft): FunctionInput {
   return parseFunction({
     name,
     event_date,
+    event_month: draft.event_month ?? null,
     start_time,
     end_time,
     notes,
@@ -41,21 +72,21 @@ export function functionInput(draft: FunctionDraft): FunctionInput {
   });
 }
 
-type Schedule = Pick<FunctionInput, "name" | "event_date" | "start_time">;
+type Schedule = Pick<FunctionInput, "name" | "event_date" | "event_month" | "start_time">;
 
 // Input order is insertion order (position on reads). Never renumber storage
 // when editing a date or confuse a card number with a persistent identity.
 export function orderFunctions<T extends Schedule>(items: readonly T[]): T[] {
-  return [...items].sort(
-    (a, b) =>
-      (a.event_date || "99999").localeCompare(b.event_date || "99999") ||
-      (a.start_time?.slice(0, 5) || "99").localeCompare(b.start_time?.slice(0, 5) || "99"),
-  );
+  return [...items].sort((a, b) => {
+    const order = compareFunctionDates(a, b);
+    if (order || !a.event_date) return order;
+    return (a.start_time?.slice(0, 5) || "99").localeCompare(b.start_time?.slice(0, 5) || "99");
+  });
 }
 
 export function functionSummary(items: readonly Schedule[]) {
   const sorted = orderFunctions(items);
-  const dated = sorted.filter((item) => item.event_date);
+  const dated = sorted.every((item) => item.event_date) ? sorted : [];
   return {
     count: items.length,
     names: sorted.map((item) => item.name),
@@ -64,16 +95,15 @@ export function functionSummary(items: readonly Schedule[]) {
   };
 }
 
-function dateLabel(day: string, options: Intl.DateTimeFormatOptions) {
-  return new Date(day + "T00:00:00Z").toLocaleDateString("en-GB", { ...options, timeZone: "UTC" });
-}
-
 export function functionPeriod(items: readonly Schedule[]) {
+  // A mixed list has no safe overall range. Each row carries its own answer.
+  const month = items[0]?.event_month;
+  if (month && items.every((item) => item.event_month === month)) return monthLabel(month);
   const { firstDate, lastDate } = functionSummary(items);
-  if (!firstDate || !lastDate) return "Date pending";
-  const month = (value: string) => dateLabel(value, { month: "long", year: "numeric" });
-  if (firstDate.slice(0, 7) === lastDate.slice(0, 7)) return month(firstDate);
-  return month(firstDate) + " – " + month(lastDate);
+  if (!firstDate || !lastDate) return null;
+  const first = firstDate.slice(0, 7);
+  const last = lastDate.slice(0, 7);
+  return first === last ? monthLabel(first) : monthLabel(first) + " – " + monthLabel(last);
 }
 
 function clock(value: string, showMinutes = false) {
@@ -87,18 +117,9 @@ function clock(value: string, showMinutes = false) {
   );
 }
 
-export function scheduleParts(
-  { event_date, start_time, end_time }: FunctionDraft,
-  format: "compact" | "card" = "compact",
-) {
-  const date = event_date
-    ? dateLabel(event_date, {
-        weekday: "short",
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : "Date pending";
+export function scheduleParts(item: FunctionDraft, format: "compact" | "card" = "compact") {
+  const { start_time, end_time } = item;
+  const date = functionDateLabel(item, format === "card" ? "ddd, D MMM YYYY" : "ddd D MMM YYYY");
   const time =
     start_time && end_time
       ? clock(start_time, format === "card") + " – " + clock(end_time, format === "card")
@@ -106,14 +127,11 @@ export function scheduleParts(
         ? "From " + clock(start_time)
         : end_time
           ? "Until " + clock(end_time)
-          : "Time pending";
-  return {
-    date: format === "card" ? date : date.replace(",", ""),
-    time: time + (start_time || end_time ? " IST" : ""),
-  };
+          : "";
+  return { date, time: time ? time + " IST" : "" };
 }
 
 export function scheduleLabel(item: FunctionDraft) {
   const { date, time } = scheduleParts(item);
-  return date + " · " + time;
+  return [date, time].filter(Boolean).join(" · ");
 }

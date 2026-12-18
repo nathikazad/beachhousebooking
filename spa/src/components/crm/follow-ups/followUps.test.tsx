@@ -11,7 +11,7 @@ import { ModalVisibility } from "../ui/feedback";
 import { getEvent, listActiveStaff, type EventRecord } from "../../../utils/lib/crm/reads";
 import { parseFollowUpChange } from "../../../utils/lib/crm/contracts";
 import { dayEnd, india, listToday, type Reminder } from "../../../utils/lib/crm/today";
-import { TodayList } from "./TodayList";
+import { context, TodayList } from "./TodayList";
 import { rememberTodayVisit, takeTodayVisit } from "../events/returnPosition";
 import { EventSteps } from "./EventSteps";
 import type { Session } from "./model";
@@ -78,8 +78,17 @@ const functions = [
     choices: null,
     name: "Wedding",
     event_date: "2027-02-10",
+    event_month: null,
   },
 ];
+it("describes a Today visit with each function’s own date precision", () => {
+  expect(context([
+    { name: "Haldi", event_date: null, event_month: null, start_time: null },
+    { name: "Reception", event_date: null, event_month: "2027-02", start_time: null },
+    { name: "Wedding", event_date: "2027-02-14", event_month: null, start_time: "16:00" },
+  ])).toBe("Wedding · 14 Feb 2027 / Reception · February 2027 / Haldi · Date not decided");
+});
+
 const event: EventRecord = {
   previous_quotes: [],
   quote_needs_review: false,

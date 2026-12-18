@@ -64,8 +64,13 @@ it("fetches all event and reminder pages before sorting, including an early wedd
           plans: [{ count: 0 }],
           crm_visits: offset + i === 1000 ? [] : [{ count: 0 }],
           due_at: "2026-12-17T10:00:00Z",
+          ...(url.pathname.endsWith("/crm_follow_ups") && {
+            event: { revision: 1, functions: [], function_total: [{ count: 0 }], contacts: [] },
+          }),
           contacts: [{ person: { full_name: "Customer" } }],
           owner: { display_name: "Owner" },
+          revision: 1,
+          function_total: [{ count: 1 }],
           functions: [
             { name: "Wedding", position: 1, event_date: offset + i === 1000 ? "2026-12-18" : null },
           ],

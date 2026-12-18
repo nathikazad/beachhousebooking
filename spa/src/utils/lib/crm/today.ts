@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import moment from "moment-timezone";
 import { OPEN_STAGES } from "./contracts";
-import { getCurrentStaff } from "./reads";
+import { completeFunctions, getCurrentStaff, type FunctionPage } from "./reads";
 import type { CrmRows } from "./database.types";
 
 export const india = (instant: Date | string) => moment.tz(instant, "Asia/Kolkata");
@@ -21,16 +21,42 @@ export function belongsOnToday(
   );
 }
 
+type TodayFunction = Pick<CrmRows["crm_functions"], "name" | "event_date" | "event_month" | "start_time">;
+export type TodayContext = {
+  contacts: { person: { full_name: string } }[];
+  functions: TodayFunction[];
+};
+export type TodayPage = { event: TodayContext & Omit<FunctionPage<TodayFunction>, "id"> };
+const functionFields = "functions:crm_functions(name,event_date,event_month,start_time)";
+export const todayEventFields = `event:crm_events!inner(revision,contacts:crm_event_contacts(person:crm_people(full_name)),
+  ${functionFields},function_total:crm_functions(count))`;
+
+// Several rows can refer to one inquiry. Fetch a truncated function list
+// only once per revision on this page.
+export async function completeTodayFunctions(
+  client: SupabaseClient,
+  staffId: string,
+  rows: (TodayPage & { event_id: string })[],
+) {
+  const complete = new Map<string, TodayFunction[]>();
+  for (const { event_id, event } of rows) {
+    if (event.functions.length >= event.function_total[0].count) continue;
+    const key = event_id + ":" + event.revision;
+    const known = complete.get(key);
+    if (known) event.functions = known;
+    else {
+      await completeFunctions(client, { id: event_id, ...event }, functionFields, { staffId });
+      complete.set(key, event.functions);
+    }
+  }
+}
+
 export type Reminder = Pick<
   CrmRows["crm_follow_ups"],
   "id" | "event_id" | "task" | "due_at" | "completed_at" | "recipient_contact_id"
 > & {
   recipient: { person: { full_name: string } } | null;
-  event: {
-    revision: number;
-    contacts: { person: { full_name: string } }[];
-    functions: Pick<CrmRows["crm_functions"], "name" | "event_date" | "start_time">[];
-  };
+  event: TodayContext & { revision: number };
 };
 
 // The live FK is cleared by completion so a contact can later be unlinked.
@@ -68,7 +94,7 @@ export async function listReminders(client: SupabaseClient, staffId: string, now
         `
       id,event_id,due_at,task,completed_at,recipient_contact_id,
       recipient:crm_event_contacts(person:crm_people(full_name)),
-      event:crm_events!inner(revision,contacts:crm_event_contacts(person:crm_people(full_name)),functions:crm_functions(name,event_date,start_time))
+      ${todayEventFields}
     `,
         { count: "exact" },
       )
@@ -89,11 +115,12 @@ export async function listReminders(client: SupabaseClient, staffId: string, now
     // Page by the stable (time, UUID) pair. Finishing a task on an earlier
     // page must not move the first unseen item behind an offset.
     if (cursor) query.or(`due_at.gt.${cursor.due_at},and(due_at.eq.${cursor.due_at},id.gt.${cursor.id})`);
-    const { data, error, count } = await query.returns<Reminder[]>();
+    const { data, error, count } = await query.returns<(Reminder & TodayPage)[]>();
     if (error) throw error;
     if (count && !data.length) throw new Error("Incomplete Today list");
     if (completed) await restoreRecipients(client, data);
-    for (const row of data) rows.set(row.id, row);
+    await completeTodayFunctions(client, staffId, data);
+    for (const { event: { function_total: _total, ...event }, ...row } of data) rows.set(row.id, { ...row, event });
     if (count === null ? data.length < 500 : data.length >= count) return Array.from(rows.values());
     cursor = data[data.length - 1];
   }

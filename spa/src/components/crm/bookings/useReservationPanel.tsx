@@ -33,12 +33,11 @@ export function useReservationPanel({
   const checking = refreshing || (!disabled && data === undefined);
   const active = !checking && !disabled && data?.actions;
   const fullyCovered = active && data?.fullyCovered === true;
-  const mode = (action: HoldAction) => (action === "release_hold" ? "release_hold" : "hold");
   function open(functionId: string, action: HoldAction, button: HTMLElement) {
     if (active && data && active[functionId] === action) {
       returnFocus.current = functionFocus(button);
       setConflict(false);
-      select({ event, data, functionId, mode: mode(action) });
+      select({ event, data, functionId, mode: action });
     }
   }
   function close(result?: SheetResult) {
@@ -53,7 +52,7 @@ export function useReservationPanel({
     if (!active) return false;
     if (value.mode === "reopen") return canReopen;
     const action = active[value.functionId];
-    return !!action && mode(action) === value.mode;
+    return action === value.mode;
   }
   const stale =
     !!selection &&

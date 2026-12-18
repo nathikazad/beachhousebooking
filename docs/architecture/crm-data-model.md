@@ -52,7 +52,7 @@ their own activity.
 | crm_people | Full name and indexed non-unique E.164 phone. Multiple people may share a number. |
 | crm_events | Owner staff ID, date received, channel, referral, legacy form number, bride name, notes, customer budget, current quote pointer and quoted amount in paise, next promise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
 | crm_event_contacts | Current event/person membership with a unique pair, relationship and primary flag. Exactly one primary per saved event. |
-| crm_functions | At least one per event. Stable ID, display position, name, optional date, local times, guests and notes. Derive date range from known dates. Group by earliest date or show date pending if none. |
+| crm_functions | At least one per event. Stable ID, insertion position, name, optional exact date or month, local times, guests and notes. |
 | crm_follow_ups | Each reminder has task text, due instant, event, assigned rep and creator. Completion and deletion each record actor and time. Outstanding means both completed_at and deleted_at are null. The generated linked_recipient_id enforces the same-event contact for open structured work. |
 | crm_visits | Each completed visit has a permanent number within its event. Actual time, recording staff, recorded time and optional note. A staff member’s request UUID makes a retry safe. |
 | crm_event_history | Append-only for app callers. Event, kind, actor, server time and details such as revision or affected reminder IDs. |
@@ -86,6 +86,35 @@ explicit Yes stays in the function editor. Neither the answer nor a tick
 on a paper form creates another record. Guests, venues and dates describe
 the function. Saving a service change preserves any previously stored
 schedule notes. Undo restores the original function and choices.
+
+### Function dates
+
+Keep a real calendar day in `event_date` or a four-digit year and month in
+`event_month` as `YYYY-MM`. Two nulls mean **Not decided**. No backfill is
+needed. Time-only answers from older forms survive unrelated edits and
+Undo, including reconfirming an unchanged Not decided answer. Only a saved
+exact day can receive new start or end times. Changing to month-only or
+downgrading an exact date clears both. Overnight service is independent.
+
+Intake copies only the previous function’s date when a rep manually adds
+another function. Read the previous row in insertion order, even when the
+cards have been sorted. Import every scanned row independently. A scanned
+month needs an explicit year. Corrections take precedence over rereads.
+
+Events shows each inquiry once. Use its earliest upcoming day or month in
+India, with real days before month-only answers in the same month. A month
+stays upcoming through its last day. Keep an open inquiry with elapsed dates
+and an undecided function in Date not decided. Preserve past sections for
+other elapsed dates. There is no automatic reminder or stage change.
+Date status matches any selected status on any function, alongside the
+existing search, staff, stage and visit filters. Keep the complete inquiry
+when a single function matches. List and detail reads finish truncated
+function lists at the same event revision before displaying them.
+
+Omitted month keys preserve original edit and receipt semantics. Include
+the month in match review only when known. Apply the additive CRM migration
+before clients can send month answers. Leave the schema in place during
+an application rollback to preserve those answers.
 
 ### Availability on saved functions
 
@@ -132,9 +161,10 @@ in numeric order and rechecks eligibility before calling Booking's
 in-transaction operation. Booking serializes competing saves and checks
 the original reservation revision. Use a READ COMMITTED transaction.
 
-**Hold date** reviews one saved function. Offer only unanswered fields and
-use the primary event contact. A zero guest count is an answer. Confirmation
-saves any missing answers with the hold. It creates one Preconfirmed Event
+**Hold date** reviews one saved function on an open inquiry. Require an
+exact day, both times in the same day and a mapping for every selected
+venue before offering a hold. Use the primary event contact. A missing
+guest count can be saved with the hold. Zero is a valid count. It creates one Preconfirmed Event
 covering all selected venues, verifies the returned ID and inventory, then
 associates that exact ID. It never copies the CRM quote, notes, scans or
 stay requests into a reservation. A partial hold leaves the inquiry and
@@ -538,7 +568,8 @@ A saved row's position is its insertion order and may have gaps.
 
 For a saved event, POST one change to `/api/crm/functions` with the staff
 bearer token, eventId, revision and action. Add takes a value. Edit takes a
-functionId and the six schedule fields, including nulls for cleared answers.
+functionId and the complete schedule, including both `event_date` and
+`event_month` with nulls for cleared answers.
 The editor also sends a complete `choices` object. An older client can omit
 that object to keep the saved choices unchanged. Delete and restore take only the functionId alongside the event
 target and action. Use the returned revision for Undo. A stale revision

@@ -46,6 +46,31 @@ function expectInvalid(parse: () => unknown, path: string) {
   );
 }
 
+describe("Function date precision", () => {
+  it("preserves omitted month keys on old receipts and explicit clears on new commands", () => {
+    expect(parseEvent(input).functions[0]).not.toHaveProperty("event_month");
+    for (const event_month of [null, "2027-02", "2028-12"]) {
+      const functions = [{ ...input.functions[0], event_month }];
+      expect(parseEvent({ ...input, functions }).functions).toEqual(functions);
+    }
+  });
+
+  it.each([
+    { event_month: "2027-00" },
+    { event_month: "0000-02" },
+    { event_month: "2027-2" },
+    { event_month: "2027-02-01" },
+    { event_month: "2027-02", event_date: "2027-02-14" },
+    { event_month: "2027-02", start_time: "09:00" },
+    { event_month: "2027-02", end_time: "21:00" },
+    { event_date: null, end_time: "21:00" },
+    { event_date: "2027-02" },
+  ])("rejects inconsistent or incomplete fresh answers %j", (fields) => {
+    const functions = [{ name: "Reception", ...fields }];
+    expect(() => parseEvent({ ...input, functions })).toThrow(CrmInputError);
+  });
+});
+
 describe("CRM first save boundary", () => {
   it("rejects retired contact fields on intake", () => {
     const contacts = [{ ...input.contacts[0], responsibilities: "Decor" }];
@@ -168,7 +193,7 @@ describe("CRM first save boundary", () => {
     });
   });
   it("normalizes function times to minutes", () => {
-    const functions = [{ name: "Wedding", start_time: "00:00", end_time: "23:59:00" }];
+    const functions = [{ name: "Wedding", event_date: "2027-02-14", start_time: "00:00", end_time: "23:59:00" }];
     expect(parseEvent({ ...input, functions }).functions[0]).toMatchObject({
       start_time: "00:00",
       end_time: "23:59",

@@ -6,6 +6,28 @@ import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { EventDetailsScreen } from "./EventDetailsScreen";
 
 afterEach(cleanup);
+it("avoids a mixed range but names a single month or undecided function", () => {
+  const wedding = { name: "Wedding", position: 1, event_date: "2027-02-14" };
+  const reception = { name: "Reception", position: 2, event_date: null, event_month: "2027-02" };
+  const haldi = { name: "Haldi", position: 3, event_date: null, event_month: null };
+  const view = (functions: (typeof wedding | typeof reception | typeof haldi)[]) => (
+    <EventDetailsScreen
+      event={{ stage: "new_inquiry", contacts: [{ person: { full_name: "Meera Iyer" } }], functions } as EventRecord}
+      owner="Lee"
+      indicators={{ estimatePaise: null, visit: null, ownerPhotoUrl: null }}
+      onBack={vi.fn()}
+    >
+      Inquiry
+    </EventDetailsScreen>
+  );
+  const { rerender } = render(view([wedding, reception, haldi]));
+  screen.getByRole("heading", { name: "Wedding · 3 functions" });
+  rerender(view([reception]));
+  screen.getByRole("heading", { name: "Reception · February 2027" });
+  rerender(view([haldi]));
+  screen.getByRole("heading", { name: "Haldi · Date not decided" });
+});
+
 it("uses calendar days, distinguishes a zero estimate and keeps the same details while reading updates", () => {
   const event = {
     stage: "new_inquiry",

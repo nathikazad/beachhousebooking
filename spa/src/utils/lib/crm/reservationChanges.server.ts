@@ -2,8 +2,7 @@ import type { QueryExecutor } from "../helper";
 import { BookingError, hash, type Coverage, type EventState } from "./bookingCoverage.server";
 import { ended, type Link, type Reservation } from "./bookingLinks";
 import { isOpenStage } from "./contracts";
-import { functionChoices } from "./functionChoices";
-import type { Decision, MissingDetails } from "./holds";
+import type { Decision } from "./holds";
 
 async function previousStage(db: QueryExecutor, id: string, fallback?: string) {
   const {
@@ -19,27 +18,21 @@ async function previousStage(db: QueryExecutor, id: string, fallback?: string) {
   return stage;
 }
 
-// Merge only the missing answers with the locked function. Reuse its usual
-// edit operation and audit record, leaving service answers and notes intact.
-// The event and its hold share this single new revision.
-async function fillFunction(
+// The only answer a new hold can collect is a missing guest count.
+// Use the normal history writer under the same revision as the reservation.
+async function saveGuests(
   db: QueryExecutor,
   id: string,
   revision: number,
   selected: string,
-  fill: MissingDetails,
+  guests: number | undefined,
 ) {
-  if (!Object.keys(fill).length) return;
-  const { venues, ...schedule } = fill;
+  if (guests === undefined) return;
   const { rows } = await db.query(
     `select crm_private.change_function_with_choices($1,$2,'edit',f.id,
-       to_jsonb(f) || $4::jsonb || case when $5::text[] is null then '{}'::jsonb else
-         jsonb_build_object('choices',coalesce(crm_private.choice_fields(c),$6::jsonb)
-           || jsonb_build_object('venues',$5::text[])) end
-      ) as revision
-     from public.crm_functions f left join public.crm_function_choices c on c.function_id=f.id
-     where f.event_id=$1 and f.id=$3`,
-    [id, revision, selected, schedule, venues ?? null, functionChoices()],
+       to_jsonb(f) || jsonb_build_object('guest_count',$4::integer)) as revision
+     from public.crm_functions f where f.event_id=$1 and f.id=$3 and f.guest_count is null`,
+    [id, revision, selected, guests],
   );
   if (rows[0]?.revision !== revision + 1) throw new BookingError("stale");
 }
@@ -101,7 +94,7 @@ export async function saveReservationChange(
     for (const link of coverage.links) {
       if (link.current.includes(selected) && ended(link)) await retire(link, [selected]);
     }
-    await fillFunction(db, id, event.revision, selected, command.fill);
+    await saveGuests(db, id, event.revision, selected, command.fill.guest_count);
     await db.query(
       `insert into crm_private.booking_references
        (booking_id,event_id,verified_status,verified_by,details_hash,previous_stage,revision)

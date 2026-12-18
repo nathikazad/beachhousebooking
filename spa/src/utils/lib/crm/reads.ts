@@ -13,8 +13,9 @@ export async function getCurrentStaff(client: SupabaseClient): Promise<Staff | n
 }
 
 // RLS may end a paged read early instead of returning a permission error.
-export async function assertCurrentStaff(client: SupabaseClient, staffId: string) {
-  if ((await getCurrentStaff(client))?.id !== staffId)
+export async function assertCurrentStaff(client: SupabaseClient, staffId?: string) {
+  const current = await getCurrentStaff(client);
+  if (!current?.id || (staffId !== undefined && current.id !== staffId))
     throw Object.assign(new Error("Staff access changed"), { code: "42501" });
 }
 
@@ -101,9 +102,50 @@ export type EventRecord = CrmRows["crm_events"] & {
 const versionFields = "versions:crm_quote_versions!crm_quote_event(*,actor:crm_staff(display_name))";
 type Page = Pick<EventRecord, "contacts" | "follow_ups"> & { versions: QuoteVersion[] };
 
+export type FunctionPage<T> = {
+  id: string;
+  revision: number;
+  functions: T[];
+  function_total: { count: number }[];
+};
+
+// A status may occur only beyond the embedded row limit. Continue at the
+// same event revision in insertion order before filtering or opening it.
+export async function completeFunctions<T>(
+  client: SupabaseClient,
+  event: FunctionPage<T>,
+  fields: string,
+  { signal, staffId }: { signal?: AbortSignal; staffId?: string } = {},
+) {
+  const total = event.function_total[0].count;
+  const { functions } = event;
+  while (functions.length < total) {
+    signal?.throwIfAborted();
+    const query = client
+      .from("crm_events")
+      .select(fields)
+      .eq("id", event.id)
+      .eq("revision", event.revision)
+      .order("position", { referencedTable: "functions" })
+      .range(functions.length, functions.length + 249, { referencedTable: "functions" });
+    if (signal) query.abortSignal(signal);
+    const { data, error } = await query.maybeSingle<{ functions: T[] }>();
+    if (error) throw error;
+    if (!data?.functions.length) {
+      // A missing revision may also mean RLS has just hidden the event.
+      signal?.throwIfAborted();
+      await assertCurrentStaff(client, staffId);
+      throw Error("Incomplete event. Reload to see the latest details.");
+    }
+    functions.push(...data.functions);
+  }
+}
+
+const functionFields = "functions:crm_functions(*,choices:crm_function_choices(function_id,venues,dj,kitchen,valet,beach_setup,stay_requested))";
 type Counts = {
   sent: SentPrice[];
   losses: (Omit<Loss, "actor"> & { actor_staff_id: string })[];
+  function_total: { count: number }[];
   version_total: { count: number }[];
   contact_total: { count: number }[];
   work_total: { count: number }[];
@@ -123,7 +165,7 @@ export async function getEvent(
     losses:crm_event_history(id,kind,previous_stage:details->>previous_stage,
       owner_staff_id:details->>owner_staff_id,reason:details->>reason,note:details->>note,
       amount_paise:details->amount_paise,gst:details->>gst,occurred_at,actor_staff_id),
-    functions:crm_functions(*,choices:crm_function_choices(function_id,venues,dj,kitchen,valet,beach_setup,stay_requested)),
+    ${functionFields}, function_total:crm_functions(count),
     ${versionFields}, version_total:crm_quote_versions!crm_quote_event(count),
     follow_ups:crm_follow_ups(*,assignee:crm_staff!assignee_staff_id(display_name)),
     contact_total:crm_event_contacts(count), work_total:crm_follow_ups(count)
@@ -153,7 +195,8 @@ export async function getEvent(
   >();
   if (error) throw error;
   if (!data) return null;
-  const { sent, losses, contact_total, work_total, version_total, versions, ...record } = data;
+  await completeFunctions(client, data, functionFields, { signal });
+  const { sent, losses, contact_total, work_total, version_total, function_total: _total, versions, ...record } = data;
   // Embedded lists can stop at the API row limit. Never splice two event
   // revisions together or offer an incomplete quote for editing.
   while (

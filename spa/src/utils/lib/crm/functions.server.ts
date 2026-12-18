@@ -45,6 +45,7 @@ async function checkSchedule(db: QueryExecutor, change: FunctionChange) {
        where e.id=$1 and e.revision=$2 and f.id=$3 and c.retired_at is null and (
          (f.name,f.event_date,f.start_time,f.end_time) is distinct from
            ($4::jsonb->>'name',($4->>'event_date')::date,($4->>'start_time')::time,($4->>'end_time')::time)
+         or ($4 ? 'event_month' and f.event_month is distinct from $4->>'event_month')
          or ($4 ? 'choices' and coalesce(to_jsonb(v.venues),'[]') is distinct from $4#>'{choices,venues}'))
        for no key update of e`,
     [eventId, revision, functionId, change.value],

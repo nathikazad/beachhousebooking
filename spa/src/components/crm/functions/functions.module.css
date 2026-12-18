@@ -191,6 +191,9 @@
   padding: 0;
   min-width: 0;
 }
+form:has(> .fields) {
+  container-type: inline-size;
+}
 form > .fields {
   gap: var(--crm-md);
   margin-bottom: calc(24px - var(--crm-gap));
@@ -203,6 +206,11 @@ form > .fields {
 }
 .pair {
   grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+}
+@container (width < 17em) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .fields input {
   width: 100%;

@@ -129,14 +129,7 @@ export function HoldSheet({
   const item =
     selection.mode !== "reopen" ? event.functions.find((f) => f.id === selection.functionId) : undefined;
   const [answers, setAnswers] = useState<Answers>({});
-  const missing =
-    mode === "hold" &&
-    item &&
-    (!item.choices?.venues.length ||
-      !item.event_date ||
-      !item.start_time ||
-      !item.end_time ||
-      item.guest_count === null);
+  const missing = mode === "hold" && item?.guest_count === null;
   const reopen = mode === "reopen" || (mode === "release_hold" && event.stage === "converted");
   const [owner, setOwner] = useState(event.owner_staff_id);
   const [initial] = useState(() => initialDraft(event, session.staff.id, new Date()));

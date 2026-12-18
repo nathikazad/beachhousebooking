@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import type { FunctionChange } from "../../../utils/lib/crm/contracts";
-import { functionInput, functionDraft } from "../../../utils/lib/crm/functions";
+import { functionInput, functionDraft, nextFunction } from "../../../utils/lib/crm/functions";
 import { Toast, TextAction } from "../ui";
 import { FunctionEditor, type Origin } from "./FunctionEditor";
 import { FunctionList, type FunctionItem } from "./FunctionList";
@@ -153,6 +153,7 @@ function withSavedSchedule(draft: FunctionItem, original: FunctionItem): Functio
     ...draft,
     name: original.name,
     event_date: original.event_date,
+    event_month: original.event_month,
     start_time: original.start_time,
     end_time: original.end_time,
     choices: { ...draft.choices, venues: original.choices.venues },
@@ -256,7 +257,8 @@ function Functions({
     setError(undefined);
     setRecovery(undefined);
     const host = editorHost?.current ?? list.current!;
-    setEditing({ host, original: item, value: item ? { ...item } : functionDraft(), revision });
+    const draft = item ? { ...item } : nextFunction(value[value.length - 1]);
+    setEditing({ host, original: item, value: draft, revision });
   }
 
   async function reload() {
@@ -356,6 +358,7 @@ function Functions({
         ? original
         : {
             ...working,
+            event_month: working.event_month ?? null,
             name: working.name.trim(),
             notes: working.notes.trim(),
             guest_count: working.guest_count.trim(),

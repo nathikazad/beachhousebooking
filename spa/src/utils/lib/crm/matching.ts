@@ -14,7 +14,7 @@ export type MatchedEvent = {
   primary: string;
   owner: string;
   people: { id: string; relationship: string | null }[];
-  functions: { name: string; date: string | null; venues: string[] }[];
+  functions: { name: string; date: string | null; month?: string; venues: string[] }[];
 };
 export type Matches = {
   snapshot: string;

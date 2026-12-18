@@ -50,7 +50,10 @@ function parseCommand(input: unknown) {
   }
 }
 
+// Keep the historic command shape for receipt replay. A new hold form
+// can submit only a guest count.
 export type MissingDetails = InferType<typeof missingDetails>;
+export type HoldFill = Pick<MissingDetails, "guest_count">;
 export type ReservationCommand = ReturnType<typeof parseCommand>;
 export type Decision = Extract<ReservationCommand, { request_id: string }>;
 export type Reconcile = { action: "reconcile"; decision: Decision };
@@ -68,7 +71,7 @@ export function parseReservationCommand(input: unknown): Command {
   return parseCommand(input);
 }
 
-export type HoldAction = "hold" | "release_hold" | "complete";
+export type HoldAction = "hold" | "release_hold";
 export type ReviewPeriod = {
   start: string;
   end: string;

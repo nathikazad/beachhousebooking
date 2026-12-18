@@ -29,6 +29,7 @@ function matches(record: EventRecord, edit: SectionEdit) {
         first.id === edit.child_id &&
         first.name === edit.name &&
         first.event_date === edit.event_date &&
+        (edit.event_month === undefined || first.event_month === edit.event_month) &&
         (first.start_time?.slice(0, 5) ?? null) === edit.start_time &&
         (first.end_time?.slice(0, 5) ?? null) === edit.end_time &&
         first.guest_count === edit.guest_count &&

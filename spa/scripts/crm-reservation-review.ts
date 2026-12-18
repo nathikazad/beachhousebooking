@@ -53,32 +53,22 @@ export async function verifyFullRelease(
   const first = await inquiry(a, { ...input, notes: "Keep the original inquiry" }, [
     {
       ...functions[0],
-      event_date: null,
-      start_time: null,
-      end_time: null,
       guest_count: null,
       notes: "Preserve the DJ request",
-      choices: { ...functions[0].choices!, venues: [], dj: "yes" },
+      choices: { ...functions[0].choices!, venues: ["Blue House", "Meadow Lane"], dj: "yes" },
     },
     functions[1],
   ]);
   const [r, w] = first.functions.map((f) => f.id);
-  assert.equal((await list(a, first)).actions?.[r], "complete");
-  const fill = {
-    event_date: "2031-06-12",
-    start_time: "10:00",
-    end_time: "16:00",
-    venues: ["Blue House" as const, "Meadow Lane" as const],
-    guest_count: 0,
-  };
+  assert.equal((await list(a, first)).actions?.[r], "hold");
+  const savedVenues = first.functions[0].choices!.venues;
+  const fill = { guest_count: 0 };
   const prepared = await prepare(a, first, 0, fill);
   for (const venues of [["Annex"], ["Daffodil"], ["Blue House", "Daffodil"]] as const) {
     const unsupported = { ...fill, venues: [...venues] };
-    await assert.rejects(prepare(a, first, 0, unsupported), {
-      kind: "uncertain",
-    });
+    await assert.rejects(prepare(a, first, 0, unsupported), { kind: "invalid" });
     await assert.rejects(bookingLinks(a.token, { ...prepared.command, fill: unsupported }), {
-      kind: "uncertain",
+      kind: "invalid",
     });
   }
   assert.equal(prepared.preview.periods[0].functions[0].guests, 0);
@@ -93,13 +83,13 @@ export async function verifyFullRelease(
   assert.equal(partial.functions[0].guest_count, 0);
   assert.equal(partial.functions[0].notes, "Preserve the DJ request");
   assert.equal(partial.functions[0].choices?.dj, "yes");
-  assert.deepEqual(partial.functions[0].choices, { ...first.functions[0].choices, venues: fill.venues });
+  assert.deepEqual(partial.functions[0].choices, { ...first.functions[0].choices, venues: savedVenues });
   assert.deepEqual(partial.functions[1], first.functions[1]);
   assert.deepEqual(partial.follow_ups, first.follow_ups);
   const { links, availability } = await list(b, partial);
   assert.equal(links.length, 1);
   assert.deepEqual(links[0].current, [r]);
-  for (const venue of fill.venues) assert.equal(availability?.[r][venue].kind, "held_here");
+  for (const venue of savedVenues) assert.equal(availability?.[r][venue].kind, "held_here");
   const firstId = links[0].id;
   const number = Number(firstId);
   const { history, historyCount } = await fetchLatestBooking(number);
@@ -143,7 +133,7 @@ export async function verifyFullRelease(
   const { command, preview } = await release(b, converted, 0);
   assert(preview.reopens);
   assert.equal(preview.periods.length, 1);
-  assert.deepEqual(preview.periods[0].venues.slice().sort(), fill.venues.slice().sort());
+  assert.deepEqual(preview.periods[0].venues.slice().sort(), savedVenues.slice().sort());
   const beforeRelease = await bookingSnapshot(db, [firstId]);
   const decision = { ...command, reopen: nextStep(b, converted) };
   await assert.rejects(bookingLinks(outsider.token, decision), { code: "42501" });
@@ -194,7 +184,7 @@ export async function verifyFullRelease(
   assert.equal(review.links[0].booking?.status, "inquiry");
   assert.equal(review.links[0].booking?.inventory, "ended");
   assert.deepEqual(review.covered, [w]);
-  for (const venue of fill.venues) assert.equal(review.availability?.[r][venue].kind, "available");
+  for (const venue of savedVenues) assert.equal(review.availability?.[r][venue].kind, "available");
   assert.equal(review.availability?.[w]["Glass House"].kind, "held_here");
   assert.deepEqual(await bookingSnapshot(db, [sibling]), unrelated);
   assert.deepEqual(await financials(db, firstId), before);
@@ -248,7 +238,7 @@ export async function verifyLegacyReservations(
   await assert.rejects(list(b, other), { kind: "stale" });
   await assert.rejects(list(outsider, edited), { code: "42501" });
   const details = await list(b, edited);
-  const hold = { holder: user.displayName, start, end };
+  const hold = { bookingId: stay, holder: user.displayName, start, end };
   assert.deepEqual(details.availability?.[edit.functionId], {
     "Blue House": { kind: "available" },
     "Glass House": { kind: "held", ...hold },

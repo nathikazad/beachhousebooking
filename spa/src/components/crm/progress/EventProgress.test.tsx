@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { stubDialog } from "../ui/stubDialog";
 import EventPage from "../../../pages/crm/event";
+import { functionChoices } from "../../../utils/lib/crm/functionChoices";
 import { PROGRESS_LIMIT } from "../../../utils/lib/crm/contracts";
 import { getEvent, readEventRevision, type EventRecord } from "../../../utils/lib/crm/reads";
 import { readProgress, sendProgress } from "../../../utils/lib/crm/progress";
@@ -29,7 +30,8 @@ const { router, session } = vi.hoisted(() => ({
 vi.mock("next/router", () => ({ useRouter: () => router }));
 vi.mock("../bookings/request", () => ({
   readLinks: async () => ({
-    links: [], covered: [], review: "fixture", actions: { f: "complete" }, availability: {},
+    links: [], covered: [], review: "fixture", actions: { f: "hold" },
+    availability: { f: { "Glass House": { kind: "available" } } },
   }),
 }));
 vi.mock("../photos/requests", () => ({ requestPhotos: async () => Response.json([]) }));
@@ -63,7 +65,10 @@ const event = {
   owner_staff_id: session.staff.id,
   owner: { display_name: "Rep" },
   follow_ups: [],
-  functions: [{ id: "f", name: "Wedding", event_date: null }],
+  functions: [{
+    id: "f", name: "Wedding", event_date: "2027-02-14", event_month: null,
+    start_time: "16:00", end_time: "21:00", guest_count: null, choices: { ...functionChoices(), venues: ["Glass House"] },
+  }],
   budget_paise: null,
   estimate_paise: 32500001,
   received_on: "2026-12-17",
@@ -178,7 +183,7 @@ it("protects a hidden progress draft when the pricing editor has no changes", as
 it("dismisses the Booking sheet before guarding a hidden progress draft", async () => {
   stubDialog();
   fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Check availability" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Hold date" }));
   await screen.findByText("Wedding · Missing details");
   expect(reloadBlocked()).toBe(true);
   act(() => {

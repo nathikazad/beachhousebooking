@@ -3,6 +3,7 @@ import React, { ReactNode, RefObject, useLayoutEffect, useCallback } from "react
 import Link from "next/link";
 import moment from "moment-timezone";
 import { Stage, Visit, Portrait } from "./EventIndicators";
+import { monthLabel } from "../../../utils/lib/crm/functionDate";
 import { groupEvents, type TimelineEvent, type TimelineRow } from "../../../utils/lib/crm/timeline";
 import { Button } from "../ui";
 import { rememberPosition, takeTimelinePosition, timelineEntry } from "./returnPosition";
@@ -10,7 +11,13 @@ import s from "./events.module.css";
 import { quoteLabel } from "../../../utils/lib/crm/pricing";
 import { Skelly } from "use-skelly/react";
 
-function DateColumn({ first, last }: Pick<TimelineRow, "first" | "last">) {
+function DateColumn({ first, last, month }: Pick<TimelineRow, "first" | "last" | "month">) {
+  if (!first && month) return (
+    <span className={s.date}>
+      <strong>{moment.monthsShort(Number(month.slice(5)) - 1)}</strong>
+      {month.slice(0, 4)}
+    </span>
+  );
   if (!first || !last) return <span className={s.date}>—</span>;
   const from = moment.utc(first);
   const to = moment.utc(last);
@@ -55,7 +62,7 @@ function EventTimelineRow({
           {row.name}
           {row.count > 1 && " · " + row.count + " functions"}
           {row.lossReason && " · " + row.lossReason}
-          {row.partial && " · Dates pending"}
+          {row.month && !row.first && " · Day undecided"}
         </span>
         {matches && matches.length > 0 && (
           <span className={s.summary}>Matched contact · {matches.join(", ")}</span>
@@ -170,7 +177,7 @@ export function EventsTimeline({ events, failed, retry, today, staffId, scroll, 
           <div className={s.month}>
             <h2>
               {group.past && "Past · "}
-              {group.month ? moment.utc(group.month, "YYYY-MM").format("MMMM YYYY") : "Date pending"}
+              {group.month ? monthLabel(group.month) : "Date not decided"}
             </h2>
             <span>
               {group.rows.length} {group.rows.length === 1 ? "event" : "events"}

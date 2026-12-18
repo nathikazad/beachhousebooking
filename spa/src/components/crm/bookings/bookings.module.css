@@ -36,8 +36,3 @@
   margin-bottom: var(--crm-md);
   font-weight: 600;
 }
-.venues {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
-  gap: var(--crm-md);
-}

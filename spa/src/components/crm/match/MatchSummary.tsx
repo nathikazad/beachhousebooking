@@ -1,6 +1,7 @@
 import { personLabel, reference } from "../../../utils/lib/crm/labels";
 export { personLabel } from "../../../utils/lib/crm/labels";
 import { formatRupees, pricingAnswers, type PricingDraft } from "../../../utils/lib/crm/pricing";
+import { functionDateLabel, type DateFields } from "../../../utils/lib/crm/functionDate";
 import { orderFunctions } from "../../../utils/lib/crm/functions";
 import React from "react";
 import {
@@ -18,15 +19,6 @@ const stages = {
   lost: "Lost",
   converted: "Converted",
 };
-const calendar = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "UTC",
-});
-function date(value?: string | null) {
-  return value ? calendar.format(new Date(value)) : "Date unknown";
-}
 
 export function SavedNames({ matches, choices }: { matches: Matches; choices: PersonChoice[] }) {
   const selected = matches.people.filter((p) =>
@@ -42,7 +34,7 @@ export function SavedNames({ matches, choices }: { matches: Matches; choices: Pe
 }
 
 export function EventDetails({ event, matches }: { event: MatchedEvent; matches: Matches }) {
-  const functions = orderFunctions(event.functions.map((fn) => ({ ...fn, event_date: fn.date })));
+  const functions = orderFunctions(event.functions.map((fn) => ({ ...fn, event_date: fn.date, event_month: fn.month })));
   return (
     <span className={s.details}>
       <span className={s.muted}>Existing event · Ref {reference(event.id, matches.events)}</span>
@@ -55,7 +47,7 @@ export function EventDetails({ event, matches }: { event: MatchedEvent; matches:
       {event.quote_state === "unresolved" && <span>Quote history needs review</span>}
       {functions.map((fn, i) => (
         <span key={i}>
-          {fn.name} · {date(fn.date)} · {fn.venues.join(", ") || "Venue unknown"}
+          {fn.name} · {functionDateLabel(fn)} · {fn.venues.join(", ") || "Venue unknown"}
         </span>
       ))}
       <span className={s.muted}>
@@ -75,14 +67,14 @@ export function EventDetails({ event, matches }: { event: MatchedEvent; matches:
 export function IncomingFunctions({
   functions,
 }: {
-  functions: { name: string; event_date?: string | null }[];
+  functions: (DateFields & { name: string })[];
 }) {
   return (
     <div className={s.summary}>
       <span className={s.muted}>Incoming functions</span>
       {orderFunctions(functions).map((fn, i) => (
         <span key={i}>
-          {fn.name} · {date(fn.event_date)}
+          {fn.name} · {functionDateLabel(fn)}
         </span>
       ))}
     </div>
