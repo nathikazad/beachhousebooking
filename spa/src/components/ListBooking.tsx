@@ -9,6 +9,8 @@ import {
   numOfDays,
   organizedByStartDate,
   parseProperties,
+  displayProperties,
+  displayProperty,
 } from "@/utils/lib/bookingType";
 import React, {
   useState,
@@ -526,7 +528,7 @@ export default function ListBooking({ className }: ListBookingProps) {
         }
         {
           filterState.properties && filterState.properties.map((p, index) => {
-            return <div key={index} className="flex gap-4 items-center rounded-xl border-[1px] border-typo_dark-300 px-4 py-1"><label className="label_text "> {p}</label>
+            return <div key={index} className="flex gap-4 items-center rounded-xl border-[1px] border-typo_dark-300 px-4 py-1"><label className="label_text "> {displayProperty(p)}</label>
               <span
                 className=" material-symbols-outlined cursor-pointer "
                 onClick={() => {
@@ -653,7 +655,7 @@ export default function ListBooking({ className }: ListBookingProps) {
                 </label>
                 {booking.properties?.length > 0 && (
                   <label className="text-slate-500 text-sm font-normal ">
-                    {booking.properties.join(", ")}
+                    {displayProperties(booking.properties)}
                   </label>
                 )}
                 {

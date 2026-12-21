@@ -6,6 +6,7 @@ import {
   CalendarCell,
   convertStringToProperty,
   Property,
+  displayProperty,
 } from "@/utils/lib/bookingType";
 import {
   calendarViewCacheKey,
@@ -95,7 +96,7 @@ const FullCalendar = () => {
             <option value={Property.Glasshouse}>{Property.Glasshouse}</option>
             <option value={Property.VillaArmati}>{Property.VillaArmati}</option>
             <option value={Property.LeChalet}>{Property.LeChalet}</option>
-            <option value={Property.Castle}>{Property.Castle}</option>
+            <option value={Property.Castle}>{displayProperty(Property.Castle)}</option>
           </select>
         </div>
         <BaseCalendar

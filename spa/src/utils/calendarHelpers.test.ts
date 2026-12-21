@@ -4,7 +4,18 @@ import {
   getEventsFromBooking,
   PRECONFIRMED_CALENDAR_COLOR,
 } from "./calendarHelpers";
-import { BookingDB, Event, Property } from "./lib/bookingType";
+import {
+  BookingDB,
+  Event,
+  Property,
+  calendarKeys,
+  convertPropertiesForDb,
+  convertStringToProperty,
+  convertStringOnlyToProperty,
+  displayProperties,
+  displayProperty,
+  parseProperties,
+} from "./lib/bookingType";
 
 function event(name: string, property: Property): Event {
   return {
@@ -31,6 +42,17 @@ describe("calendar property filtering", () => {
 
     expect(result).toHaveLength(1);
     expect(result[0].propertyName).toBe("castle");
+    expect(displayProperty(result[0].propertyName)).toBe("Daffodil");
+  });
+
+  it("keeps old filters, database values and Calendar IDs for Daffodil", () => {
+    const selected = parseProperties("Meadow Lane,Daffodil,unknown");
+    expect(selected).toEqual(parseProperties("Meadow Lane,Castle"));
+    expect(displayProperties(selected)).toBe("Meadow Lane, Daffodil");
+    expect(convertStringToProperty("Daffodil")).toBe(Property.Castle);
+    expect(() => convertStringOnlyToProperty("Daffodil")).toThrow("Invalid property");
+    expect(convertPropertiesForDb(selected)).toEqual(["meadowlane", "castle"]);
+    expect(calendarKeys[selected[1]]).toBe("CASTLE_CALENDAR_ID");
   });
 
   it("shows preconfirmed bookings in yellow", () => {

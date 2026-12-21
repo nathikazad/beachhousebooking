@@ -3,7 +3,7 @@
 import * as yup from 'yup';
 import moment from 'moment-timezone';
 import format from 'date-fns/format';
-import { BookingForm, Event, defaultForm, BookingDB, printInIndianTime } from '@/utils/lib/bookingType';
+import { BookingForm, Event, defaultForm, BookingDB, printInIndianTime, displayProperties, displayProperty } from '@/utils/lib/bookingType';
 import React, { useState, useEffect } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import EventDetailsComponent from './EventDetails';
@@ -332,7 +332,7 @@ export default function BookingDetailsComponent({
                       <span className="material-symbols-filled text-lg text-[#BEBEBE]">
                         home
                       </span>
-                      {formState.form.properties.join(", ")}
+                      {displayProperties(formState.form.properties)}
                     </label>
                   </label>
                 </div>
@@ -380,7 +380,7 @@ export default function BookingDetailsComponent({
                                 {event.endDateTime && (
                                   <label className="label_text p-0">{`${format(new Date(`${event.endDateTime || ""}`), "iii LLL d, hh:mmaa")} `}</label>
                                 )}
-                                <label className="label_text p-0">{`${event.properties.toString()}`}</label>
+                                <label className="label_text p-0">{displayProperties(event.properties)}</label>
                               </div>
                               <span className="material-symbols-outlined ">
                                 chevron_right
@@ -415,7 +415,7 @@ export default function BookingDetailsComponent({
                               key={`cost-${index}`}
                             >
                               <label className="label_text !font-semibold">
-                                {cost.name} ({cost.property ?? "Unassigned"}):{" "}
+                                {cost.name} ({cost.property ? displayProperty(cost.property) : "Unassigned"}):{" "}
                               </label>
                               <label className="label_text">
                                 ₹{cost.amount.toLocaleString("en-IN")}

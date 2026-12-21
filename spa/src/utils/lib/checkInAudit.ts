@@ -1,6 +1,7 @@
 import {
   Property,
   convertStringOnlyToProperty,
+  displayProperty,
 } from "./bookingType";
 
 export const CHECK_IN_AUDIT_TABS = [
@@ -26,7 +27,7 @@ export const CHECK_IN_AUDIT_TABS = [
   },
   {
     id: "castle",
-    label: "Castle",
+    label: displayProperty(Property.Castle),
     properties: [Property.Castle],
   },
   {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BookingDB, Property } from "./bookingType";
+import { BookingDB, Property, displayProperties } from "./bookingType";
 import { BookingReadRow, bookingReadResult } from "./bookingRead";
 
 function currentBooking(): BookingDB {
@@ -110,5 +110,7 @@ describe("direct booking read hydration", () => {
     });
 
     expect(result.history[0].totalCost).toBe(700);
+    expect(displayProperties(result.history[0].properties)).toBe("Daffodil");
+    expect(result.history[0].properties).toEqual(["Castle"]);
   });
 });

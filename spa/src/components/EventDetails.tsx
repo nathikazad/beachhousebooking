@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, ChangeEvent, useEffect } from 'react';
-import { Event, Property } from '@/utils/lib/bookingType';
+import { Event, Property, displayProperty } from '@/utils/lib/bookingType';
 import format from 'date-fns/format';
 
 
@@ -108,7 +108,7 @@ const EditEventComponent: React.FC<EditEventFormProps> = ({
           {event.properties &&
             event.properties.map((p, i) => (
               <label className="label_text" key={`prop-${i}`}>
-                {p}
+                {displayProperty(p)}
               </label>
             ))}
         </div>
@@ -143,7 +143,7 @@ const EditEventComponent: React.FC<EditEventFormProps> = ({
               key={`cost-${index}`}
             >
               <label className="label_text !font-medium">
-                {cost.name} ({cost.property ?? "Unassigned"}):
+                {cost.name} ({cost.property ? displayProperty(cost.property) : "Unassigned"}):
               </label>
               <label className="label_text">
                 ₹{cost.amount.toLocaleString("en-IN")}

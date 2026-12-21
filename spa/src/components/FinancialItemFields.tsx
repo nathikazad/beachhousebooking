@@ -1,4 +1,4 @@
-import { Cost, Property } from "@/utils/lib/bookingType";
+import { Cost, Property, displayProperty } from "../utils/lib/bookingType";
 import BaseInput from "./ui/BaseInput";
 
 interface FinancialPropertySelectProps {
@@ -32,7 +32,7 @@ export function FinancialPropertySelect({
       <option value="">Select property</option>
       {options.map((property) => (
         <option key={property} value={property}>
-          {property}
+          {displayProperty(property)}
         </option>
       ))}
     </select>

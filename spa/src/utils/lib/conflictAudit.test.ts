@@ -67,7 +67,7 @@ describe("groupBookingConflicts", () => {
       10, 20, 30,
     ]);
     expect(groups[0].message).toContain(
-      "3 reservations are involved in connected overlaps at Castle"
+      "3 reservations are involved in connected overlaps at Daffodil"
     );
     expect(groups[0].overlapStartsAt).toBe("2026-08-01T10:00:00.000Z");
     expect(groups[0].overlapEndsAt).toBe("2026-08-01T13:00:00.000Z");

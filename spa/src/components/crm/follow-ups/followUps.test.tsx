@@ -731,7 +731,9 @@ it("retries an unconfirmed completion without asking for another task", async ()
 it("does not date a recovered completion by its retry after India midnight", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-17T18:29:59Z"));
-  vi.mocked(listToday).mockResolvedValueOnce([row]).mockRejectedValue(Error("offline"));
+  vi.mocked(listToday)
+    .mockResolvedValueOnce([{ ...row, due_at: "2026-12-17T12:00:00+05:30" }])
+    .mockRejectedValue(Error("offline"));
   post.mockRejectedValueOnce(Error("response lost")).mockResolvedValueOnce(ok());
   await act(async () => { render(<TodayList session={session} />); });
   await act(async () => { click("Complete " + work.task); });

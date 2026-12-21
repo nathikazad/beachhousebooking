@@ -1,5 +1,5 @@
 import React from "react";
-import { Property } from "@/utils/lib/bookingType";
+import { Property, displayProperty } from "../utils/lib/bookingType";
 
 type PropertyBadgeProps = {
   propertyName: Property;
@@ -24,7 +24,7 @@ const PropertyBadge: React.FC<PropertyBadgeProps> = ({ propertyName, handlePrope
       className={badgeClasses}
       onClick={toggleProperty}
     >
-      {propertyName}
+      {displayProperty(propertyName)}
     </div>
   );
 };

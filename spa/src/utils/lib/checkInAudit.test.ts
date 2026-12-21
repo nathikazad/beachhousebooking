@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Property } from "./bookingType";
 import {
+  CHECK_IN_AUDIT_TABS,
   availableCheckInAuditYears,
   buildCheckInAuditRow,
   getCurrentCheckInAuditPeriod,
@@ -149,6 +150,7 @@ describe("check-in audit rows", () => {
     ];
 
     expect(rowsForCheckInAuditTab(rows, "blue-glass")).toHaveLength(1);
+    expect(CHECK_IN_AUDIT_TABS.find((tab) => tab.id === "castle")?.label).toBe("Daffodil");
     expect(rowsForCheckInAuditTab(rows, "castle")).toHaveLength(1);
     expect(rowsForCheckInAuditTab(rows, "meadow-lane")).toHaveLength(0);
   });

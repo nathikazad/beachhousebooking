@@ -40,7 +40,7 @@ describe("sortBookingsForTable", () => {
 
 describe("compact booking table values", () => {
   it("drops the year from compact dates", () => {
-    expect(formatCompactTableDate("2026-08-02T00:00:00Z")).toBe("02/08");
+    expect(formatCompactTableDate("2026-08-02T00:00:00")).toBe("02/08");
   });
 
   it.each([
@@ -76,7 +76,7 @@ describe("compact booking table values", () => {
         Property.LeChalet,
         Property.VillaArmati,
       ])
-    ).toBe("BH, GH, C, ML, LC, VA");
+    ).toBe("BH, GH, D, ML, LC, VA");
   });
 
   it.each([

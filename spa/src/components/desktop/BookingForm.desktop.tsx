@@ -6,6 +6,7 @@ import format from "date-fns/format";
 import {
   printInIndianTime,
   getProperties,
+  displayProperties,
 } from "../../utils/lib/bookingType";
 import React, {
   useState,
@@ -752,7 +753,7 @@ export default function BookingFormComponent({ editor, className }: BookingFormP
                               <div className="flex flex-col gap-2">
                                 <label className="label_text p-0">{`${event.eventName}  (${event.numberOfGuests}) ${startTime} - ${endTime}`}</label>
                                 <label className="label_text p-0 break-words">
-                                  {event.properties.toString()}
+                                  {displayProperties(event.properties)}
                                 </label>
                               </div>
 

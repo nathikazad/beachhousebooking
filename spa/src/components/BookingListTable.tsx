@@ -1,5 +1,5 @@
 import format from "date-fns/format";
-import { BookingDB, numOfDays, Property } from "../utils/lib/bookingType";
+import { BookingDB, numOfDays, Property, displayProperties } from "../utils/lib/bookingType";
 
 interface BookingListTableProps {
   bookings: BookingDB[];
@@ -41,7 +41,7 @@ export function firstTableName(value: string | undefined): string {
 const propertyAbbreviations: Record<Property, string> = {
   [Property.Bluehouse]: "BH",
   [Property.Glasshouse]: "GH",
-  [Property.Castle]: "C",
+  [Property.Castle]: "D",
   [Property.MeadowLane]: "ML",
   [Property.LeChalet]: "LC",
   [Property.VillaArmati]: "VA",
@@ -234,13 +234,13 @@ export default function BookingListTable({
               </td>
               <td
                 className="w-px whitespace-nowrap px-2 py-3 text-slate-600 table-wide-up:px-3"
-                title={booking.properties?.join(", ") || undefined}
+                title={displayProperties(booking.properties) || undefined}
               >
                 <span className="table-wide-up:hidden">
                   {abbreviateTableProperties(booking.properties)}
                 </span>
                 <span className="hidden table-wide-up:inline">
-                  {booking.properties?.join(", ") || "—"}
+                  {displayProperties(booking.properties) || "—"}
                 </span>
               </td>
               <td

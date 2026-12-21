@@ -95,7 +95,9 @@ function canonicalProperty(value?: string): GptActionProperty | undefined {
   if (!value) return undefined;
   const normalized = value.toLowerCase().replace(/\s/g, "");
   const property = GPT_ACTION_PROPERTIES.find(
-    (candidate) => candidate === normalized
+    (candidate) =>
+      candidate === normalized ||
+      displayProperty(candidate).toLowerCase().replace(/\s/g, "") === normalized
   );
   if (!property) {
     throw new GptActionInputError(`Unknown property: ${value}.`);
@@ -367,7 +369,7 @@ export function gptBookingDetailsFromBooking(booking: BookingDB) {
     clientName: booking.client.name,
     bookingType: booking.bookingType,
     status: booking.status,
-    properties: getProperties(booking),
+    properties: getProperties(booking).map(displayProperty),
     checkIn: booking.startDateTime,
     checkOut: booking.endDateTime,
     numberOfGuests: booking.numberOfGuests,
@@ -383,7 +385,7 @@ export function gptBookingDetailsFromBooking(booking: BookingDB) {
         eventName: event.eventName,
         startsAt: event.startDateTime,
         endsAt: event.endDateTime,
-        properties: event.properties,
+        properties: event.properties.map(displayProperty),
         numberOfGuests: event.numberOfGuests,
       })),
     financials: {

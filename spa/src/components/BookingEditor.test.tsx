@@ -121,12 +121,14 @@ it("reads availability only for the open picker and keeps draft dates through bo
 it("shares unsaved Event edits, discards added costs on Cancel and retains tax on a rename", async () => {
   const event: Event = {
     eventId: 9, eventName: "Welcome", startDateTime: start, endDateTime: end, numberOfGuests: 8,
-    properties: [Property.Bluehouse], notes: "", valetService: false, djService: false,
+    properties: [Property.Castle], notes: "", valetService: false, djService: false,
     kitchenService: false, overNightStay: false, overNightGuests: 0, markForDeletion: false,
-    costs: [{ costId: 8, name: "Rent", amount: 10000, property: Property.Bluehouse }], finalCost: 10000,
+    costs: [{ costId: 8, name: "Rent", amount: 10000, property: Property.Castle }], finalCost: 10000,
   };
   const current: BookingDB = { ...booking, bookingType: "Event", events: [event] };
   await open(current);
+  expect(screen.getAllByText("Daffodil")).toHaveLength(2);
+  expect(screen.queryByText("Castle")).toBeNull();
   fireEvent.click(screen.getAllByText(/^Welcome \(8\)/)[0]);
   fireEvent.change(screen.getAllByPlaceholderText("Event Name")[0], { target: { value: "Discard" } });
   expect(screen.getAllByDisplayValue("Discard")).toHaveLength(2);

@@ -1,4 +1,4 @@
-import { BookingForm, Property, convertPropertiesForDb } from "./bookingType";
+import { BookingForm, Property, convertPropertiesForDb, displayProperty } from "./bookingType";
 
 export const blockingStatuses = ["confirmed", "preconfirmed"] as const;
 
@@ -136,17 +136,7 @@ export function formatInIndianTime(value: string): string {
   }).format(new Date(value));
 }
 
-export function displayProperty(property: string): string {
-  const labels: Record<string, string> = {
-    bluehouse: "Bluehouse",
-    glasshouse: "Glasshouse",
-    meadowlane: "Meadow Lane",
-    lechalet: "Le Chalet",
-    villaarmati: "Villa Armati",
-    castle: "Castle",
-  };
-  return labels[property] ?? property;
-}
+export { displayProperty };
 
 export function formatBookingConflictMessage(
   conflicts: BookingConflict[]

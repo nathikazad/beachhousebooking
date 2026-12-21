@@ -165,6 +165,7 @@ describe("formatBookingConflictMessage", () => {
     ]);
 
     expect(message).toContain("2 existing reservation periods");
+    expect(message).toContain("Daffodil");
     expect(message).toContain("Ganga");
     expect(message).toContain("booking #3046");
     expect(message).toContain("Second guest");

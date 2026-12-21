@@ -63,6 +63,13 @@ describe("GPT action services", () => {
     );
   });
 
+  it.each(["Daffodil", "Castle"])("finds Daffodil metrics using %s", async (property) => {
+    const executor = executorReturning([]);
+    const result = await getGptBusinessMetrics({ month: 7, year: 2026, property }, executor);
+    expect(executor.query).toHaveBeenCalledWith(expect.any(String), [2026, 7, null, "castle"]);
+    expect(result.property).toBe("Daffodil");
+  });
+
   it("filters every monthly metric by property", async () => {
     const executor = executorReturning([]);
     await getGptBusinessMetrics(

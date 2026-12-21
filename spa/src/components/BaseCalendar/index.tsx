@@ -2,7 +2,7 @@ import { Calendar, Whisper, Popover, Badge } from 'rsuite';
 import "rsuite/dist/rsuite-no-reset.min.css";
 import format from "date-fns/format";
 import { useEffect, useRef, useState } from "react";
-import { BookingDB, CalendarCell, convertDateToIndianDate, convertIndianTimeToUTC } from '@/utils/lib/bookingType';
+import { BookingDB, CalendarCell, convertDateToIndianDate, convertIndianTimeToUTC, displayProperty } from '@/utils/lib/bookingType';
 import { title } from 'process';
 import { useRouter } from 'next/router';
 import { CalendarEventSegment, calendarEventSegment } from '@/utils/lib/calendarEventGeometry';
@@ -292,7 +292,7 @@ const BaseCalendar: React.FC<BaseCalendarProps> = ({ onMonthChange, bookingsList
                                             <div className="flex items-center gap-3"><span className="label-text text-selectedButton w-11">From</span> {d.startTime} </div>
                                             <div className="flex items-center gap-3"><span className="label-text text-selectedButton w-11">To</span> {d.endTime}</div>
                                             <div className="flex items-center gap-3"><span className="label-text text-selectedButton ">Booking Type</span> {d.bookingType}</div>
-                                            <div className="flex items-center gap-3"><span className="label-text text-selectedButton ">Property</span> {d.propertyName}</div>
+                                            <div className="flex items-center gap-3"><span className="label-text text-selectedButton ">Property</span> {displayProperty(d.propertyName)}</div>
                                             <div className="flex items-center gap-3"><span className="label-text text-selectedButton">Number of Guests</span> {d.numberOfGuests}</div>
                                             <div className="flex items-center gap-3 label-text my-2">
                                                 <label>

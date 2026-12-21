@@ -4,6 +4,7 @@ import {
   Employee,
   Payment,
   Property,
+  displayProperty,
   getProperties,
 } from "./bookingType";
 
@@ -216,9 +217,9 @@ export function validateBookingFinancials(
         : eventProperties.get(item.eventId);
     return !allowedProperties?.has(item.property);
   });
-  if (invalidProperty) {
+  if (invalidProperty?.property) {
     throw new Error(
-      `${invalidProperty.property} is not selected for ${
+      `${displayProperty(invalidProperty.property)} is not selected for ${
         invalidProperty.name || "this financial item"
       }.`
     );

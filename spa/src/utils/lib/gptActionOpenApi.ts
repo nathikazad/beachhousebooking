@@ -1,3 +1,5 @@
+import { Property, displayProperty } from "./bookingType";
+
 const errorResponse = {
   description: "Request failed",
   content: {
@@ -88,14 +90,7 @@ export function createGptActionOpenApi(baseUrl: string) {
               in: "query",
               schema: {
                 type: "string",
-                enum: [
-                  "Bluehouse",
-                  "Glasshouse",
-                  "Meadow Lane",
-                  "Le Chalet",
-                  "Villa Armati",
-                  "Castle",
-                ],
+                enum: Object.values(Property).map(displayProperty),
               },
             },
             {
@@ -163,14 +158,7 @@ export function createGptActionOpenApi(baseUrl: string) {
               in: "query",
               schema: {
                 type: "string",
-                enum: [
-                  "Bluehouse",
-                  "Glasshouse",
-                  "Meadow Lane",
-                  "Le Chalet",
-                  "Villa Armati",
-                  "Castle",
-                ],
+                enum: Object.values(Property).map(displayProperty),
               },
             },
           ],

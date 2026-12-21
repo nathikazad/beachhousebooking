@@ -9,6 +9,8 @@ import {
   defaultForm,
   BookingDB,
   printInIndianTime,
+  displayProperties,
+  displayProperty,
 } from "@/utils/lib/bookingType";
 import React, { useState, useEffect } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -423,7 +425,7 @@ export default function BookingDetailsComponent({
                       <span className="material-symbols-filled text-lg text-[#BEBEBE]">
                         home
                       </span>
-                      {formState.form.properties.join(", ")}
+                      {displayProperties(formState.form.properties)}
                     </label>
                   </label>
                 </div>
@@ -480,7 +482,7 @@ export default function BookingDetailsComponent({
                                 <label className="label_text p-0">{` ${event.eventName}  (${event.numberOfGuests}) (₹${event.finalCost.toLocaleString("en-IN")} )`}</label>
                                 <label className="label_text p-0">{`${startTime} `}</label>
                                 <label className="label_text p-0">{`${endTime} `}</label>
-                                <label className="label_text p-0">{`${event.properties.toString()}`}</label>
+                                <label className="label_text p-0">{displayProperties(event.properties)}</label>
                               </div>
                               <span className="material-symbols-outlined ">
                                 chevron_right
@@ -515,7 +517,7 @@ export default function BookingDetailsComponent({
                               key={`cost-${index}`}
                             >
                               <label className="label_text !font-medium">
-                                {cost.name} ({cost.property ?? "Unassigned"}):{" "}
+                                {cost.name} ({cost.property ? displayProperty(cost.property) : "Unassigned"}):{" "}
                               </label>
                               <label className="label_text">
                                 ₹{cost.amount.toLocaleString("en-IN")}

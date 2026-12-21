@@ -1,6 +1,6 @@
 import { Filter } from "@/components/BookingFilter";
 
-// enum of colors for the calendar
+// Stored in booking snapshots and used to identify Google Calendar events.
 export enum Property {
   Bluehouse = "Bluehouse",
   Glasshouse = "Glasshouse",
@@ -10,58 +10,49 @@ export enum Property {
   Castle = "Castle",
 }
 
-export function convertStringToProperty(property: string): Property|'all' {
- 
-  switch (property.replace(/\s/g, '').toLocaleLowerCase()) {
-    case "Bluehouse".toLocaleLowerCase():
-      return Property.Bluehouse;
-    case "Glasshouse".toLocaleLowerCase():
-      return Property.Glasshouse;
-    case "MeadowLane".toLocaleLowerCase():
-      return Property.MeadowLane;
-    case "LeChalet".toLocaleLowerCase():
-      return Property.LeChalet;
-    case "VillaArmati".toLocaleLowerCase():
-      return Property.VillaArmati;
-    case "Castle".toLocaleLowerCase():
-      return Property.Castle;
-    case "all".toLocaleLowerCase():
-      return 'all';
-    default:
-      throw new Error("Invalid property");
-  }
-}
-export function convertStringOnlyToProperty(property: string): Property {
- 
-  switch (property.replace(/\s/g, '').toLocaleLowerCase()) {
-    case "Bluehouse".toLocaleLowerCase():
-      return Property.Bluehouse;
-    case "Glasshouse".toLocaleLowerCase():
-      return Property.Glasshouse;
-    case "MeadowLane".toLocaleLowerCase():
-      return Property.MeadowLane;
-    case "LeChalet".toLocaleLowerCase():
-      return Property.LeChalet;
-    case "VillaArmati".toLocaleLowerCase():
-      return Property.VillaArmati;
-    case "Castle".toLocaleLowerCase():
-      return Property.Castle;
-    
-    default:
-      throw new Error("Invalid property");
-  }
-}
-// Function to convert query string to Property array
-export const parseProperties = (propertiesString: string): Property[] => {
-  const propertyNames = propertiesString.split(",").map((name) => name.trim());
+// Keep Castle as the stable identifier for both existing and new bookings.
+const daffodilLabel = "Daffodil";
+const normalizeProperty = (name: string) => name.replace(/\s/g, "").toLowerCase();
+const propertiesByName = new Map(
+  Object.values(Property).map((property) => [normalizeProperty(property), property])
+);
 
-  // Filter out invalid properties and map to Property enum
-  return propertyNames
-    .map((name) =>
-      Object.values(Property).find((property) => property === name)
-    )
+// Only Booking filters accept display names. CRM uses the strict inventory
+// parser below to decide if a requested venue supports availability and holds.
+function filterProperty(name: string): Property | undefined {
+  const key = normalizeProperty(name);
+  return key === normalizeProperty(daffodilLabel) ? Property.Castle : propertiesByName.get(key);
+}
+
+export function displayProperty(property: string): string {
+  const value = propertiesByName.get(normalizeProperty(property));
+  return value === Property.Castle ? daffodilLabel : value ?? property;
+}
+
+export function displayProperties(properties?: readonly string[]): string {
+  return properties?.map(displayProperty).join(", ") ?? "";
+}
+
+export function convertStringToProperty(property: string): Property | "all" {
+  if (normalizeProperty(property) === "all") return "all";
+  const value = filterProperty(property);
+  if (!value) throw new Error("Invalid property");
+  return value;
+}
+
+export function convertStringOnlyToProperty(property: string): Property {
+  const value = propertiesByName.get(normalizeProperty(property));
+  if (!value) throw new Error("Invalid property");
+  return value;
+}
+
+export function parseProperties(propertiesString: string): Property[] {
+  return propertiesString
+    .split(",")
+    .map(filterProperty)
     .filter((property): property is Property => property !== undefined);
-};
+}
+
 // Utility function to parse createdBy
 export const parseCreatedBy = (
   createdByString: string
