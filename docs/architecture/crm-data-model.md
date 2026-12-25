@@ -228,17 +228,18 @@ background calendar synchronization starts only after commit.
 
 New inquiry and Quote sent remain open with one owner and zero or more
 outstanding reminders. Budget or a quote alone leaves the stage unchanged.
-Only recording an externally shared quote advances to Quote sent. Declined
+Staff choose New inquiry or Quote sent directly. Recording an externally
+shared quote also moves a New inquiry to Quote sent. Declined
 and No response are different decisions. Mark as lost closes the event and
-clears open work in one transaction. Reopening a lost quote restores Quote
-sent with a new next step and retains the old decision. Converted requires
-verified coverage of every requested function. BH-31 creates New inquiries
-only. Later operations own all stage transitions.
+clears open work in one transaction. Reopening restores New inquiry or Quote
+sent as the rep chooses, adds no reminder and retains the old decision.
+Pre-confirmed and Confirmed come from [verified Booking coverage](#verified-booking-coverage).
 
 For example, Booking 501 is a verified Preconfirmed hold for Reception.
-Mehendi and Wedding are unresolved, so the inquiry stays open with reminders.
-A separate Confirmed booking 517 covers Mehendi and Wedding. Verify live
-status for both references before conversion. Missing or cancelled holds
+Mehendi and Wedding are unresolved, so the inquiry is Pre-confirmed and keeps
+its reminders. A separate Confirmed booking 517 covers Mehendi and Wedding, which
+makes it Confirmed with two of three functions confirmed. Reminders stay open
+until Reception is confirmed too. Missing or cancelled holds
 require review and preserve other links. Closing a review changes nothing.
 Use the Booking ID, never the client link. Avoid a foreign key that would
 change Booking deletion behavior. Booking owns availability, holds, confirmation,
