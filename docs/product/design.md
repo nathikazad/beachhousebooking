@@ -278,10 +278,15 @@ menus, "Valet" and "Valet parking".
 
 ## Working with the product owner on design
 
-- **Agree what it should do before drawing it.** "Once we finalize that, we can
+Use [Design a feature](../../.agents/skills/design-feature/SKILL.md) for the method
+and [Taste](../../.agents/skills/design-feature/taste.md) to judge the result.
+
+- **Deliver a finished design without approval rounds.** Work out the simplest
+  answer, follow its effects and critique it before showing it. (C, 25 December)
+- **Work out what it should do before drawing it.** "Once we finalize that, we can
   think about the actual UI." (D 2750)
-- **Show a rough direction first**, one area at a time. Apply it everywhere once
-  approved.
+- **Apply a new pattern everywhere it belongs.** Check how someone gets back
+  to the task after they leave it, change their mind or lose the connection.
 - **Show every state, and the screen before it.** "I need to see what the prior
   screen is that leads into this." (D 7888)
 - **Connect the screens** in one diagram, so it is clear what each button does

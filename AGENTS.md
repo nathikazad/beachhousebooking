@@ -19,7 +19,7 @@ Don't change Booking for a CRM feature without asking.
 - **Any code:** [architecture principles](docs/architecture/principles.md)
 - **How the apps connect:** [Booking and CRM](docs/product/booking-and-crm.md)
 - **CRM behavior:** [product guide](docs/product/README.md)
-- **CRM screens:** [design guide](docs/product/design.md)
+- **CRM screens:** [design guide](docs/product/design.md) · [design a feature in Paper](.agents/skills/design-feature/SKILL.md)
 - **CRM data:** [data model](docs/architecture/crm-data-model.md)
 - **Running it locally:** [worktree guide](README.md)
 

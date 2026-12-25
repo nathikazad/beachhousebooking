@@ -52,8 +52,9 @@ Three of the eight agreed jobs belong here, and none has a finished answer.
 14. How accurate is scanning on real handwriting? Only three masked samples were
     measured. The [scan guide](../../spa/src/components/crm/photos/SCAN.md) lists
     sign-offs that should be recorded.
-15. Should the front and back photo steps be redesigned? They were called
-    confusing and a design exists. (D 8710)
+15. Can a rep use the [two-sided scan design](capturing-an-inquiry.md#front-and-back-photos)
+    without coaching, retake the front and recover from a failed back upload
+    on a phone? The original handoff between sides was confusing. (D 8710)
 
 ### Smaller ones
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Match a Design"
+  short_description: "Compare a built screen with its Paper design"
+  default_prompt: "Use $design-match to compare the requested CRM screen with its current Paper design and report any differences."

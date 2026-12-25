@@ -54,8 +54,11 @@ thread, describe the task or invoke a skill directly.
 | `/mobile-native` | `$mobile-native` |
 | `/animate` | `$animate` |
 | `/verify-in-browser` | `$verify-in-browser` |
+| `/design-feature` | `$design-feature` |
+| `/design-match` | `$design-match` |
 | `/harden` | `$harden` |
 
+- [Design a feature](.agents/skills/design-feature/SKILL.md) finds the simplest answer, draws it in Paper and checks it against past feedback. [Match a design](.agents/skills/design-match/SKILL.md) compares the built screen with Paper.
 - [Developer workflow](.agents/skills/developer-workflow/SKILL.md) covers setup and isolation. [Verify in browser](.agents/skills/verify-in-browser/SKILL.md) checks a signed-in journey.
 - [Mobile native](.agents/skills/mobile-native/SKILL.md) handles touch and phone layouts. [Break UI](.agents/skills/break-ui/SKILL.md) tests difficult data and narrow screens.
 - [Animate](.agents/skills/animate/SKILL.md) adds subtle feedback. [Review animations](.agents/skills/review-animations/SKILL.md) checks interruptions and reduced motion.

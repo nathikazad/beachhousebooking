@@ -31,6 +31,8 @@ current data and adapt. Never reset a database just to recover fixtures.
 For layout work include a phone and desktop width. For motion, try a quick
 reversal and reduced motion. Record the route, viewport, action, expected and
 observed outcome. Distinguish a simulated viewport from physical-device checks.
+To compare a CRM screen with its Paper design, use
+[design-match](../design-match/SKILL.md).
 If browser access is unavailable, report exactly what remains unverified.
 
 Clean up only your temporary records, tabs and processes under the host's rules.

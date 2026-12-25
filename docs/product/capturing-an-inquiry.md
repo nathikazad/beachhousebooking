@@ -18,9 +18,10 @@ Both end at the same review, the same number check and the same save. **Decided*
 ## Scanning
 
 1. Photograph the front, then the back. Either can be retaken or chosen from Photos.
-2. The app reads both pages into a **draft**.
+2. The rep asks the app to read both pages into a **draft**.
 3. The rep checks it against the photos. Doubtful values are flagged.
-4. Nothing is saved until the rep saves. Both originals stay with the event.
+4. Uploading puts photos in a private draft. Only **Save event** creates or
+   updates the event and attaches the photos the rep kept.
 
 **The draft is a suggestion.** During testing the reader confidently filled in a
 price that had been covered up. So budget, prices, deposit and overnight answers
@@ -37,14 +38,43 @@ L 2196) Under 4 MB they are kept untouched. Larger ones are re-saved at up to
 out bigger than the original. The limit exists because the host refuses large
 uploads.
 
-**Still unfinished.** Going from front to back is "a little bit confusing".
-(D 8710) A redesign exists in Paper: the camera moves to the back by itself,
-each side shows its own status, and a failed back never costs you the front. It
-was not discussed further and has no Linear issue.
-
 The product owner chose OpenAI as the reader (D 7197) and asked for it to be
 switched on in production on 18 December. The [scan guide](../../spa/src/components/crm/photos/SCAN.md)
 lists checks that should be on record.
+
+### Front and back photos
+
+**Current app.** After the front, **Check photo** offers **Add back page** while
+the main action leads to typing. This was "a little bit confusing" (D 8710).
+The first Paper revision still made the rep wait for the front upload.
+
+**Default · Paper proposal, 25 December 2026.** This has yet to ship or be tried
+with staff. The rep can turn over the paper while the first photo uploads.
+
+1. [Photograph the front](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa2/aHMP).
+   The camera stays open. **Turn the form over** means moving the paper.
+   Keep the shutter in the same place. Offer a camera switch only if needed.
+2. Photograph the back. Show progress on each thumbnail. A tick means uploaded
+   to this draft. Require a fresh tap for each photo and for reading so a
+   double tap cannot capture the same side twice or start a scan.
+3. [Check both photos](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa2/aHN9).
+   Tap either side to inspect it or retake it directly. **Read both sides** is
+   available once both uploads finish. **Cancel reading** returns to the pair.
+   [Review the form](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa2/aBVJ)
+   names what needs checking. Saving is still a separate step.
+
+| If something interrupts the scan | What the rep can do |
+| --- | --- |
+| Camera access is off | Choose that side from Photos, try the camera again or type |
+| [An upload fails](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa2/aHNY) | Retry just that side. For an unusable image, replace it. A failed retake offers the previous photo |
+| The rep changes a photo | Keep the other side and typed details. Discard an outdated reading. Compare any new reading with existing edits |
+| Reading fails or is off | Retry reading when available, or type with both photos |
+| [The rep switches to typing](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa2/aHU0) | Back or **Type instead** keeps photos in the open draft. **Review photos** returns to them. With no photos, Back leaves the initial camera |
+| [Only one side worked](https://app.paper.design/file/01M9T731902R011B5HVVQXWPB8/Pa2/aHTF) | Choose to keep just that side, discard the photos or cancel. Never attach a failed image. Discarding photos leaves typed details alone |
+
+Going back within the draft is different from reloading. A reload loses
+unsaved changes. See the [photo lifecycle](../../spa/src/components/crm/photos/README.md)
+for upload retries, draft expiry and attachment on save.
 
 ## Entering details
 

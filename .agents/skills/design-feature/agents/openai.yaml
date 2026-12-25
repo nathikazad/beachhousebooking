@@ -1,0 +1,4 @@
+interface:
+  display_name: "Design a Feature"
+  short_description: "Design the simplest answer in Paper, start to finish"
+  default_prompt: "Use $design-feature to simplify the requested CRM flow in Paper and check how it affects the rest of the product."
