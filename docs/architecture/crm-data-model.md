@@ -358,6 +358,16 @@ quote_needs_review. Imported estimates have no inferred author or offer date.
 The migration preserves old pointers, terms and sent snapshots. Old server
 pricing and match routines remain compatible during rollout. A database
 guard prevents moving the old pointer after independent quotes exist.
+A second guard rejects new shared-price history for a superseded version.
+This rolls back the whole transaction even on an older server that still
+reads the original pointer. Existing shared-price evidence stays intact.
+
+When an older tab has only the request ID for an uncertain share, the
+server can check for a receipt scoped to the staff member and event. It
+cannot preview or record a price without the explicit version ID. After a
+check finds no receipt, staff can return to the list and choose which price
+they shared. A later write invalidates the reviewed event revision.
+
 The new app exposes only the budget path to the old pricing routine.
 
 Rehearse with `node scripts/crm-db.mjs upgrade`. Deploy schema before code.

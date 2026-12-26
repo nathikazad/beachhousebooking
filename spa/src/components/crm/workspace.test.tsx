@@ -1359,12 +1359,12 @@ it("opens the saved quote from a sent preview and always rechecks after Cancel",
   await expectQuote("₹1,25,000");
 });
 
-it("refreshes saved quotes in place, recovering a failed read without repeating the write", async () => {
+it.each(["offline", "stale"])("recovers from a failed quote refresh (%s) without repeating the write", async (failure) => {
   stubDialog();
-  vi.mocked(getEvent)
-    .mockResolvedValueOnce(record)
-    .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValueOnce({ ...record, ...price(12500000), revision: 2 });
+  const read = vi.mocked(getEvent).mockResolvedValueOnce(record);
+  if (failure === "offline") read.mockRejectedValueOnce(new Error("offline"));
+  else read.mockResolvedValueOnce(record);
+  read.mockResolvedValueOnce({ ...record, ...price(12500000), revision: 2 });
   const post = vi.fn().mockResolvedValueOnce(Response.json({ revision: 2, versionId }));
   vi.stubGlobal("fetch", post);
   render(<EventPage />);
