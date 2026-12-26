@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { CrmInputError, parseQuoteSent } from "./contracts";
 
-const preview = { mode: "preview", eventId: crypto.randomUUID(), revision: 1 };
+const preview = { mode: "preview", versionId: crypto.randomUUID(), eventId: crypto.randomUUID(), revision: 1 };
 const confirm = { ...preview, mode: "confirm", request_id: crypto.randomUUID(), fingerprint: "0".repeat(64) };
 
 it("accepts only the preview target or the confirmation identity", () => {
@@ -14,6 +14,8 @@ it("accepts only the preview target or the confirmation identity", () => {
 it.each([
   null,
   { ...preview, mode: "send" },
+  { ...preview, versionId: undefined },
+  { ...confirm, versionId: "wrong" },
   { ...preview, revision: "1" },
   { ...preview, eventId: "x" },
   { ...preview, retry_id: "bad" },

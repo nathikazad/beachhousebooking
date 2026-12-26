@@ -1,4 +1,4 @@
-import { plainQuote } from "../src/utils/lib/crm/quotes";
+import { saveQuote } from "../src/utils/lib/crm/quotes.server";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { FixtureSession, Race } from "./crm-integration";
@@ -37,7 +37,6 @@ export async function testFunctionChoices(
   };
   const request: CreateEvent = {
     ...input,
-    quote: plainQuote(12500000),
     notes: "Original inquiry",
     request_id: randomUUID(),
     contacts: [{ key: "a", full_name: "Choice fixture", phone: "9876543208", is_primary: true }],
@@ -72,6 +71,10 @@ export async function testFunctionChoices(
     }),
     { code: "CR002" },
   );
+  const offer = await saveQuote(writer.token, {
+    eventId: saved.event_id, revision: 1, request_id: randomUUID(), previous_version_id: null,
+    title: "Wedding", amount_paise: 12500000, notes: null,
+  });
   const record = await getEvent(reader.client, saved.event_id);
   assert(record);
   const [first, second, third] = record.functions;
@@ -79,7 +82,8 @@ export async function testFunctionChoices(
   assert.deepEqual(functionChoices(first.choices), haldi);
   assert.deepEqual(functionChoices(second.choices), sangeet);
   assert.equal(third.choices, null);
-  assert.equal(record.history.length, 1);
+  assert.equal(record.history.length, 2);
+  assert.equal(record.quotes[0].id, offer.versionId);
   assert.deepEqual(
     (await outsider.client.from("crm_function_choices").select("*").eq("function_id", first.id)).data,
     [],
@@ -95,7 +99,6 @@ export async function testFunctionChoices(
   );
   const append = {
     ...request,
-    quote: plainQuote(30000000),
     notes: "Reception inquiry",
     progress_note: "Private update for staff",
     budget_paise: 14000000,
@@ -104,7 +107,7 @@ export async function testFunctionChoices(
     match: {
       snapshot: match.snapshot,
       people: [{ key: "a", kind: "existing", personId: match.people[0].id }],
-      event: { kind: "update", eventId: record.id, revision: record.revision, keep_quote: true },
+      event: { kind: "update", eventId: record.id, revision: record.revision },
     },
   };
   assert.deepEqual(await saveInquiry(writer.token, append), saved);
@@ -112,7 +115,7 @@ export async function testFunctionChoices(
   const updated = await getEvent(reader.client, record.id);
   assert(updated);
   assert.equal(updated.budget_paise, append.budget_paise);
-  assert.equal(updated.estimate_paise, request.quote!.amount_paise);
+  assert.deepEqual(updated.quotes, record.quotes);
   assert.equal(updated.notes, request.notes);
   assert.deepEqual(
     updated.history.filter((item) => item.kind === "progress_note").map((item) => item.details),
@@ -241,7 +244,7 @@ export async function testFunctionChoices(
     final.functions.slice(-2).map((item) => functionChoices(item.choices)),
     [sangeet, haldi],
   );
-  assert.equal(final.estimate_paise, request.quote!.amount_paise);
+  assert.deepEqual(final.quotes, record.quotes);
   assert.equal(final.notes, request.notes);
   console.log("Function choices, matching, notes, replay, access, Undo and competing edits passed");
 }

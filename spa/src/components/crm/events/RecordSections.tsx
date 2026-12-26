@@ -61,8 +61,8 @@ export function RecordSections({ value, actions, contacts, functions, services, 
         </ReviewSection>
       )}
       {functions}
-      {services}
       {pricing ?? <PricingSummary value={value} />}
+      {services}
       <ReviewSection title="Inquiry details" action={actions?.inquiry}>
         <ReviewRow label="Received" value={value.received_on ? day(value.received_on) : "Date required"} />
         <ReviewRow label="Inquiry source" value={sourceLabel(value)} />

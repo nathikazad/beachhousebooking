@@ -71,7 +71,8 @@ const event = {
     start_time: "16:00", end_time: "21:00", guest_count: null, choices: { ...functionChoices(), venues: ["Glass House"] },
   }],
   budget_paise: null,
-  estimate_paise: 32500001,
+  quotes: [{ id: crypto.randomUUID(), title: "House", amount_paise: 32500001 }],
+  previous_quotes: [],
   received_on: "2026-12-17",
   channel: "call",
   notes: null,
@@ -170,11 +171,11 @@ it("still warns after clearing a rejected update and allows an explicit discard"
   expect(history.forward).not.toHaveBeenCalled();
 });
 
-it("protects a hidden progress draft when the pricing editor has no changes", async () => {
+it("protects a hidden progress draft when the budget editor has no changes", async () => {
   stubDialog();
   fireEvent.click(screen.getByRole("tab", { name: "Event details" }));
-  fireEvent.click(screen.getByRole("button", { name: "Edit budget and quote" }));
-  expect(await screen.findByRole("dialog", { name: "Budget and quote" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Edit customer budget" }));
+  expect(await screen.findByRole("dialog", { name: "Customer budget" })).toBeTruthy();
   expect(reloadBlocked()).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   fireEvent.click(screen.getByRole("tab", { name: "Progress updates" }));
@@ -254,7 +255,7 @@ it("keeps Back in a pending quote and recovers a failed event refresh without an
         actor_staff_id: session.staff.id,
         occurred_at: "2026-12-17T12:00:00Z",
         kind: "quote_sent",
-        details: { amount_paise: event.estimate_paise, terms: "Tax · GST included" },
+        details: { amount_paise: event.quotes[0].amount_paise, terms: "Tax · GST included" },
       },
     ],
   });

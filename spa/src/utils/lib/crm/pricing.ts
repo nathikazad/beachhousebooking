@@ -1,15 +1,8 @@
-import type { Quote } from "./quotes";
-import type { QuoteVersion } from "./quoteHistory";
 import { CrmInputError } from "./contracts";
 import type { CrmRows } from "./database.types";
 
-export type Pricing = Pick<CrmRows["crm_events"], "budget_paise"> & {
-  quote?: Quote;
-  previous_quotes?: QuoteVersion[];
-  quote_needs_review?: boolean;
-};
+export type Pricing = Pick<CrmRows["crm_events"], "budget_paise">;
 export type PricingDraft = {
-  quote?: Quote;
   budget: string;
 };
 
@@ -17,7 +10,7 @@ export type PricingDraft = {
 // removing commas so a misplaced decimal separator cannot multiply a price.
 export function parseRupees(
   input: string,
-  path: "budget_paise" | "amount_paise" | "deposit_paise" | "price_paise",
+  path: "budget_paise" | "amount_paise",
 ) {
   const value = input.trim();
   if (!value) return null;
@@ -43,35 +36,14 @@ export function formatRupees(paise: number) {
   return "₹" + rupees(paise, true);
 }
 
-export type QuoteIndicator =
-  | { quoteNeedsReview: true; estimatePaise: null }
-  | { quoteNeedsReview?: false; estimatePaise: number | null };
-
-// The displayed price never falls back to budget or a historical amount.
-export function quoteIndicator(
-  event: Pick<CrmRows["crm_events"], "estimate_paise" | "quote_needs_review">,
-): QuoteIndicator {
-  return event.quote_needs_review
-    ? { quoteNeedsReview: true, estimatePaise: null }
-    : { quoteNeedsReview: false, estimatePaise: event.estimate_paise };
-}
-
-export function quoteLabel(quote: QuoteIndicator, view: "list" | "detail") {
-  if (quote.quoteNeedsReview) return "Check quote history";
-  if (quote.estimatePaise === null) return "No quote yet";
-  return (view === "list" ? "Quote " : "") + formatRupees(quote.estimatePaise);
-}
-
 export function pricingDraft(value: Pricing): PricingDraft {
   return {
-    quote: value.quote,
     budget: value.budget_paise === null ? "" : rupees(value.budget_paise, false),
   };
 }
 
 export function pricingAnswers(draft: PricingDraft): Pricing {
   return {
-    ...(draft.quote && { quote: draft.quote }),
     budget_paise: parseRupees(draft.budget, "budget_paise"),
   };
 }

@@ -1,4 +1,4 @@
-import { plainQuote } from "../src/utils/lib/crm/quotes";
+import { saveQuote } from "../src/utils/lib/crm/quotes.server";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
@@ -141,17 +141,21 @@ export async function verifyReview(
   assert.deepEqual(recent.history, (await reload()).history.slice(-3));
 
   // An owner transfer invalidates the old confirmation but never changes a sent offer.
-  const quote = await createEvent(a.token, { ...input, quote: plainQuote(32500000), request_id: randomUUID() });
+  const quote = await createEvent(a.token, { ...input, request_id: randomUUID() });
+  const { revision: quotedRevision, versionId } = await saveQuote(a.token, {
+    eventId: quote.event_id, revision: 1, request_id: randomUUID(), previous_version_id: null,
+    title: "Wedding", amount_paise: 32500000, notes: null,
+  });
   const preview = async (revision: number) => {
-    const target = { eventId: quote.event_id, revision };
+    const target = { eventId: quote.event_id, versionId, revision };
     const shown = await recordSentQuote(b.token, { ...target, mode: "preview" });
     assert(shown.kind === "preview");
     return { ...target, mode: "confirm", request_id: randomUUID(), fingerprint: shown.fingerprint };
   };
-  const stale = await preview(1);
-  await changeOwner(b.token, { ...transfer, event_id: quote.event_id, request_id: randomUUID() });
+  const stale = await preview(quotedRevision);
+  await changeOwner(b.token, { ...transfer, event_id: quote.event_id, revision: quotedRevision, request_id: randomUUID() });
   await assert.rejects(recordSentQuote(b.token, stale), { code: "CR003" });
-  await recordSentQuote(b.token, await preview(2));
+  await recordSentQuote(b.token, await preview(quotedRevision + 1));
   const sent = await getEventWithHistory(a.client, quote.event_id);
   assert(sent && sent.stage === "quote_sent");
   const offer = sent.history.find((row) => row.kind === "quote_sent");

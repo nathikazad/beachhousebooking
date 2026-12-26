@@ -1,4 +1,3 @@
-import { plainQuote } from "./quotes";
 import { describe, expect, it } from "vitest";
 import {
   CrmInputError,
@@ -364,19 +363,17 @@ describe("event pricing", () => {
     budget_paise: null,
   };
   const edit = { eventId: id, revision: 1, ...answers };
-  it("accepts one complete quote, without a second writable price or package identity", () => {
-    const quote = plainQuote(105);
-    expect(parseEvent({ ...input, quote }).quote).toEqual(quote);
-    expect(parsePricingEdit({ ...edit, quote }).quote).toEqual(quote);
-    for (const retired of [{ quotes: {} }, { estimate_paise: 0 }, { estimate_option_id: id }]) {
-      expectInvalid(() => parsePricingEdit({ ...edit, quote, ...retired }), "input");
-      expectInvalid(() => parseEvent({ ...input, quote, ...retired }), "input");
+  it("rejects obsolete quote writes in both inquiry and budget commands", () => {
+    for (const retired of [
+      { quote: { amount_paise: 105 } },
+      { quotes: {} },
+      { confirm_quote: true },
+      { estimate_paise: 0 },
+      { estimate_option_id: id },
+    ]) {
+      expectInvalid(() => parsePricingEdit({ ...edit, ...retired }), "input");
+      expectInvalid(() => parseEvent({ ...input, ...retired }), "input");
     }
-  });
-  it("keeps the explicit quote confirmation and rejects coerced answers", () => {
-    const quote = plainQuote(0);
-    expect(parsePricingEdit({ ...edit, quote, confirm_quote: true }).confirm_quote).toBe(true);
-    expectInvalid(() => parsePricingEdit({ ...edit, quote, confirm_quote: "true" }), "confirm_quote");
   });
   it("normalizes both commands and preserves omitted keys on older creates", () => {
     const normalized = { ...answers, notes: null };
@@ -386,13 +383,8 @@ describe("event pricing", () => {
   });
   it("checks paise at both boundaries", () => {
     for (const value of ["100", -1, 0.01, Number.MAX_SAFE_INTEGER + 1, true]) {
-      for (const [patch, path] of [
-        [{ budget_paise: value }, "budget_paise"],
-        [{ quote: { ...plainQuote(0), amount_paise: value } }, "quote.amount_paise"],
-      ] as const) {
-        expectInvalid(() => parseEvent({ ...input, ...patch }), path);
-        expectInvalid(() => parsePricingEdit({ ...edit, ...patch }), path);
-      }
+      expectInvalid(() => parseEvent({ ...input, budget_paise: value }), "budget_paise");
+      expectInvalid(() => parsePricingEdit({ ...edit, budget_paise: value }), "budget_paise");
     }
   });
   it.each(Object.keys(edit))("requires %s on deliberate edits", (key) => {
@@ -407,7 +399,6 @@ describe("event pricing", () => {
 
 // A tab opened before the retirement still sends the old answers, even when empty.
 describe("older open tabs", () => {
-  const oldQuote = { ...plainQuote(100000), extras: [], deposit_terms: null, other_terms: null };
   const choices = {
     venues: [],
     dj: null,
@@ -423,18 +414,15 @@ describe("older open tabs", () => {
     const event = parseEvent({
       ...current,
       next_promise: "",
-      quote: oldQuote,
       functions: [{ name: "Wedding", event_date: null, choices }],
     });
     expect(event).not.toHaveProperty("next_promise");
-    expect(event.quote).toStrictEqual(plainQuote(100000));
     expect(event.functions[0].choices).not.toHaveProperty("service_notes");
   });
 
   it("saves a pricing edit that carries retired answers", () => {
-    const edit = parsePricingEdit({ eventId: id, revision: 2, budget_paise: null, next_promise: null, quote: oldQuote });
+    const edit = parsePricingEdit({ eventId: id, revision: 2, budget_paise: null, next_promise: null });
     expect(edit).not.toHaveProperty("next_promise");
-    expect(edit.quote).toStrictEqual(plainQuote(100000));
   });
 
   it("saves a function edit that carries service notes", () => {
@@ -449,7 +437,7 @@ describe("older open tabs", () => {
   });
 
   it("still rejects any other unknown key", () => {
-    expect(() => parseEvent({ ...current, quote: { ...plainQuote(1), surprise: true } })).toThrow(CrmInputError);
+    expect(() => parseEvent({ ...current, surprise: true })).toThrow(CrmInputError);
     expect(() => parsePricingEdit({ eventId: id, revision: 2, budget_paise: null, surprise: 1 })).toThrow(
       CrmInputError,
     );

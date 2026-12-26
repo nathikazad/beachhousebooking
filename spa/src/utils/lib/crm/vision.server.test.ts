@@ -8,7 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { readImages, scanAvailable } from "./vision.server";
 import { parseReading } from "./scan";
 import { newIntake } from "./intake";
-import { paperQuote, startScannedIntake } from "./scanIntake";
+import { startScannedIntake } from "./scanIntake";
 
 vi.mock("node:https", () => ({
   request: vi.fn(() => {
@@ -107,7 +107,7 @@ it("requests structured, detailed OpenAI readings without storing completions", 
   expect(sent).not.toContain("test-only");
 });
 
-it("holds prices and overnight answers even when OpenAI reports them as clear and drops retired service notes", async () => {
+it("holds budget and overnight answers even when OpenAI reports them as clear and drops retired service notes", async () => {
   vi.stubEnv("CRM_VISION_MODE", "approved-https");
   vi.stubEnv("CRM_VISION_LOCAL_PORT", undefined);
   vi.stubEnv("CRM_VISION_HTTPS_ORIGIN", "https://api.openai.com");
@@ -158,9 +158,8 @@ it("holds prices and overnight answers even when OpenAI reports them as clear an
   });
   expect(reading.inquiry).not.toHaveProperty("received_on");
   const flagged = { ...price, uncertain: true };
-  expect(reading.inquiry).not.toHaveProperty("form_number");
-  expect(reading.prices).toEqual([{ amount: flagged }]);
-  expect(reading.quote).toEqual({ deposit: flagged });
+  expect(reading).not.toHaveProperty("prices");
+  expect(reading).not.toHaveProperty("quote");
   expect(startScannedIntake(newIntake(new Date(), "staff"), reading, 0)).toMatchObject({
     budget: "",
     functions: [
@@ -170,7 +169,6 @@ it("holds prices and overnight answers even when OpenAI reports them as clear an
       },
     ],
   });
-  expect(paperQuote(reading)).toBeUndefined();
 });
 
 it("sends two stripped copies over loopback, bounds the response and rejects redirects and incomplete JSON", async () => {

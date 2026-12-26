@@ -1,6 +1,6 @@
 import { repLabels } from "./labels";
 import { LOSS_KINDS, type Loss, type SentPrice } from "./outcomes";
-import { currentQuote, type QuoteVersion } from "./quoteHistory";
+import { eventQuotes, type QuoteVersion } from "./quoteHistory";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CrmRows } from "./database.types";
 import { effectiveStage } from "./stages";
@@ -95,7 +95,7 @@ export type EventRecord = CrmRows["crm_events"] & {
   contacts: (CrmRows["crm_event_contacts"] & { person: CrmRows["crm_people"] })[];
   functions: (CrmRows["crm_functions"] & { choices: CrmRows["crm_function_choices"] | null })[];
   previous_quotes: QuoteVersion[];
-  quote?: ReturnType<typeof currentQuote>;
+  quotes: QuoteVersion[];
   follow_ups: (CrmRows["crm_follow_ups"] & { assignee: Pick<Staff, "display_name"> })[];
 };
 
@@ -193,7 +193,7 @@ export async function getEvent(
     .limit(100, { referencedTable: "follow_ups" });
   if (signal) query.abortSignal(signal);
   const { data, error } = await query.maybeSingle<
-    Omit<EventRecord, "previous_quotes" | "quote"> & Counts & Page
+    Omit<EventRecord, "previous_quotes" | "quotes"> & Counts & Page
   >();
   if (error) throw error;
   if (!data) return null;
@@ -249,7 +249,6 @@ export async function getEvent(
     stage: effectiveStage(record),
     sentPrice: record.stage === "quote_sent" ? sent?.[0] : undefined,
     loss,
-    previous_quotes: versions.filter((v) => v.id !== record.current_quote_version_id),
-    quote: currentQuote(versions, record.current_quote_version_id, record.estimate_paise),
+    ...eventQuotes(versions, record.current_quote_version_id, record.estimate_paise),
   };
 }

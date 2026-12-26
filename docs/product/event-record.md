@@ -1,7 +1,7 @@
 # The event record
 
 One event holds a whole wedding or party: everyone involved, every function, the
-quote, visits, notes and history. Its job is to let any rep pick up the phone
+quotes, visits, notes and history. Its job is to let any rep pick up the phone
 and know the story. It replaces the paper form in the binder.
 
 "You should be able to see the full details of the form and see that whole
@@ -20,8 +20,8 @@ It looks like the intake review on purpose, so staff learn one layout. (D 3136)
 Everything can be read without expanding anything, and each section can be
 edited where it is.
 
-From top to bottom: a summary with stage, visits, owner and quote; contacts;
-functions; services; budget and quote; inquiry details; original photos; site
+From top to bottom: a summary with stage, visits and owner; contacts;
+functions; [quotes](quotes.md); customer budget; services; inquiry details; original photos; site
 visits; notes; reminders. Opened from a visit on Today, Site visits moves near
 the top with that visit selected.
 

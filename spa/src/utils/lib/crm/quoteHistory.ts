@@ -1,34 +1,50 @@
 import type { CrmRows } from "./database.types";
-import type { Quote } from "./quotes";
+import type { Gst } from "./quotes";
 
-// Extras and the two retired terms stay in the table until older app versions
-// are gone; nothing reads them.
-type RetiredColumns = "extras" | "deposit_terms" | "other_terms";
-export type QuoteVersion = Omit<CrmRows["crm_quote_versions"], RetiredColumns> &
-  Pick<Quote, "gst"> & { actor: { display_name: string } | null };
+export type QuoteVersion = CrmRows["crm_quote_versions"] & {
+  gst: Gst | null;
+  actor: { display_name: string } | null;
+};
 
-// History order never determines the current terms. A migrated event can
-// point to an earlier revision, or await review with no selected price.
-export function currentQuote(
+type QuoteBook = { quotes: QuoteVersion[]; previous_quotes: QuoteVersion[] };
+
+// Corrections keep the original row's position. Only the explicit legacy
+// pointer identifies an old offer. Other old prices remain in history.
+export function eventQuotes(
   versions: QuoteVersion[],
-  id: string | null,
-  price: number | null,
-): Quote | undefined {
-  if (id === null && price === null) return;
-  const version = versions.find((item) => item.id === id);
-  if (!version || version.amount_paise !== price) throw Error("Incomplete quote. Reload the event.");
-  const { amount_paise, gst, inclusions, deposit_paise, revision_note } = version;
-  return { amount_paise, gst, inclusions, deposit_paise, revision_note };
+  legacyId: string | null,
+  legacyAmount: number | null,
+): QuoteBook {
+  const legacy = legacyId && versions.find((v) => v.id === legacyId);
+  if ((legacyId && (!legacy || legacy.amount_paise !== legacyAmount)) || (!legacyId && legacyAmount != null))
+    throw Error("Incomplete quote. Reload the event.");
+  const next = successors(versions);
+  const roots = versions.filter((v) => !v.previous_version_id && (v.title || v.id === legacyId));
+  // Reads are newest first, including across pages.
+  const quotes = roots.reverse().map((root) => lastVersion(root, next));
+  const visible = new Set(quotes.map((v) => v.id));
+  return { quotes, previous_quotes: versions.filter((v) => !visible.has(v.id)) };
 }
 
-// A lost response can be recovered only when every field matches.
-export function sameTerms(current?: Quote, item?: Quote) {
-  if (!current || !item) return current === item;
-  return (
-    current.amount_paise === item.amount_paise &&
-    current.gst === item.gst &&
-    current.inclusions === item.inclusions &&
-    current.deposit_paise === item.deposit_paise &&
-    current.revision_note === item.revision_note
-  );
+function successors(versions: QuoteVersion[]) {
+  const next = new Map<string, QuoteVersion>();
+  for (const v of versions) if (v.previous_version_id) next.set(v.previous_version_id, v);
+  return next;
+}
+
+function lastVersion(version: QuoteVersion, next: Map<string, QuoteVersion>) {
+  let remaining = next.size;
+  while (next.has(version.id)) {
+    if (!remaining--) throw Error("Invalid quote history.");
+    version = next.get(version.id)!;
+  }
+  return version;
+}
+
+export function latestQuote(event: QuoteBook, versionId: string) {
+  const versions = [...event.quotes, ...event.previous_quotes];
+  const start = versions.find((v) => v.id === versionId);
+  if (!start) return;
+  const latest = lastVersion(start, successors(versions));
+  return event.quotes.includes(latest) ? latest : undefined;
 }

@@ -1,170 +1,161 @@
-import { ViewOriginals } from "../photos/DraftOriginals";
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { parseRupees, formatRupees } from "../../../utils/lib/crm/pricing";
-import { GST_LABELS, type Gst, type Quote } from "../../../utils/lib/crm/quotes";
-import { Modal } from "../ui/feedback";
-import {
-  Button,
-  FormHint,
-  Header,
-  MobileLayout,
-  SelectField,
-  TextAction,
-  TextAreaField,
-  TextField,
-} from "../ui";
-import styles from "./quotes.module.css";
+import { latestQuote, type QuoteVersion } from "../../../utils/lib/crm/quoteHistory";
+import { getEvent, type EventRecord } from "../../../utils/lib/crm/reads";
+import { useCrmSession } from "../session";
+import { BottomSheet, Button, TextAreaField, TextField } from "../ui";
+import { useRepeatGuard } from "../intake/useRepeatGuard";
+import { LegacyTerms, QuoteLine } from "./QuoteSummary";
+import s from "./quotes.module.css";
 
-const inputAmount = (value: number | null) => (value === null ? "" : formatRupees(value).slice(1));
-function amount(value: string, path: "amount_paise" | "deposit_paise" = "amount_paise") {
+function parseAmount(text: string) {
   try {
-    return parseRupees(value, path);
+    return parseRupees(text, "amount_paise");
   } catch {
     return undefined;
   }
 }
-const invalid = "Enter ₹0 or more with up to two decimal places.";
-
-export function dismissQuoteDialog() {
-  const dialog = document.querySelector<HTMLDialogElement>("dialog[data-quote-editor][open]");
-  if (!dialog) return false;
-  dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
-  return true;
-}
 
 type Props = {
-  quote?: Quote;
-  firstInput?: string;
-  previousNote?: string | null;
-  onDone: (item: Quote) => void;
-  onClear?: () => void;
-  onCancel: () => void;
+  event: Pick<EventRecord, "id" | "revision">;
+  quote?: QuoteVersion;
+  onSaved: (versionId: string, revision: number) => void;
+  onDismiss: (refresh: boolean) => void;
+  onPending: (value: boolean) => void;
 };
+type Review = { revision: number; quotes: QuoteVersion[] };
 
-// The surrounding budget and notes remain mounted and inert. Only the
-// explicit action at the bottom can commit this editor's local changes.
-export function QuoteDetails({ quote, firstInput, previousNote, onDone, onCancel, onClear }: Props) {
-  // Verification detaches the private DOM without unmounting this draft.
-  // Its input has not reached the budget form until the rep presses Done.
-  useEffect(() => {
-    function warn(event: BeforeUnloadEvent) {
-      event.preventDefault();
-      event.returnValue = true;
-    }
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+// Pin what the rep opened. A background read must never silently advance
+// the revision or switch the offer underneath a correction.
+export function QuoteDetails({ event, quote, onSaved, onDismiss, onPending }: Props) {
+  const { client, staff, recheck } = useCrmSession();
+  const [base] = useState({ revision: event.revision, quote });
+  const [title, setTitle] = useState(base.quote?.title ?? "");
+  const [price, setPrice] = useState(base.quote ? formatRupees(base.quote.amount_paise).slice(1) : "");
+  const [notes, setNotes] = useState(base.quote?.notes ?? "");
+  const [review, setReview] = useState<Review>();
+  const [stale, setStale] = useState(false);
+  const [retry, setRetry] = useState<string>();
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const active = useRef<AbortController>();
+  const body = useRef<HTMLDivElement>(null);
+  const guard = useRepeatGuard(body);
+  useEffect(() => () => {
+    active.current?.abort();
+    active.current = undefined;
   }, []);
 
-  // An unmatched form ID keeps native controls independent of the surrounding
-  // intake form so Enter on GST can keep its native selection behavior.
-  const detached = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
-  const amountField = useRef<HTMLInputElement>(null);
-  const [price, setPrice] = useState(firstInput ?? inputAmount(quote?.amount_paise ?? null));
-  const [gst, setGst] = useState(quote?.gst ?? "");
-  const [included, setIncluded] = useState(quote?.inclusions ?? "");
-  const [deposit, setDeposit] = useState(inputAmount(quote?.deposit_paise ?? null));
-  const [note, setNote] = useState(quote?.revision_note ?? "");
-  const [submitted, setSubmitted] = useState(false);
+  const target = review && base.quote ? review.quotes[0] : base.quote;
+  const amount = parseAmount(price);
+  const unchanged = target && target.title === title.trim() && target.amount_paise === amount &&
+    target.notes === (notes.trim() || null);
+  const disabled = pending || (!stale && (!title.trim() || amount == null || unchanged));
+  const locked = pending || !!retry;
 
-  const clearing = !!onClear && !price.trim();
-  function done() {
-    if (clearing) return onClear();
-    setSubmitted(true);
-    const amount_paise = amount(price);
-    const deposit_paise = amount(deposit, "deposit_paise");
-    if (amount_paise == null || deposit_paise === undefined) {
-      requestAnimationFrame(() =>
-        heading.current?.closest("dialog")?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
-      );
-      return;
+  async function save() {
+    if (active.current || disabled) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    active.current = controller;
+    setError("");
+    setPending(true);
+    onPending(true);
+    const requestId = retry ?? crypto.randomUUID();
+    let submitted = false;
+    function denied() {
+      setError("Check your staff access before trying again.");
+      void recheck();
     }
-    onDone({
-      amount_paise,
-      gst: gst ? (gst as Gst) : null,
-      inclusions: included.trim() || null,
-      deposit_paise,
-      revision_note: note.trim() || null,
-    });
+    try {
+      const { data: { session }, error } = await client.auth.getSession();
+      if (!active.current) return;
+      if (error || !session || session.user.id !== staff.auth_user_id) return denied();
+      if (stale) {
+        const latest = await getEvent(client, event.id, controller.signal);
+        if (!active.current) return;
+        if (!latest) return denied();
+        const current = base.quote && latestQuote(latest, base.quote.id);
+        if (base.quote && !current) {
+          setError("This quote is unavailable. Close the editor and refresh the event.");
+          return;
+        }
+        setReview({ revision: latest.revision, quotes: current ? [current] : latest.quotes });
+        setStale(false);
+        return;
+      }
+      submitted = true;
+      const response = await fetch("/api/crm/events/quotes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+        body: JSON.stringify({
+          eventId: event.id,
+          revision: review?.revision ?? base.revision,
+          request_id: requestId,
+          previous_version_id: target?.id ?? null,
+          amount_paise: amount,
+          title: title.trim(),
+          notes: notes.trim() || null,
+        }),
+        signal: controller.signal,
+      });
+      if (!active.current) return;
+      if (response.status === 401 || response.status === 403) return denied();
+      if (response.status === 413) return setError("Shorten your title or notes and try again.");
+      const result = await response.json();
+      if (!active.current) return;
+      if (response.ok && result?.versionId && Number.isInteger(result.revision)) {
+        onSaved(result.versionId, result.revision);
+        return;
+      }
+      if (response.status === 409 && result?.kind === "stale") {
+        setRetry(undefined);
+        setStale(true);
+        setReview(undefined);
+        return;
+      }
+      if (response.status === 409 && result?.kind === "changed_retry")
+        return setError("This save differs from an earlier one. Close and check the saved quotes.");
+      if (response.status === 400) return setError("Check the title and amount and try again.");
+      throw Error("Save not confirmed");
+    } catch {
+      if (!active.current) return;
+      if (submitted) setRetry(requestId);
+      setError(submitted ? "Couldn’t confirm the save. Your edits are here." : "Couldn’t check the event. Try again.");
+    } finally {
+      clearTimeout(timer);
+      if (active.current) {
+        active.current = undefined;
+        setPending(false);
+        onPending(false);
+      }
+    }
   }
 
   return (
-    <Modal
-      data-quote-editor=""
-      initialFocus={firstInput === undefined ? heading : amountField}
-      className={styles.editor}
-      aria-label="Quote details"
-      onCancel={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        onCancel();
-      }}
-    >
-      <MobileLayout
-        header={
-          <Header
-            title="Quote details"
-            titleRef={heading}
-            onBack={onCancel}
-            actions={<TextAction onClick={onCancel}>Cancel</TextAction>}
-          />
-        }
-        bottom={<Button onClick={done}>{clearing ? "Clear quote" : quote ? "Done" : "Save"}</Button>}
-      >
-        <ViewOriginals />
-        <TextField
-          form={detached}
-          ref={amountField}
-          label="Quoted amount (₹)"
-          inputMode="decimal"
-          placeholder="Not quoted yet"
-          hint={clearing ? "Clearing the quote also clears its terms from this draft." : undefined}
-          value={price}
-          onChange={(e) => setPrice(e.target.value)}
-          error={
-            amount(price) === undefined
-              ? invalid
-              : submitted && !price.trim() && !clearing
-                ? "Enter the quoted amount."
-                : undefined
-          }
-        />
-        <SelectField form={detached} label="GST" value={gst} onChange={(e) => setGst(e.target.value)}>
-          <option value="">Not discussed</option>
-          {Object.entries(GST_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </SelectField>
-        <TextAreaField
-          form={detached}
-          label="What’s included"
-          rows={2}
-          placeholder="Venues, services and guests"
-          value={included}
-          onChange={(e) => setIncluded(e.target.value)}
-        />
-        <TextField
-          form={detached}
-          label="Refundable deposit quoted (₹)"
-          value={deposit}
-          inputMode="decimal"
-          error={amount(deposit, "deposit_paise") === undefined ? invalid : undefined}
-          onChange={(e) => setDeposit(e.target.value)}
-        />
-        {previousNote && (
-          <FormHint>Staff note on the saved quote · {previousNote}</FormHint>
-        )}
-        <TextAreaField
-          form={detached}
-          label={previousNote ? "Note for this change · Staff only" : "Notes from the quote · Staff only"}
-          rows={2}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-        />
-        <FormHint>Record payments in the booking app.</FormHint>
-      </MobileLayout>
-    </Modal>
+    <BottomSheet open title={base.quote ? "Edit quote" : "Add quote"} cancelLabel="Cancel"
+      pending={pending} onDismiss={() => onDismiss(!!(retry || review || stale))}>
+      <div ref={body} className={s.fields}>
+        <TextField label="Title" placeholder="e.g. Blue House with DJ" value={title}
+          required disabled={locked} onChange={(e) => setTitle(e.target.value)} />
+        <TextField label="Amount (₹)" inputMode="decimal" placeholder="Enter amount" value={price}
+          required disabled={locked} onChange={(e) => setPrice(e.target.value)}
+          error={amount === undefined ? "Enter ₹0 or more with up to two decimal places." : undefined} />
+        <TextAreaField label="Notes · Optional" rows={3} value={notes}
+          disabled={locked} onChange={(e) => setNotes(e.target.value)} />
+        {target && <LegacyTerms item={target} />}
+        {stale && <p role="alert" className={s.error}>This event changed. Review the saved quotes before trying again.</p>}
+        {review && <div className={s.review} role="status">
+          <strong>{base.quote ? "Currently saved" : "Saved quotes"}</strong>
+          {review.quotes.length === 0 && "No quotes yet"}
+          {review.quotes.map((item) => <QuoteLine key={item.id} item={item} />)}
+        </div>}
+        {error && <p role="alert" className={s.error}>{error}</p>}
+        <Button pending={pending} disabled={disabled} onClick={(e) => { guard(e); void save(); }}>
+          {stale ? (pending ? "Checking…" : "Review saved quotes") : pending ? "Saving…" :
+            retry ? "Try again" : base.quote ? "Save changes" : "Save quote"}
+        </Button>
+      </div>
+    </BottomSheet>
   );
 }

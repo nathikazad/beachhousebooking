@@ -1,5 +1,3 @@
-import { GST_LABELS, type Gst, type Quote } from "./quotes";
-import { parseRupees } from "./pricing";
 import { CHANNELS } from "./contracts";
 import { functionDraft, withFunctionDate } from "./functions";
 import type { IntakeDraft } from "./intake";
@@ -10,23 +8,6 @@ import { readFunctionDate, readVenues, type Reading, type ScanDraftV2 } from "./
 // manual edit (including clearing a field), rereads are for comparison only.
 function answer(cell?: Reading) {
   return cell && !cell.uncertain ? cell.raw : "";
-}
-
-// A single fully legible amount can open a draft for staff to check.
-// Neither Continue nor a reread adds a quote.
-export function paperQuote(reading: ScanDraftV2): Quote | undefined {
-  if (reading.prices.length !== 1) return;
-  const amount_paise = parseRupees(answer(reading.prices[0].amount), "amount_paise");
-  if (amount_paise === null) return;
-  const q = reading.quote;
-  const gst = answer(q.gst).toLowerCase();
-  return {
-    amount_paise,
-    gst: (Object.keys(GST_LABELS) as Gst[]).find((key) => GST_LABELS[key].toLowerCase() === gst) ?? null,
-    inclusions: answer(q.inclusions) || null,
-    deposit_paise: parseRupees(answer(q.deposit), "deposit_paise"),
-    revision_note: null,
-  };
 }
 
 function choicesFromPaper(f: ScanDraftV2["functions"][number]) {

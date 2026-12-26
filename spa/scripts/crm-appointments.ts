@@ -1,5 +1,5 @@
 import { functionChoices } from "../src/utils/lib/crm/functionChoices";
-import { plainQuote } from "../src/utils/lib/crm/quotes";
+import { saveQuote } from "../src/utils/lib/crm/quotes.server";
 import { bookingLinks } from "../src/utils/lib/crm/bookingLinks.server";
 import { bookingStatus, list, prepare, refresh, slots } from "./crm-reservation-fixtures";
 import type { FixtureSession, Race } from "./crm-integration";
@@ -48,7 +48,6 @@ export async function verifyAppointments(
     });
   const { event_id } = await create({ functions: slots("2034-07-20", "2034-07-21").slice(0,1) });
   const other = await create({
-    quote: plainQuote(32500000),
     functions: [
       { name: "Reception", guest_count: 8, choices: { ...functionChoices(), stay_requested: "yes" } },
     ],
@@ -296,11 +295,15 @@ export async function verifyAppointments(
   // Exercise the sent-quote stage independently of the first event's closure race.
   const eventId = other.event_id;
   const quoted = async () => (await getEvent(owner.client, eventId))!;
-  const revision = (await quoted()).revision;
-  const preview = await recordSentQuote(owner.token, { mode: "preview", eventId, revision });
+  const { revision, versionId } = await saveQuote(owner.token, {
+    eventId, revision: (await quoted()).revision, request_id: randomUUID(), previous_version_id: null,
+    title: "Reception", amount_paise: 32500000, notes: null,
+  });
+  const preview = await recordSentQuote(owner.token, { mode: "preview", eventId, versionId, revision });
   assert(preview.kind === "preview");
   await recordSentQuote(owner.token, {
     mode: "confirm",
+    versionId,
     eventId,
     revision,
     request_id: randomUUID(),
@@ -328,7 +331,7 @@ export async function verifyAppointments(
   );
   const projected = (await listTimeline(owner.client, a.id)).find((row) => row.id === eventId);
   assert.deepEqual(projected?.visit, { completed: 1, scheduled: false });
-  assert.equal(projected?.estimatePaise, 32500000);
+  assert.equal(projected?.quoteCount, 1);
 
   // Deleting a plan removes it from open reads but keeps it for receipts and history.
   const doomed = await changeAppointment(rep.token, { ...plan, event_id: eventId, request_id: randomUUID() });

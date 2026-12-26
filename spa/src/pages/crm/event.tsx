@@ -13,10 +13,11 @@ import { dismissContactScreen } from "../../components/crm/contacts/controls";
 import { SavedContacts } from "../../components/crm/contacts";
 import { OriginalPhotos } from "../../components/crm/photos/OriginalPhotos";
 import { ProgressUpdates, type ProgressLeaveState } from "../../components/crm/progress";
-import { dismissQuoteDialog } from "../../components/crm/quotes/QuoteDetails";
+import { QuoteDetails } from "../../components/crm/quotes/QuoteDetails";
 import { PricingSummary } from "../../components/crm/pricing/PricingFields";
 import { SavedPricing } from "../../components/crm/pricing/SavedPricing";
-import { quoteIndicator } from "../../utils/lib/crm/pricing";
+import type { QuoteVersion } from "../../utils/lib/crm/quoteHistory";
+import { QuoteSummary } from "../../components/crm/quotes/QuoteSummary";
 import { SavedFunctions, dismissFunctionDialog } from "../../components/crm/functions";
 import { OwnerEditor } from "../../components/crm/events/OwnerEditor";
 import { EventRevisionCheck } from "../../components/crm/events/EventRevisionCheck";
@@ -158,8 +159,9 @@ function Details({
   const visible = React.useContext(ModalVisibility);
   const [contactDraft, setContactDraft] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
-  const [activeSection, setSection] = useState<EditableSection | "quote" | "loss" | "stage">();
-  const section = activeSection === "quote" ? "pricing" : activeSection;
+  const [section, setSection] = useState<EditableSection | "quote" | "loss" | "stage">();
+  const quoteTarget = useRef<QuoteVersion>();
+  const savedQuote = useRef<{ id: string; revision: number }>();
   const [outcome, setOutcome] = useState<string | null>(null);
   const [refresh, setRefresh] = useState<"ready" | "loading" | "failed">("ready");
   const [confirmed, setConfirmed] = useState(false);
@@ -181,10 +183,15 @@ function Details({
       alert.current?.focus();
       alert.current?.scrollIntoView?.({ block: "center" });
     } else {
-      if (trigger.current) {
+      const savedRow = savedQuote.current && document.getElementById("quote-" + savedQuote.current.id);
+      if (savedRow) {
+        savedRow.focus();
+        savedRow.scrollIntoView?.({ block: "nearest" });
+      } else if (trigger.current) {
         // The triggering action can disappear when the event stage changes.
         (trigger.current.isConnected ? trigger.current : heading.current)?.focus();
       }
+      savedQuote.current = undefined;
       trigger.current = null;
     }
   }, [section, refresh]);
@@ -243,7 +250,7 @@ function Details({
       reading.current = undefined;
       setRefresh(status);
     }
-    void readLatest(controller.signal).then(
+    void readLatest(controller.signal, savedQuote.current?.revision).then(
       () => finish("ready"),
       () => finish("failed"),
     );
@@ -361,15 +368,15 @@ function Details({
         restoreRoute();
         return false;
       }
-      if ((!visible && (contactDraft || section === "inquiry" || section === "pricing" || reservationOpen ||
+      if ((!visible && (contactDraft || section === "inquiry" || section === "pricing" || section === "quote" || reservationOpen ||
           visitEditorOpen || section === "loss" || section === "stage")) ||
           dismissBookingDialog() || dismissOutcome() || dismissSentQuote() || dismissDropdown() || dismissContactScreen()) {
         restoreRoute();
         return false;
       }
       if (section) {
-        if (!dismissQuoteDialog() && !editing.current) {
-          if (section === "pricing") reloadSection();
+        if (!editing.current) {
+          if (section === "pricing" || section === "quote") reloadSection();
           else setSection(undefined);
         }
         restoreRoute();
@@ -526,7 +533,8 @@ function Details({
     setOutcome(change === "refresh" ? null : change === "replayed" ? "Earlier save confirmed" : saved);
     refreshAfterEdit(change !== "refresh");
   }
-  function editQuote(button: HTMLButtonElement) {
+  function editQuote(button: HTMLButtonElement, quote?: QuoteVersion) {
+    quoteTarget.current = quote;
     trigger.current = button;
     setSaved(false);
     setConfirmed(false);
@@ -534,7 +542,7 @@ function Details({
   }
   const edit = (key: EditableSection) => (
     <TextAction
-      aria-label={key === "pricing" ? "Edit budget and quote" : "Edit " + key}
+      aria-label={key === "pricing" ? "Edit customer budget" : "Edit " + key}
       disabled={editLocked}
       onClick={(e) => {
         trigger.current = e.currentTarget;
@@ -585,11 +593,11 @@ function Details({
       event={record}
       owner={eventStaff(record)(record.owner_staff_id)}
       indicators={{
-        ...quoteIndicator(record),
+        quoteCount: record.quotes.length,
+        quoteNeedsReview: record.quote_needs_review,
         visit: visits.indicator,
         ownerPhotoUrl: null,
       }}
-      onEditQuote={editLocked ? undefined : editQuote}
       onOwner={active ? (e) => {
         trigger.current = e.currentTarget;
         setConfirmed(false);
@@ -688,10 +696,12 @@ function Details({
         }
         pricing={
           <>
-            <PricingSummary
-              onEditQuote={editLocked ? undefined : editQuote}
-              value={record}
-              action={edit("pricing")}
+            <QuoteSummary
+              quotes={record.quotes}
+              history={record.previous_quotes}
+              needsReview={record.quote_needs_review}
+              disabled={editLocked}
+              onEdit={editQuote}
             />
             <MarkQuoteSent
               onEdit={editQuote}
@@ -702,6 +712,7 @@ function Details({
                 refreshAfterEdit(committed);
               }}
             />
+            <PricingSummary value={record} action={edit("pricing")} />
           </>
         }
         actions={{ inquiry: edit("inquiry") }}
@@ -727,9 +738,22 @@ function Details({
       {reservation.sheet}
       <OriginalPhotos eventId={record.id} revision={record.revision} session={session} />
       {!appointmentId && siteVisits}
+      {section === "quote" && (
+        <QuoteDetails
+          event={record}
+          quote={quoteTarget.current}
+          onDismiss={(refresh) => refresh ? reloadSection() : setSection(undefined)}
+          onSaved={(id, revision) => {
+            savedQuote.current = { id, revision };
+            refreshAfterEdit(true);
+          }}
+          onPending={(value) => {
+            editing.current = value;
+          }}
+        />
+      )}
       {section === "pricing" && (
         <SavedPricing
-          openQuote={activeSection === "quote"}
           event={record}
           client={client}
           subject={staff.auth_user_id}
@@ -752,7 +776,7 @@ function Details({
           onChanged={refreshAfterEdit}
         />
       )}
-      {section && section !== "pricing" && section !== "owner" && section !== "loss" && section !== "stage" && (
+      {section && section !== "quote" && section !== "pricing" && section !== "owner" && section !== "loss" && section !== "stage" && (
         <SectionEditor
           key={section}
           section={section}

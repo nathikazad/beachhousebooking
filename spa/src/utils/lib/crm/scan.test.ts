@@ -1,6 +1,6 @@
 import { functionInput } from "./functions";
 import { newIntake } from "./intake";
-import { paperQuote, startScannedIntake } from "./scanIntake";
+import { startScannedIntake } from "./scanIntake";
 import { expect, it } from "vitest";
 import { needsCheck, parseReading, parseScanResponse, parseSelection, validReading } from "./scan";
 
@@ -31,8 +31,6 @@ const form = {
       guest_count: front("15"),
     },
   ],
-  prices: [{ amount: front("1,20,000.50") }, { amount: front("3.5L") }],
-  quote: {},
   next_steps: [{ note: back("Send sample menu") }],
   progress: [{ notes: back("Asked for a call") }],
 };
@@ -80,18 +78,14 @@ it("retains two pages, ordered rows, provenance, zero, No, blanks and ambiguous 
   expect(draft.functions[0].choices.venues).toEqual(["Blue House", "Daffodil"]);
   expect(draft.functions[1].choices.venues).toEqual([]);
   expect(result.inquiry.budget).toEqual(back("0"));
-  expect(result.prices[0].amount?.uncertain).toBe(true);
-  expect(needsCheck("amount", result.prices[0].amount!)).toBe(true);
   for (const field of [
     result.inquiry.received_on,
     result.contacts[0].phone,
     result.functions[0].kitchen,
     result.functions[1].venues,
     result.functions[0].event_date,
-    result.prices[1].amount,
   ])
     expect(field?.uncertain).toBe(true);
-  expect(form.prices[0].amount.uncertain).toBe(false);
   expect(parseScanResponse(result, photos)).toEqual(result);
   expect(() => parseScanResponse(result, { ...photos, back: 3 })).toThrow();
   expect(() => parseScanResponse({ ...result, version: 1 }, photos)).toThrow();
@@ -173,7 +167,7 @@ it("keeps a readable half without accepting text from an unreadable side", () =>
   expect(parseReading(partial, photos).pages.back).toBe("unreadable");
   expect(() => parseReading({ ...form, pages: partial.pages }, photos)).toThrow();
   expect(() => parseReading({ ...partial, inquiry: { notes: back(" ") } }, photos)).toThrow();
-  expect(() => parseReading({ ...partial, functions: [], prices: [], contacts: [] }, photos)).toThrow();
+  expect(() => parseReading({ ...partial, functions: [], contacts: [] }, photos)).toThrow();
 });
 
 it("trims raw text before validation and removes blank cells and rows without losing service answers", () => {
@@ -186,7 +180,6 @@ it("trims raw text before validation and removes blank cells and rows without lo
       { name: front(" "), stay_requested: back(" unsure ") },
       { name: front(" Dinner "), dj: front(" yes "), valet: front("  ") },
     ],
-    prices: [{ amount: front(" ") }, { amount: back(" 0 ") }],
     next_steps: [{ action: front(" ") }],
     progress: [{ notes: front("\n") }],
   };
@@ -197,7 +190,6 @@ it("trims raw text before validation and removes blank cells and rows without lo
     { stay_requested: back("unsure") },
     { name: front("Dinner"), dj: front("yes") },
   ]);
-  expect(result.prices).toEqual([{ amount: back("0") }]);
   expect(result.next_steps).toEqual([]);
   expect(result.progress).toEqual([]);
   expect(() =>
@@ -215,7 +207,6 @@ it("rejects a reading that contains only blank cells", () => {
         inquiry: { budget: front(" ") },
         functions: [{ name: back("\t") }],
         contacts: [],
-        prices: [],
         next_steps: [],
         progress: [],
       },
@@ -231,14 +222,11 @@ it("flags legible sensitive fields for staff review while keeping clear answers 
       inquiry: { budget: front("0"), received_on: front("2028-02-29") },
       contacts: [{ phone: front("9876543210") }],
       functions: [{ name: front("Lunch"), dj: front("no"), venues: front("Annex") }],
-      prices: [{ amount: back("3.50") }],
-      quote: { deposit: back("1"), gst: back("GST included") },
     },
     photos,
   );
   const { dj, venues, name } = result.functions[0];
-  const terms = { ...result.quote, ...result.prices[0] };
-  const clear = { ...result.inquiry, ...result.contacts[0], dj, venues, ...terms };
+  const clear = { ...result.inquiry, ...result.contacts[0], dj, venues };
   for (const [key, cell] of Object.entries(clear)) {
     expect(cell?.uncertain).toBe(false);
     expect(needsCheck(key, cell!)).toBe(true);
@@ -274,9 +262,7 @@ it("rejects malformed, excessive or unrecognized data and non-versioned selectio
     { functions: [{ name: front("Lunch"), stays: [] }] },
     { quotes: [] },
     { price: front("0") },
-    { prices: [{ amount: front("0"), name: front("Old name") }] },
     { inquiry: { estimate: front("10") } },
-    { quote: undefined },
     { progress: undefined },
     { inquiry: { notes: null } },
   ])
@@ -307,50 +293,20 @@ it("keeps only each function’s overnight answer and leaves missing or doubtful
   });
 });
 
-it("can suggest one clear total with terms, without adding it on import or treating a budget as a quote", () => {
-  // An older reader can still send retired quote terms. They are dropped, not checked.
+it("ignores quote fields from earlier readers while preserving the customer budget", () => {
   const reading = parseReading(
     {
       ...form,
-      inquiry: { budget: back("50000") },
+      inquiry: { budget: front("12000") },
       prices: [{ amount: front("0") }],
-      quote: {
-        gst: back("GST included"),
-        deposit: front("10.05"),
-        extras: back("Tea 60"),
-        inclusions: front("Lunch"),
-        other_terms: back("Valid until May"),
-      },
+      quote: { gst: back("GST included"), deposit: front("10.05") },
     },
     photos,
   );
-  expect(Object.keys(reading.quote).sort()).toEqual(["deposit", "gst", "inclusions"]);
-  expect(paperQuote(reading)).toEqual({
-    amount_paise: 0,
-    gst: "included",
-    deposit_paise: 1005,
-    inclusions: "Lunch",
-    revision_note: null,
-  });
-  const draft = startScannedIntake(newIntake(new Date(), "staff"), reading, 0);
-  expect(draft.budget).toBe("50000");
-  expect(draft.quote).toBeUndefined();
-  expect(paperQuote({ ...reading, prices: [] })).toBeUndefined();
-});
-
-it("keeps uncertain and conflicting totals on their own pages without suggesting one, even for equal amounts", () => {
-  for (const prices of [
-    [{ amount: { ...front("125"), uncertain: true } }],
-    [{ amount: front("1?5") }],
-    [{ amount: front("125") }, { amount: back("150") }],
-    [{ amount: front("125") }, { amount: back("125") }],
-  ]) {
-    const reading = parseReading({ ...form, prices, quote: { gst: front("Plus GST") } }, photos);
-    expect(paperQuote(reading)).toBeUndefined();
-    expect(reading.prices.map((p) => p.amount?.side)).toEqual(prices.map((p) => p.amount.side));
-    expect(reading.prices.every((p) => p.amount?.uncertain)).toBe(true);
-    if (prices.length > 1) expect(reading.quote.gst?.uncertain).toBe(true);
-  }
+  expect(reading.inquiry.budget).toEqual(front("12000"));
+  expect(reading).not.toHaveProperty("quote");
+  expect(reading).not.toHaveProperty("prices");
+  expect(startScannedIntake(newIntake(new Date(), "staff"), reading, 0)).not.toHaveProperty("quote");
 });
 
 it("preserves explicit channel and referral evidence and never guesses a call from discovery", () => {

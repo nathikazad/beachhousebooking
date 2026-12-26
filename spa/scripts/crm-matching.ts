@@ -1,4 +1,3 @@
-import { plainQuote } from "../src/utils/lib/crm/quotes";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -8,7 +7,7 @@ import events from "../src/pages/api/crm/events";
 import matchesApi from "../src/pages/api/crm/matches";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseEvent, parseSectionEdit, type CreateEvent } from "../src/utils/lib/crm/contracts";
-import { createEvent } from "./crm-legacy-fixture";
+import { createEvent, plainQuote } from "./crm-legacy-fixture";
 import { asStaff, editNotes } from "../src/utils/lib/crm/events.server";
 import { writeContact } from "../src/utils/lib/crm/contacts.server";
 import { checkInquiry, saveInquiry, saveMatchedInquiry } from "../src/utils/lib/crm/matching.server";
@@ -347,6 +346,10 @@ async function verifyRetiredDrafts(a: Session, base: CreateEvent) {
     event: { kind: "update", eventId: id, revision: 1 },
   };
   const append = { ...legacy, request_id: randomUUID() };
+  // The immediately preceding editor used one quote and asked whether to
+  // retain the old price on a match. Replay its original normalized receipt.
+  const single = { ...event, request_id: randomUUID(), quote: plainQuote(0) };
+  const keep = { ...match, event: { ...match.event, keep_quote: true } };
   await asStaff(a.token, async (db) => {
     await db.query("select crm_private.add_inquiry($1,1,$2)", [
       id,
@@ -356,7 +359,7 @@ async function verifyRetiredDrafts(a: Session, base: CreateEvent) {
         contacts: [{ key: "a", existing_person_id: found.people[0].id }],
       }),
     ]);
-    for (const receipt of [{ event: legacy }, { event: append, match }]) {
+    for (const receipt of [{ event: legacy }, { event: append, match }, { event: single, match: keep }]) {
       await db.query(
         `insert into crm_private.inquiry_submissions(actor_id,request_id,fingerprint,event_id)
          values(public.crm_current_staff_id(),$1,sha256(convert_to($2::jsonb::text,'UTF8')),$3)`,
@@ -369,8 +372,15 @@ async function verifyRetiredDrafts(a: Session, base: CreateEvent) {
     ]);
   });
   const before = await getEvent(a.client, id);
-  assert.equal(before?.quote?.amount_paise, 15000);
+  assert.equal(before?.quotes[0]?.amount_paise, 15000);
   assert.equal(before?.previous_quotes.length, 1);
+  const oldTab = { ...single, quote: { ...single.quote, revision_note: "", inclusions: "" }, match: keep };
+  assert.deepEqual(await post(events, a.token, oldTab), success);
+  for (const change of [{ quote: plainQuote(1) }, { match }]) {
+    assert.deepEqual(await post(events, a.token, { ...oldTab, ...change }), {
+      status: 409, body: { kind: "changed_retry", event_id: id },
+    });
+  }
   for (const retry of [request, { ...request, request_id: append.request_id, match }]) {
     assert.deepEqual(await post(events, a.token, retry), success);
     for (const changed of [
@@ -401,15 +411,20 @@ async function verifyRetiredDrafts(a: Session, base: CreateEvent) {
   };
   assert.equal((await post(events, a.token, { ...safe, estimate_paise: 0 })).status, 400);
   assert.equal((await post(events, a.token, { ...safe, quotes: { options: quotes.options } })).status, 400);
-  const saved = await saveInquiry(a.token, safe);
+  assert.equal((await post(events, a.token, safe)).status, 400);
+  assert.equal((await checkInquiry(a.token, safe.contacts)).events.length, 0);
+  // A fresh form cannot import even a single old price. Keep the original receipt
+  // test above separate from the new intake that intentionally omits the price.
+  const { quotes: _oldOffers, estimate_paise: _oldPrice, ...clean } = safe;
+  const saved = await saveInquiry(a.token, clean);
   assert(!saved.replayed);
-  assert.deepEqual(await saveInquiry(a.token, safe), {
+  assert.deepEqual(await saveInquiry(a.token, clean), {
     ...saved,
     replayed: true,
   });
   const record = await getEvent(a.client, saved.event_id);
   assert(record);
-  assert.deepEqual(record.quote, { ...plainQuote(12000), gst: "included" });
+  assert.deepEqual(record.quotes, []);
   assert.equal(record.previous_quotes.length, 0);
   assert.equal(record.functions.length, 1);
   const lookup = await checkInquiry(a.token, safe.contacts);
@@ -431,7 +446,7 @@ async function verifyRetiredDrafts(a: Session, base: CreateEvent) {
     body: { kind: "invalid", path: "quote" },
   });
   assert.deepEqual(await getEvent(a.client, saved.event_id), record);
-  console.log("Legacy receipt replay, single offers, conflicting drafts and old-tab match protection passed");
+  console.log("Legacy receipt replay and rejection of retired quote intake and matched drafts passed");
 }
 
 export async function verifyMatches(

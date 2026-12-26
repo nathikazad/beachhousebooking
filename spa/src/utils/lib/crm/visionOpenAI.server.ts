@@ -1,4 +1,4 @@
-import { fields, priceFields } from "./scan";
+import { fields } from "./scan";
 
 function record(properties: Record<string, unknown>) {
   return { type: "object", properties, required: Object.keys(properties), additionalProperties: false };
@@ -32,8 +32,6 @@ export const openAIFormat = {
         inquiry: record(answers("inquiry")),
         contacts: rows("contacts"),
         functions: rows("functions"),
-        prices: rows("prices"),
-        quote: record(answers("quote")),
         next_steps: rows("next_steps"),
         progress: rows("progress"),
       }),
@@ -46,7 +44,7 @@ const answerKeys = new Set(Object.values(fields).flatMap((group) => Object.keys(
 
 // The model confidently read a covered price and a disputed stay tick.
 // Hold these fields for staff even if the model reports a clear reading.
-const comparisonOnly = new Set([...priceFields, "stay_requested"]);
+const comparisonOnly = new Set(["budget", "stay_requested"]);
 
 // JSON reviver for this provider only. parseReading still checks the full result.
 export function openAIAnswer(key: string, value: unknown) {

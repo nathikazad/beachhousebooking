@@ -25,6 +25,7 @@ const event: EventRecord = {
   contacts: [],
   functions: [],
   follow_ups: [],
+  quotes: [],
   previous_quotes: [],
   quote_needs_review: false,
   created_by: staff.id,

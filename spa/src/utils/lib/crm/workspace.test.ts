@@ -62,6 +62,7 @@ it("fetches all event and reminder pages before sorting, including an early wedd
         const data = Array.from({ length: Math.min(1001 - offset, limit) }, (_, i) => ({
           id: String(offset + i),
           plans: [{ count: 0 }],
+          offers: [{ count: 0 }],
           crm_visits: offset + i === 1000 ? [] : [{ count: 0 }],
           due_at: "2026-12-17T10:00:00Z",
           ...(url.pathname.endsWith("/crm_follow_ups") && {

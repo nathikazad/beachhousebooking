@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
 import { prepareInquiry } from "./legacyInquiry.server";
-import { plainQuote } from "./quotes";
 
 const id = crypto.randomUUID();
 const event = {
@@ -14,6 +13,10 @@ const event = {
     { recipient_key: "rep", assignee_staff_id: id, action: "call", due_at: "2027-03-01T11:00+05:30" },
   ],
 };
+function plainQuote(amount_paise: number) {
+  return { amount_paise, gst: null, deposit_paise: null, inclusions: null, revision_note: null };
+}
+
 // The previous editor's rows carried optional extras and deposit terms, never other terms.
 function earlierOffer(amount: number, name: string) {
   return { ...plainQuote(amount), extras: [], deposit_terms: null, name, option_id: crypto.randomUUID() };
@@ -22,22 +25,23 @@ const first = earlierOffer(12000, "Lunch");
 const selected = { ...earlierOffer(12000, "Evening"), gst: "included" };
 const quotes = { current_option_id: selected.option_id, options: [first, selected] };
 
-it("imports a single explicit offer or a plain price without importing retired fields", () => {
+it("keeps obsolete prices only for comparing receipts, even a single offer or a zero", () => {
   const single = { ...quotes, options: [selected] };
-  const prepared = prepareInquiry({ ...event, quotes: single });
-  expect(prepared.blocked).toBeUndefined();
-  expect(prepared.receipt).toMatchObject({
-    quotes: single,
-    estimate_paise: 12000,
-  });
-  expect(prepared.event.quote).toEqual({
-    ...plainQuote(12000),
-    gst: "included",
-  });
-  expect(prepared.event).not.toHaveProperty("quotes");
-  expect(prepared.event).not.toHaveProperty("estimate_paise");
-  expect(prepareInquiry({ ...event, estimate_paise: 0 }).event.quote).toEqual(plainQuote(0));
-  expect(prepareInquiry({ ...event, estimate_paise: null }).event.quote).toBeUndefined();
+  for (const [fields, receipt] of [
+    [{ quotes: single }, { quotes: single, estimate_paise: 12000 }],
+    [{ estimate_paise: 0 }, { estimate_paise: 0 }],
+    [
+      { quote: { ...plainQuote(20), inclusions: "", extras: [], other_terms: "", deposit_terms: "" } },
+      { quote: plainQuote(20) },
+    ],
+  ]) {
+    const prepared = prepareInquiry({ ...event, ...fields });
+    expect(prepared.blocked).toBe("quote");
+    expect(prepared.receipt).toMatchObject(receipt);
+    expect(prepared.event).not.toHaveProperty("quote");
+    expect(prepared.event).not.toHaveProperty("quotes");
+    expect(prepared.event).not.toHaveProperty("estimate_paise");
+  }
 });
 
 it("preserves full old receipts but never treats a default selection as permission to discard offers", () => {
@@ -49,7 +53,7 @@ it("preserves full old receipts but never treats a default selection as permissi
       estimate_paise: 12000,
     });
     expect(result.blocked).toBe("quote");
-    expect(result.event.quote).toBeUndefined();
+    expect(result.event).not.toHaveProperty("quote");
   }
 });
 
@@ -57,6 +61,7 @@ it("keeps conflicting prices, duplicate identities and unknown selections out of
   for (const retired of [
     { quotes, estimate_paise: 0 },
     { quotes, quote: plainQuote(12000) },
+    { estimate_paise: null },
     { estimate_paise: "12000" },
     { quotes: { options: [first, selected] } },
     { quotes: { ...quotes, options: [selected, selected] } },
@@ -97,7 +102,7 @@ it("compares the prior normalized terms even if an unselected row contained blan
   });
   expect(prepared.receipt.quotes).toEqual(quotes);
   expect(prepared.blocked).toBe("quote");
-  expect(prepared.event.quote).toBeUndefined();
+  expect(prepared.event).not.toHaveProperty("quote");
 });
 
 it("normalizes an old receipt even when the current editor cannot import its terms", () => {

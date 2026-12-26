@@ -79,8 +79,6 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
           },
           { name: cell("Lunch " + path), event_date: cell("2027-05-02"), stay_requested: cell("no") },
         ],
-        prices: [{ amount: cell("500") }, { amount: cell("700") }],
-        quote: {},
         next_steps: [],
         progress: [],
       },
@@ -93,7 +91,7 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
     assert.equal(draft.budget, "");
     assert(!("follow_ups" in draft));
     assert.equal(evening.choices.stay_requested, null);
-    assert.equal(draft.quote, undefined);
+    assert(!("quote" in draft));
     assert.equal(draft.functions[1].choices.stay_requested, "no");
     evening.choices.stay_requested = "yes";
     draft.bride_name = "Bride " + path;
@@ -213,7 +211,7 @@ export async function verifyCorrections(db: Client, a: FixtureSession, b: Fixtur
       saved.functions.find((f) => f.name === draft.functions[1].name)!.choices?.stay_requested,
       "no",
     );
-    assert.equal(saved.quote, undefined);
+    assert.deepEqual(saved.quotes, []);
     assert(saved.functions.every((f) => !("stays" in f)));
     const forms = await originals(saved.id);
     assert.equal(forms.length, path === "update" ? 2 : 1);

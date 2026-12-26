@@ -11,7 +11,6 @@ import {
   type InquiryCommand,
   type IntakeDraft,
 } from "../../../utils/lib/crm/intake";
-import { dismissQuoteDialog } from "../quotes/QuoteDetails";
 import {
   Button,
   BottomSheet,
@@ -29,7 +28,7 @@ import { validSource } from "../../../utils/lib/crm/inquirySource";
 import { validContact } from "../../../utils/lib/crm/contactDraft";
 import { ScanCamera } from "../photos/ScanCamera";
 import { sameSelection, type ScanDraftV2 } from "../../../utils/lib/crm/scan";
-import { startScannedIntake, paperQuote } from "../../../utils/lib/crm/scanIntake";
+import { startScannedIntake } from "../../../utils/lib/crm/scanIntake";
 import type { PhotoSelection, Side } from "../../../utils/lib/crm/photos";
 import { PaperChecks, visibleChecks } from "./PaperChecks";
 import { PaperReferences } from "./PaperReferences";
@@ -40,7 +39,7 @@ import { usePhotos } from "../photos/usePhotos";
 import { ContactEditor, InquiryFields } from "./ContactEditor";
 import { DraftFunctions, dismissFunctionDialog } from "../functions";
 import type { Staff } from "../follow-ups/model";
-import { REPEAT_TAP_MS, useRepeatGuard } from "./useRepeatGuard";
+import { REPEAT_TAP_MS } from "./useRepeatGuard";
 import { EventReview, type Section } from "./Review";
 import { MatchReview } from "../match/MatchReview";
 import type { Matches, MatchDecision } from "../../../utils/lib/crm/matching";
@@ -53,7 +52,7 @@ const titles = {
   inquiry: "Inquiry details",
   contact: "Primary contact",
   function: "Functions",
-  budget: "Budget and quote",
+  budget: "Customer budget",
   review: "Review the event",
 };
 const nextLabels = {
@@ -97,7 +96,6 @@ export function Intake({
   const [reading, setReading] = useState<ScanDraftV2>();
   const [source, setSource] = useState<{
     reading: ScanDraftV2;
-    suggestion: ReturnType<typeof paperQuote>;
     checks: ReturnType<typeof scanChecks>;
   }>();
   const [checked, setChecked] = useState(new Set<string>());
@@ -110,8 +108,8 @@ export function Intake({
   useEffect(() => {
     if (reading && !currentReading) setReading(undefined);
   }, [reading, currentReading]);
-  // Later readings belong to the comparison screen only. Checks, references
-  // and suggestions always describe the same imported rows.
+  // Later readings belong to the comparison screen only. Checks and
+  // references always describe the same imported rows.
   const imported = source && sameSelection(source.reading.photos, photos.selection) ? source : undefined;
   const checks = source ? visibleChecks(source.checks, draft) : [];
   const allChecked = !changedPhotos && checks.every((item) => checked.has(item.id));
@@ -124,7 +122,7 @@ export function Intake({
   const cameraBack = useRef<() => void>(null);
   const [camera, setCamera] = useState<"initial" | "review" | null>(scan ? "initial" : null);
   const [step, setStep] = useState<Step>("contact");
-  const [beforeEdit, setBeforeEdit] = useState<{ draft: IntakeDraft; openQuote?: boolean }>();
+  const [beforeEdit, setBeforeEdit] = useState<IntakeDraft>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | { message: string; action: string }>("");
   const [discard, setDiscard] = useState(false);
@@ -156,7 +154,6 @@ export function Intake({
     budget: React.createRef<HTMLButtonElement>(),
   }));
   const layout = useRef<HTMLDivElement>(null);
-  const guardQuoteTap = useRepeatGuard(layout, step === "budget" && !camera);
   useEffect(() => {
     active.current = true;
     return () => {
@@ -224,16 +221,12 @@ export function Intake({
     setStep(next);
     setError("");
   }
-  function edit(target: Section | "quote") {
-    const section = target === "quote" ? "budget" : target;
+  function edit(section: Section) {
     returnTo.current = section;
-    setBeforeEdit({ draft, openQuote: target === "quote" });
+    setBeforeEdit(draft);
     go(section);
   }
   function reviewPhotos() {
-    // The amount shortcut opens Quote details only on entry from Review.
-    // Returning from the camera remounts the budget form.
-    if (beforeEdit?.openQuote) setBeforeEdit({ draft: beforeEdit.draft });
     setCamera("review");
   }
   function back() {
@@ -241,7 +234,7 @@ export function Intake({
     if (camera) return cameraBack.current?.();
     if (review) return go("review");
     if (beforeEdit) {
-      setDraft(beforeEdit.draft);
+      setDraft(beforeEdit);
       setBeforeEdit(undefined);
       go("review");
     } else if (index === 0 || (source && step === "review")) setDiscard(true);
@@ -263,7 +256,7 @@ export function Intake({
       // Staff checks temporarily close dialogs and detach the private form.
       if (!visible) return false;
       if (original) setOriginal(undefined);
-      else if (!dismissDropdown() && !dismissContactScreen() && !dismissQuoteDialog() && !dismissFunctionDialog()) back();
+      else if (!dismissDropdown() && !dismissContactScreen() && !dismissFunctionDialog()) back();
       return false;
     });
     return () => {
@@ -380,7 +373,6 @@ export function Intake({
                 setCheckedPhotos(next.photos);
                 setSource({
                   reading: next,
-                  suggestion: paperQuote(next),
                   checks: scanChecks(next, seeded),
                 });
                 setDraft(seeded);
@@ -407,7 +399,7 @@ export function Intake({
         hasInquiryDetails={!!inquiryDetails(draft)}
         onBack={back}
         onCorrect={(key) => {
-          setBeforeEdit({ draft });
+          setBeforeEdit(draft);
           go("contact");
           setCorrection(key);
         }}
@@ -516,15 +508,7 @@ export function Intake({
             />
           )}
           {step === "budget" && (
-            <>
-              <PricingFields
-                openQuote={beforeEdit?.openQuote}
-                suggestion={imported?.suggestion}
-                value={draft}
-                onChange={(next) => setDraft({ ...draft, ...next })}
-                guardTap={guardQuoteTap}
-              />
-            </>
+            <PricingFields value={draft} onChange={(next) => setDraft({ ...draft, ...next })} />
           )}
           {step === "review" && (
             <>

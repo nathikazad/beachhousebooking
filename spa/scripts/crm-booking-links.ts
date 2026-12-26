@@ -7,7 +7,7 @@ import { changeOpenStage } from "../src/utils/lib/crm/openStage.server";
 import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
 import { reconcileBookings } from "../src/utils/lib/crm/reservationReconcile.server";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
-import { plainQuote } from "../src/utils/lib/crm/quotes";
+import { saveQuote } from "../src/utils/lib/crm/quotes.server";
 import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
 import { readAppointments } from "../src/utils/lib/crm/appointments";
 import { changeContact } from "../src/utils/lib/crm/contacts.server";
@@ -279,15 +279,10 @@ async function verifyQuotedConfirmation(
   b: FixtureSession,
 ) {
   assert(a.staff && b.staff);
-  const terms = {
-    ...plainQuote(21000000),
-    inclusions: "Valet and venue",
-  };
   const { event_id } = await createEvent(a.token, {
     ...input,
     functions: slots("2031-03-12", "2031-03-14"),
     request_id: randomUUID(),
-    quote: terms,
   });
   const unrelated = (await inquiry(a, input, slots("2031-03-12", "2031-03-14"))).id;
   const read = async () => {
@@ -306,8 +301,12 @@ async function verifyQuotedConfirmation(
   const appointment = await schedule(event_id);
   const other = await schedule(unrelated);
   const plans = (id = event_id) => readAppointments(a.client, id);
+  const { versionId } = await saveQuote(a.token, {
+    eventId: event_id, revision: (await read()).revision, request_id: randomUUID(), previous_version_id: null,
+    title: "Valet and venue", amount_paise: 21000000, notes: null,
+  });
   const initial = await read();
-  const preview = { mode: "preview", eventId: event_id, revision: initial.revision };
+  const preview = { mode: "preview", eventId: event_id, versionId, revision: initial.revision };
   const offer = await recordSentQuote(a.token, preview);
   assert(offer.kind === "preview");
   const sent = { ...preview, mode: "confirm", fingerprint: offer.fingerprint, request_id: randomUUID() };

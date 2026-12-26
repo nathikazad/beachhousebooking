@@ -2,14 +2,15 @@ import React, { useEffect, useRef, useState } from "react";
 import { type QuoteSentCommand, type QuoteSentResult } from "../../../utils/lib/crm/contracts";
 import type { EventRecord } from "../../../utils/lib/crm/reads";
 import { staffLabel } from "../../../utils/lib/crm/workspace";
+import { QuoteLine } from "../quotes/QuoteSummary";
 import { useCrmSession } from "../session";
 import { BottomSheet, Button, ReviewRow, TextAction } from "../ui";
 import s from "./quoteSent.module.css";
 
 type Props = {
-  event: Pick<EventRecord, "id" | "stage" | "revision" | "owner" | "follow_ups">;
+  event: Pick<EventRecord, "id" | "stage" | "revision" | "owner" | "follow_ups" | "quotes">;
   disabled?: boolean;
-  onEdit?: (button: HTMLButtonElement) => void;
+  onEdit?: (button: HTMLButtonElement, item: EventRecord["quotes"][number]) => void;
   onChanged: (committed: boolean, trigger: HTMLButtonElement | null) => void;
 };
 type Session = ReturnType<typeof useCrmSession>;
@@ -85,13 +86,17 @@ function Offer({ event, preview }: Pick<Props, "event"> & { preview: Preview }) 
 }
 
 type Sheet =
-  | { kind: "loading" | "missing" | "stale" | "failed" | "denied" | "invalid" }
-  | { kind: "review"; preview: Preview };
+  | { kind: "pick" | "loading" | "missing" | "stale" | "denied" | "invalid" }
+  | { kind: "failed"; versionId: string }
+  | { kind: "review"; preview: Preview; versionId: string };
 
-function restoreRetry(scope: string) {
+type Retry = { id: string; versionId: string };
+
+function restoreRetry(scope: string): Retry | undefined {
   try {
-    const id = sessionStorage.getItem(scope);
-    if (id && /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(id)) return id;
+    const [versionId, id] = sessionStorage.getItem(scope)?.split(":") ?? [];
+    const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
+    if (uuid.test(versionId) && uuid.test(id)) return { id, versionId };
   } catch {
     // Tab storage can be disabled.
   }
@@ -114,7 +119,7 @@ function QuoteAction({
 }: Props & { session: Session; scope: string }) {
   const [sheet, setSheet] = useState<Sheet>();
   const [pending, setPending] = useState(false);
-  const [retryId, setRetryId] = useState(() => restoreRetry(scope));
+  const [retry, setRetry] = useState(() => restoreRetry(scope));
   const [saved, setSaved] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const attempt = useRef(0);
@@ -134,10 +139,10 @@ function QuoteAction({
     return () => window.clearTimeout(timer);
   }, [saved]);
 
-  function remember(id?: string) {
-    setRetryId(id);
+  function remember(receipt?: Retry) {
+    setRetry(receipt);
     try {
-      if (id) sessionStorage.setItem(scope, id);
+      if (receipt) sessionStorage.setItem(scope, receipt.versionId + ":" + receipt.id);
       else sessionStorage.removeItem(scope);
     } catch {
       // Keep the ID in memory across dismissal even without tab storage.
@@ -147,14 +152,14 @@ function QuoteAction({
   // A verified return may refresh the event under a pinned preview. Require
   // a fresh review before opening a different price. Recover pending receipts
   // against the original revision even if the event has since changed.
-  const stale = sheet?.kind === "stale" ||
-    (sheet?.kind === "review" && !retryId && original.current.revision !== event.revision);
+  const stale = sheet?.kind === "stale" || sheet?.kind === "missing" ||
+    (!!sheet && !retry && original.current.revision !== event.revision);
 
   function close() {
     if (saving.current) return;
     attempt.current++;
     setSheet(undefined);
-    if (stale || (sheet?.kind === "review" && retryId)) onChanged(false, trigger.current);
+    if (stale || (sheet?.kind === "review" && retry)) onChanged(false, trigger.current);
   }
 
   function recorded() {
@@ -164,21 +169,30 @@ function QuoteAction({
     onChanged(true, trigger.current);
   }
 
-  async function open() {
-    const current = ++attempt.current;
+  function open() {
     original.current = event;
     setSaved(false);
+    if (retry) return void preview(retry.versionId);
+    if (event.quotes.length === 1) return void preview(event.quotes[0].id);
+    setSheet({ kind: "pick" });
+  }
+
+  async function preview(versionId: string) {
+    const current = ++attempt.current;
     setSheet({ kind: "loading" });
     const result = await request(session, {
       mode: "preview",
-      eventId: event.id,
-      revision: event.revision,
-      retry_id: retryId,
+      eventId: original.current.id,
+      revision: original.current.revision,
+      versionId,
+      retry_id: retry?.id,
     });
     if (attempt.current !== current) return;
     if (result.kind === "saved") return recorded();
-    if (result.kind === "preview") return setSheet({ kind: "review", preview: result });
-    setSheet({ kind: result.kind === "uncertain" ? "failed" : result.kind });
+    if (result.kind === "preview") return setSheet({ kind: "review", preview: result, versionId });
+    if (result.kind === "uncertain") return setSheet({ kind: "failed", versionId });
+    if (retry && result.kind !== "denied") remember();
+    setSheet({ kind: result.kind });
     if (result.kind === "denied") void session.recheck();
   }
 
@@ -188,10 +202,11 @@ function QuoteAction({
     saving.current = true;
     setPending(true);
     // A reload can interrupt even the first response. Never persist the offer.
-    const requestId = retryId ?? crypto.randomUUID();
-    remember(requestId);
+    const requestId = retry?.id ?? crypto.randomUUID();
+    remember({ id: requestId, versionId: sheet.versionId });
     const result = await request(session, {
       mode: "confirm",
+      versionId: sheet.versionId,
       eventId: original.current.id,
       revision: original.current.revision,
       request_id: requestId,
@@ -203,7 +218,7 @@ function QuoteAction({
     if (result.kind === "saved") return recorded();
     if (result.kind === "denied") {
       // A denied retry says nothing about the original attempt.
-      if (!retryId) remember();
+      if (!retry) remember();
       setSheet({ kind: "denied" });
       void session.recheck();
     } else if (result.kind === "stale" || result.kind === "invalid") {
@@ -212,53 +227,64 @@ function QuoteAction({
     }
   }
 
+  if (!event.quotes.length && !sheet && !retry) return null;
+  const selected = sheet?.kind === "review" && original.current.quotes.find((q) => q.id === sheet.versionId);
   const label = "Record shared price";
   return (
     <>
-      {retryId && !sheet && <p role="status">The previous quote may already be recorded.</p>}
+      {retry && !sheet && <p role="status">The previous quote may already be recorded.</p>}
       <TextAction ref={trigger} disabled={disabled} onClick={open}>
-        {retryId ? "Check quote save" : label}
+        {retry ? "Check quote save" : label}
       </TextAction>
       {saved && <p role="status">Quote recorded in Progress updates.</p>}
       <BottomSheet open={!!sheet} title={label} onDismiss={close} pending={pending}>
-        {sheet?.kind === "loading" && <p role="status">Checking the current quote…</p>}
-        {sheet?.kind === "failed" && (
+        {sheet?.kind === "pick" && !stale && (
           <>
-            <p role="alert">Couldn’t load the quote. Check your connection.</p>
-            <Button onClick={open}>Try again</Button>
+            <p>Which quote did you share?</p>
+            {original.current.quotes.map((item) => (
+              <button key={item.id} type="button" className={s.pick} onClick={() => preview(item.id)}>
+                <QuoteLine item={item} />
+              </button>
+            ))}
           </>
         )}
-        {sheet?.kind === "missing" && <p>Confirm and save the event quote in Budget and quote first.</p>}
+        {sheet?.kind === "loading" && <p role="status">Checking the current quote…</p>}
+        {sheet?.kind === "failed" && !stale && (
+          <>
+            <p role="alert">Couldn’t load the quote. Check your connection.</p>
+            <Button onClick={() => preview(sheet.versionId)}>Try again</Button>
+          </>
+        )}
         {sheet?.kind === "denied" && <p role="alert">Check your staff access and try again.</p>}
         {sheet?.kind === "invalid" && (
           <p role="alert">Request rejected. Review the quote before trying again.</p>
         )}
         {stale && (
-          <p role="alert">This event changed. Review the latest quote before saving.</p>
+          <p role="alert">This event changed. Refresh and review the saved quotes.</p>
         )}
         {sheet?.kind === "review" && !stale && (
           <>
             <Offer event={original.current} preview={sheet.preview} />
-            {onEdit && !retryId && !disabled && !pending && (
+            {onEdit && selected && !retry && !disabled && !pending && (
               <TextAction onClick={() => {
                 close();
-                if (trigger.current) onEdit(trigger.current);
+                if (trigger.current) onEdit(trigger.current, selected);
               }}>
                 Edit quote
               </TextAction>
             )}
-            {retryId && !pending && (
+            {retry && !pending && (
               <p role="alert">Couldn’t confirm the save. Review the quote above before retrying.</p>
             )}
             <Button onClick={confirm} pending={pending}>
-              {pending ? "Saving…" : retryId ? "Retry save" : "Mark as sent"}
+              {pending ? "Saving…" : retry ? "Retry save" : "Mark as sent"}
             </Button>
           </>
         )}
         <Button tone="secondary" data-sent-quote disabled={pending} onClick={close}>
           {stale
             ? "Refresh event"
-            : sheet?.kind === "review" && retryId && !pending
+            : sheet?.kind === "review" && retry && !pending
               ? "Close review"
               : "Cancel"}
         </Button>

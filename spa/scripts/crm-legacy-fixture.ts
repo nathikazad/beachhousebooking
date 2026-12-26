@@ -1,6 +1,7 @@
 import { asStaff, insertFunctionChoices, saveIntakeProgress } from "../src/utils/lib/crm/events.server";
 import { parseEvent, type SaveResult } from "../src/utils/lib/crm/contracts";
 import { applyInquiryPricing } from "../src/utils/lib/crm/pricing.server";
+import type { Gst } from "../src/utils/lib/crm/quotes";
 import { attachPhotos } from "../src/utils/lib/crm/photos.server";
 
 // Populate legacy records for contact transfers, reopen, stage closure and receipt
@@ -31,4 +32,24 @@ export async function createEvent(token: string, input: unknown): Promise<SaveRe
     }
     return saved;
   });
+}
+
+// Create pre-BH-111 evidence without exposing retired fields to the intake API.
+// Only for fixtures that need the historic pointer, terms or revision numbering.
+export async function seedLegacyQuote(token: string, eventId: string, quote: Quote) {
+  await asStaff(token, (db) =>
+    db.query("select crm_private.save_event_pricing($1,null,$2)", [eventId, JSON.stringify({ quote })]),
+  );
+}
+
+export type Quote = {
+  amount_paise: number;
+  gst: Gst | null;
+  inclusions: string | null;
+  deposit_paise: number | null;
+  revision_note: string | null;
+};
+
+export function plainQuote(amount_paise: number): Quote {
+  return { amount_paise, gst: null, inclusions: null, deposit_paise: null, revision_note: null };
 }

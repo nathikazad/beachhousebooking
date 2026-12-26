@@ -28,8 +28,8 @@ erDiagram
   STAFF ||--o{ VISITS : logs
   EVENTS ||..o{ VISIT_APPOINTMENTS : arranges
   VISIT_APPOINTMENTS o|..o| VISITS : completes
-  EVENTS ||--o{ QUOTE_OPTIONS : compares
-  QUOTE_OPTIONS ||--|{ QUOTE_VERSIONS : revises
+  EVENTS ||--o{ QUOTE_VERSIONS : owns
+  QUOTE_VERSIONS o|--o| QUOTE_VERSIONS : corrects
   EVENTS ||..o{ OUTCOMES : decides
   QUOTE_VERSIONS o|..o{ OUTCOMES : preserves
   EVENTS ||..o{ SOURCE_PHOTOS : retains
@@ -50,13 +50,13 @@ their own activity.
 |---|---|
 | crm_staff | Unique Auth UUID, display name and explicit active approval. Admin-provisioned. Spelling variants such as Tejas/Thejas cannot grant access. |
 | crm_people | Full name and indexed non-unique E.164 phone. Multiple people may share a number. |
-| crm_events | Owner staff ID, date received, channel, referral, legacy form number, bride name, notes, customer budget, current quote pointer and quoted amount in paise, next promise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
+| crm_events | Owner staff ID, date received, channel, referral, legacy form number, bride name, notes, customer budget, legacy quote pointer and amount, next promise, stage and edit revision. Creator plus request UUID identifies a save. Hash preserves the original command fingerprint. |
 | crm_event_contacts | Current event/person membership with a unique pair, relationship and primary flag. Exactly one primary per saved event. |
 | crm_functions | At least one per event. Stable ID, insertion position, name, optional exact date or month, local times, guests and notes. |
 | crm_follow_ups | Each reminder has task text, due instant, event, assigned rep and creator. Completion and deletion each record actor and time. Outstanding means both completed_at and deleted_at are null. The generated linked_recipient_id enforces the same-event contact for open structured work. |
 | crm_visits | Each completed visit has a permanent number within its event. Actual time, recording staff, recorded time and optional note. A staff member’s request UUID makes a retry safe. |
 | crm_event_history | Append-only for app callers. Event, kind, actor, server time and details such as revision or affected reminder IDs. |
-| crm_quote_versions | Immutable event-level terms, including amount, GST, inclusions, priced extras, refundable deposit and terms, other terms, private revision note, actor and time. Imported estimates identify their origin and have no invented staff author. |
+| crm_quote_versions | Independent offers and immutable corrections with title, notes, predecessor, staff request ID and event revision. Includes amount, GST, inclusions, priced extras, refundable deposit and terms, other terms, private revision note, actor and time. Imported estimates identify their origin and have no invented staff author. |
 | crm_function_choices | One optional row per function, removed with it. Ordered venue names, independent service answers and service notes. |
 
 ### Function choices
@@ -330,70 +330,40 @@ For example 18 Dec 00:05 IST falls on 17 Dec UTC. Store exact INR amounts in
 integer paise within JavaScript's safe range. ₹1.05 is 105 paise. Null means
 unknown, different from ₹0, zero guests or No.
 
-### Event pricing
+### Budget and saved quotes
 
-The event owns one optional quote for all its functions. `pricing.ts` converts
-INR text to integer paise. A blank price leaves the quote absent. Zero is a
-price. The single `current_quote_version_id` on `crm_events` and the
-same-event, same-amount foreign key make `estimate_paise` the list projection
-of that version. Both are null together. Never derive the price from a
-customer budget, the newest revision or an earlier send.
+Intake accepts an optional customer budget. Matching fills only a blank
+budget. A deliberate edit to /api/crm/events/pricing can clear it with null.
+The scanner leaves offers on the source photo. Pre-upgrade intake prices
+and match decisions are normalized only to replay existing receipts. Fresh
+submissions with obsolete prices fail before writing.
 
-`saveMatchedInquiry` uses `applyInquiryPricing` inside the parent staff
-transaction, before committing the receipt. The resolved-contact create
-command uses the same operation. Intake fills empty fields only. A rep
-adding an incoming price to a matched event with a quote must confirm
-keeping the existing quote or create a separate event. Check the match
-snapshot, revision and choice again on the server. The original command
-fingerprint includes every submitted term even if the saved price wins.
-Replays skip all writes. An appended inquiry keeps its own notes in history.
-Only the notes editor changes existing event notes.
+BH-111 adds nullable fields to crm_quote_versions. A new quote has a title,
+a nonnegative amount in integer paise and optional notes. A correction
+references the exact previous version on the same event. Each version has
+at most one successor. The active rows follow those links from each original
+offer, in original creation order. Page every version at the same event revision.
+Events counts independent roots plus the explicitly pointed legacy quote.
 
-For deliberate edits, POST `eventId`, `revision`, `budget_paise` and, when
-present, one complete `quote` to `/api/crm/events/pricing`. Null clears the
-budget. Events have no next-step promise; the database discards that key from
-an older server. Omitting the quote
-keeps the saved price. The server locks the event, verifies the revision,
-compares every term including ordered extras, and appends a version only
-when terms changed. A stale editor shows the latest terms for review.
-Retry recovery requires the full intended terms and budget to match.
-A staff note belongs to its own revision. Editing an amount never adds GST,
-extras or deposits to it, changes the event stage or sends a message.
+For /api/crm/events/quotes, the staff transaction locks the parent event.
+The actor and request UUID identify an immutable receipt. A replay must match
+the event, reviewed revision, correction target and all edited fields. The
+server checks receipts before staleness so a lost reply is recoverable even
+after another edit. Version, revision increment and activity commit together.
+The event budget, stage, functions, reservations and work items stay untouched.
 
-### Earlier quotes and drafts
+Only the prior current_quote_version_id identifies a known legacy quote.
+Other original rows remain in history, including ambiguous offers flagged by
+quote_needs_review. Imported estimates have no inferred author or offer date.
+The migration preserves old pointers, terms and sent snapshots. Old server
+pricing and match routines remain compatible during rollout. A database
+guard prevents moving the old pointer after independent quotes exist.
+The new app exposes only the budget path to the old pricing routine.
 
-Migration `20261217190000` preserves version IDs, actors, terms and original
-sent snapshots. Explicit current pointers win, including older revisions.
-A standalone estimate becomes a marked imported version. History shows
-undated estimates after dated offers. Earlier offers may have been alternatives,
-so Progress updates remain the source of truth for terms recorded as sent.
-Where earlier offers exist without a pointer, preserve all versions and any distinct estimate,
-set `quote_needs_review` and leave the current amount and pointer empty.
-Staff can inspect history, enter confirmed terms and explicitly confirm
-the price. No send can be recorded before that. See the
-[local recovery rehearsal](../../supabase/README.md#crm-upgrade-rehearsal).
-
-The intake draft lives in its browser tab. `legacyInquiry.server.ts` retains
-the old normalized shape only to check the submitting staff member’s
-original receipt, including retired contact and overnight values. A new
-submission can import a standalone amount or a single explicitly selected
-offer. An older editor auto-selected the first offer, so even a valid selection
-cannot authorize discarding the others. Fresh multi-offer drafts, conflicting
-totals, invalid selections and uncommitted overnight details require review.
-An older editor cannot approve excluding a price on a matched, already priced
-event. Keep the draft and review it in the current editor before saving.
-Older pricing and function edits cannot write retired fields.
-
-Migration `20261217190100` puts the quote state in the match snapshot. An
-incoming quote can fill an empty event. A current quote or unresolved history
-requires the rep to agree to omit the incoming terms. The save checks the
-decision against the locked revision. A budget-only change leaves any
-outstanding review in place.
-
-For a sent quote, call `readCurrentOffer(db, eventId)` after locking the
-event and checking its revision. No current quote returns null. The customer
-snapshot includes the exact version ID and excludes budget, staff notes,
-revision commentary and promises.
+Rehearse with `node scripts/crm-db.mjs upgrade`. Deploy schema before code.
+If reverting the app, retain the expanded schema and every quote. The older
+UI cannot represent the independent offers. Pause quoting until the current
+UI is restored. Never collapse the rows to a single price.
 
 ### Authority and concurrency
 
@@ -509,7 +479,7 @@ presenter and its tests alongside new writers. Unknown fields stay private.
 |---|---|
 | created, notes_edited, inquiry_edited, contact_edited | Actor and time are on the history row. |
 | inquiry_added | Summarize the incoming bride_name and preserve form_number in older history entries. Full Progress updates also shows inquiry.notes and the relationship in each reported_roles entry. |
-| quote_edited | Current and prior version IDs, amounts, changed pricing keys and event revision. A quote first filled by a matched inquiry identifies its source without private terms. |
+| quote_edited | Version and predecessor IDs, title, amount and event revision. Earlier activity retains its original shape. |
 | contact_added, contact_unlinked, primary change | Name at the time of the change and count of moved follow-ups when applicable. Never display raw phone snapshots or transfer IDs. |
 | pricing_edited | Changed field names only. Keep amounts, promises and notes in their own sections. |
 | function_added, function_edited, function_deleted, function_restored | function_id, name |
@@ -606,7 +576,7 @@ deferred event constraint remains the final safeguard for all writers.
 ### Recording an external quote
 
 `recordSentQuote` previews and confirms an existing offer. Both requests
-use the saved event revision and read the current offer under the event
+supply the specific version ID and read that active offer under the event
 lock. The server signs the preview with a purpose-specific key derived from its
 existing signing secret. The fingerprint covers the actor, event, revision and complete
 customer-facing snapshot. A change to GST alone requires a new preview.

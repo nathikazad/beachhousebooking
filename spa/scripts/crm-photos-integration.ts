@@ -1,4 +1,3 @@
-import { plainQuote } from "../src/utils/lib/crm/quotes";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
@@ -9,7 +8,7 @@ import handlePhotos from "../src/pages/api/crm/photos";
 import sharp from "sharp";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
-import { createEvent } from "./crm-legacy-fixture";
+import { createEvent, plainQuote } from "./crm-legacy-fixture";
 import { asStaff } from "../src/utils/lib/crm/events.server";
 import { maxPhotoBytes } from "../src/utils/lib/crm/photos";
 import {
@@ -252,7 +251,6 @@ export async function photoIntegration(
   const initial = {
     ...intake,
     budget_paise: 12000000,
-    quote: plainQuote(13000005),
     bride_name: "First bride",
     form_number: "001/A",
     progress_note: "Private first scan",
@@ -282,6 +280,7 @@ export async function photoIntegration(
     (
       await db.query(
         `select bride_name, form_number, budget_paise, estimate_paise, revision, stage,
+              (select count(*)::int from crm_quote_versions where event_id = e.id) as quote_count,
               (select count(*)::int from crm_functions where event_id = e.id) as functions
        from crm_events e where e.id = $1`,
         [target.id],
@@ -291,7 +290,8 @@ export async function photoIntegration(
     bride_name: initial.bride_name,
     form_number: initial.form_number,
     budget_paise: "12000000",
-    estimate_paise: "13000005",
+    estimate_paise: null,
+    quote_count: 0,
     revision: target.revision,
     stage: "new_inquiry",
     functions: intake.functions.length,
@@ -303,13 +303,12 @@ export async function photoIntegration(
     request_id: randomUUID(),
     photos: { draft_id: next, front: 1 },
     budget_paise: 5000,
-    quote: plainQuote(6000),
     bride_name: "Second bride",
     form_number: "002/B",
     progress_note: "Private second scan",
     match: {
       snapshot: review.snapshot,
-      event: { kind: "update", eventId: target.id, revision: target.revision, keep_quote: true },
+      event: { kind: "update", eventId: target.id, revision: target.revision },
       people: [{ key: "a", kind: "existing", personId: review.people[0].id }],
     },
   };

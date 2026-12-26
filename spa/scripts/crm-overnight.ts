@@ -51,7 +51,7 @@ export async function verifyOvernightAnswers(
   );
   assert(saved.functions.every((fn) => !("stays" in fn)));
   assert.equal(saved.notes, event.notes);
-  assert.equal(saved.quote, undefined);
+  assert.deepEqual(saved.quotes, []);
   const fn = saved.functions[1];
   assert.equal(fn.guest_count, 51);
   const hidden = await outsider.from("crm_function_choices").select("*").eq("function_id", fn.id);

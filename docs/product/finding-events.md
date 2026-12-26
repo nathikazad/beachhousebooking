@@ -17,11 +17,11 @@ product owner said matters most:
 - the customer's name, "some way to identify the event"
 - the date or range, and what is happening
 - the stage, and whether they have visited
-- the quoted amount, or "No quote yet"
+- the number of quotes, or a reminder to check unclear older history
 - the rep's photo
 
-The amount was missing at first. "You don't have estimated quotes anywhere, so
-that's not very obvious." (D 2852)
+**Default · BH-111.** Show a count instead of the previous single amount.
+Open the event to compare offers. No price is preferred automatically.
 
 **Where an event sits.** Under its earliest coming month. Within a month, real
 dates come first, then month-only events marked "Day undecided". Events with no

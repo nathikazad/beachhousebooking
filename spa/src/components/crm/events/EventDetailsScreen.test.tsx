@@ -14,7 +14,7 @@ it("avoids a mixed range but names a single month or undecided function", () => 
     <EventDetailsScreen
       event={{ stage: "new_inquiry", contacts: [{ person: { full_name: "Meera Iyer" } }], functions } as EventRecord}
       owner="Lee"
-      indicators={{ estimatePaise: null, visit: null, ownerPhotoUrl: null }}
+      indicators={{ quoteCount: 0, visit: null, ownerPhotoUrl: null }}
       onBack={vi.fn()}
     >
       Inquiry
@@ -28,7 +28,7 @@ it("avoids a mixed range but names a single month or undecided function", () => 
   screen.getByRole("heading", { name: "Haldi · Date not decided" });
 });
 
-it("uses calendar days, distinguishes a zero estimate and keeps the same details while reading updates", () => {
+it("uses calendar days, avoids a singular quote shortcut and keeps the same details while reading updates", () => {
   const event = {
     stage: "new_inquiry",
     contacts: [{ person: { full_name: "Shah" } }],
@@ -40,13 +40,13 @@ it("uses calendar days, distinguishes a zero estimate and keeps the same details
   const props = {
     event,
     owner: "Lee",
-    indicators: { estimatePaise: 0, visit: null, ownerPhotoUrl: null },
+    indicators: { quoteCount: 3, visit: null, ownerPhotoUrl: null },
     onBack: vi.fn(),
   };
   const { rerender } = render(<EventDetailsScreen {...props}>Inquiry</EventDetailsScreen>);
   expect(screen.queryByRole("tab")).toBeNull();
   expect(screen.getByText("Wedding · 12–14 Feb 2027")).toBeTruthy();
-  expect(screen.getByText("₹0")).toBeTruthy();
+  expect(screen.queryByText("Event quote")).toBeNull();
   rerender(
     <EventDetailsScreen {...props} progress={(active) => (active ? "Visible updates" : null)}>
       Inquiry

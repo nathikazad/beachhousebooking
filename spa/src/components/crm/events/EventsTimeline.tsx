@@ -9,7 +9,6 @@ import { groupEvents, type TimelineEvent, type TimelineRow } from "../../../util
 import { Button } from "../ui";
 import { rememberPosition, takeTimelinePosition, timelineEntry } from "./returnPosition";
 import s from "./events.module.css";
-import { quoteLabel } from "../../../utils/lib/crm/pricing";
 import { Skelly } from "use-skelly/react";
 
 function DateColumn({ first, last, month }: Pick<TimelineRow, "first" | "last" | "month">) {
@@ -73,8 +72,10 @@ function EventTimelineRow({
           {needsStageReview(row) ? "Review stage" : <Stage value={row.stage} />}
           {row.booking_review && <span>Check Booking</span>}
           <Visit visit={row.visit} />
-          <span className={row.estimatePaise === null ? s.unknown : s.amount}>
-            {quoteLabel(row, "list")}
+          <span className={!row.quoteCount ? s.unknown : s.amount}>
+            {row.quoteCount
+              ? row.quoteCount === 1 ? "1 quote" : row.quoteCount + " quotes"
+              : row.quoteNeedsReview ? "Check quote history" : "No quotes yet"}
           </span>
         </span>
       </span>

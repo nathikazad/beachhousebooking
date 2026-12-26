@@ -95,8 +95,6 @@ async function toReview(click: (name: string) => Promise<void>) {
   await toBudget(click);
   await click("Review");
 }
-const quoteEditor = () => within(screen.getByRole("dialog", { name: "Quote details" }));
-const changePrice = (value: string) => fireEvent.change(quoteEditor().getByLabelText("Quoted amount (₹)"), { target: { value } });
 const overnight = () => within(screen.getByRole("group", { name: "Overnight stay" }));
 const bride = "Bride’s name · If different";
 const paper = /form number/i;
@@ -203,28 +201,25 @@ it("discards one edit, applies the next and replays identical bytes after a lost
   const { click, post, onSaved, lookup } = start();
   await toReview(click);
   expect(screen.getByText("Date not decided")).toBeTruthy();
-  expect(screen.getByText("Budget unknown")).toBeTruthy();
+  expect(screen.getByText("Not shared")).toBeTruthy();
   await click("Edit Wedding, function 1");
   change("Guests", "30");
   await click("Back");
   expect(screen.getByText("0 guests")).toBeTruthy();
   await click("Edit budget");
-  change("Quoted amount (₹)", "9");
+  expect(screen.queryByLabelText(/quoted amount/i)).toBeNull();
+  change("Customer budget (₹)", "9");
   await click("Back");
-  await click("Back");
-  expect(screen.getByText("Not quoted yet")).toBeTruthy();
+  expect(screen.getByText("Not shared")).toBeTruthy();
   expect(document.activeElement).toBe(button("Edit budget"));
   await click("Edit budget");
+  change("Customer budget (₹)", "-1");
+  expect(screen.getByText(/Enter ₹0/)).toBeTruthy();
   change("Customer budget (₹)", "1.05");
-  change("Quoted amount (₹)", "-1");
-  await click("Save");
-  expect(quoteEditor().getByText(/Enter ₹0/)).toBeTruthy();
-  changePrice("3,25,000.05");
-  await click("Save");
   await click("Done");
   expect(screen.getByText("₹1.05")).toBeTruthy();
   expect(document.activeElement).toBe(button("Edit budget"));
-  expect(screen.getByText("₹3,25,000.05 · GST unknown")).toBeTruthy();
+  expect(screen.queryByText(/quote/i)).toBeNull();
   let reject!: () => void;
   post.mockImplementationOnce(
     () =>
@@ -251,8 +246,8 @@ it("discards one edit, applies the next and replays identical bytes after a lost
   expect(command).toMatchObject({
     owner_staff_id: staff.id,
     budget_paise: 105,
-    quote: { amount_paise: 32500005 },
   });
+  expect(command).not.toHaveProperty("quote");
   expect(command).not.toHaveProperty("follow_ups");
   expect(lookup).toHaveBeenCalledTimes(1);
 });
@@ -284,18 +279,15 @@ it("requires new decisions on a late match and retains the match through an exac
   const { click, post, lookup, onSaved } = start();
   change(bride, "Ira");
   await toBudget(click);
-  change("Quoted amount (₹)", "945");
-  await click("Save");
+  change("Customer budget (₹)", "945");
   await click("Review");
   post.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }));
   await click("Save event");
   expect(screen.getByRole("alert").textContent).toContain("changed");
   expect(lookup).toHaveBeenCalledOnce();
-  expect(JSON.parse(post.mock.calls[0][1].body).quote.amount_paise).toBe(94500);
+  expect(JSON.parse(post.mock.calls[0][1].body).budget_paise).toBe(94500);
   await click("Edit budget");
-  fireEvent.click(screen.getByRole("button", { name: /₹945/ }));
-  changePrice("");
-  await click("Clear quote");
+  change("Customer budget (₹)", "");
   await click("Done");
   const personId = crypto.randomUUID();
   const snapshot = "c".repeat(64);
@@ -310,7 +302,6 @@ it("requires new decisions on a late match and retains the match through an exac
           primary: "Meera",
           revision: 3,
           stage: "new_inquiry",
-          quote_state: "empty",
           people: [{ id: personId, relationship: "Planner" }],
           functions: [{ name: "Reception", date: null, venues: [] }],
         },
@@ -471,8 +462,6 @@ it("keeps the whole wedding across intake, review, browser Back and submission",
   expect(names()).toEqual(["Haldi", "Sangeet", "Wedding"]);
   await click("Next");
   change("Customer budget (₹)", "300000");
-  change("Quoted amount (₹)", "3,25,000.05");
-  await click("Save");
   await click("Review");
   await click("Edit Sangeet, function 2");
   change("Guests", "110");
@@ -490,7 +479,6 @@ it("keeps the whole wedding across intake, review, browser Back and submission",
   const data = JSON.parse(post.mock.calls[0][1].body);
   expect(data).toMatchObject({
     budget_paise: 30000000,
-    quote: { amount_paise: 32500005 },
   });
   expect(data.functions).toHaveLength(3);
   expect(data.functions).toEqual(
@@ -525,7 +513,6 @@ const sameNameMatches = {
   events: sharedNumber.map((person, index) => ({
     id: person.id.replace("aaaaaa", "bbbbbb"),
     stage: "quote_sent",
-    quote_state: "empty",
     revision: 2,
     primary: "Ravi",
     owner: "Tejas",
@@ -533,39 +520,6 @@ const sameNameMatches = {
     functions: [{ name: "Reception", date: index ? "2027-05-03" : "2027-05-02", venues: ["Annex"] }],
   })),
 };
-
-it.each(["current", "unresolved"] as const)("keeps the %s quote decision from lookup through submission", async (state) => {
-  const { click, lookup, post, onSaved } = start();
-  await toBudget(click);
-  change("Quoted amount (₹)", "0");
-  await click("Save");
-  await click("Review");
-  lookup.mockResolvedValueOnce(Response.json({
-    ...sameNameMatches,
-    events: sameNameMatches.events.map((item) => ({ ...item, quote_state: state })),
-  }));
-  await click("Save event");
-  fireEvent.click(screen.getByRole("radio", { name: /Use Maya · aaaaaa2/ }));
-  fireEvent.click(screen.getByRole("radio", { name: /Matched Maya · aaaaaa2/ }));
-  const effect = state === "unresolved" ? /No price is confirmed.*₹0/ : /The saved quote stays.*₹0/;
-  expect(screen.getByText(effect)).toBeTruthy();
-  expect(button("Update existing event").hasAttribute("disabled")).toBe(true);
-  const decision = state === "unresolved" ? /review the quote history/ : /Keep the saved quote/;
-  fireEvent.click(screen.getByRole("checkbox", { name: decision }));
-  expect(screen.getByText(effect)).toBeTruthy();
-  expect(screen.queryAllByText("Quote history needs review").length > 0).toBe(state === "unresolved");
-  expect(screen.queryByText(/quote .*only fill empty fields/i)).toBeNull();
-  post.mockResolvedValueOnce(Response.json({ event_id: sameNameMatches.events[1].id, replayed: false }));
-  await click("Update existing event");
-  expect(onSaved).toHaveBeenCalledWith(sameNameMatches.events[1].id, false);
-  expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
-    quote: { amount_paise: 0 },
-    match: {
-      snapshot: sameNameMatches.snapshot,
-      event: { kind: "update", eventId: sameNameMatches.events[1].id, revision: 2, keep_quote: true },
-    },
-  });
-});
 
 it("keeps a malformed lookup editable, then retries without skipping review", async () => {
   const { click, lookup, post } = start();
@@ -599,8 +553,6 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
   await toReview(click);
   await click("Edit budget");
   change("Customer budget (₹)", "0");
-  change("Quoted amount (₹)", "100.05");
-  await click("Save");
   await click("Done");
   lookup.mockResolvedValueOnce(Response.json(sameNameMatches));
   await click("Save event");
@@ -621,9 +573,7 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
     expect(screen.getByText("Wedding · Date not decided")).toBeTruthy();
     expect(screen.getByText(/owner, primary contact, existing roles and original notes stay/)).toBeTruthy();
     expect(screen.getByText(/incoming event notes under “Inquiry added” in Progress updates/)).toBeTruthy();
-    expect(
-      screen.getByText(/Budget \(₹0\) and quote \(₹100\.05\) only fill empty fields/),
-    ).toBeTruthy();
+    expect(screen.getByText(/budget \(₹0\) only fills a blank budget/)).toBeTruthy();
   }
   expectUpdate();
   post.mockResolvedValueOnce(Response.json({ kind: "invalid" }, { status: 400 }));
@@ -632,7 +582,6 @@ it("keeps the chosen namesake, event and update effects clear through Save", asy
   expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
     bride_name: "Nila",
     budget_paise: 0,
-    quote: { amount_paise: 10005 },
   });
   expect(JSON.parse(post.mock.calls[0][1].body).match).toMatchObject({
     people: [{ kind: "existing", personId: sharedNumber[1].id }],
@@ -825,8 +774,6 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
   }
   await click("Next");
   change("Customer budget (₹)", "120000");
-  change("Quoted amount (₹)", "130000.05");
-  await click("Save");
   await click("Review");
   await click("Review photos");
   await click("Retry upload");
@@ -851,7 +798,6 @@ it("keeps manual edits, retries just the missing page and freezes the selection 
     functions: [{ name: "Wedding" }, { name: "Reception" }],
     bride_name: "Corrected bride",
     budget_paise: 12000000,
-    quote: { amount_paise: 13000005 },
   });
   const checked = JSON.parse(lookup.mock.calls[0][1].body);
   expect(checked).toEqual(
@@ -1005,7 +951,7 @@ it("imports only clear answers once, then compares without overwriting clears, i
   expect(screen.queryByText("Review the form")).toBeNull();
   await click("Read both pages");
   await screen.findByText(/Back page unreadable/);
-  expect(screen.getByText(/1\?000/)).toBeTruthy();
+  expect(screen.queryByText(/1\?000/)).toBeNull();
   expect(screen.getByText(/Event instructions/)).toBeTruthy();
   expect(screen.queryByText(/Schedule notes|Dinner instructions/)).toBeNull();
   expect((button("Continue") as HTMLButtonElement).disabled).toBe(true);
@@ -1040,7 +986,7 @@ it("imports only clear answers once, then compares without overwriting clears, i
   expect(field(bride).value).toBe("Corrected Bride");
   await click("Done");
   await click("Edit budget");
-  expect(field("Quoted amount (₹)").value).toBe("");
+  expect(screen.queryByLabelText(/quoted amount/i)).toBeNull();
   expect(field("Customer budget (₹)").value).toBe("0");
   await click("Done");
   confirmPaper();
@@ -1092,8 +1038,6 @@ async function scannedForm() {
     inquiry: {},
     contacts: [{ full_name: cell("Sample"), phone: cell("9876502424") }],
     functions: [{ name: cell("Lunch") }],
-    prices: [],
-    quote: {},
     progress: [],
     next_steps: [],
   };
@@ -1397,164 +1341,6 @@ it("identifies incomplete contacts and functions and distinguishes paper order f
   await waitFor(()=>expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
 });
 
-it("discards unsaved quote edits in step 3 and replays the confirmed terms with the photo", async () => {
-  vi.stubGlobal("URL", { createObjectURL: () => "blob:test", revokeObjectURL: vi.fn() });
-  const { click, post, onSaved } = start();
-  const form = crypto.randomUUID();
-  post
-    .mockResolvedValueOnce(Response.json({ draft_id: form }))
-    .mockResolvedValueOnce(new Response(null, { status: 204 }))
-    .mockRejectedValueOnce(Error("lost response"))
-    .mockResolvedValueOnce(Response.json({ event_id: id, replayed: true }));
-  await click("Scan a paper form");
-  fireEvent.change(screen.getByLabelText("Choose photo"), {
-    target: { files: [new File(["front"], "front.png", { type: "image/png" })] },
-  });
-  await screen.findByText("Front uploaded");
-  await click("Enter details instead");
-  await toBudget(click);
-  change("Customer budget (₹)", "120000");
-  change("Quoted amount (₹)", "105.05");
-  change("What’s included", "Family lunch");
-  change("Notes from the quote · Staff only", "Keep terms");
-  await click("Save");
-  const row = screen.getByRole("button", { name: /₹105.05/ });
-  fireEvent.click(row);
-  changePrice("999");
-  change("What’s included", "Extra snacks");
-  change("Notes from the quote · Staff only", "Discard terms");
-  await click("Cancel");
-  expect(document.activeElement).toBe(row);
-  expect(screen.queryByText(/₹999/)).toBeNull();
-  await click("Review");
-  await click("₹105.05 · GST unknown");
-  expect(quoteEditor().getByDisplayValue("Family lunch")).toBeTruthy();
-  await click("Cancel");
-  await click("Review photos");
-  await click("Enter details instead");
-  expect(screen.queryByRole("dialog", { name: "Quote details" })).toBeNull();
-  await click("Done");
-  await click("Save event");
-  await click("Retry save");
-  expect(onSaved).toHaveBeenCalledWith(id,false);
-  const requests = post.mock.calls.filter(([path]) => path === "/api/crm/events");
-  expect(requests).toHaveLength(2);
-  const body = requests[0][1].body;
-  expect(requests[1][1].body).toBe(body);
-  expect(body).not.toContain("Discard terms");
-  const command = JSON.parse(body);
-  expect(command).toMatchObject({
-    budget_paise: 12000000,
-    quote: { amount_paise: 10505, inclusions: "Family lunch", revision_note: "Keep terms" },
-    photos: { draft_id: form, front: 1 },
-  });
-  expect(command).not.toHaveProperty("quotes");
-});
-
-it("opens the same quote from Review and keeps both cancellation boundaries", async () => {
-  const { click, post, user } = start();
-  await toBudget(click);
-  change("Customer budget (₹)", "24000");
-  change("Quoted amount (₹)", "0");
-  change("What’s included", "Reception");
-  await click("Save");
-  await click("Review");
-
-  await click("₹0 · GST unknown");
-  expect(quoteEditor().getByDisplayValue("Reception")).toBeTruthy();
-  changePrice("500");
-  await click("Cancel");
-  expect(document.activeElement).toBe(button("Quoted amount ₹0 · GST unknown Reception"));
-  await click("Done");
-  expect(document.activeElement).toBe(button("Edit budget"));
-
-  await click("₹0 · GST unknown");
-  changePrice("600");
-  await user.click(quoteEditor().getByRole("button", { name: "Done" }));
-  await click("Back");
-  expect(button("₹0 · GST unknown")).toBeTruthy();
-
-  await click("₹0 · GST unknown");
-  changePrice("700.05");
-  await user.click(quoteEditor().getByRole("button", { name: "Done" }));
-  await click("Done");
-  expect(button("₹700.05 · GST unknown")).toBeTruthy();
-  expect(screen.getByText("₹24,000")).toBeTruthy();
-  expect(screen.getByText("Reception")).toBeTruthy();
-  expect(screen.queryByText("₹0 · GST unknown")).toBeNull();
-  expect(post).not.toHaveBeenCalled();
-});
-
-it("clears a draft quote explicitly and accepts a new zero without bringing back old terms", async () => {
-  const { click, post } = start();
-  await toBudget(click);
-  change("Quoted amount (₹)", "100");
-  change("What’s included", "Discarded");
-  await click("Save");
-  await click("Review");
-  await click("Edit budget");
-  const open = () => fireEvent.click(screen.getByRole("button", { name: /₹100/ }));
-  open();
-  changePrice("");
-  expect(quoteEditor().getByText(/Clearing the quote/)).toBeTruthy();
-  await click("Cancel");
-  open();
-  changePrice("");
-  await click("Clear quote");
-  expect(document.activeElement).toBe(field("Quoted amount (₹)"));
-  expect(field("Quoted amount (₹)").value).toBe("");
-  await click("Done");
-  expect(screen.getByText("Not quoted yet")).toBeTruthy();
-  await click("Edit budget");
-  change("Quoted amount (₹)", "0");
-  await click("Save");
-  await click("Done");
-  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
-  await click("Save event");
-  const command = JSON.parse(post.mock.calls[0][1].body);
-  expect(command.quote).toMatchObject({ amount_paise: 0, inclusions: null });
-  expect(command).not.toHaveProperty("estimate_paise");
-});
-
-it.each(["Step 3", "Edit budget"])("keeps Enter on GST inside the quote editor from %s", async (entry) => {
-  const { click, user, lookup, post } = start();
-  await toBudget(click);
-  change("Customer budget (₹)", "5");
-  if (entry === "Edit budget") {
-    await click("Review");
-    await click("Edit budget");
-  }
-
-  change("Quoted amount (₹)", "70000");
-  const dialog = screen.getByRole("dialog", { name: "Quote details" });
-  const editor = within(dialog);
-  change("What’s included", "Garden");
-  await user.tab();
-  const gst = editor.getByLabelText<HTMLSelectElement>("GST");
-  expect(document.activeElement).toBe(gst);
-  // jsdom does not implicitly submit a native select's form on Enter.
-  expect(gst.form).toBeNull();
-  await user.keyboard("{Enter}");
-  expect(document.activeElement).toBe(gst);
-  expect(editor.getByDisplayValue("Garden")).toBeTruthy();
-  expect(editor.getByDisplayValue("70000")).toBeTruthy();
-  await user.selectOptions(gst, "included");
-  dialog
-    .querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea")
-    .forEach((control) => expect(control.form).toBeNull());
-  dialog.querySelectorAll("button").forEach((control) => expect(control.type).toBe("button"));
-  editor.getByText("Save").focus();
-  await user.keyboard("{Enter}");
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(field("Customer budget (₹)").value).toBe("5");
-  expect(screen.getByRole("button", { name: /₹70,000/ })).toBeTruthy();
-  await click(entry === "Step 3" ? "Review" : "Done");
-  expect(screen.getByText("₹70,000 · GST included")).toBeTruthy();
-  expect(screen.getByText("Garden")).toBeTruthy();
-  expect(lookup).not.toHaveBeenCalled();
-  expect(post).not.toHaveBeenCalled();
-});
-
 it("requires an explicit, valid Save on review", async () => {
   const { click, user, post } = start();
   await toReview(click);
@@ -1583,8 +1369,8 @@ it("requires an explicit, valid Save on review", async () => {
   });
 });
 
-it("preserves the quote and budget drafts on browser Back during a staff access check", async () => {
-  const { click, router, setVisible, user } = start();
+it("preserves the budget draft on browser Back during a staff access check", async () => {
+  const { click, router, setVisible } = start();
   const forward = vi.spyOn(history, "forward").mockImplementation(() => {});
   const back = () =>
     act(() => {
@@ -1593,133 +1379,17 @@ it("preserves the quote and budget drafts on browser Back during a staff access 
   await toReview(click);
   await click("Edit budget");
   change("Customer budget (₹)", "90000");
-  change("Quoted amount (₹)", "7");
-  const dialog = screen.getByRole<HTMLDialogElement>("dialog", { name: "Quote details" });
-  const editor = within(dialog);
-  change("What’s included", "Garden");
-  fireEvent.change(editor.getByLabelText("Quoted amount (₹)"), { target: { value: "70000" } });
-  await user.selectOptions(editor.getByLabelText("GST"), "included");
-
   setVisible(false);
-  expect(dialog.open).toBe(false);
   back();
   expect(router.beforePopState.mock.calls.at(-1)![0]({ as: router.asPath })).toBe(true);
   expect(forward).toHaveBeenCalledOnce();
-  expect(dialog.open).toBe(false);
 
   setVisible(true);
-  expect(screen.getByRole("dialog", { name: "Quote details" })).toBe(dialog);
-  expect(dialog.open).toBe(true);
-  expect(editor.getByDisplayValue("Garden")).toBeTruthy();
-  expect(editor.getByDisplayValue("70000")).toBeTruthy();
-  expect(editor.getByLabelText<HTMLSelectElement>("GST").value).toBe("included");
   expect(field("Customer budget (₹)").value).toBe("90000");
 
   back();
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(field("Customer budget (₹)").value).toBe("90000");
-  back();
-  expect(screen.getByText("Budget unknown")).toBeTruthy();
-  expect(forward).toHaveBeenCalledTimes(3);
-});
-
-it("keeps the budget on phone Back from quote details and submits only the confirmed amount", async () => {
-  const { click, post, router } = start();
-  await toReview(click);
-  await click("Edit budget");
-  change("Customer budget (₹)", "120");
-  change("Quoted amount (₹)", "100");
-  change("What’s included", "Discard");
-  act(() => {
-    expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
-  });
-  expect(screen.queryByRole("dialog", { name: "Quote details" })).toBeNull();
-  expect(field("Customer budget (₹)").value).toBe("120");
-  expect(field("Quoted amount (₹)").value).toBe("");
-  change("Quoted amount (₹)", "110.05");
-  change("What’s included", "Dinner");
-  await click("Save");
-  await click("Done");
-  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
-  await click("Save event");
-  const command = JSON.parse(post.mock.calls[0][1].body);
-  expect(command.quote).toMatchObject({ amount_paise: 11005, inclusions: "Dinner" });
-  expect(command.budget_paise).toBe(12000);
-  expect(command).not.toHaveProperty("estimate_paise");
-});
-
-it("only adds a checked paper total and keeps corrected terms separate from budget on reread", async () => {
-  const { post, click, result, photos, cell } = await scannedForm();
-  const reading = {
-    ...result,
-    inquiry: {
-      received_on: cell("2026-12-14"),
-      channel: cell("call"),
-      budget: cell("90"),
-    },
-    prices: [{ amount: cell("120.50") }],
-    quote: {
-      gst: cell("GST included"),
-      inclusions: cell("Coffee"),
-      deposit: cell("1?"),
-    },
-  };
-  post.mockResolvedValueOnce(Response.json(reading));
-  await click("Read both pages");
-  await click("Continue");
-  await click("Edit budget");
-  expect(field("Quoted amount (₹)").value).toBe("");
-  await click("Check ₹120.50 from the paper form");
-  expect(quoteEditor().getByDisplayValue("120.50")).toBeTruthy();
-  await click("Cancel");
-  expect(field("Quoted amount (₹)").value).toBe("");
-  await click("Check ₹120.50 from the paper form");
-  expect(field("GST").value).toBe("included");
-  changePrice("115.75");
-  fireEvent.click(quoteEditor().getByText("Done"));
-  await click("Review photos");
-  post.mockResolvedValueOnce(Response.json({ ...reading, prices: [{ amount: cell("80") }] }));
-  await click("Read both pages");
-  await click("Return to details");
-  expect(screen.queryByText(/Check ₹80/)).toBeNull();
-  expect(screen.getByText(/₹115.75/)).toBeTruthy();
-  await click("Done");
-  expect(screen.getByText("Quoted amount · 120.50")).toBeTruthy();
-  expect(screen.queryByText("Quoted amount · 80")).toBeNull();
-  confirmPaper();
-  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
-  await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
-  await click("Save event");
-  const command = JSON.parse(post.mock.calls.at(-1)![1].body);
-  expect(command.photos).toEqual(photos);
-  expect(command.budget_paise).toBe(9000);
-  expect(command.quote).toEqual({
-    amount_paise: 11575, gst: "included", inclusions: "Coffee", deposit_paise: null, revision_note: null,
-  });
-}, 15000);
-
-it("keeps conflicting written prices available for comparison and allows saving without choosing either", async () => {
-  const { post, click, result, cell } = await scannedForm();
-  post.mockResolvedValueOnce(Response.json({
-    ...result,
-    inquiry: { received_on: cell("2026-12-14"), channel: cell("call") },
-    prices: [{ amount: cell("120") }, { amount: { ...cell("150"), side: "back" } }],
-  }));
-  await click("Read both pages");
-  await click("Continue");
-  expect(screen.getByText("Quoted amount · 120 · Unclear")).toBeTruthy();
-  expect(screen.getByText("Quoted amount · 150 · Unclear")).toBeTruthy();
-  await click("Edit budget");
-  expect(screen.queryByText(/from the paper form/)).toBeNull();
-  expect(field("Quoted amount (₹)").value).toBe("");
-  await click("Done");
-  confirmPaper();
-  post.mockResolvedValueOnce(Response.json({ event_id: id, replayed: false }));
-  await waitFor(() => expect((button("Save event") as HTMLButtonElement).disabled).toBe(false));
-  await click("Save event");
-  const command = JSON.parse(post.mock.calls.at(-1)![1].body);
-  expect(command).not.toHaveProperty("quote");
-  expect(command).not.toHaveProperty("estimate_paise");
+  expect(screen.getByText("Not shared")).toBeTruthy();
+  expect(forward).toHaveBeenCalledTimes(2);
 });
 
 it("returns to each section, cancelling only the current correction before a manual save", async () => {

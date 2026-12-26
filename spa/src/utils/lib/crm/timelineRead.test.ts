@@ -15,7 +15,7 @@ function pagedClient(failAfterFirst = false, nested?: "complete" | "stale" | "re
         { functions: [{ position: 2, name: "Reception", event_date: null, event_month: "2027-02" }] },
       ]);
     }
-    expect(searchParams.get("select")).toContain("estimate_paise,quote_needs_review");
+    expect(searchParams.get("select")).toContain("current_quote_version_id,quote_needs_review");
     expect(searchParams.get("select")).toContain("crm_visits(count)");
     expect(searchParams.get("select")).toContain("event_date,event_month,start_time");
     expect(searchParams.get("plans.completed_visit_id")).toBe("is.null");
@@ -31,7 +31,8 @@ function pagedClient(failAfterFirst = false, nested?: "complete" | "stale" | "re
         id: cursor ? "b" : "a",
         revision: 4,
         function_total: [{ count: nested && !cursor ? 2 : 1 }],
-        estimate_paise: cursor ? 0 : null,
+        current_quote_version_id: cursor ? "old" : null,
+        offers: [{ count: cursor ? 2 : 0 }],
         quote_needs_review: !cursor,
         plans: [{ count: cursor ? 1 : 0 }],
         crm_visits: [{ count: cursor ? 2 : 0 }],
@@ -55,7 +56,7 @@ it("pages through a low server cap and checks access at the end", async () => {
   const rows = await listTimeline(client, "rep");
   expect(rows.map((row) => row.id)).toEqual(["a", "b"]);
   expect(rows.map((row) => row.quoteNeedsReview)).toEqual([true, false]);
-  expect(rows.map((row) => row.estimatePaise)).toEqual([null, 0]);
+  expect(rows.map((row) => row.quoteCount)).toEqual([0, 3]);
   expect(rows.map((row) => row.visit)).toEqual([
     { completed: 0, scheduled: false },
     { completed: 2, scheduled: true },

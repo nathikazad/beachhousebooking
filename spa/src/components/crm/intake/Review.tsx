@@ -23,7 +23,7 @@ export function EventReview({
   actions?: Partial<Record<Section, React.Ref<HTMLButtonElement>>>;
   editorHost?: React.RefObject<HTMLDivElement>;
   onFunctionsChange?: (items: IntakeDraft["functions"]) => void;
-  onEdit?: (target: Section | "quote") => void;
+  onEdit?: (target: Section) => void;
 }) {
   const edit = (section: Section) =>
     onEdit && (
@@ -40,13 +40,7 @@ export function EventReview({
   return (
     <RecordSections
       actions={{ contact: edit("contact"), inquiry: edit("inquiry") }}
-      pricing={
-        <PricingSummary
-          value={pricing}
-          action={edit("budget")}
-          onEditQuote={onEdit && (() => onEdit("quote"))}
-        />
-      }
+      pricing={<PricingSummary value={pricing} action={edit("budget")} />}
       services={<ServicesSummary items={value.functions} />}
       functions={
         onFunctionsChange ? (

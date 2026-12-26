@@ -8,7 +8,6 @@ import {
   canUpdate,
   matchContacts,
   parseMatch,
-  protectedQuote,
   resolvePeople,
   type MatchContact,
   type Matches,
@@ -18,7 +17,14 @@ async function candidates(db: QueryExecutor, contacts: MatchContact[]): Promise<
   const { rows } = await db.query("select crm_private.inquiry_matches($1) as matches", [
     JSON.stringify(contacts),
   ]);
-  return rows[0].matches;
+  // The previous app still needs quote_state during rollout. It has no
+  // bearing on matching in this app. Keep the database snapshot intact.
+  type Candidate = Matches["events"][number] & { quote_state?: string };
+  const matches: Matches = rows[0].matches;
+  return {
+    ...matches,
+    events: matches.events.map(({ quote_state: _obsolete, ...event }: Candidate) => event),
+  };
 }
 
 export function checkInquiry(token: string, input: unknown) {
@@ -52,7 +58,7 @@ export async function saveMatchedInquiry(
   db: QueryExecutor,
   event: CreateEvent,
   input?: unknown,
-  prepared?: Pick<ReturnType<typeof prepareInquiry>, "receipt" | "blocked" | "legacyPrice">,
+  prepared?: Pick<ReturnType<typeof prepareInquiry>, "receipt" | "blocked">,
 ): Promise<SaveResult> {
   const match = parseMatch(input);
   const receiptEvent = prepared?.receipt ?? event;
@@ -83,6 +89,7 @@ export async function saveMatchedInquiry(
   }
 
   requireDatedFunctions(event);
+  if (match?.event.kind === "update" && match.event.keep_quote !== undefined) throw new CrmInputError("match");
   if (prepared?.blocked) throw new CrmInputError(prepared.blocked);
   if (event.follow_ups?.length) throw new CrmInputError("follow_ups");
 
@@ -121,8 +128,8 @@ export async function saveMatchedInquiry(
   const people = resolvePeople(contacts, current, choices, match ? "submitted" : "review");
   if (!people) throw new CrmInputError("match.people");
   // Fingerprint the entire submission above, but never include a private
-  // update, quote details or photo references in event fields or the matched inquiry history snapshot.
-  const { progress_note, photos, quote, ...fields } = event;
+  // update or photo references in event fields or the matched inquiry history snapshot.
+  const { progress_note, photos, ...fields } = event;
   const payload = {
     ...fields,
     contacts: event.contacts.map((contact, i) => {
@@ -137,11 +144,6 @@ export async function saveMatchedInquiry(
   if (target?.kind === "update") {
     const candidate = current.events.find((e) => e.id === target.eventId);
     if (!candidate || !canUpdate(candidate) || candidate.revision !== target.revision) stale();
-    const protection = protectedQuote(candidate, quote);
-    // An older editor cannot present the required consent. Repeating
-    // matching would trap the draft in a stale-review loop.
-    if (prepared?.legacyPrice && protection && !target.keep_quote) throw new CrmInputError("quote");
-    if (!!target.keep_quote !== !!protection) stale();
     saved = (
       await db.query("select crm_private.add_inquiry($1,$2,$3) as result", [
         target.eventId,
@@ -152,13 +154,13 @@ export async function saveMatchedInquiry(
   } else {
     saved = (
       await db.query("select crm_private.create_event($1) as result", [
-        JSON.stringify({ ...payload, quote }),
+        JSON.stringify(payload),
       ])
     ).rows[0].result;
   }
   // The parent owns the revision and history. Fill blanks before recording the receipt.
   await insertFunctionChoices(db, saved, event.functions);
-  await applyInquiryPricing(db, target?.kind === "update" && target.keep_quote ? fields : event, saved);
+  await applyInquiryPricing(db, event, saved);
   await saveIntakeProgress(db, saved, progress_note);
   await attachPhotos(db, photos, saved);
   await db.query(

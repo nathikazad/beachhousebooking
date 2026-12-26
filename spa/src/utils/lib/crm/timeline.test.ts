@@ -12,7 +12,7 @@ const event = (id: string, ...dates: (string | null)[]): TimelineEvent => ({
     position: i + 1, name: i ? "Wedding" : "Haldi",
     event_date: value?.length === 7 ? null : value, event_month: value?.length === 7 ? value : null,
   })),
-  estimatePaise: null,
+  quoteCount: 0,
   visit: null,
   ownerPhotoUrl: null,
 });

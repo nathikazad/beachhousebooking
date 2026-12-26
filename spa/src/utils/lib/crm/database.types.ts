@@ -104,6 +104,11 @@ export interface CrmRows {
     created_at: string;
     other_terms: string | null;
     imported_estimate: boolean;
+    title: string | null;
+    notes: string | null;
+    previous_version_id: string | null;
+    request_id: string | null;
+    event_revision: number | null;
   };
   crm_staff: {
     id: string;

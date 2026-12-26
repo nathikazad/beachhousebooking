@@ -35,6 +35,7 @@ export function recordSentQuote(token: string, input: unknown): Promise<QuoteSen
         )
       ).rows;
       if (receipt) {
+        if (receipt.details.snapshot?.version_id !== command.versionId) stale();
         if (
           command.mode === "confirm" &&
           (receipt.details.revision !== revision + 1 || receipt.details.fingerprint !== command.fingerprint)
@@ -45,7 +46,7 @@ export function recordSentQuote(token: string, input: unknown): Promise<QuoteSen
     }
 
     if (event.booking_stage || event.booking_review || event.revision !== revision || !isOpenStage(event.stage)) stale();
-    const offer = await readSentOffer(db, event.id);
+    const offer = await readSentOffer(db, event.id, command.versionId);
     if (!offer) {
       if (command.mode === "confirm") stale();
       return { kind: "missing" };

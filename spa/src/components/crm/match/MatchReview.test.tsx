@@ -3,7 +3,6 @@ import React from "react";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import { plainQuote } from "../../../utils/lib/crm/quotes";
 import type { Matches } from "../../../utils/lib/crm/matching";
 import { MatchReview } from "./MatchReview";
 
@@ -16,7 +15,6 @@ const wedding = {
   owner: "Tejas",
   revision: 2,
   stage: "new_inquiry" as const,
-  quote_state: "empty" as const,
   people: [{ id: "m", relationship: "Bride" }],
   functions: [{ name: "Wedding", date: "2027-02-14", venues: ["Glass House", "Annex"] }],
 };
@@ -188,27 +186,4 @@ it("orders saved and incoming function summaries without reordering the match de
   screen.getByText("Reception · February 2027");
   expect(existing[0].name).toBe("Wedding");
   expect(functions[0].name).toBe("Dinner");
-});
-
-it("requires a deliberate decision before leaving out an incoming quote on a matched event", async () => {
-  const user = userEvent.setup();
-  const review = props();
-  const priced = { ...matches, events: matches.events.map((e) => ({ ...e, quote_state: "current" as const })) };
-  render(<MatchReview {...review} matches={priced} pricing={{ ...review.pricing, quote: plainQuote(0) }} />);
-  await user.click(screen.getByText("Use Meera Iyer"));
-  await user.click(screen.getByText("Use Nisha"));
-  await user.click(screen.getByRole("radio", { name: /Tejas/ }));
-  expect(update().disabled).toBe(true);
-  expect(create().disabled).toBe(false);
-  await user.click(screen.getByRole("checkbox", { name: /Keep the saved quote/ }));
-  expect(update().disabled).toBe(false);
-  await user.click(screen.getByRole("radio", { name: /Yasmin/ }));
-  expect(update().disabled).toBe(true);
-  await user.click(screen.getByRole("checkbox", { name: /Keep the saved quote/ }));
-  await user.click(update());
-  expect(review.onContinue).toHaveBeenCalledWith(
-    expect.objectContaining({
-      event: { kind: "update", eventId: "other", revision: 2, keep_quote: true },
-    }),
-  );
 });

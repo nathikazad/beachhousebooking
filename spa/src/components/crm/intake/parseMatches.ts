@@ -2,9 +2,7 @@ import { isCalendarDay, isCalendarMonth } from "../../../utils/lib/crm/functionD
 import { array, boolean, mixed, number, object, string } from "yup";
 import { STAGES } from "../../../utils/lib/crm/contracts";
 import {
-  MATCH_QUOTE_STATES,
   type MatchContact,
-  type MatchedEvent,
   type Matches,
 } from "../../../utils/lib/crm/matching";
 
@@ -21,7 +19,6 @@ const link = object({ id, relationship: string().nullable().defined() }).require
 const event = object({
   id,
   revision: number().integer().positive().max(2147483647).required(),
-  quote_state: mixed<MatchedEvent["quote_state"]>().oneOf(MATCH_QUOTE_STATES).required(),
   stage: mixed<(typeof STAGES)[number]>().oneOf(STAGES).required(),
   fully_confirmed: boolean().optional(),
   booking_review: boolean().optional(),

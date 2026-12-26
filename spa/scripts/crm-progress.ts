@@ -1,10 +1,9 @@
-import { plainQuote } from "../src/utils/lib/crm/quotes";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createEvent } from "./crm-legacy-fixture";
+import { createEvent, plainQuote } from "./crm-legacy-fixture";
 import { asStaff, editNotes, postProgress } from "../src/utils/lib/crm/events.server";
 import { checkInquiry, saveInquiry } from "../src/utils/lib/crm/matching.server";
 import { changeFollowUp } from "../src/utils/lib/crm/followUps.server";
@@ -170,7 +169,6 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
     follow_ups: undefined,
     request_id: randomUUID(),
     budget_paise: null,
-    quote: plainQuote(0),
     notes: "Original event details",
     progress_note: "Original handoff",
   };
@@ -186,7 +184,7 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
   assert(original);
   assert.equal(original.revision, 1);
   assert.equal(original.budget_paise, null);
-  assert.equal(original.estimate_paise, draft.quote.amount_paise);
+  assert.deepEqual(original.quotes, []);
   assert.equal(original.notes, draft.notes);
   assert.deepEqual(original.history[1].details, { body: draft.progress_note });
   const review = await checkInquiry(editor.token, draft.contacts);
@@ -196,7 +194,6 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
     owner_staff_id: editor.staff.id,
     request_id: randomUUID(),
     budget_paise: 12500000,
-    quote: plainQuote(11000000),
     notes: "Later inquiry details",
     progress_note: "Matched handoff",
     match: {
@@ -208,7 +205,7 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
           personId: original.contacts[0].person_id,
         },
       ],
-      event: { kind: "update", eventId: id, revision: original.revision, keep_quote: true },
+      event: { kind: "update", eventId: id, revision: original.revision },
     },
   };
 
@@ -258,7 +255,7 @@ async function checkInquiryProgress(db: Client, input: CreateEvent, owner: Accou
   assert.equal(record.owner_staff_id, owner.staff.id);
   assert.equal(record.revision, original.revision + 1);
   assert.equal(record.budget_paise, update.budget_paise);
-  assert.equal(record.estimate_paise, draft.quote.amount_paise);
+  assert.deepEqual(record.quotes, []);
   assert.equal(record.notes, draft.notes);
   assert.deepEqual(record.contacts, original.contacts);
   assert.deepEqual(

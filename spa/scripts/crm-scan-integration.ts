@@ -55,8 +55,6 @@ export async function scanIntegration(db: Client, a: FixtureSession, b: FixtureS
       inquiry: { budget: { raw: "2?00", side: "back", uncertain: false } },
       contacts: [],
       functions: [{ name: { raw: "Demo dinner", side: "front", uncertain: false } }],
-      prices: [],
-      quote: {},
       next_steps: [],
       progress: [],
     };
@@ -106,6 +104,7 @@ export async function scanIntegration(db: Client, a: FixtureSession, b: FixtureS
     const initial = newIntake(new Date("2026-12-17T06:00:00Z"), staffId);
     const draft = startScannedIntake(initial, reading, 0);
     assert.equal(draft.budget, "");
+    assert(!("quote" in draft || "prices" in draft));
     assert.equal(draft.functions[0].name, "Demo dinner");
     draft.budget = "2500";
     draft.functions[0].name = "Demo reception";
@@ -128,8 +127,13 @@ export async function scanIntegration(db: Client, a: FixtureSession, b: FixtureS
   }
 
   const first = await scannedInquiry(3, 4);
+  assert(!("quote" in first || "quotes" in first || "estimate_paise" in first));
+  await assert.rejects(saveInquiry(token, { ...first, estimate_paise: 1 }), invalid);
   const saved = await saveInquiry(token, first);
   assert.equal(saved.replayed, false);
+  const scanned = await getEventWithHistory(a.client, saved.event_id);
+  assert.equal(scanned?.budget_paise, 250000);
+  assert.deepEqual(scanned?.quotes, []);
   const next = await scannedInquiry(5, 6);
   const review = await checkInquiry(token, next.contacts);
   const [target] = review.events;

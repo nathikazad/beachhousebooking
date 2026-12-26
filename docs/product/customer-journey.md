@@ -109,10 +109,9 @@ or a voice note.
 **What goes wrong.** The final figure exists only in a voice note. Revised
 figures are written beside the old ones, and nobody can tell which is final.
 
-**In the CRM.** One quote per event, with its own history of revisions. The
-rep shares it outside the CRM and marks **Quote sent**, with or without an
-amount on file. This is the least finished part of the product. See
-[Quotes](quotes.md).
+**In the CRM.** A saved event can have several [quotes](quotes.md), each
+with its own title, amount and optional notes. The rep shares the price
+outside the CRM and marks **Quote sent**, with or without an amount on file.
 
 ### 5. Thinking it over
 
@@ -182,7 +181,7 @@ This customer is invented.
    brother Rohan, who is arranging the food.
 4. Meera and her parents visit on Sunday. Yasmin logs the visit. They return
    the next week and she logs a second.
-5. Yasmin sends a price on WhatsApp, enters it as the event quote and chooses
+5. Yasmin sends a price on WhatsApp, adds it to the saved event and chooses
    **Quote sent**.
 6. Meera says her family has agreed but wants to pay after the weekend. Yasmin
    taps **Hold date** on the wedding. The event becomes **Pre-confirmed**, "1 of

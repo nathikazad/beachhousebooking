@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { newIntake, toInquiryCommand } from "../../../utils/lib/crm/intake";
 import { parseReading } from "../../../utils/lib/crm/scan";
-import { paperQuote, startScannedIntake } from "../../../utils/lib/crm/scanIntake";
+import { startScannedIntake } from "../../../utils/lib/crm/scanIntake";
 import { visibleChecks } from "./PaperChecks";
 import { scanChecks } from "./scanChecks";
 
@@ -12,8 +12,6 @@ it("keeps checks with their function after edits, moves, removal and Undo", () =
       pages: { front: "read", back: "read" },
       inquiry: {},
       contacts: [],
-      prices: [],
-      quote: {},
       progress: [],
       next_steps: [],
       functions: [
@@ -70,8 +68,6 @@ it("keeps ambiguous annotations for comparison without copying any to the event"
         },
         { name: cell("Tea"), stay_requested: cell("no", true) },
       ],
-      prices: ["35000", "5000", "4500"].map((raw) => ({ amount: cell(raw) })),
-      quote: { deposit: cell("2000") },
       progress: [],
       next_steps: [],
     },
@@ -90,10 +86,9 @@ it("keeps ambiguous annotations for comparison without copying any to the event"
       { choices: { stay_requested: null } },
     ],
   });
-  expect(paperQuote(reading)).toBeUndefined();
   const flags = scanChecks(reading, draft).filter((item) => item.uncertain);
   expect(flags.map((item) => item.raw).sort()).toEqual(
-    ["40000", "35000", "5000", "2000", "4500", "yes", "no", "4?"].sort(),
+    ["40000", "yes", "no", "4?"].sort(),
   );
   draft.functions.reverse();
   expect(visibleChecks(flags, draft).find((item) => item.raw === "4?")?.group).toContain("Lunch");
@@ -112,6 +107,6 @@ it("keeps ambiguous annotations for comparison without copying any to the event"
     ],
   });
   expect(command.functions[1]).not.toHaveProperty("stays");
-  expect(command.quote).toBeUndefined();
+  expect(command).not.toHaveProperty("quote");
   expect(JSON.stringify(command)).not.toMatch(/uncertain|001\/B|4\?/);
 });

@@ -24,7 +24,7 @@ Both end at the same review, the same number check and the same save. **Decided*
    updates the event and attaches the photos the rep kept.
 
 **The draft is a suggestion.** During testing the reader confidently filled in a
-price that had been covered up. So budget, prices, deposit and overnight answers
+price that had been covered up. So budget and overnight answers
 always need a person to compare them with the photo, however sure the reader
 seems. **Default**, and worth keeping.
 
@@ -78,8 +78,7 @@ for upload retries, draft expiry and attachment on save.
 
 ## Entering details
 
-Four steps, one main button each: **Primary contact**, **Functions**, **Budget and
-quote**, **Review the event**.
+Four steps, one main button each: **Primary contact**, **Functions**, **Customer budget**, **Review the event**.
 
 An earlier version let people open six sections in any order. It was replaced
 because nobody could tell what to do next. (D 1061) The steps were then cut from
@@ -144,11 +143,11 @@ Customers know different amounts, so a date can be: **Decided** (D 8412)
   mark anything late or lost.
 - A scan keeps exactly what was written. It never copies dates between functions.
 
-### 3. Budget and quote
+### 3. Customer budget
 
-Customer budget and quoted amount, both optional. "Enter what you know. Leave
-the rest blank if you haven't discussed pricing yet." Entering an amount opens
-the quote details. See [Quotes](quotes.md).
+Enter the customer's budget if they shared it. Leave it blank otherwise.
+Add [quotes](quotes.md) on the saved event. This replaces quote entry during
+manual and scanned intake so a rep can finish the inquiry first.
 
 ### 4. Review
 

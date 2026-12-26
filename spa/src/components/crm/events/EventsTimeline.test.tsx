@@ -30,7 +30,7 @@ const row: TimelineEvent = {
   ],
   ownerPhotoUrl: "/portrait",
   visit: { completed: 2, scheduled: true },
-  estimatePaise: 0,
+  quoteCount: 3,
 };
 it("shows an empty result only after a successful read", () => {
   const { rerender } = render(<EventsTimeline {...props} events={undefined} />);
@@ -68,7 +68,7 @@ it("keeps each wedding on one link with its range and real indicators", () => {
   const link = screen.getByRole("link");
   expect(link.getAttribute("href")).toBe("/crm/event?id=event&from=events");
   expect(link.textContent).toContain("31– 1 Feb");
-  for (const text of ["Ani", "Wedding · 2 functions", "2 visits", "Scheduled", "Quote ₹0", "Quote sent"])
+  for (const text of ["Ani", "Wedding · 2 functions", "2 visits", "Scheduled", "3 quotes", "Quote sent"])
     expect(screen.getByText(text)).toBeTruthy();
   fireEvent.error(link.querySelector("img")!);
   expect(screen.getByRole("img", { name: "Assigned to Sam Dev" }).textContent).toBe("SD");
@@ -182,7 +182,7 @@ it.each(["Price too high", "No response"])("shows %s on the Lost link", (lossRea
 });
 
 it("distinguishes historical terms awaiting confirmation from an unanswered price", () => {
-  render(<EventsTimeline {...props} events={[{ ...row, estimatePaise: null, quoteNeedsReview: true }]} />);
+  render(<EventsTimeline {...props} events={[{ ...row, quoteCount: 0, quoteNeedsReview: true }]} />);
   expect(screen.getByText("Check quote history")).toBeTruthy();
-  expect(screen.queryByText("No quote yet")).toBeNull();
+  expect(screen.queryByText("No quotes yet")).toBeNull();
 });

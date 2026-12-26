@@ -289,7 +289,7 @@ export async function integration(db: Client) {
   assert.deepEqual(timeline[0].contacts, [{ person: { full_name: "Demo Bride" } }]);
   assert.equal(timeline[0].owner.display_name, a.staff.display_name);
   assert.equal(timeline[0].functions.length, 2);
-  assert.equal(timeline[0].estimatePaise, null);
+  assert.equal(timeline[0].quoteCount, 0);
   await assert.rejects(listTimeline(outsider.client, a.staff.id), { code: "42501" });
   assert.equal(record.owner.display_name, a.staff.display_name);
   assert.equal(record.contacts.length, 2);
@@ -426,7 +426,7 @@ export async function integration(db: Client) {
   await contactRaces(a.staff.auth_user_id, a.client, final, record.contacts[0].person_id);
   await checkProgress(db, input, a, b, outsider, browser(), race);
   await pricingIntegration(a, b, outsider, race);
-  await quoteIntegration(db, a, b, outsider, race);
+  await quoteIntegration(db, a, b, outsider);
   // Keep the section and single-function races independent of one another's revisions.
   const separate = await createEvent(b.token, { ...reuse(record.contacts[0].person_id), notes: eventNotes });
   const functionEvent = await getEvent(a.client, separate.event_id);

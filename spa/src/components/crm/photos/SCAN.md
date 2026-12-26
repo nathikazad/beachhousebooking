@@ -30,7 +30,7 @@ original and explicitly enter any confirmed value. Leaving either blank is valid
 | What are the event details? | Two panels, upper then lower | Each left column has Event Name, Number of People, Date and Time and Which venues? Keep checked Blue House, Glass House, Annex, Meadow Lane, Le Chalet and Villa Armati with that panel. Staff can add Daffodil during review even though the printed form has no Daffodil checkbox. |
 | Each panel, right side | DJ and overnight accommodation, then kitchen and beach setup, then valet | Read each Yes/No pair independently. An empty pair is unknown. A strike, double mark or unclear tick needs review. Read only the overnight tick for that function. |
 | Each panel, bottom right | How many people and a separate Yes/No pair without a clear label | Ignored. Do not change event guests, overnight answers or valet. |
-| Lower front | Quote and handwritten terms | Separate individual charges, tax, deposits and revised amounts from the total for the event. Omit a total unless written. |
+| Lower front | Quote and handwritten terms | Ignore these during intake. Staff can refer to the original photo when adding a quote on the saved event. |
 | Reverse upper area | What's your general budget? and What are next steps? | Separate the customer's budget from prices. Ignore instructional text. Keep written actions separate from the actual reminder. |
 | Reverse lower area | Four Progress Updates blocks with Date, Sales Associate Name and Notes | Preserve populated rows in order. No reassignment or automatic history writes. |
 
@@ -57,8 +57,6 @@ functions by their array index across two reads.
 | Each function, schedule and guests | functions[].name, event_date, start_time, end_time, guest_count | One keyed function per row. Legacy v1 functions[].notes are validated and ignored. Zero guests stays zero. Times are local IST and import only with an exact day. |
 | Venues, tick boxes and notes | functions[].venues, dj, kitchen, valet, beach_setup, stay_requested | Imports exact comma-separated venue labels and explicit yes, no or unsure. Unknown labels and doubtful marks stay visible in review and leave the editor unset. |
 | General budget (reverse) | inquiry.budget | Keep the customer budget separate from the quote. |
-| Each written total or fragment | prices[].amount | Compare each mark with its original page. Multiple totals, even equal ones, leave the quote blank. Never use a charge, deposit or customer budget as the total. |
-| Terms | quote.gst, inclusions, deposit | A single clear total offers a draft for staff to check. Only exact GST labels, clear inclusions and a clear deposit amount prefill. Continue and reread never save a quote or record a send. |
 | What are next steps? (reverse) | next_steps[].action, recipient, assignee, due_date, due_time, note | Written actions remain for comparison. Add a reminder separately after saving. |
 | Handwriting and progress rows (reverse Date, Sales Associate Name, Notes) | inquiry.notes and progress[].date, author, notes | General handwriting, including schedule annotations, goes into event notes for review. Historical progress remains for comparison. No impersonation or backdating. |
 
@@ -86,7 +84,7 @@ Only explicit event save attaches the selected originals.
 
 **OpenAI review safeguards** — During testing the reader marked an obscured
 amount and a disputed overnight tick as clear. The OpenAI adapter therefore
-marks every budget, written price, deposit and
+marks every budget and
 overnight Yes/No answer uncertain. Staff compare these answers with the
 original and enter confirmed details in the editor. Ignore corner numbers
 entirely. These fields remain blank for OpenAI readings.

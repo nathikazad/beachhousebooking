@@ -7,7 +7,6 @@ import { orderFunctions } from "../../../utils/lib/crm/functions";
 import React from "react";
 import {
   canUpdate,
-  protectedQuote,
   type MatchedEvent,
   type Matches,
   type PersonChoice,
@@ -47,7 +46,6 @@ export function EventDetails({ event, matches }: { event: MatchedEvent; matches:
       </strong>
       <span>Primary contact · {event.primary}</span>
       <span>Owner · {event.owner}</span>
-      {event.quote_state === "unresolved" && <span>Quote history needs review</span>}
       {functions.map((fn, i) => (
         <span key={i}>
           {fn.name} · {functionDateLabel(fn)} · {fn.venues.join(", ") || "Venue unknown"}
@@ -85,16 +83,13 @@ export function IncomingFunctions({
 }
 
 export function UpdateEffects({
-  event,
   pricing,
   hasInquiryDetails,
 }: {
-  event?: MatchedEvent;
   pricing: PricingDraft;
   hasInquiryDetails: boolean;
 }) {
-  const { budget_paise, quote } = pricingAnswers(pricing);
-  const protection = protectedQuote(event, quote);
+  const { budget_paise } = pricingAnswers(pricing);
   return (
     <div className={s.effects}>
       <p>
@@ -107,18 +102,10 @@ export function UpdateEffects({
           The bride’s name you entered will appear in Progress updates. The original inquiry stays unchanged.
         </p>
       )}
-      {protection && quote && (
+      {budget_paise !== null && (
         <strong>
-          {protection === "unresolved" ? "No price is confirmed." : "The saved quote stays the same."}
-          {" "}The incoming quote of {formatRupees(quote.amount_paise)} and its terms won’t be saved.
-          {protection === "unresolved" && " Check the quote history on the event before confirming a price."}
-        </strong>
-      )}
-      {(budget_paise !== null || (quote && !protection)) && (
-        <strong>
-          Budget{budget_paise !== null && " (" + formatRupees(budget_paise) + ")"}
-          {quote && !protection && " and quote (" + formatRupees(quote.amount_paise) + ")"}
-          {" "}only fill empty fields. Saved amounts, including ₹0, stay the same.
+          The customer budget ({formatRupees(budget_paise)}) only fills a blank budget.
+          Any saved budget, including ₹0, stays the same.
         </strong>
       )}
     </div>

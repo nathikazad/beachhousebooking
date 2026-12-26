@@ -1,16 +1,12 @@
 import { array, boolean, lazy, mixed, number, object, string } from "yup";
 import { CrmInputError, normalizePhone } from "./contracts";
 import { STAGES, workOpen } from "./stages";
-import type { Quote } from "./quotes";
-
-export const MATCH_QUOTE_STATES = ["current", "unresolved", "empty"] as const;
 
 export type MatchContact = { key: string; full_name: string; phone: string };
 export type MatchedPerson = { id: string; name: string; phone: string };
 export type MatchedEvent = {
   id: string;
   revision: number;
-  quote_state: (typeof MATCH_QUOTE_STATES)[number];
   stage: (typeof STAGES)[number];
   fully_confirmed?: boolean;
   manual_stage_unknown?: boolean;
@@ -30,7 +26,7 @@ export type PersonChoice = { key: string } & ({ kind: "new" } | { kind: "existin
 export type MatchDecision = {
   snapshot: string;
   people: PersonChoice[];
-  event: { kind: "create" } | { kind: "update"; eventId: string; revision: number; keep_quote?: boolean };
+  event: { kind: "create" } | { kind: "update"; eventId: string; revision: number };
 };
 
 const contactList = array()
@@ -94,7 +90,8 @@ const decision = object({
   .noUnknown()
   .required();
 
-export function parseMatch(input: unknown): MatchDecision | undefined {
+// Only the server compares the retired keep_quote flag on committed receipts.
+export function parseMatch(input: unknown) {
   if (input === undefined) return;
   if (!decision.isValidSync(input, { strict: true })) throw new CrmInputError("match");
   return input;
@@ -102,12 +99,6 @@ export function parseMatch(input: unknown): MatchDecision | undefined {
 
 export function canUpdate(event: MatchedEvent) {
   return workOpen(event);
-}
-
-// A reviewed match may fill an empty price. Otherwise the rep must agree
-// to leave out the incoming terms, even when history has no confirmed price.
-export function protectedQuote(event: MatchedEvent | undefined, incoming: Quote | undefined) {
-  return incoming && event && event.quote_state !== "empty" ? event.quote_state : undefined;
 }
 
 // Each supplied contact has its own key, even relatives sharing one phone.

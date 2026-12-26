@@ -92,6 +92,7 @@ it("describes a Today visit with each function’s own date precision", () => {
 const event: EventRecord = {
   booking_stage: null, fully_confirmed: false, booking_review: false,
   held_count: 0, confirmed_count: 0, legacy_review: false, manual_stage_unknown: false,
+  quotes: [],
   previous_quotes: [],
   quote_needs_review: false,
   current_quote_version_id: null,

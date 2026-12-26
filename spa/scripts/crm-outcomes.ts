@@ -1,12 +1,11 @@
-import { plainQuote } from "../src/utils/lib/crm/quotes";
 import { changeAppointment } from "../src/utils/lib/crm/appointments.server";
 import { listOwnerAppointments, readAppointments } from "../src/utils/lib/crm/appointments";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
-import { createEvent } from "./crm-legacy-fixture";
-import { editPricing } from "../src/utils/lib/crm/events.server";
+import { createEvent, seedLegacyQuote, plainQuote } from "./crm-legacy-fixture";
+import { saveQuote } from "../src/utils/lib/crm/quotes.server";
 import { markEventLost } from "../src/utils/lib/crm/outcomes.server";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
 import { listTimeline } from "../src/utils/lib/crm/timeline";
@@ -22,17 +21,19 @@ export async function testOutcomes(
 ) {
   assert(rep.staff && owner.staff);
   const create = async () =>
-    (await createEvent(owner.token, { ...input, request_id: randomUUID(), quote: plainQuote(0) })).event_id;
+    (await createEvent(owner.token, { ...input, request_id: randomUUID() })).event_id;
   const read = async (id: string) => {
     const event = await getEvent(owner.client, id);
     assert(event);
     return event;
   };
   const send = async (eventId: string, revision: number) => {
-    const preview = await recordSentQuote(owner.token, { mode: "preview", eventId, revision });
+    const versionId = (await read(eventId)).quotes[0].id;
+    const preview = await recordSentQuote(owner.token, { mode: "preview", eventId, versionId, revision });
     assert(preview.kind === "preview");
     const sent = await recordSentQuote(owner.token, {
       mode: "confirm",
+      versionId,
       eventId,
       revision,
       request_id: randomUUID(),
@@ -53,18 +54,23 @@ export async function testOutcomes(
   await schedule(early);
   const untouched = await read(early);
   const id = await create();
+  await seedLegacyQuote(owner.token, id, plainQuote(0));
   // Two-digit revisions catch lexicographic sorting. Never infer the offer from current pricing.
   let previous = "";
   for (let i = 1; i <= 8; i++) previous = await send(id, i);
   const latest = await send(id, 9);
-  await editPricing(owner.token, {
+  await saveQuote(owner.token, {
     eventId: id,
     revision: 10,
-    quote: plainQuote(1234500),
-    budget_paise: null,
+    request_id: randomUUID(),
+    previous_version_id: null,
+    title: "Alternative",
+    amount_paise: 1234500,
+    notes: null,
   });
   await schedule(id);
   const before = await read(id);
+  assert.deepEqual(before.quotes.map((item) => item.amount_paise), [0, 1234500]);
   const revision = before.revision;
   assert((await today()).includes(id));
   assert.deepEqual(before.sentPrice, { id: latest, amount_paise: 0, gst: null });
@@ -169,6 +175,7 @@ export async function testOutcomes(
   });
   assert.deepEqual(await read(early), closed);
   const quiet = await create();
+  await seedLegacyQuote(owner.token, quiet, plainQuote(0));
   const sent = await send(quiet, 1);
   await act({
     event_id: quiet,
@@ -213,8 +220,8 @@ export async function testOutcomes(
   const { event_id: priced } = await createEvent(owner.token, {
     ...input,
     request_id: randomUUID(),
-    quote: terms,
   });
+  await seedLegacyQuote(owner.token, priced, terms);
   const offer = await send(priced, 1);
   const quoted = await read(priced);
   assert.deepEqual(quoted.sentPrice, { id: offer, amount_paise: terms.amount_paise, gst: terms.gst });
@@ -230,10 +237,11 @@ export async function testOutcomes(
   const final = await read(priced);
   assert.equal(final.loss?.amount_paise, terms.amount_paise);
   assert.equal(final.loss.gst, terms.gst);
-  assert.deepEqual(final.quote, quoted.quote);
+  assert.deepEqual(final.quotes, quoted.quotes);
   assert.deepEqual(final.previous_quotes, quoted.previous_quotes);
 
   const rows = await listTimeline(rep.client, rep.staff.id);
+  assert.equal(rows.find((row) => row.id === id)?.quoteCount, 2);
   const label = (eventId: string) => rows.find((r) => r.id === eventId)?.lossReason;
   assert.equal(label(id), "Other");
   assert.equal(label(early), "Date unavailable");

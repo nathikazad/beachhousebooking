@@ -1,11 +1,11 @@
-import { plainQuote } from "../src/utils/lib/crm/quotes";
+import { saveQuote } from "../src/utils/lib/crm/quotes.server";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import type { FixtureSession } from "./crm-integration";
 import { getEventWithHistory as getEvent } from "./crm-record";
 import { createEvent } from "./crm-legacy-fixture";
-import { editPricing, editNotes } from "../src/utils/lib/crm/events.server";
+import { editNotes } from "../src/utils/lib/crm/events.server";
 import type { CreateEvent } from "../src/utils/lib/crm/contracts";
 import { recordSentQuote } from "../src/utils/lib/crm/quoteSent.server";
 import { changeOpenStage } from "../src/utils/lib/crm/openStage.server";
@@ -27,10 +27,8 @@ export async function testReopen(
   assert(a.staff && b.staff);
   const owner = a.staff.id;
   const rep = b.staff.id;
-  const create = async (paise: number) =>
-    (await createEvent(a.token, { ...input, request_id: randomUUID(), quote: plainQuote(paise) })).event_id;
   for (const quoted of [true, false]) {
-    const event_id = await create(quoted ? 32500000 : 0);
+    const { event_id } = await createEvent(a.token, { ...input, request_id: randomUUID() });
     const read = async () => {
       const event = await getEvent(b.client, event_id);
       assert(event);
@@ -53,7 +51,17 @@ export async function testReopen(
     });
     let quote_id: string | null = null;
     if (quoted) {
-      const preview = { mode: "preview", eventId: event_id, revision: (await read()).revision };
+      const quote = {
+        eventId: event_id,
+        revision: (await read()).revision,
+        request_id: randomUUID(),
+        title: "Wedding",
+        amount_paise: 32500000,
+        notes: null,
+        previous_version_id: null,
+      };
+      const { versionId, revision } = await saveQuote(a.token, quote);
+      const preview = { mode: "preview", eventId: event_id, revision, versionId };
       const offer = await recordSentQuote(a.token, preview);
       assert(offer.kind === "preview");
       const saved = await recordSentQuote(a.token, {
@@ -64,11 +72,12 @@ export async function testReopen(
       });
       assert(saved.kind === "saved");
       quote_id = saved.id;
-      await editPricing(a.token, {
-        eventId: event_id,
+      await saveQuote(a.token, {
+        ...quote,
         revision: (await read()).revision,
-        quote: plainQuote(123400),
-        budget_paise: null,
+        request_id: randomUUID(),
+        amount_paise: 123400,
+        previous_version_id: versionId,
       });
     }
     const close = async (declined: boolean) =>

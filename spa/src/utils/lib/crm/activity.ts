@@ -198,6 +198,9 @@ export function presentActivity(
       case "notes_edited":
         return change("Event notes", actor + " edited the event notes.");
       case "quote_edited": {
+        if (text(d.version_id) && text(d.title) && typeof d.amount_paise === "number")
+          return change(d.previous_version_id ? "Quote corrected" : "Quote added",
+            join(actor, text(d.title), formatRupees(d.amount_paise)));
         const count = Array.isArray(d.version_ids) ? d.version_ids.length : 0;
         if (d.source === "inquiry") return change("Quote updated", join(actor, "Terms added from inquiry"));
         const current = text(d.current_version_id);

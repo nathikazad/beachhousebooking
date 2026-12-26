@@ -11,7 +11,6 @@ import { SaveHandoff } from "./intake/handoff";
 import { EventsView } from "./events/EventsView";
 import { Workspace } from "./Workspace";
 import type { BookingList } from "../../utils/lib/crm/bookingLinks";
-import { plainQuote } from "../../utils/lib/crm/quotes";
 import { functionChoices } from "../../utils/lib/crm/functionChoices";
 import { getEvent, readEventRevision, listActiveStaff, assertCurrentStaff, type EventRecord } from "../../utils/lib/crm/reads";
 import { listSearchContacts } from "../../utils/lib/crm/searchContacts";
@@ -110,7 +109,9 @@ const record = {
   ],
   owner_staff_id: "first",
   budget_paise: 0,
-  estimate_paise: null,
+  quotes: [],
+  previous_quotes: [],
+  quote_needs_review: false,
   received_on: "2026-12-17",
   channel: "call",
   owner: { display_name: "Thejas" },
@@ -369,7 +370,7 @@ it("confirms approval quietly on empty, refreshes on return and shows undated ev
       {
         ...record,
         stage: "new_inquiry",
-        estimatePaise: null,
+        quoteCount: 0, quoteNeedsReview: false,
         visit: null,
         ownerPhotoUrl: null,
         functions: [{ name: "Wedding", position: 1, event_date: null }],
@@ -396,7 +397,7 @@ it("confirms approval quietly on empty, refreshes on return and shows undated ev
   await screen.findByText("Date not decided");
   expect(screen.queryByText("No events yet")).toBeNull();
   screen.getByRole("searchbox");
-  expect(screen.getByText("No quote yet")).toBeTruthy();
+  expect(screen.getByText("No quotes yet")).toBeTruthy();
   expect(screen.queryByText(/₹/)).toBeNull();
   await userEvent.click(screen.getByLabelText("Add event"));
   await userEvent.click(screen.getByText("Scan a paper form"));
@@ -410,7 +411,7 @@ it("keeps the saved record in review order and leaves history to Progress", asyn
   render(<EventPage />);
   const details = within(await screen.findByRole("tabpanel", { name: "Event details" }));
   const headings = details.getAllByRole("heading").map((heading) => heading.textContent);
-  const sections = ["Contacts · 1", "Reception", "Services", "Budget and quote",
+  const sections = ["Contacts · 1", "Reception", "Quotes", "Customer budget", "Services",
     "Inquiry details", "Notes", "Reminders 1"];
   expect(details.queryByText("Latest updates")).toBeNull();
   expect(readProgress).not.toHaveBeenCalled();
@@ -1198,7 +1199,7 @@ it("moves completed days into Past across midnight in India without another list
   vi.mocked(listTimeline).mockResolvedValue([
     {
       ...record,
-      estimatePaise: null,
+      quoteCount: 0, quoteNeedsReview: false,
       visit: null,
       ownerPhotoUrl: null,
       functions: [{ name: "Wedding", position: 1, event_date: "2026-12-17" }],
@@ -1217,7 +1218,7 @@ it("moves completed days into Past across midnight in India without another list
 
 it("restores a searched row once, without refocusing it when search clears", async () => {
   stubDialog();
-  const event = { ...record, estimatePaise: null, visit: { completed: 2, scheduled: false }, ownerPhotoUrl: null };
+  const event = { ...record, quoteCount: 0, quoteNeedsReview: false, visit: { completed: 2, scheduled: false }, ownerPhotoUrl: null };
   vi.mocked(listTimeline).mockResolvedValue([event, { ...event, id: "another" }]);
   vi.mocked(listSearchContacts).mockResolvedValue([
     {
@@ -1247,7 +1248,7 @@ it("restores a searched row once, without refocusing it when search clears", asy
 
 it("refreshes on search and retries the timeline and contacts as one result", async () => {
   stubDialog();
-  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const event = { ...record, quoteCount: 0, quoteNeedsReview: false, visit: null, ownerPhotoUrl: null };
   const added = { ...event, id: "added" };
   vi.mocked(listTimeline).mockResolvedValueOnce([event]).mockResolvedValue([event, added]);
   vi.mocked(listSearchContacts)
@@ -1280,7 +1281,7 @@ it("refreshes on search and retries the timeline and contacts as one result", as
 
 it("clearing before a delayed return finishes keeps focus in the search field", async () => {
   stubDialog();
-  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const event = { ...record, quoteCount: 0, quoteNeedsReview: false, visit: null, ownerPhotoUrl: null };
   vi.mocked(listTimeline).mockResolvedValue([event]);
   vi.mocked(listSearchContacts)
     .mockResolvedValueOnce([
@@ -1309,7 +1310,7 @@ it("clearing before a delayed return finishes keeps focus in the search field", 
 it("keeps a search reset available if the last event disappears while typing", async () => {
   session.recheck.mockResolvedValue(true);
   vi.mocked(listTimeline).mockResolvedValueOnce([{
-    ...record, ownerPhotoUrl: null, visit: null, estimatePaise: null,
+    ...record, ownerPhotoUrl: null, visit: null, quoteCount: 0, quoteNeedsReview: false,
     functions: [{ name: "Wedding", position: 1, event_date: null }],
   }]).mockResolvedValue([]);
   render(<Workspace tab="events" />, { wrapper: EventsView });
@@ -1322,16 +1323,18 @@ it("keeps a search reset available if the last event disappears while typing", a
   await screen.findByText("No events yet");
 });
 
-const price = (paise: number) => ({ estimate_paise: paise, quote: plainQuote(paise) });
-const details = () => within(screen.getByRole("dialog", { name: "Quote details" }));
+const versionId = crypto.randomUUID();
+const price = (paise: number) => ({
+  quotes: [{ amount_paise: paise, id: versionId, title: "Lawn", notes: null }] as EventRecord["quotes"],
+});
+const details = () => within(screen.getByRole("dialog", { name: /^(Add|Edit) quote$/ }));
 async function enterQuote(value: string) {
-  fireEvent.change(screen.getByLabelText("Quoted amount (₹)"), { target: { value } });
-  expect(details().getByDisplayValue(value)).toBeTruthy();
-  await userEvent.click(details().getByRole("button", { name: "Save" }));
+  await userEvent.type(details().getByLabelText("Title"), "Lawn");
+  fireEvent.change(details().getByLabelText("Amount (₹)"), { target: { value } });
+  await userEvent.click(details().getByRole("button", { name: "Save quote" }));
 }
 async function expectQuote(amount: string) {
-  expect(await screen.findByRole("button", { name: amount })).toBeTruthy();
-  expect(screen.getByRole("button", { name: amount + " · GST unknown" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Lawn " + amount })).toBeTruthy();
 }
 
 it("opens the saved quote from a sent preview and always rechecks after Cancel", async () => {
@@ -1344,11 +1347,10 @@ it("opens the saved quote from a sent preview and always rechecks after Cancel",
   const open = await screen.findByRole("button", { name: "Record shared price" });
   await userEvent.click(open);
   await userEvent.click(await screen.findByRole("button", { name: "Edit quote" }));
-  const amount = details().getByLabelText("Quoted amount (₹)");
+  const amount = details().getByLabelText("Amount (₹)");
   expect((amount as HTMLInputElement).value).toBe("1,25,000");
   fireEvent.change(amount, { target: { value: "44" } });
   await userEvent.click(details().getByText("Cancel"));
-  await userEvent.click(screen.getByText("Cancel"));
   await waitFor(() => expect(document.activeElement).toBe(open));
   await userEvent.click(open);
   await screen.findByRole("button", { name: "Edit quote" });
@@ -1357,26 +1359,25 @@ it("opens the saved quote from a sent preview and always rechecks after Cancel",
   await expectQuote("₹1,25,000");
 });
 
-it("refreshes saved pricing in place, recovering a failed read without repeating the write", async () => {
+it("refreshes saved quotes in place, recovering a failed read without repeating the write", async () => {
   stubDialog();
   vi.mocked(getEvent)
     .mockResolvedValueOnce(record)
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce({ ...record, ...price(12500000), revision: 2 });
-  const post = vi.fn().mockResolvedValueOnce(Response.json({ revision: 2 }));
+  const post = vi.fn().mockResolvedValueOnce(Response.json({ revision: 2, versionId }));
   vi.stubGlobal("fetch", post);
   render(<EventPage />);
-  await userEvent.click(await screen.findByLabelText("Edit budget and quote"));
+  await userEvent.click(await screen.findByRole("button", { name: "Add quote" }));
   await enterQuote("125000");
-  await userEvent.click(screen.getByText("Done"));
   const reload = await screen.findByText("Try again");
-  const trigger = screen.getByLabelText("Edit budget and quote");
+  const trigger = screen.getByRole("button", { name: "Add quote" });
   expect(document.activeElement).toBe(screen.getByRole("alert"));
   await userEvent.click(trigger);
   expect(screen.queryByRole("dialog")).toBeNull();
   await userEvent.click(reload);
   await expectQuote("₹1,25,000");
-  expect(document.activeElement).toBe(trigger);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Lawn ₹1,25,000" }));
   expect(post).toHaveBeenCalledOnce();
   expect(router.replace).not.toHaveBeenCalled();
 });
@@ -1388,12 +1389,12 @@ it("refreshes the event quote on verified return without replacing an open draft
     .mockResolvedValueOnce({ ...record, revision: 2, ...price(105) })
     .mockResolvedValueOnce({ ...record, revision: 3, ...price(500) });
   const view = render(<EventPage />);
-  await screen.findByText("No quote yet");
+  await screen.findByText("No quotes yet");
   session.listVersion++;
   view.rerender(<EventPage />);
   await expectQuote("₹1.05");
-  await userEvent.click(screen.getByRole("button", { name: "₹1.05" }));
-  const input = details().getByLabelText("Quoted amount (₹)");
+  await userEvent.click(screen.getByRole("button", { name: "Lawn ₹1.05" }));
+  const input = details().getByLabelText("Amount (₹)");
   await userEvent.clear(input);
   await userEvent.type(input, "20");
   session.listVersion++;
@@ -1401,7 +1402,6 @@ it("refreshes the event quote on verified return without replacing an open draft
   expect(screen.getByDisplayValue("20")).toBe(input);
   expect(getEvent).toHaveBeenCalledTimes(2);
   await userEvent.click(details().getByText("Cancel"));
-  await userEvent.click(screen.getByText("Cancel"));
   await expectQuote("₹5");
 });
 
@@ -1414,7 +1414,7 @@ it("bounds a stalled details refresh and allows retry", async () => {
     )
     .mockResolvedValueOnce({ ...record, revision: 2, ...price(100) });
   const view = render(<EventPage />);
-  await screen.findByText("No quote yet");
+  await screen.findByText("No quotes yet");
   vi.useFakeTimers();
   session.listVersion++;
   view.rerender(<EventPage />);
@@ -1426,23 +1426,25 @@ it("bounds a stalled details refresh and allows retry", async () => {
   await expectQuote("₹1");
 });
 
-it("saves pricing against the refreshed follow-up revision without sending notes", async () => {
+it("saves a quote against the refreshed follow-up revision without sending event notes or budget", async () => {
   const post = await editFollowUp();
   vi.mocked(getEvent)
     .mockResolvedValueOnce(afterFollowUp)
     .mockResolvedValueOnce({ ...afterFollowUp, ...price(105), revision: 4 });
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   await screen.findByText("Call after lunch");
-  await userEvent.click(screen.getByLabelText("Edit budget and quote"));
+  await userEvent.click(screen.getByRole("button", { name: "Add quote" }));
+  post.mockResolvedValueOnce(Response.json({ revision: 4, versionId }));
   await enterQuote("1.05");
-  post.mockResolvedValueOnce(Response.json({ revision: 4 }));
-  await userEvent.click(screen.getByText("Done"));
   await expectQuote("₹1.05");
   expect(JSON.parse(post.mock.calls[1][1].body)).toEqual({
     eventId: record.id,
     revision: afterFollowUp.revision,
-    quote: plainQuote(105),
-    budget_paise: 0,
+    previous_version_id: null,
+    title: "Lawn",
+    notes: null,
+    amount_paise: 105,
+    request_id: expect.any(String),
   });
   expect(screen.getByDisplayValue(afterFollowUp.notes)).toBeTruthy();
   expect(screen.getByText("Call after lunch")).toBeTruthy();
@@ -1573,17 +1575,15 @@ it("retries only a failed read and preserves Undo across saved details refreshes
   });
   expect(post).toHaveBeenCalledTimes(2);
   await expectQuote("₹1,95,000.05");
-  await userEvent.click(screen.getByLabelText("Edit budget and quote"));
-  await userEvent.click(screen.getByRole("button", { name: /Quoted amount.*₹1,95,000.05/ }));
-  await userEvent.clear(details().getByLabelText("Quoted amount (₹)"));
-  await userEvent.type(details().getByLabelText("Quoted amount (₹)"), "0");
-  await userEvent.click(details().getByText("Done"));
-  post.mockResolvedValueOnce(Response.json({ revision: 4 }));
+  await userEvent.click(screen.getByRole("button", { name: "Lawn ₹1,95,000.05" }));
+  await userEvent.clear(details().getByLabelText("Amount (₹)"));
+  await userEvent.type(details().getByLabelText("Amount (₹)"), "0");
+  post.mockResolvedValueOnce(Response.json({ revision: 4, versionId }));
   vi.mocked(getEvent).mockResolvedValueOnce({ ...initial, revision: 4, ...price(0) });
-  await userEvent.click(screen.getByText("Done"));
+  await userEvent.click(details().getByText("Save changes"));
   await expectQuote("₹0");
   expect(screen.getByText("Budget").nextElementSibling?.textContent).toBe("₹0");
-  expect(JSON.parse(post.mock.calls[2][1].body)).toMatchObject({ revision: 3, quote: plainQuote(0) });
+  expect(JSON.parse(post.mock.calls[2][1].body)).toMatchObject({ revision: 3, amount_paise: 0, previous_version_id: versionId });
   expect(screen.getByLabelText("Edit Haldi, function 1")).toBeTruthy();
 });
 
@@ -2056,7 +2056,7 @@ it("keeps both originals and private scan references out of the hold review", as
 it("keeps an all-Lost list searchable and counts each inquiry once across shared contacts", async () => {
   stubDialog();
   const closed = {
-    ...record, stage: "lost", lossReason: "Price too high", estimatePaise: null, ownerPhotoUrl: null,
+    ...record, stage: "lost", lossReason: "Price too high", quoteCount: 0, quoteNeedsReview: false, ownerPhotoUrl: null,
     functions: [{ name: "Wedding", position: 1, event_date: null, event_month: "2099-02" }],
     visit: visitIndicator(1),
   };
@@ -2122,7 +2122,7 @@ it("keeps an all-Lost list searchable and counts each inquiry once across shared
 
 it("qualifies empty visit results when a Lost match is known but daily visit details are missing", async () => {
   stubDialog();
-  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const event = { ...record, quoteCount: 0, quoteNeedsReview: false, visit: null, ownerPhotoUrl: null };
   const closed = { ...event, id: "closed", stage: "lost", visit: visitIndicator(1) };
   vi.mocked(listTimeline).mockResolvedValue([event, closed]);
   vi.mocked(listSearchContacts).mockResolvedValue([event, closed].map(({ id }) => ({
@@ -2144,7 +2144,7 @@ it("qualifies empty visit results when a Lost match is known but daily visit det
 });
 
 it("reveals the off-screen Filters button when the keyboard opens Lost results", async () => {
-  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const event = { ...record, quoteCount: 0, quoteNeedsReview: false, visit: null, ownerPhotoUrl: null };
   const closed = { ...event, id: "closed", stage: "lost" };
   vi.mocked(listTimeline).mockResolvedValue([event, closed]);
   vi.mocked(listSearchContacts).mockResolvedValue([event, closed].map(({ id }) => ({
@@ -2167,7 +2167,7 @@ it("reveals the off-screen Filters button when the keyboard opens Lost results",
 });
 
 it("derives the daily list and hidden matches from the fresh stage on each detail return", async () => {
-  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const event = { ...record, quoteCount: 0, quoteNeedsReview: false, visit: null, ownerPhotoUrl: null };
   const closed = { ...event, stage: "lost", lossReason: "No response" };
   const next = { ...event, id: "next", stage: "confirmed" };
   vi.mocked(listTimeline).mockResolvedValue([event, next]);
@@ -2206,7 +2206,7 @@ it("derives the daily list and hidden matches from the fresh stage on each detai
 });
 
 it("never offers hidden search results from an incomplete or denied read", async () => {
-  const row = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const row = { ...record, quoteCount: 0, quoteNeedsReview: false, visit: null, ownerPhotoUrl: null };
   vi.mocked(listTimeline).mockResolvedValue([row, { ...row, id: "closed", stage: "lost" }]);
   const read = Promise.withResolvers<never>();
   vi.mocked(listSearchContacts)
@@ -2239,7 +2239,7 @@ it("filters search hits before grouping, returns once and clears filters indepen
     stage,
     owner: { display_name: owner },
     owner_staff_id: owner,
-    estimatePaise: null,
+    quoteCount: 0, quoteNeedsReview: false,
     ownerPhotoUrl: null,
     visit: visitIndicator(completed, scheduled),
     functions: [{ name: "Wedding", position: 1, event_date: date }],
@@ -2361,7 +2361,7 @@ it("returns to the nav Add button if refreshing replaces the illustrated opener"
   stubDialog();
   session.recheck.mockResolvedValue(true);
   vi.mocked(listTimeline).mockResolvedValueOnce([]).mockResolvedValueOnce([
-    { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null },
+    { ...record, quoteCount: 0, quoteNeedsReview: false, visit: null, ownerPhotoUrl: null },
   ]);
   const view = render(<Workspace tab="events" />, { wrapper: EventsView });
   await userEvent.click(await screen.findByText("Add event"));
@@ -2374,7 +2374,7 @@ it("returns to the nav Add button if refreshing replaces the illustrated opener"
 
 it("preserves filter edits through a failed focus refresh and returns focus on clearing", async () => {
   stubDialog();
-  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const event = { ...record, quoteCount: 0, quoteNeedsReview: false, visit: null, ownerPhotoUrl: null };
   vi.mocked(listTimeline)
     .mockResolvedValueOnce([event])
     .mockRejectedValueOnce(new Error("offline"))
@@ -2400,7 +2400,7 @@ it("preserves filter edits through a failed focus refresh and returns focus on c
 
 it("does not restore a late row behind a newly opened filter sheet", async () => {
   stubDialog();
-  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const event = { ...record, quoteCount: 0, quoteNeedsReview: false, visit: null, ownerPhotoUrl: null };
   let finish!: (events: (typeof event)[]) => void;
   vi.mocked(listTimeline).mockReturnValueOnce(
     new Promise((resolve) => {
@@ -2419,7 +2419,7 @@ it("does not restore a late row behind a newly opened filter sheet", async () =>
 
 it("returns from a hold review to the filtered search and its selected event", async () => {
   stubDialog();
-  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const event = { ...record, quoteCount: 0, quoteNeedsReview: false, visit: null, ownerPhotoUrl: null };
   vi.mocked(listTimeline).mockResolvedValue([event, { ...event, id: "other", stage: "lost" }]);
   vi.mocked(listSearchContacts).mockResolvedValue(
     [record.id, "other"].map((event_id) => ({
@@ -2512,7 +2512,7 @@ it("guards assignment drafts on Back and reload while staff verification hides t
 
 it("keeps the owner filter and focuses its next result after a transfer, even when the last row leaves", async () => {
   stubDialog();
-  const event = { ...record, estimatePaise: null, visit: null, ownerPhotoUrl: null };
+  const event = { ...record, quoteCount: 0, quoteNeedsReview: false, visit: null, ownerPhotoUrl: null };
   const next = { ...event, id: "z" };
   const rep = { ...session.staff, id: "second", active: true, display_name: "Demo One" };
   const moved = { ...event, owner_staff_id: rep.id, owner: rep, revision: 2 };
@@ -3012,8 +3012,8 @@ it("locks other section editors until an inline completion and its refresh settl
   render(<EventPage />);
   await expectQuote("₹1.05");
   await userEvent.click(await screen.findByLabelText("Complete Call Sample"));
-  expect(screen.queryAllByRole("button", { name: /^₹1\.05/ })).toHaveLength(0);
-  const pricing = screen.getByLabelText("Edit budget and quote");
+  expect(screen.getByRole("button", { name: "Lawn ₹1.05" })).toHaveProperty("disabled", true);
+  const pricing = screen.getByLabelText("Edit customer budget");
   expect(pricing).toHaveProperty("disabled", true);
   expect(screen.getByLabelText("Edit inquiry")).toHaveProperty("disabled", true);
   await act(async () => saving.resolve(Response.json({ revision: 2 })));

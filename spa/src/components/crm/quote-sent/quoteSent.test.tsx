@@ -20,7 +20,9 @@ const { session } = vi.hoisted(() => ({
 vi.mock("../session", () => ({ useCrmSession: () => session }));
 const fetchQuote = vi.fn();
 const changed = vi.fn();
+const versionId = crypto.randomUUID();
 const event = {
+  quotes: [{ id: versionId, title: "Wedding", amount_paise: 32500001 }],
   id: crypto.randomUUID(),
   stage: "quote_sent",
   revision: 7,
@@ -29,7 +31,7 @@ const event = {
     { task:"Send quote", due_at: "2026-12-15T11:30:00Z", completed_at: "2026-12-16T11:30:00Z" },
     { task:"Call", due_at: "2026-12-17T18:35:00Z", completed_at: null },
   ],
-} as React.ComponentProps<typeof MarkQuoteSent>["event"];
+} as unknown as React.ComponentProps<typeof MarkQuoteSent>["event"];
 const preview = {
   kind: "preview",
   amount: "₹3,25,000.01",
@@ -69,7 +71,7 @@ it("previews the inclusions, tax, owner and first open reminder in India time be
   await click("Cancel");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(fetchQuote).toHaveBeenCalledTimes(1);
-  expect(body(0)).toEqual({ mode: "preview", eventId: event.id, revision: 7 });
+  expect(body(0)).toEqual({ mode: "preview", versionId, eventId: event.id, revision: 7 });
   expect(changed).not.toHaveBeenCalled();
 });
 it("retries the same request after uncertainty and only refreshes on confirmation", async () => {
@@ -83,6 +85,7 @@ it("retries the same request after uncertainty and only refreshes on confirmatio
   await click("Retry save");
   expect(body(1)).toEqual({
     mode: "confirm",
+    versionId,
     eventId: event.id,
     revision: 7,
     fingerprint: preview.fingerprint,
@@ -140,17 +143,17 @@ it("checks a dismissed uncertain save before offering a revised quote and never 
   view.rerender(<MarkQuoteSent event={revised} onChanged={changed} />);
   expect(screen.getByText(/may already be recorded/)).toBeTruthy();
   await click("Check quote save");
-  expect(body(2)).toEqual({ mode: "preview", eventId: event.id, revision: 8, retry_id: body(1).request_id });
+  expect(body(2)).toEqual({ mode: "preview", versionId, eventId: event.id, revision: 8, retry_id: body(1).request_id });
   await screen.findByText(/Quote recorded in Progress updates/);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(changed).toHaveBeenLastCalledWith(true, expect.any(HTMLButtonElement));
   expect(sessionStorage.length).toBe(0);
   await click("Record shared price");
-  expect(body(3)).toEqual({ mode: "preview", eventId: event.id, revision: 8 });
+  expect(body(3)).toEqual({ mode: "preview", versionId, eventId: event.id, revision: 8 });
   expect(fetchQuote).toHaveBeenCalledTimes(4);
 });
 
-it("retains only the staff and event scoped ID through reload, Back and a late confirmation", async () => {
+it("retains only the staff and event scoped IDs through reload, Back and a late confirmation", async () => {
   const view = await review();
   const original = Promise.withResolvers<Response>();
   fetchQuote
@@ -161,7 +164,7 @@ it("retains only the staff and event scoped ID through reload, Back and a late c
   await click("Mark as sent");
   const id = body(1).request_id;
   expect(id).toMatch(/^[a-f\d-]{36}$/);
-  expect(Object.values(sessionStorage)).toEqual([id]);
+  expect(Object.values(sessionStorage)).toEqual([versionId + ":" + id]);
   view.unmount();
 
   session.staff.id = "other";
@@ -181,7 +184,7 @@ it("retains only the staff and event scoped ID through reload, Back and a late c
   expect(body(3).retry_id).toBe(id);
   await act(async () => original.resolve(Response.json({ kind: "saved", id: "receipt" })));
   expect(changed).toHaveBeenCalledTimes(1);
-  expect(Object.values(sessionStorage)).toEqual([id]);
+  expect(Object.values(sessionStorage)).toEqual([versionId + ":" + id]);
   await click("Retry save");
   expect(body(4)).toEqual(body(1));
   expect(sessionStorage.length).toBe(0);
@@ -204,9 +207,10 @@ it("distinguishes missing, failed and zero offers, and rechecks denied access", 
     .mockResolvedValueOnce(new Response(null, { status: 403 }));
   render(<MarkQuoteSent event={{ ...event, stage: "quote_sent" }} onChanged={changed} />);
   await click("Record shared price");
-  await screen.findByText(/Confirm and save the event quote/);
+  await screen.findByText(/This event changed/);
   expect(screen.queryByText("Mark as sent")).toBeNull();
-  await click("Cancel");
+  await click("Refresh event");
+  changed.mockClear();
   await click("Record shared price");
   await click("Try again");
   await screen.findByText("₹0");
@@ -242,4 +246,23 @@ it("Back closes the preview and ignores its late response after reopening", asyn
   expect(screen.queryByText(preview.amount)).toBeNull();
   expect(screen.getByText("₹1")).toBeTruthy();
   expect(changed).not.toHaveBeenCalled();
+});
+
+it("requires an explicit offer for matching prices and pins that version through confirmation", async () => {
+  const middle = { ...event.quotes[0], id: crypto.randomUUID(), title: "DJ only", notes: "No villa" };
+  const quotes = [event.quotes[0], middle, { ...middle, title: "Villa", id: crypto.randomUUID() }];
+  render(<MarkQuoteSent event={{ ...event, quotes }} onChanged={changed} />);
+  await click("Record shared price");
+  expect(fetchQuote).not.toHaveBeenCalled();
+  expect(screen.queryByText("Mark as sent")).toBeNull();
+  fetchQuote.mockResolvedValueOnce(Response.json(preview))
+    .mockResolvedValueOnce(Response.json({ kind: "saved", id: "receipt" }));
+  await userEvent.click(screen.getByRole("button", { name: /DJ only.*No villa/ }));
+  await click("Mark as sent");
+  expect([body(0).versionId, body(1).versionId]).toEqual([middle.id, middle.id]);
+});
+
+it("hides the action until a quote exists", () => {
+  render(<MarkQuoteSent event={{ ...event, quotes: [] }} onChanged={changed} />);
+  expect(screen.queryByRole("button")).toBeNull();
 });

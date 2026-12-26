@@ -76,8 +76,8 @@ and several carried a second, lower figure.
 | "How many people" beside valet | Could be overnight guests or valet. Nobody has confirmed | Ignores it |
 | The Yes/No under it | No label at all | Ignores it |
 | Numbers in the top corner | On one batch they were added to match fronts with backs | Ignores them |
-| A second price | Offer, counter-offer or final? | Leaves the quote blank for the rep |
-| Crossed-out amounts | Same question | Leaves the quote blank |
+| A second price | Offer, counter-offer or final? | Keeps the photo for staff to check after save |
+| Crossed-out amounts | Same question | Keeps the photo for review |
 | A date with no year | Needs a person to decide | Flags it |
 | "Rooms for changing" | Not an overnight stay | A person has to notice |
 

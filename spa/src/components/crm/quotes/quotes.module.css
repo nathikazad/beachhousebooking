@@ -1,62 +1,52 @@
-.editor {
-  color: var(--crm-ink);
-  background: var(--crm-paper);
-  width: min(100%, 560px);
-  max-width: 100%;
-  max-height: 100%;
-  border: 0;
-  margin: auto;
-  padding: 0;
-}
-.editor::backdrop {
-  background: var(--crm-backdrop);
-}
-.bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--crm-sm);
-  flex-wrap: wrap;
-}
-.bar h3 {
-  font-size: var(--crm-field);
-  font-weight: 600;
-}
-.extra {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--crm-xs) var(--crm-sm);
-}
-.extra button {
-  grid-column: 1 / -1;
-  justify-self: end;
-}
-.open {
-  display: flex;
+.row {
   width: 100%;
-  overflow-wrap: anywhere;
-  border-bottom: 1px solid var(--crm-border);
-  align-items: center;
-  gap: var(--crm-sm);
-  text-align: left;
-  padding-block: var(--crm-md);
   min-height: var(--crm-target);
+  display: block;
+  border-radius: 0;
+  border-top: 1px solid var(--crm-border);
+  padding-block: var(--crm-md);
+  text-align: left;
 }
-.open > span {
-  flex: 1;
+.row:active:not(:disabled) {
+  background: var(--crm-subtle);
+}
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--crm-xs) var(--crm-sm);
+  font-weight: 600;
+  font-size: var(--crm-field);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.line > span:first-child {
+  flex: 1 1 7em;
   min-width: 0;
 }
-.open > svg:first-child {
-  border-radius: 8px;
-  background: var(--crm-subtle);
-  padding: 6px;
-  box-sizing: content-box;
-  color: var(--crm-muted);
+.line svg, .amount {
+  color: var(--crm-active);
 }
-.open small {
-  display: block;
+.row .line svg {
+  width: 14px;
+  height: 14px;
+}
+.amount {
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+}
+.notes, .empty, .history p {
+  font-size: 14px;
   color: var(--crm-muted);
-  font-size: var(--crm-caption);
+  line-height: 1.45;
+  font-weight: 400;
+}
+.notes {
+  flex-basis: 100%;
+  white-space: pre-wrap;
+}
+.empty {
+  padding-bottom: var(--crm-sm);
 }
 .history summary {
   cursor: pointer;
@@ -69,8 +59,26 @@
   padding-block: var(--crm-md);
   white-space: pre-wrap;
 }
-
-/* Keep the shared mobile header full width inside the saved pricing sheet. */
-.editor > div > header > div {
-  width: 100%;
+.review {
+  display: grid;
+  gap: var(--crm-sm);
+  padding: var(--crm-md);
+  background: var(--crm-subtle);
+  border-radius: var(--crm-field-radius);
+}
+.error {
+  color: var(--crm-danger);
+}
+.fields {
+  display: grid;
+  gap: var(--crm-md);
+  min-width: 0;
+}
+dialog > div > header[data-cancel]:has(+ .fields) {
+  display: flex;
+  flex-direction: row-reverse;
+  text-align: left;
+}
+dialog > div > header[data-cancel]:has(+ .fields) h2 {
+  font-size: 21px;
 }

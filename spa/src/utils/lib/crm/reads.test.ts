@@ -164,7 +164,7 @@ it.each([true, false])(
     });
     const event = getEvent(client, "event");
     if (stale) await expect(event).rejects.toThrow("Incomplete event");
-    else expect(await event).toMatchObject({ quote: { amount_paise: 1200 }, previous_quotes: [{ id: "new" }] });
+    else expect(await event).toMatchObject({ quotes: [{ amount_paise: 1200 }], previous_quotes: [{ id: "new" }] });
   },
 );
 

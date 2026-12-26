@@ -4,7 +4,6 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import {
   canUpdate,
   matchContacts,
-  protectedQuote,
   resolvePeople,
   type MatchContact,
   type MatchDecision,
@@ -113,8 +112,6 @@ function Review({
   }, []);
   const [choices, setChoices] = useState<PersonChoice[]>([]);
   const [target, setTarget] = useState<MatchedEvent>();
-  const [keepQuote, setKeepQuote] = useState(false);
-  const protection = protectedQuote(target, pricing.quote);
   const group = useId();
   const hasOpenEvent = matches.events.some(canUpdate);
   const normalized = matchContacts(contacts);
@@ -151,10 +148,7 @@ function Review({
                 name={group}
                 disabled={!canUpdate(event)}
                 checked={target?.id === event.id}
-                onChange={() => {
-                  setTarget(event);
-                  setKeepQuote(false);
-                }}
+                onChange={() => setTarget(event)}
               />
               <EventDetails event={event} matches={matches} />
             </label>
@@ -164,26 +158,15 @@ function Review({
       <IncomingFunctions functions={functions} />
       {hasOpenEvent && (
         <>
-          <UpdateEffects event={target} pricing={pricing} hasInquiryDetails={hasInquiryDetails} />
-          {protection && (
-            <label className={s.choice}>
-              <input type="checkbox" checked={keepQuote} onChange={(e) => setKeepQuote(e.target.checked)} />
-              <span>
-                {protection === "unresolved"
-                  ? "Leave out the new quote. I’ll review the quote history on the event."
-                  : "Keep the saved quote and leave out the new one."}
-              </span>
-            </label>
-          )}
+          <UpdateEffects pricing={pricing} hasInquiryDetails={hasInquiryDetails} />
           <Button
-            disabled={!people || !target || (!!protection && !keepQuote)}
+            disabled={!people || !target}
             onClick={() =>
               target &&
               proceed({
                 kind: "update",
                 eventId: target.id,
                 revision: target.revision,
-                ...(protection && { keep_quote: true }),
               })
             }
           >

@@ -2,7 +2,6 @@ import { functionDraft } from "./functions";
 import { repLabels } from "./labels";
 import { expect, it } from "vitest";
 import { newIntake, toCreateEvent, toInquiryCommand } from "./intake";
-import { plainQuote } from "./quotes";
 
 const now = new Date("2026-12-31T18:31:00Z");
 const rep = crypto.randomUUID();
@@ -14,14 +13,14 @@ function call() {
   return draft;
 }
 
-it("submits at most one quote independently of budget and the number of functions", () => {
+it("limits pricing to the customer budget, even with older draft fields and multiple functions", () => {
   const draft = call();
   draft.functions.push({ ...functionDraft(), name: "Dinner" });
   draft.budget = "320000";
-  expect(toInquiryCommand(draft)).not.toHaveProperty("quote");
-  draft.quote = plainQuote(0);
+  Object.assign(draft, { quote: { amount_paise: 0 } });
   const command = toInquiryCommand(draft);
-  expect(command).toMatchObject({ budget_paise: 32000000, quote: plainQuote(0) });
+  expect(command.budget_paise).toBe(32000000);
+  expect(command).not.toHaveProperty("quote");
   expect(command.functions).toHaveLength(2);
   expect(command).not.toHaveProperty("estimate_paise");
   expect(command).not.toHaveProperty("quotes");

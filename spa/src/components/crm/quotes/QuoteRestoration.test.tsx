@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import EventPage from "../../../pages/crm/event";
 import { getCurrentStaff, getEvent, type EventRecord } from "../../../utils/lib/crm/reads";
@@ -57,7 +57,8 @@ async function hideWithDraft() {
     functions: [{ id: "f", name: "Wedding", event_date: null }],
     previous_quotes: [],
     budget_paise: null,
-    estimate_paise: null,
+    quotes: [],
+    quote_needs_review: false,
     received_on: "2026-12-17",
     channel: "call",
     notes: null,
@@ -67,13 +68,12 @@ async function hideWithDraft() {
       <EventPage />
     </CrmApp>,
   );
-  await user.click(await screen.findByRole("button", { name: "Edit budget and quote" }));
-  const sheet = screen.getByRole<HTMLDialogElement>("dialog", { name: "Budget and quote" });
+  const trigger = await screen.findByRole("button", { name: "Add quote" });
   expect(reloadBlocked()).toBe(false);
-  const trigger = within(sheet).getByLabelText("Quoted amount (₹)");
-  await user.type(trigger, "9");
-  const editor = screen.getByRole<HTMLDialogElement>("dialog", { name: "Quote details" });
-  await user.type(within(editor).getByLabelText("What’s included"), "Lawn");
+  await user.click(trigger);
+  const editor = screen.getByRole<HTMLDialogElement>("dialog", { name: "Add quote" });
+  await user.type(within(editor).getByLabelText("Amount (₹)"), "9");
+  await user.type(within(editor).getByLabelText("Title"), "Lawn");
   expect(reloadBlocked()).toBe(true);
 
   act(() => window.dispatchEvent(new Event("pagehide")));
@@ -82,21 +82,18 @@ async function hideWithDraft() {
   expect(editor.isConnected).toBe(false);
   expect(reloadBlocked()).toBe(true);
   expect(editor.open).toBe(false);
-  expect(sheet.open).toBe(false);
-  return { trigger, sheet, editor };
+  return { trigger, editor };
 }
 
-it("restores the draft above the budget sheet and handles browser Back only in the editor", async () => {
-  const { trigger, sheet, editor } = await hideWithDraft();
-  const openSheet = vi.spyOn(sheet, "showModal");
+it("restores the draft and handles browser Back in the editor", async () => {
+  const { trigger, editor } = await hideWithDraft();
   const openEditor = vi.spyOn(editor, "showModal");
   vi.spyOn(history, "forward").mockImplementation(() => {});
   act(() => window.dispatchEvent(new Event("pageshow")));
-  expect(await screen.findByRole("dialog", { name: "Quote details" })).toBe(editor);
-  expect(openSheet).toHaveBeenCalledBefore(openEditor);
-  expect(sheet.open).toBe(true);
+  expect(await screen.findByRole("dialog", { name: "Add quote" })).toBe(editor);
+  expect(openEditor).toHaveBeenCalledOnce();
   expect(editor.open).toBe(true);
-  expect(document.activeElement).toBe(within(editor).getByLabelText("What’s included"));
+  expect(document.activeElement).toBe(within(editor).getByLabelText("Title"));
   expect(within(editor).getByDisplayValue("Lawn")).toBeTruthy();
   expect(reloadBlocked()).toBe(true);
 
@@ -104,9 +101,8 @@ it("restores the draft above the budget sheet and handles browser Back only in t
     expect(router.beforePopState.mock.calls.at(-1)![0]({ as: "/crm/events" })).toBe(false);
   });
   expect(history.forward).toHaveBeenCalledOnce();
-  expect(screen.queryByRole("dialog", { name: "Quote details" })).toBeNull();
-  expect(screen.getByRole("dialog", { name: "Budget and quote" })).toBe(sheet);
-  expect(document.activeElement).toBe(trigger);
+  expect(screen.queryByRole("dialog", { name: "Add quote" })).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
   expect(reloadBlocked()).toBe(false);
 });
 
@@ -118,20 +114,19 @@ it("protects the detached quote during a failed check until staff access is veri
   expect(screen.queryByDisplayValue("Lawn")).toBeNull();
   expect(reloadBlocked()).toBe(true);
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(await screen.findByRole("dialog", { name: "Quote details" })).toBe(editor);
+  expect(await screen.findByRole("dialog", { name: "Add quote" })).toBe(editor);
   expect(within(editor).getByDisplayValue("Lawn")).toBeTruthy();
   await userEvent.click(within(editor).getByText("Cancel"));
   expect(reloadBlocked()).toBe(false);
 });
 
-it("keeps both dialogs closed when staff access is denied", async () => {
-  const { sheet, editor } = await hideWithDraft();
+it("keeps the editor closed when staff access is denied", async () => {
+  const { editor } = await hideWithDraft();
   vi.mocked(getCurrentStaff).mockResolvedValueOnce(null);
   const openEditor = vi.spyOn(editor, "showModal");
   act(() => window.dispatchEvent(new Event("pageshow")));
   await screen.findByText(/isn’t approved/);
   expect(reloadBlocked()).toBe(false);
   expect(openEditor).not.toHaveBeenCalled();
-  expect(sheet.open).toBe(false);
   expect(screen.queryByDisplayValue("Lawn")).toBeNull();
 });

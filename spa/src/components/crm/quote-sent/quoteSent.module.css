@@ -16,3 +16,9 @@
   margin-top: var(--crm-sm);
   padding-top: var(--crm-sm);
 }
+.pick {
+  text-align: left;
+  min-height: var(--crm-target);
+  border-top: 1px solid var(--crm-border);
+  padding-block: var(--crm-sm);
+}

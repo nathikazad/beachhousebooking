@@ -7,9 +7,8 @@ move the answer to its page and delete it here.
 
 ### Quotes
 
-1. **How does the team prepare and send a quote today, and what slows them
-   down?** This comes before any new quote feature. See
-   [what is missing](quotes.md#what-is-missing).
+1. How do staff share [quotes](quotes.md) with customers? Capture is separate
+   from any future work on sharing.
 2. What should happen when an event says Quote sent but no offer is on file?
 
 ### The review with Rafica
@@ -84,7 +83,6 @@ They work today. Confirm them or change them.
 - Deleting a reminder offers Undo and doesn't ask. Deleting a visit asks and
   offers no Undo.
 - The account panel always shows +91, even for a US number.
-- Clearing a quote still mentions "its terms", which no longer exist.
 - Several controls give no response when pressed. See
   [Touch, hover and focus](design.md#touch-hover-and-focus).
 

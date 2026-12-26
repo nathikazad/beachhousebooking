@@ -1,5 +1,4 @@
 import { isCalendarDay, isCalendarMonth, type DateFields } from "./functionDate";
-import { quoteSchema } from "./quotes";
 import { optionalChoices, venueChoices } from "./functionChoices";
 import { parsePhoneNumberFromString } from "libphonenumber-js/core";
 import metadata from "libphonenumber-js/metadata.max.json";
@@ -43,14 +42,13 @@ function withoutServiceNotes(fn: unknown) {
 }
 /**
  * A tab opened before a release can still send answers staff no longer record:
- * the next step, function service notes and quote extras or terms. Drop exactly
+ * the next step and function service notes. Drop exactly
  * those keys before strict validation so an old draft can still save. Any other
  * unknown key is still rejected.
  */
 export function withoutRetiredAnswers(input: unknown): unknown {
   if (!isFields(input)) return input;
   const next = omit(input, ["next_promise"]);
-  if (isFields(next.quote)) next.quote = omit(next.quote, ["extras", "deposit_terms", "other_terms"]);
   if (Array.isArray(next.functions)) next.functions = next.functions.map(withoutServiceNotes);
   if ("value" in next) next.value = withoutServiceNotes(next.value);
   return next;
@@ -168,14 +166,11 @@ const progressSchema = object({
 
 const paise = number().integer().min(0).max(Number.MAX_SAFE_INTEGER).nullable();
 const pricing = {
-  quote: quoteSchema,
   budget_paise: paise,
   notes: optional,
 };
 
 const pricingEdit = object({
-  confirm_quote: boolean().optional(),
-  quote: quoteSchema,
   eventId: id,
   revision: number().integer().positive().max(2147483647).required(),
   budget_paise: pricing.budget_paise.defined(),
@@ -462,11 +457,13 @@ export function parseOwnerChange(input: unknown): OwnerChange {
 }
 const previewQuote = object({
   ...editTarget,
+  versionId: id,
   retry_id: id.optional(),
   mode: mixed<"preview">().oneOf(["preview"]).required(),
 }).noUnknown().required();
 const confirmQuote = object({
   ...editTarget,
+  versionId: id,
   mode: mixed<"confirm">().oneOf(["confirm"]).required(),
   request_id: id,
   fingerprint: string().length(64).matches(/^[a-f0-9]+$/).required(),

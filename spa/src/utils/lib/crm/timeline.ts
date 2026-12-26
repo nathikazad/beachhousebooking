@@ -4,11 +4,12 @@ import type { CrmRows } from "./database.types";
 import { assertCurrentStaff, completeFunctions, type FunctionPage } from "./reads";
 import { effectiveStage } from "./stages";
 import { knownMonth } from "./functionDate";
-import { quoteIndicator, type QuoteIndicator } from "./pricing";
 import { projectVisits, selectVisitCounts, type VisitCounts } from "./visits";
 import { orderFunctions } from "./functions";
 
-export type EventIndicators = QuoteIndicator & {
+export type EventIndicators = {
+  quoteCount: number;
+  quoteNeedsReview?: boolean;
   visit: { completed: number; scheduled: boolean } | null;
   ownerPhotoUrl: string | null;
 };
@@ -24,7 +25,8 @@ type Summary = Pick<CrmRows["crm_events"], "id" | "stage" | "owner_staff_id"> & 
   contacts: { person: { full_name: string } }[];
   functions: FunctionSummary[];
 };
-type TimelineRecord = Summary & FunctionPage<FunctionSummary> & Pick<CrmRows["crm_events"], "estimate_paise" | "quote_needs_review"> & VisitCounts & {
+type TimelineRecord = Summary & FunctionPage<FunctionSummary> & Pick<CrmRows["crm_events"], "current_quote_version_id" | "quote_needs_review"> & VisitCounts & {
+  offers: { count: number }[];
   booking_stage?: string | null;
   losses?: LossSummary[];
 };
@@ -39,12 +41,14 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
   for (;;) {
     signal?.throwIfAborted();
     let query = selectVisitCounts(client, `
-      id, revision, stage, booking_stage, manual_stage_unknown, booking_review, estimate_paise, quote_needs_review, owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
+      id, revision, stage, booking_stage, manual_stage_unknown, booking_review, current_quote_version_id, quote_needs_review, offers:crm_quote_versions!crm_quote_event(count), owner_staff_id, owner:crm_staff!owner_staff_id(display_name),
       contacts:crm_event_contacts(person:crm_people(full_name)),
       ${functionFields}, function_total:crm_functions(count),
       losses:crm_event_history(kind,reason:details->>reason)
     `)
       .eq("contacts.is_primary", true)
+      .not("offers.title", "is", null)
+      .is("offers.previous_version_id", null)
       .in("losses.kind", LOSS_KINDS)
       .eq("losses.details->>stage", "lost")
       .order("details->revision", { referencedTable: "losses", ascending: false })
@@ -59,7 +63,7 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
     if (!data.length) break;
     for (const row of data) {
       await completeFunctions(client, row, functionFields, { signal, staffId });
-      const { booking_stage, estimate_paise, quote_needs_review, crm_visits, plans, losses,
+      const { booking_stage, current_quote_version_id, quote_needs_review, offers, crm_visits, plans, losses,
         function_total: _total, revision: _revision, ...event } = row;
       if (!event.owner || !event.contacts[0]?.person || !event.functions.length)
         throw new Error("Incomplete event");
@@ -68,7 +72,8 @@ export async function listTimeline(client: SupabaseClient, staffId: string, sign
         lossReason: loss?.kind === "no_response" ? LOSS_TITLES.no_response : loss?.reason ?? undefined,
         ...event,
         stage: effectiveStage({ ...event, booking_stage }),
-        ...quoteIndicator({ estimate_paise, quote_needs_review }),
+        quoteCount: offers[0].count + (current_quote_version_id ? 1 : 0),
+        quoteNeedsReview: quote_needs_review,
         ownerPhotoUrl: null,
         visit: projectVisits({ crm_visits, plans }),
       });

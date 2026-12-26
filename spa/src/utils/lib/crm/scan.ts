@@ -51,13 +51,6 @@ export const fields = {
     stay_requested: "Overnight stay",
     notes: "Schedule notes",
   },
-  // Distinct marks are comparison evidence, never a list of offers.
-  prices: { amount: "Quoted amount" },
-  quote: {
-    gst: "GST",
-    inclusions: "Includes",
-    deposit: "Refundable deposit",
-  },
   next_steps: {
     action: "Action",
     recipient: "Contact",
@@ -106,8 +99,6 @@ const form = object({
   inquiry: object(shape("inquiry")).noUnknown().required(),
   contacts: rows("contacts"),
   functions: rows("functions").max(12),
-  prices: rows("prices"),
-  quote: object(shape("quote")).noUnknown().required(),
   next_steps: rows("next_steps"),
   progress: rows("progress"),
 })
@@ -121,10 +112,6 @@ export function readVenues(raw: string) {
   const names = raw.split(",").map((name) => name.trim().toLowerCase());
   const matches = VENUES.filter((venue) => names.includes(venue.toLowerCase()));
   return names.length === matches.length ? matches : null;
-}
-export const priceFields = ["budget", "amount", "deposit"] as const;
-function isPrice(key: string): key is (typeof priceFields)[number] {
-  return priceFields.some((field) => field === key);
 }
 const dateField = (key: string) => key === "received_on" || key === "date" || key.endsWith("_date");
 
@@ -157,7 +144,7 @@ export function readFunctionDate(cell?: Pick<Reading, "raw" | "uncertain">): Fun
 export function validReading(key: string, text: string) {
   try {
     if (key === "phone") normalizePhone(text);
-    if (isPrice(key)) parseRupees(text, `${key}_paise`);
+    if (key === "budget") parseRupees(text, "budget_paise");
     if (key === "event_date") return readFunctionDate({ raw: text, uncertain: false }).kind !== "undecided";
     if (dateField(key)) return isCalendarDay(text);
     if (key.endsWith("_time")) return /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
@@ -194,9 +181,8 @@ export function needsCheck(key: string, value: ReviewReading) {
     !!value.reviewNote ||
     key === "phone" ||
     dateField(key) ||
-    isPrice(key) ||
+    key === "budget" ||
     ticks.includes(key) ||
-    key === "gst" ||
     key === "venues"
   );
 }
@@ -206,15 +192,8 @@ export function parseReading(input: unknown, photos: ScanSelection): ScanDraftV2
   // notes or retired quote terms. Discard only those keys before strict
   // validation so they never become required paper checks.
   if (input && typeof input === "object" && !Array.isArray(input)) {
-    const reading = { ...(input as Record<string, unknown>) };
-    const { inquiry, functions, quote } = reading;
-    if (quote && typeof quote === "object" && !Array.isArray(quote)) {
-      const { extras: _extras, deposit_terms: _deposit, other_terms: _other, ...current } = quote as Record<
-        string,
-        unknown
-      >;
-      reading.quote = current;
-    }
+    const { prices: _prices, quote: _quote, ...reading } = input as Record<string, unknown>;
+    const { inquiry, functions } = reading;
     if (inquiry && typeof inquiry === "object" && !Array.isArray(inquiry)) {
       const { form_number: _form, next_promise: _promise, ...current } = inquiry as Record<string, unknown>;
       reading.inquiry = current;
@@ -245,14 +224,6 @@ export function parseReading(input: unknown, photos: ScanSelection): ScanDraftV2
   }
   normalize(value.inquiry);
   value.contacts = value.contacts.filter(normalize);
-  normalize(value.quote);
-  value.prices = value.prices.filter(normalize);
-  if (value.prices.length > 1) {
-    // Even equal amounts can describe different terms. Keep every mark
-    // and its original page for staff, without choosing a current price.
-    for (const { amount } of value.prices) if (amount) amount.uncertain = true;
-    for (const cell of Object.values(value.quote)) if (cell) cell.uncertain = true;
-  }
   value.next_steps = value.next_steps.filter(normalize);
   value.progress = value.progress.filter(normalize);
   value.functions = value.functions.filter((fn) => {
@@ -265,8 +236,6 @@ export function parseReading(input: unknown, photos: ScanSelection): ScanDraftV2
     !Object.keys(value.inquiry).length &&
     !value.contacts.length &&
     !value.functions.length &&
-    !value.prices.length &&
-    !Object.keys(value.quote).length &&
     !value.next_steps.length &&
     !value.progress.length
   )

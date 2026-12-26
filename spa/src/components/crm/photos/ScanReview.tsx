@@ -26,14 +26,7 @@ function sections(scan: ScanDraftV2) {
   });
   if (!scan.functions.length) blocks.push({ title: "Functions", labels: fields.functions, values: {} });
   const { budget, notes, ...inquiry } = scan.inquiry;
-  blocks.push({
-    title: "Budget and quote",
-    labels: { budget: "Customer budget", ...fields.quote },
-    values: { budget, ...scan.quote },
-  });
-  scan.prices.forEach((values, i) =>
-    blocks.push({ title: "Written price " + (i + 1), labels: fields.prices, values }),
-  );
+  blocks.push({ title: "Customer budget", labels: { budget: "Budget" }, values: { budget } });
   scan.next_steps.forEach((values, i) =>
     blocks.push({ title: "Next step " + (i + 1), labels: fields.next_steps, values }),
   );
@@ -174,9 +167,8 @@ export function ScanReview({ reading, draft, backRef, onBack, onContinue, canImp
       >
         {canImport && (
           <p className={s.muted}>
-            Continue to edit contacts, inquiry, functions, services and pricing. Unclear fields stay blank.
-            Check the quoted amount against the original. If several prices appear, enter the confirmed
-            amount yourself. Only an explicit Yes requests an overnight stay.
+            Continue to edit contacts, inquiry, functions, services and budget. Unclear fields stay blank.
+            Only an explicit Yes requests an overnight stay.
             Written actions and updates are for comparison only. The photos are saved with the event.
           </p>
         )}

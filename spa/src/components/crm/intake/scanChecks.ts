@@ -32,8 +32,6 @@ export function scanChecks(reading: ScanDraftV2, draft: IntakeDraft) {
       kind: "function", key: draft.functions[i].key,
     }),
   );
-  reading.prices.forEach((row, i) => add("Written price " + (i + 1), fields.prices, row));
-  add("Quote details", fields.quote, reading.quote);
   reading.next_steps.forEach((row, i) => add("Written action " + (i + 1), fields.next_steps, row));
   reading.progress.forEach((row, i) => add("Written update " + (i + 1), fields.progress, row));
   return items;

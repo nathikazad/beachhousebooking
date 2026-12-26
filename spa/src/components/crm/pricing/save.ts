@@ -1,22 +1,19 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { sameTerms } from "../../../utils/lib/crm/quoteHistory";
 import type { Pricing } from "../../../utils/lib/crm/pricing";
 import { getEvent } from "../../../utils/lib/crm/reads";
 
-export type PricingEdit = Pick<Pricing, "quote" | "budget_paise"> & {
+export type PricingEdit = Pricing & {
   eventId: string;
-  confirm_quote?: boolean;
   revision: number;
 };
 type Outcome =
-  | { kind: "saved" | "denied" | "invalid" | "too_large" | "uncertain" }
+  | { kind: "saved" | "denied" | "invalid" | "uncertain" }
   | { kind: "conflict"; current: Pricing & { revision: number } };
 
-// This explicit wire format keeps the independent notes editor out of a
-// pricing save, even if the intake draft also contains notes.
+// Allow only the budget through even when the caller passes a full event.
 export function pricingPayload(edit: PricingEdit) {
-  const { eventId, revision, budget_paise, quote, confirm_quote } = edit;
-  return { eventId, revision, budget_paise, quote, confirm_quote };
+  const { eventId, revision, budget_paise } = edit;
+  return { eventId, revision, budget_paise };
 }
 
 export async function savePricing(
@@ -41,7 +38,7 @@ export async function savePricing(
     signal,
   });
   if (response.status === 401 || response.status === 403) return { kind: "denied" };
-  if (response.status === 413) return { kind: "too_large" };
+  if (response.status === 413) return { kind: "invalid" };
   const body = await response.json();
   if (response.ok && Number.isInteger(body?.revision)) return { kind: "saved" };
   if (response.status === 400 && body?.kind === "invalid") return { kind: "invalid" };
@@ -49,7 +46,7 @@ export async function savePricing(
     const current = await getEvent(client, eventId, signal);
     if (!current) return { kind: "denied" };
     // An earlier response may have been lost after commit.
-    if (current.budget_paise === budget_paise && sameTerms(current.quote, edit.quote)) return { kind: "saved" };
+    if (current.budget_paise === budget_paise) return { kind: "saved" };
     return { kind: "conflict", current };
   }
   return { kind: "uncertain" };

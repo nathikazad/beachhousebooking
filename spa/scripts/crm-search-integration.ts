@@ -1,4 +1,4 @@
-import { plainQuote } from "../src/utils/lib/crm/quotes";
+import { saveQuote } from "../src/utils/lib/crm/quotes.server";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -17,19 +17,18 @@ export async function checkEventSearch(
   outsider: SupabaseClient,
   anonymous: SupabaseClient,
 ) {
-  const save = (
+  const save = async (
     contacts: CreateEvent["contacts"],
     functions: CreateEvent["functions"],
     paise: number,
-  ) =>
-    createEvent(token, {
+  ) => {
+    const saved = await createEvent(token, {
       request_id: randomUUID(),
       owner_staff_id: ownerId,
       channel: "call",
       received_on: "2026-12-17",
       contacts,
       functions,
-      quote: plainQuote(paise),
       budget_paise: 89765400,
       follow_ups: [
         {
@@ -40,6 +39,12 @@ export async function checkEventSearch(
         },
       ],
     });
+    await saveQuote(token, {
+      eventId: saved.event_id, revision: 1, request_id: randomUUID(), previous_version_id: null,
+      title: functions[0].name, amount_paise: paise, notes: null,
+    });
+    return saved;
+  };
 
   const first = await save(
     [
@@ -78,11 +83,11 @@ export async function checkEventSearch(
     assert.deepEqual(matchedNames.get(first.event_id), ["Example Navya"]);
     assert.deepEqual(
       groups.flatMap((group) =>
-        group.rows.map((row) => [row.id, row.name, row.first, row.last, row.count, row.estimatePaise]),
+        group.rows.map((row) => [row.id, row.name, row.first, row.last, row.count, row.quoteCount]),
       ),
       [
-        [first.event_id, "Engagement", "2027-01-12", "2027-01-12", 1, 0],
-        [second.event_id, "Wedding", "2027-03-08", "2027-03-10", 2, 19500005],
+        [first.event_id, "Engagement", "2027-01-12", "2027-01-12", 1, 1],
+        [second.event_id, "Wedding", "2027-03-08", "2027-03-10", 2, 1],
       ],
     );
   }

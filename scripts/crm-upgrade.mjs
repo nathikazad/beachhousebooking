@@ -10,6 +10,7 @@ const matchReview = "20261217190100_crm_quote_match_review.sql";
 const retiredNotes = "20261218100000_crm_retire_next_step_and_service_notes.sql";
 const functionDates = "20261218140000_crm_function_dates.sql";
 const bookingStages = "20261218150000_crm_booking_stages.sql";
+const eventQuotes = "20261225190000_crm_saved_event_quotes.sql";
 const read = file => readFileSync("supabase/" + file, "utf8");
 
 export async function rehearseUpgrade(stack, signal) {
@@ -141,8 +142,30 @@ export async function rehearseUpgrade(stack, signal) {
     await query(fixture);
     await query(read("migrations/" + bookingStages));
     await query(verify);
+    await start(eventQuotes);
+    stage = "saved-event quote upgrade";
+    await query(`create temp table prior_prices as select to_jsonb(v) as original from public.crm_quote_versions v;
+      create temp table prior_quote_events as table public.crm_events;
+      create temp table prior_quote_history as table public.crm_event_history`);
+    const checkPrices = async () => {
+      await equalRows("public.crm_events", "prior_quote_events");
+      await equalRows("public.crm_event_history", "prior_quote_history");
+      const { rows } = await query(`select count(*) as changed from public.crm_quote_versions v
+        full join prior_prices p on p.original->>'id'=v.id::text
+        where (to_jsonb(v) - array['title','notes','previous_version_id','request_id','event_revision'])
+          is distinct from p.original`);
+      assert.equal(rows[0].changed, "0");
+    };
+    await query("begin");
+    await query(read("migrations/" + eventQuotes));
+    await checkPrices();
+    await query("rollback");
+    await checkPrices();
+    assert.equal((await query("select count(*) from information_schema.columns where table_schema='public' and table_name='crm_quote_versions' and column_name='title'")).rows[0].count,"0");
     await start();
     await start();
+    await checkPrices();
+    console.log("Saved-event quote migration, rollback, restart and original history passed");
     for (const table of bookingTables) await equalRows("public." + table, "old_" + table);
     console.log("Booking stage upgrade, legacy work retention, rollback and repeat startup passed");
     stage = "verify ledger entries";
