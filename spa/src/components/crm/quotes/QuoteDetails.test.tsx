@@ -1,19 +1,19 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { QuoteVersion } from "../../../utils/lib/crm/quoteHistory";
 import { getEvent, type EventRecord } from "../../../utils/lib/crm/reads";
 import { stubDialog } from "../ui/stubDialog";
 import { QuoteDetails } from "./QuoteDetails";
 
-const { recheck } = vi.hoisted(() => ({ recheck: vi.fn() }));
+const { recheck, lookup } = vi.hoisted(() => ({ recheck: vi.fn(), lookup: vi.fn() }));
 vi.mock("../session", () => ({
   useCrmSession: () => ({
     staff: { auth_user_id: "rep" }, recheck,
     client: { auth: {
-      getSession: async () => ({ data: { session: { user: { id: "rep" }, access_token: "test" } } }),
+      getSession: lookup,
     } },
   }),
 }));
@@ -28,10 +28,12 @@ const button = (name: string) => screen.getByRole("button", { name });
 const field = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 beforeEach(() => {
   stubDialog();
+  lookup.mockResolvedValue({ data: { session: { user: { id: "rep" }, access_token: "test" } } });
   vi.stubGlobal("fetch", post);
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
@@ -112,4 +114,31 @@ it.each([403, 413, 500])("retains the draft for a %i and refreshes on Cancel onl
   await userEvent.click(button("Cancel"));
   expect(props.onDismiss).toHaveBeenCalledWith(status === 500);
   expect(props.onSaved).not.toHaveBeenCalled();
+});
+
+it("unlocks the draft when session refresh hangs and ignores its late response", async () => {
+  vi.useFakeTimers();
+  const session = Promise.withResolvers<unknown>();
+  lookup.mockReturnValueOnce(session.promise);
+  render(<QuoteDetails {...props} />);
+  field("Title", "Lawn");
+  field("Amount (₹)", "500");
+  fireEvent.click(button("Save quote"));
+  await act(() => vi.advanceTimersByTimeAsync(30001));
+  expect(button("Cancel")).toHaveProperty("disabled", false);
+  expect(screen.getByDisplayValue("Lawn")).toHaveProperty("disabled", false);
+  await act(async () => session.resolve({ data: { session: { user: { id: "rep" } } } }));
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("rechecks staff access if a conflict review is denied", async () => {
+  post.mockResolvedValueOnce(Response.json({ kind: "stale" }, { status: 409 }));
+  vi.mocked(getEvent).mockRejectedValueOnce({ code: "42501" });
+  render(<QuoteDetails {...props} />);
+  field("Title", "Lawn");
+  field("Amount (₹)", "500");
+  await userEvent.click(button("Save quote"));
+  await userEvent.click(button("Review saved quotes"));
+  expect(recheck).toHaveBeenCalledOnce();
+  expect(post).toHaveBeenCalledOnce();
 });

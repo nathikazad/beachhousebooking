@@ -266,3 +266,40 @@ it("hides the action until a quote exists", () => {
   render(<MarkQuoteSent event={{ ...event, quotes: [] }} onChanged={changed} />);
   expect(screen.queryByRole("button")).toBeNull();
 });
+
+it.each([true, false])("checks a pre-upgrade request without inferring an offer (saved %s)", async (saved) => {
+  const id = crypto.randomUUID();
+  sessionStorage.setItem("crm-quote-sent:rep:" + event.id, id);
+  fetchQuote.mockResolvedValueOnce(Response.json(saved
+    ? { kind: "saved", id: "receipt", replayed: true }
+    : { kind: "missing" }));
+  render(<MarkQuoteSent event={event} onChanged={changed} />);
+  await click("Check quote save");
+  expect(body(0)).toEqual({ mode: "preview", eventId: event.id, revision: 7, retry_id: id });
+  await screen.findByText(saved ? /Quote recorded in Progress/ : /Which quote did you share/);
+  expect(fetchQuote).toHaveBeenCalledOnce();
+  expect(sessionStorage.length).toBe(0);
+});
+
+it("permits switching offers only after checking a failed share with no receipt", async () => {
+  const second = { ...event.quotes[0], id: crypto.randomUUID(), title: "Other" };
+  const quotes = [...event.quotes, second];
+  render(<MarkQuoteSent event={{ ...event, quotes }} onChanged={changed} />);
+  fetchQuote.mockResolvedValueOnce(Response.json(preview))
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce(Response.json(preview))
+    .mockResolvedValueOnce(Response.json(preview))
+    .mockResolvedValueOnce(Response.json({ kind: "saved", id: "new" }));
+  await click("Record shared price");
+  await userEvent.click(screen.getByText("Wedding"));
+  await click("Mark as sent");
+  expect(screen.queryByText("Choose another quote")).toBeNull();
+  await click("Close review");
+  await click("Check quote save");
+  await click("Choose another quote");
+  await userEvent.click(screen.getByText("Other"));
+  await click("Mark as sent");
+  expect(body(2).retry_id).toBe(body(1).request_id);
+  expect(body(4).request_id).not.toBe(body(1).request_id);
+  expect(body(4).versionId).toBe(second.id);
+});

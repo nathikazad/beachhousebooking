@@ -204,6 +204,9 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   assert.equal(competing.filter((r) => r.status === "fulfilled").length, 1);
   assert.equal(competing.find((r) => r.status === "rejected")?.reason.code, "CR003");
   const corrected = await read();
+  const oldCheck = { mode: "preview", revision: 6, eventId, retry_id: confirm.request_id };
+  assert.deepEqual(await recordSentQuote(b.token, oldCheck), { ...sentReceipt, replayed: true });
+  assert.deepEqual(await recordSentQuote(a.token, oldCheck), { kind: "missing" });
   const revised = corrected.quotes[1];
   assert.equal(revised.previous_version_id, middle.versionId);
   assert.equal(revised.amount_paise, correction.amount_paise);
@@ -299,7 +302,7 @@ export async function quoteIntegration(db: Client, a: Session, b: Session, outsi
   assert(existing && existing.quotes.length === 1);
   assert.deepEqual(functionChoices(existing.functions[0].choices), dinner);
   const match = await checkInquiry(b.token, incoming.contacts);
-  assert(!("quote_state" in match.events[0]));
+  assert.equal(Reflect.get(match.events[0], "quote_state"), "empty");
   const update = {
     ...incoming,
     photos: await photo(b.token),
@@ -380,7 +383,7 @@ async function verifyLegacy(db: Client, rep: Session, base: CreateEvent, foreign
   const versionId = legacy.quotes[0].id;
   assert.deepEqual(
     await asStaff(rep.token, (tx) => readCurrentOffer(tx, eventId, versionId)),
-    offerSnapshot({ ...original, id: versionId }),
+    { id: versionId, title: null, amount_paise: 0, gst: "included", inclusions: "Valet", deposit_paise: 0 },
   );
 
   // A page of newer historical prices cannot displace the explicit legacy pointer.
@@ -424,7 +427,7 @@ async function verifyLegacy(db: Client, rep: Session, base: CreateEvent, foreign
   const lookup = await post(matchesApi, rep.token, normalized);
   assert.equal(lookup.status, 200);
   const review = parseMatches(lookup.body, normalized);
-  assert(!("quote_state" in review.events[0]));
+  assert.equal(Reflect.get(review.events[0], "quote_state"), "unresolved");
   const incoming = {
     ...draft,
     request_id: crypto.randomUUID(),

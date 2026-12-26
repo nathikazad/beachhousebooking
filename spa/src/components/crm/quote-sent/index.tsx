@@ -87,15 +87,16 @@ function Offer({ event, preview }: Pick<Props, "event"> & { preview: Preview }) 
 
 type Sheet =
   | { kind: "pick" | "loading" | "missing" | "stale" | "denied" | "invalid" }
-  | { kind: "failed"; versionId: string }
-  | { kind: "review"; preview: Preview; versionId: string };
+  | { kind: "failed"; versionId?: string }
+  | { kind: "review"; preview: Preview; versionId: string; checked: boolean };
 
-type Retry = { id: string; versionId: string };
+type Retry = { id: string; versionId?: string };
 
 function restoreRetry(scope: string): Retry | undefined {
   try {
     const [versionId, id] = sessionStorage.getItem(scope)?.split(":") ?? [];
     const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
+    if (uuid.test(versionId) && !id) return { id: versionId }; // Pre-upgrade receipt only.
     if (uuid.test(versionId) && uuid.test(id)) return { id, versionId };
   } catch {
     // Tab storage can be disabled.
@@ -177,7 +178,7 @@ function QuoteAction({
     setSheet({ kind: "pick" });
   }
 
-  async function preview(versionId: string) {
+  async function preview(versionId?: string) {
     const current = ++attempt.current;
     setSheet({ kind: "loading" });
     const result = await request(session, {
@@ -189,7 +190,14 @@ function QuoteAction({
     });
     if (attempt.current !== current) return;
     if (result.kind === "saved") return recorded();
-    if (result.kind === "preview") return setSheet({ kind: "review", preview: result, versionId });
+    if (result.kind === "preview") {
+      if (!versionId) return setSheet({ kind: "failed" });
+      return setSheet({ kind: "review", preview: result, versionId, checked: !!retry });
+    }
+    if (result.kind === "missing" && !versionId) {
+      remember();
+      return setSheet({ kind: "pick" });
+    }
     if (result.kind === "uncertain") return setSheet({ kind: "failed", versionId });
     if (retry && result.kind !== "denied") remember();
     setSheet({ kind: result.kind });
@@ -200,6 +208,7 @@ function QuoteAction({
     if (saving.current || stale || sheet?.kind !== "review") return;
     const current = attempt.current;
     saving.current = true;
+    if (sheet.checked) setSheet({ ...sheet, checked: false });
     setPending(true);
     // A reload can interrupt even the first response. Never persist the offer.
     const requestId = retry?.id ?? crypto.randomUUID();
@@ -275,6 +284,16 @@ function QuoteAction({
             )}
             {retry && !pending && (
               <p role="alert">Couldn’t confirm the save. Review the quote above before retrying.</p>
+            )}
+            {sheet.checked && original.current.quotes.length > 1 && !pending && (
+              <TextAction onClick={() => {
+                // The server found no prior receipt. Any later write to this
+                // event invalidates the pinned revision before another save.
+                remember();
+                setSheet({ kind: "pick" });
+              }}>
+                Choose another quote
+              </TextAction>
             )}
             <Button onClick={confirm} pending={pending}>
               {pending ? "Saving…" : retry ? "Retry save" : "Mark as sent"}

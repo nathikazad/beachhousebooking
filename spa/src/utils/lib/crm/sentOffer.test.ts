@@ -16,7 +16,7 @@ it("preserves the selected terms but omits private revision notes", async () => 
     revision_note: "Private",
   };
   const snapshot = offerSnapshot(version);
-  vi.mocked(readCurrentOffer).mockResolvedValueOnce(snapshot);
+  vi.mocked(readCurrentOffer).mockResolvedValueOnce({ ...version, title: null });
   const result = await readSentOffer(db, "event", "version");
   expect(readCurrentOffer).toHaveBeenCalledWith(db, "event", "version");
   expect(result).toEqual({
@@ -32,13 +32,13 @@ it("preserves the selected terms but omits private revision notes", async () => 
   expect(JSON.stringify(result)).not.toContain("Private");
 });
 it("never infers tax and distinguishes missing from zero", async () => {
-  const zero = offerSnapshot({ amount_paise: 0, gst: null, inclusions: null, deposit_paise: null, id: "zero" });
+  const zero = { amount_paise: 0, gst: null, inclusions: null, deposit_paise: null, id: "zero", title: null };
   vi.mocked(readCurrentOffer).mockResolvedValueOnce(null).mockResolvedValueOnce(zero);
   expect(await readSentOffer(db, "event", "version")).toBeNull();
   expect(await readSentOffer(db, "event", "version")).toEqual({
     amount: "₹0",
     terms: [],
     text: "",
-    snapshot: zero,
+    snapshot: offerSnapshot(zero),
   });
 });

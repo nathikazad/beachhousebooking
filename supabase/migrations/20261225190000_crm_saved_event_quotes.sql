@@ -33,3 +33,19 @@ end $$;
 revoke all on function crm_private.guard_legacy_quote() from public, anon, authenticated, service_role;
 create trigger crm_guard_legacy_quote before update of current_quote_version_id on public.crm_events
   for each row execute function crm_private.guard_legacy_quote();
+
+-- During a rolling deploy an old server may still resolve the legacy
+-- pointer after a correction. Abort its transaction, including the stage
+-- update, without changing previously recorded shares.
+create function crm_private.guard_corrected_share() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if exists (select from public.crm_quote_versions
+             where event_id=new.event_id
+               and previous_version_id=(new.details->'snapshot'->>'version_id')::uuid)
+  then raise exception 'Reload quotes' using errcode='CR003'; end if;
+  return new;
+end $$;
+revoke all on function crm_private.guard_corrected_share() from public, anon, authenticated, service_role;
+create trigger crm_guard_corrected_share before insert on public.crm_event_history
+  for each row when (new.kind='quote_sent') execute function crm_private.guard_corrected_share();

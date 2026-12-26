@@ -17,14 +17,9 @@ async function candidates(db: QueryExecutor, contacts: MatchContact[]): Promise<
   const { rows } = await db.query("select crm_private.inquiry_matches($1) as matches", [
     JSON.stringify(contacts),
   ]);
-  // The previous app still needs quote_state during rollout. It has no
-  // bearing on matching in this app. Keep the database snapshot intact.
-  type Candidate = Matches["events"][number] & { quote_state?: string };
-  const matches: Matches = rows[0].matches;
-  return {
-    ...matches,
-    events: matches.events.map(({ quote_state: _obsolete, ...event }: Candidate) => event),
-  };
+  // Pass through the database response. In-flight older intake tabs still
+  // validate quote_state, even for matches with no price. New clients ignore it.
+  return rows[0].matches;
 }
 
 export function checkInquiry(token: string, input: unknown) {

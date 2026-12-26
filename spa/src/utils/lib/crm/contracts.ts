@@ -457,10 +457,10 @@ export function parseOwnerChange(input: unknown): OwnerChange {
 }
 const previewQuote = object({
   ...editTarget,
-  versionId: id,
+  versionId: id.optional(),
   retry_id: id.optional(),
   mode: mixed<"preview">().oneOf(["preview"]).required(),
-}).noUnknown().required();
+}).noUnknown().required().test("target", "Missing quote", (v) => !!(v.versionId || v.retry_id));
 const confirmQuote = object({
   ...editTarget,
   versionId: id,

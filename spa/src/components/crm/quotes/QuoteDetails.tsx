@@ -57,6 +57,10 @@ export function QuoteDetails({ event, quote, onSaved, onDismiss, onPending }: Pr
     if (active.current || disabled) return;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 30000);
+    // Session refresh can hang before fetch starts. Bound that wait too.
+    const deadline = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener("abort", () => reject(Error("Timed out")), { once: true });
+    });
     active.current = controller;
     setError("");
     setPending(true);
@@ -68,11 +72,11 @@ export function QuoteDetails({ event, quote, onSaved, onDismiss, onPending }: Pr
       void recheck();
     }
     try {
-      const { data: { session }, error } = await client.auth.getSession();
+      const { data: { session }, error } = await Promise.race([client.auth.getSession(), deadline]);
       if (!active.current) return;
       if (error || !session || session.user.id !== staff.auth_user_id) return denied();
       if (stale) {
-        const latest = await getEvent(client, event.id, controller.signal);
+        const latest = await Promise.race([getEvent(client, event.id, controller.signal), deadline]);
         if (!active.current) return;
         if (!latest) return denied();
         const current = base.quote && latestQuote(latest, base.quote.id);
@@ -118,8 +122,10 @@ export function QuoteDetails({ event, quote, onSaved, onDismiss, onPending }: Pr
         return setError("This save differs from an earlier one. Close and check the saved quotes.");
       if (response.status === 400) return setError("Check the title and amount and try again.");
       throw Error("Save not confirmed");
-    } catch {
+    } catch (error) {
       if (!active.current) return;
+      if (error && typeof error === "object" && "code" in error &&
+          ["42501", "PGRST301", "PGRST303"].includes(String(error.code))) return denied();
       if (submitted) setRetry(requestId);
       setError(submitted ? "Couldn’t confirm the save. Your edits are here." : "Couldn’t check the event. Try again.");
     } finally {

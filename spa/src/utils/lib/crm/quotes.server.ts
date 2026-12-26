@@ -2,7 +2,8 @@ import { number, object, string, ValidationError } from "yup";
 import type { QueryExecutor } from "../helper";
 import { CrmInputError } from "./contracts";
 import { asStaff } from "./events.server";
-import { offerSnapshot, type OfferSnapshot } from "./quotes";
+import type { Gst } from "./quotes";
+import type { CrmRows } from "./database.types";
 
 const id = string().uuid().lowercase();
 const command = object({
@@ -26,18 +27,22 @@ export function parseQuoteEdit(input: unknown) {
 
 // Both recording a share and correcting a price must target the exact
 // reviewed version. The caller holds the parent event lock.
+type Offer = Pick<CrmRows["crm_quote_versions"], "id" | "title" | "amount_paise" | "inclusions" | "deposit_paise"> & {
+  gst: Gst | null;
+};
 export async function readCurrentOffer(
   db: QueryExecutor, eventId: string, versionId: string,
-): Promise<OfferSnapshot | null> {
+): Promise<Offer | null> {
   const { rows } = await db.query(
-    `select to_jsonb(q) as version
+    `select q.id, q.title, q.amount_paise, q.gst, q.inclusions, q.deposit_paise
      from public.crm_events e join public.crm_quote_versions q on q.event_id=e.id
      where e.id=$1 and q.id=$2 and (q.title is not null or q.id=e.current_quote_version_id)
        and not exists (select from public.crm_quote_versions where previous_version_id=q.id)
        and crm_private.require_active(public.crm_current_staff_id()) is not null`,
     [eventId, versionId],
   );
-  return rows[0] ? offerSnapshot(rows[0].version) : null;
+  return rows[0] ? { ...rows[0], amount_paise: Number(rows[0].amount_paise),
+    deposit_paise: rows[0].deposit_paise == null ? null : Number(rows[0].deposit_paise) } : null;
 }
 
 function stale(): never {

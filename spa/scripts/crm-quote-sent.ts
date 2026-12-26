@@ -194,7 +194,18 @@ export async function testSentQuotes(db: Client, input: CreateEvent, owner: Rep,
       })
     ).revision;
   const samePrice = await edit(saved.revision, first.amount_paise);
+  // The older deployment still reads the legacy pointer, even at the
+  // current revision. A rejected history insert must roll back its update.
+  await assert.rejects(asStaff(rep.token, async (tx) => {
+    await tx.query("update crm_events set revision=revision+1 where id=$1 and revision=$2", [eventId, samePrice]);
+    await tx.query(
+      `insert into crm_event_history(event_id,actor_staff_id,kind,details)
+       select event_id,actor_staff_id,kind,details || jsonb_build_object('request_id',gen_random_uuid())
+       from crm_event_history where id=$1`, [entry.id],
+    );
+  }), { code: "CR003" });
   const unsent = await read();
+  assert.equal(unsent.revision, samePrice);
   assert.deepEqual(
     unsent.history.filter((entry) => entry.kind === "quote_sent"),
     [entry],
